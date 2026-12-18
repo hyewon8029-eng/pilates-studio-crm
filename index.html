@@ -32,7 +32,7 @@
   --navw:480px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;padding:0;background:#E9EDF3;color:var(--ink);
+html,body{margin:0;padding:0;background:#E4EAF0;background-image:radial-gradient(1100px 520px at 50% -120px,#F4F7FA 0%,#E1E8EE 72%);background-attachment:fixed;color:var(--ink);
   font-family:'Pilanote','Pretendard','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif;
   font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
@@ -41,7 +41,8 @@ img{display:block}
 .hidden{display:none !important}
 
 #app{position:relative;width:100%;max-width:var(--navw);margin:0 auto;min-height:100vh;background:var(--bg);
-  padding-bottom:168px;box-shadow:0 0 0 1px rgba(22,32,58,.04)}
+  padding-bottom:168px;box-shadow:0 0 0 1px rgba(22,32,58,.06),0 24px 70px rgba(22,32,58,.13)}
+@media (min-width:760px){ .tabbtn:hover{color:var(--pri)} .btn:hover{border-color:#C9D2E0} .btn.pri:hover{background:var(--pri-d);border-color:var(--pri-d)} .btn.navy:hover{background:#22304F} .chip:hover{border-color:#B9C4D6} .mcard:hover,.lsn:hover,.pay:hover,.stl:hover{box-shadow:0 4px 14px rgba(22,32,58,.08)} }
 
 /* ── 상단바 ── */
 .topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;height:58px;padding:0 16px;
