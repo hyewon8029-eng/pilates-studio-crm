@@ -2332,15 +2332,14 @@ function sheetCompare() {
   const toId = ui.sheet.toId && photos.some(p => p.id === ui.sheet.toId) ? ui.sheet.toId : photos[photos.length - 1].id;
   const from = photos.find(p => p.id === fromId), to = photos.find(p => p.id === toId);
   const layout = ui.sheet.layout || 'side';
-  const opts = (sel) => photos.map(p => '<option value="' + p.id + '" ' + (sel === p.id ? 'selected' : '') + '>' + p.sessionNo + '회차 · ' + p.date + '</option>').join('');
+  const opts = (sel) => photos.map(p => '<option value="' + p.id + '" ' + (sel === p.id ? 'selected' : '') + '>' + p.sessionNo + '회차 · ' + fmtMD(p.date) + '</option>').join('');
   const col = (p, tag, tagCls) => '<div class="cmp-col"><div class="img" style="background-image:url(\'' + p.dataUrl + '\')"></div>' +
     '<div class="cap"><span class="bdg ' + tagCls + '">' + tag + '</span> <b>' + p.sessionNo + '회차</b><div class="d">' + p.date + ' · ' + p.w + '×' + p.h + '</div><div class="m">' + (p.memo ? esc(p.memo) : '메모 없음') + '</div></div></div>';
   const body = '<div class="rangepick"><button class="' + (layout === 'side' ? 'on' : '') + '" data-act="cmp-layout" data-id="side">◫ 좌우로 나란히</button><button class="' + (layout === 'stack' ? 'on' : '') + '" data-act="cmp-layout" data-id="stack">☰ 위아래로 비교</button></div>' +
     '<div class="inp2" style="margin-bottom:10px"><label class="field"><span>비포 (이전)</span><select class="inp" name="fromId" onchange="cmpChange()">' + opts(fromId) + '</select></label>' +
     '<label class="field"><span>애프터 (최근)</span><select class="inp" name="toId" onchange="cmpChange()">' + opts(toId) + '</select></label></div>' +
     '<div class="cmp-wrap ' + layout + '" data-testid="cmp-wrap" data-layout="' + layout + '">' +
-    col(from, 'BEFORE', 'grey') + (layout === 'side' ? '<div class="cmp-arrow" style="grid-column:1/-1;margin-top:-52px;pointer-events:none;justify-content:center"></div>' : '') +
-    col(to, 'AFTER', 'ok') + '</div>' +
+    col(from, 'BEFORE', 'grey') + col(to, 'AFTER', 'ok') + '</div>' +
     '<div class="card" style="margin-top:10px"><b class="small">체형 메모 변화</b><div class="note" style="margin-top:4px">' + from.sessionNo + '회차: ' + (from.memo ? esc(from.memo) : '—') + '<br>' + to.sessionNo + '회차: ' + (to.memo ? esc(to.memo) : '—') + '</div></div>' +
     '<div class="btnrow" style="margin-top:10px"><button class="btn sm" data-act="member-open" data-id="' + m.id + '">회원 상세로</button><button class="btn sm danger" data-act="cmp-del" data-id="' + to.id + '">최근 사진 삭제</button></div>';
   return sheetShell('비포·애프터 비교 — ' + esc(m.name), body, from.sessionNo + '회차 → ' + to.sessionNo + '회차');
