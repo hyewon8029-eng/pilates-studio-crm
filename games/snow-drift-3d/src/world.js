@@ -545,20 +545,41 @@ function buildPalms(group, track, s0, s1, seed, mats, world, texOn) {
 // V3 scaled Poly Haven "Street Lamp 02" (a WALL bracket lantern with no pole) to 6.4 m, so only the
 // lantern head floated in the air. V3.1 builds a proper cast-iron post (base + collar + shaft) and
 // mounts the Poly Haven lantern head (assets.lantern, re-centred on its base) on top at y≈4.95 m.
+// V3.3: all 6 post geometries (+ fallback lantern parts) are created ONCE and shared by every lamp
+// (registered in SHARED_GEO so chunk disposal never frees them).
+let LAMP_GEO = null;
+function getLampGeo() {
+  if (LAMP_GEO) return LAMP_GEO;
+  const g = {
+    base: new THREE.CylinderGeometry(0.30, 0.44, 0.55, 12),
+    plinth: new THREE.CylinderGeometry(0.16, 0.30, 0.34, 10),
+    collar1: new THREE.CylinderGeometry(0.125, 0.125, 0.09, 10),
+    pole: new THREE.CylinderGeometry(0.068, 0.135, 3.55, 10),
+    collar2: new THREE.CylinderGeometry(0.15, 0.10, 0.16, 10),
+    seat: new THREE.CylinderGeometry(0.11, 0.14, 0.10, 10),
+    glass: new THREE.CylinderGeometry(0.17, 0.24, 0.52, 6),
+    cap: new THREE.ConeGeometry(0.34, 0.30, 6),
+    finial: new THREE.SphereGeometry(0.055, 8, 6),
+  };
+  for (const k of Object.keys(g)) SHARED_GEO.add(g[k]);
+  LAMP_GEO = g;
+  return g;
+}
 function makeStreetLamp(track, s, lat, y, yaw, mats, assets, world, ci = -1, addCol = false) {
   const g = new THREE.Group();
   const metal = mats.lampMetal;
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.44, 0.55, 12), metal);
+  const LG = getLampGeo();
+  const base = new THREE.Mesh(LG.base, metal);
   base.position.y = 0.275; base.castShadow = true; g.add(base);
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.30, 0.34, 10), metal);
+  const plinth = new THREE.Mesh(LG.plinth, metal);
   plinth.position.y = 0.72; g.add(plinth);
-  const collar1 = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.09, 10), metal);
+  const collar1 = new THREE.Mesh(LG.collar1, metal);
   collar1.position.y = 1.32; g.add(collar1);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.135, 3.55, 10), metal);
+  const pole = new THREE.Mesh(LG.pole, metal);
   pole.position.y = 0.89 + 3.55 / 2; pole.castShadow = true; g.add(pole);
-  const collar2 = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.10, 0.16, 10), metal);
+  const collar2 = new THREE.Mesh(LG.collar2, metal);
   collar2.position.y = 4.52; g.add(collar2);
-  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.10, 10), metal);
+  const seat = new THREE.Mesh(LG.seat, metal);
   seat.position.y = 4.64; g.add(seat);
   // lantern head (Poly Haven CC0 lantern geometry) or procedural fallback
   const lanternBaseY = 4.68;
@@ -570,11 +591,11 @@ function makeStreetLamp(track, s, lat, y, yaw, mats, assets, world, ci = -1, add
     g.add(head);
     headH = assets.lantern.userData.height || 1.05;
   } else {
-    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.24, 0.52, 6), mats.lampGlass);
+    const glass = new THREE.Mesh(LG.glass, mats.lampGlass);
     glass.position.y = lanternBaseY + 0.30; g.add(glass);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.30, 6), metal);
+    const cap = new THREE.Mesh(LG.cap, metal);
     cap.position.y = lanternBaseY + 0.72; g.add(cap);
-    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), metal);
+    const finial = new THREE.Mesh(LG.finial, metal);
     finial.position.y = lanternBaseY + 0.92; g.add(finial);
   }
   // warm glow burst at the lantern centre
@@ -1391,6 +1412,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   }
   world.SHARED_TEX = SHARED_TEX;
   world.terrainHeight = terrainHeight;
+  world.lampGeo = getLampGeo;   // V3.3: shared street-lamp geometry set (registered in SHARED_GEO)
   world.roadMarkStats = { coastDashes: 0, coastEdges: 0, cityDashes: 0, cityEdges: 0, cityCenter: 0, crosswalks: 0, crosswalkBars: 0 };
 
   const seaMat = new THREE.ShaderMaterial({

@@ -47,6 +47,64 @@ const PH_HDRI = {
   city: './assets/hdri/city_night.hdr',
 };
 
+// V3.3: 8 extra selectable player cars (vinish.dev Realistic Cars, CC BY 4.0) — NOT loaded at boot.
+// Lazy-loaded on first garage selection via loadCarGltf(key) so the initial bundle stays <= 10 MB.
+export const CAR_GLB = {
+  boxy_off_roader: './assets/cars/boxy_off_roader.glb',
+  electric_fastback: './assets/cars/electric_fastback.glb',
+  grand_tourer: './assets/cars/grand_tourer.glb',
+  k_ambulance: './assets/cars/k_ambulance.glb',
+  k_delivery: './assets/cars/k_delivery.glb',
+  k_delivery_flat: './assets/cars/k_delivery_flat.glb',
+  k_firetruck: './assets/cars/k_firetruck.glb',
+  k_garbage_truck: './assets/cars/k_garbage_truck.glb',
+  k_hatchback_sports: './assets/cars/k_hatchback_sports.glb',
+  k_police: './assets/cars/k_police.glb',
+  k_race: './assets/cars/k_race.glb',
+  k_race_future: './assets/cars/k_race_future.glb',
+  k_sedan: './assets/cars/k_sedan.glb',
+  k_sedan_sports: './assets/cars/k_sedan_sports.glb',
+  k_suv: './assets/cars/k_suv.glb',
+  k_suv_luxury: './assets/cars/k_suv_luxury.glb',
+  k_taxi: './assets/cars/k_taxi.glb',
+  k_tractor: './assets/cars/k_tractor.glb',
+  k_truck: './assets/cars/k_truck.glb',
+  k_truck_flat: './assets/cars/k_truck_flat.glb',
+  k_van: './assets/cars/k_van.glb',
+  luxury_limousine: './assets/cars/luxury_limousine.glb',
+  lyricsz_jeep: './assets/cars/lyricsz_jeep.glb',
+  mid_engine_supercar: './assets/cars/mid_engine_supercar.glb',
+  muscle_coupe: './assets/cars/muscle_coupe.glb',
+  rear_engine_sports_coupe: './assets/cars/rear_engine_sports_coupe.glb',
+  redcar: './assets/cars/redcar.glb',
+  retro_city_car: './assets/cars/retro_city_car.glb',
+  rgs_ambulance: './assets/cars/rgs_ambulance.glb',
+  rgs_bus: './assets/cars/rgs_bus.glb',
+  rgs_firetruck: './assets/cars/rgs_firetruck.glb',
+  rgs_hatchback: './assets/cars/rgs_hatchback.glb',
+  rgs_limousine: './assets/cars/rgs_limousine.glb',
+  rgs_monster_truck: './assets/cars/rgs_monster_truck.glb',
+  rgs_muscle: './assets/cars/rgs_muscle.glb',
+  rgs_pickup: './assets/cars/rgs_pickup.glb',
+  rgs_sedan: './assets/cars/rgs_sedan.glb',
+  rgs_sports: './assets/cars/rgs_sports.glb',
+  rgs_suv: './assets/cars/rgs_suv.glb',
+  rgs_truck: './assets/cars/rgs_truck.glb',
+  rgs_van: './assets/cars/rgs_van.glb',
+};
+const carGltfCache = {};
+export function isCarGltfLoaded(key) { return !!carGltfCache[key]; }
+export async function loadCarGltf(key) {
+  if (carGltfCache[key]) return carGltfCache[key];
+  const url = CAR_GLB[key];
+  if (!url) throw new Error('unknown car glb: ' + key);
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const gltf = await loader.loadAsync(url);
+  carGltfCache[key] = gltf;
+  return gltf;
+}
+
 function normalizeProp(scene, targetHeight) {
   const box = new THREE.Box3().setFromObject(scene);
   const size = box.getSize(new THREE.Vector3());
@@ -109,13 +167,25 @@ function buildLanternFromPH(gltf) {
     m.castShadow = true; m.receiveShadow = false;
     out.add(m);
   });
+  // V3.3: bake each mesh transform (toRoot — rotation/scale/translation) into its geometry FIRST, so the
+  // bounding box is in the lantern group's own space. V3.2 translated the still-rotated geometry by
+  // group-space offsets, which left the lantern head shifted off the pole (X/Z off-centre, Y gap).
+  out.updateMatrixWorld(true);
+  for (const m of out.children) {
+    m.updateMatrix();
+    m.geometry.applyMatrix4(m.matrix);
+    m.position.set(0, 0, 0); m.quaternion.identity(); m.scale.set(1, 1, 1);
+    m.updateMatrix();
+  }
   out.updateMatrixWorld(true);
   const box = new THREE.Box3();
-  for (const m of out.children) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrix)); }
+  for (const m of out.children) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox.clone()); }
   const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
   for (const m of out.children) { m.geometry.translate(-cx, -box.min.y, -cz); m.geometry.computeBoundingBox(); m.geometry.computeBoundingSphere(); }
   out.userData.size = box.getSize(new THREE.Vector3()).toArray().map((x) => +x.toFixed(3));
   out.userData.height = +(box.max.y - box.min.y).toFixed(3);
+  // recentred lantern bbox in its own space: centre X=0, min Y=0, centre Z=0 (verified by functest)
+  out.userData.centered = { x: 0, y: 0, z: 0 };
   return out;
 }
 

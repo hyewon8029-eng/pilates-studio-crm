@@ -1,12 +1,53 @@
 // Web Audio synthesised soundscape (V3): engine, ice rumble, wind, slip hiss,
 // 7-speed PDK shifts (performance-shift crack / overrun pop), downshift rev-match blips,
 // exhaust popcorn / backfire pops, and a convolution-reverb tunnel echo that fades in automatically.
+// V3.3 drive radio — 3 synthesised channels (external audio files: 0). Each channel is a 64-step (4-bar)
+// pattern rendered with Web Audio oscillators/noise: its own gain bus → compressor → master (so the engine
+// mix is independent, M mute still silences everything, and the compressor keeps the bus from clipping).
+const RADIO_DEFS = {
+  lofi: {
+    bpm: 76,
+    chords: [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59]],
+    roots: [41, 40, 38, 36],
+  },
+  citypop: {
+    bpm: 104,
+    chords: [[53, 57, 60, 64], [55, 59, 62, 65], [52, 55, 59, 62], [57, 60, 64, 67]],
+    roots: [41, 43, 40, 45],
+    bass: { 0: 0, 2: 0, 3: 12, 6: 0, 8: 0, 10: 7, 11: 12, 14: 7 },
+  },
+  synthwave: {
+    bpm: 112,
+    chords: [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]],
+    roots: [45, 41, 48, 43],
+    bass: [0, 0, 12, 0, 0, 12, 0, 7, 0, 0, 12, 0, 0, 12, 7, 12],
+  },
+};
+
 export class GameAudio {
   constructor() {
     this.ctx = null; this.ready = false; this.muted = false;
     this.master = null; this.nodes = {};
     this.tunnelAmt = 0;
     this.log = [];
+    // V3.3 radio state (channel/volume survive before unlock; scheduler starts once the context is running)
+    this.radio = { channel: 'off', volume: 0.6, step: 0, bar: 0, nextTime: 0, notes: 0, bars: 0, timer: null, log: [] };
+    this.radioBus = null; this.radioComp = null; this.radioAnalyser = null; this.radioDelayIn = null;
+  }
+  buildRadio(ctx) {
+    if (this.radioBus) return;
+    const bus = ctx.createGain(); bus.gain.value = 0;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.knee.value = 10; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.16;
+    const analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
+    bus.connect(comp); comp.connect(this.master); comp.connect(analyser);
+    const dIn = ctx.createGain(); dIn.gain.value = 1.0;
+    const delay = ctx.createDelay(1.0); delay.delayTime.value = 0.29;
+    const fb = ctx.createGain(); fb.gain.value = 0.28;
+    const dWet = ctx.createGain(); dWet.gain.value = 0.16;
+    dIn.connect(delay); delay.connect(fb); fb.connect(delay); delay.connect(dWet); dWet.connect(bus);
+    this.radioBus = bus; this.radioComp = comp; this.radioAnalyser = analyser; this.radioDelayIn = dIn;
+    this.radioPeakBuf = new Float32Array(analyser.fftSize);
   }
   unlock() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -70,7 +111,9 @@ export class GameAudio {
       this.nodes.hiss = mkLoop('highpass', 2400, 0.6);
       this.nodes.wind = mkLoop('bandpass', 900, 0.5);
       engGain.connect(wetIn);
+      this.buildRadio(ctx);
       this.ready = true;
+      if (this.radio.channel !== 'off') this.startRadio();
     } catch (e) { console.warn('audio init failed', e); }
   }
   setMuted(m) {
@@ -87,6 +130,7 @@ export class GameAudio {
   }
   update({ rpm, speedNorm, throttle, nitro, slip, braking, gear = 3, exhaust = 'sport', tunnel = 0 }) {
     if (!this.ready || this.ctx.state !== 'running') return;
+    if (this.radio.channel !== 'off') this.radioTick();
     const t = this.ctx.currentTime;
     const e = this.nodes.engine;
     const loud = exhaust === 'track' ? 1.25 : exhaust === 'sport' ? 1.05 : 0.82;
@@ -208,5 +252,162 @@ export class GameAudio {
     const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = freq;
     const g = ctx.createGain(); g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.08);
+  }
+
+  // ================================================================ V3.3 drive radio (OFF / Lo-Fi / 시티팝 / 신스웨이브)
+  setRadio(ch) {
+    if (!['off', 'lofi', 'citypop', 'synthwave'].includes(ch)) ch = 'off';
+    this.radio.channel = ch; this.radio.step = 0; this.radio.bar = 0;
+    this.radio.log.push({ e: 'radio', ch }); if (this.radio.log.length > 60) this.radio.log.shift();
+    if (!this.ready || !this.ctx) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    this.applyRadioGain();
+    this.radio.nextTime = this.ctx.currentTime + 0.06;
+    if (ch === 'off') {
+      if (this.radio.timer) { clearInterval(this.radio.timer); this.radio.timer = null; }
+    } else this.startRadio();
+    this.radioTick();
+  }
+  startRadio() {
+    if (!this.radio.timer) this.radio.timer = setInterval(() => this.radioTick(), 90);
+    if (this.ctx) this.radio.nextTime = Math.max(this.radio.nextTime, this.ctx.currentTime + 0.06);
+  }
+  applyRadioGain(tc = 0.06) {
+    if (!this.radioBus || !this.ctx) return;
+    const v = this.radio.channel === 'off' ? 0 : this.radio.volume * 0.5;
+    this.radioBus.gain.setTargetAtTime(v, this.ctx.currentTime, tc);
+  }
+  setRadioVolume(v) {
+    this.radio.volume = Math.max(0, Math.min(1, Number(v) || 0));
+    this.applyRadioGain(0.03);
+  }
+  radioTick() {
+    if (!this.ready || !this.ctx || this.radio.channel === 'off') return;
+    if (this.ctx.state !== 'running') return;
+    const cfg = RADIO_DEFS[this.radio.channel]; if (!cfg) return;
+    const sd = 60 / cfg.bpm / 4;
+    if (this.radio.nextTime < this.ctx.currentTime - 0.2) this.radio.nextTime = this.ctx.currentTime + 0.04;
+    let guard = 0;
+    while (this.radio.nextTime < this.ctx.currentTime + 0.16 && guard++ < 16) {
+      this.scheduleRadioStep(this.radio.channel, cfg, this.radio.step, this.radio.nextTime, sd);
+      this.radio.nextTime += sd;
+      this.radio.step = (this.radio.step + 1) % 64;
+      if (this.radio.step === 0) this.radio.bars++;
+    }
+  }
+  // ---- tiny synth voices (all end on their own; nothing is left connected)
+  _rTone(t, midi, dur, type, gain, opts = {}) {
+    const ctx = this.ctx;
+    const { attack = 0.012, release = 0.12, cutoff = 0, q = 1.0, detune = 0, send = 0.0, glide = 0 } = opts;
+    const g = ctx.createGain();
+    const peak = Math.max(0.0002, gain);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + attack);
+    g.gain.setValueAtTime(peak, t + Math.max(attack + 0.005, dur));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + release);
+    let node = g;
+    if (cutoff) {
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = q;
+      f.frequency.setValueAtTime(cutoff, t);
+      if (glide) f.frequency.exponentialRampToValueAtTime(Math.max(80, cutoff * glide), t + dur + release);
+      g.connect(f); node = f;
+    }
+    node.connect(this.radioBus);
+    if (send > 0) { const s = ctx.createGain(); s.gain.value = send; node.connect(s); s.connect(this.radioDelayIn); }
+    const freq = 440 * Math.pow(2, (midi - 69) / 12);
+    const osc = ctx.createOscillator(); osc.type = type; osc.frequency.setValueAtTime(freq, t); osc.detune.value = detune;
+    osc.connect(g); osc.start(t); osc.stop(t + dur + release + 0.03);
+    this.radio.notes++;
+  }
+  _rNoise(t, dur, gain, { type = 'bandpass', freq = 1800, q = 0.9, freqEnd = 0 } = {}) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+    if (freqEnd) f.frequency.exponentialRampToValueAtTime(freqEnd, t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(this.radioBus); src.start(t, Math.random() * 1.5); src.stop(t + dur + 0.03);
+  }
+  _rKick(t, gain = 0.24) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(128, t); o.frequency.exponentialRampToValueAtTime(44, t + 0.10);
+    const g = ctx.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    o.connect(g); g.connect(this.radioBus); o.start(t); o.stop(t + 0.26);
+  }
+  _rSnare(t, gain = 0.12, decay = 0.12) {
+    this._rNoise(t, decay, gain, { type: 'bandpass', freq: 1900, q: 0.7 });
+    this._rTone(t, 57, 0.03, 'triangle', gain * 0.5, { attack: 0.002, release: decay * 0.6 });
+  }
+  scheduleRadioStep(ch, cfg, step, t, sd) {
+    const s = step % 16, bar = Math.floor(step / 16) % 4;
+    const chord = cfg.chords[bar], root = cfg.roots[bar];
+    if (ch === 'lofi') {
+      // warm electric-piano chords (2 hits per bar), soft boom-bap kick/snare, round sine bass, vinyl crackle
+      if (s === 0 || s === 10) {
+        for (let i = 0; i < chord.length; i++) {
+          this._rTone(t + i * 0.011, chord[i], sd * (s === 0 ? 7 : 4.5), 'triangle', 0.040, { attack: 0.02, release: 0.7, cutoff: 1000, q: 0.6, detune: (i - 1) * 4, send: 0.14 });
+          this._rTone(t + i * 0.011, chord[i] - 12, sd * 5, 'sine', 0.022, { attack: 0.02, release: 0.5, cutoff: 600 });
+        }
+      }
+      if (s === 0) this._rTone(t, chord[0] - 24, sd * 14, 'sine', 0.05, { attack: 0.03, release: 0.5, cutoff: 320 });
+      if (s === 0 || s === 6 || s === 10) {
+        const n = root + (s === 10 ? 7 : 0);
+        this._rTone(t, n, sd * 2.4, 'sine', 0.15, { attack: 0.008, release: 0.2, cutoff: 420 });
+        this._rTone(t, n, sd * 1.8, 'triangle', 0.045, { attack: 0.008, release: 0.15, cutoff: 520 });
+      }
+      if (s === 0 || s === 7 || s === 10) this._rKick(t, s === 0 ? 0.24 : 0.16);
+      if (s === 4 || s === 12) this._rSnare(t, 0.07, 0.14);
+      if (s % 2 === 0 && s !== 0) this._rNoise(t, 0.035, 0.018, { type: 'highpass', freq: 6500 });
+      if (s % 8 === 0) this._rNoise(t + 0.01, 0.02, 0.006, { type: 'highpass', freq: 3200 });
+    } else if (ch === 'citypop') {
+      // bright syncopated 7th-chord stabs, funky octave bass, 4-on-floor kick, clap/snare, 8th arp lead
+      if (s === 0 || s === 3 || s === 6 || s === 10 || s === 13) {
+        for (let i = 0; i < chord.length; i++) {
+          this._rTone(t + i * 0.006, chord[i], sd * 0.85, 'sawtooth', 0.024, { attack: 0.008, release: 0.22, cutoff: 2300, q: 1.2, detune: (i - 1.5) * 5, send: 0.16 });
+          this._rTone(t + i * 0.006, chord[i], sd * 0.85, 'triangle', 0.026, { attack: 0.006, release: 0.2, cutoff: 1900 });
+        }
+      }
+      if (cfg.bass[s] !== undefined) {
+        const n = root + cfg.bass[s];
+        this._rTone(t, n, sd * 1.35, 'sawtooth', 0.042, { attack: 0.005, release: 0.07, cutoff: 680, q: 2.6, glide: 0.4 });
+        this._rTone(t, n, sd * 1.3, 'sine', 0.10, { attack: 0.005, release: 0.08, cutoff: 500 });
+      }
+      if (s % 4 === 0) this._rKick(t, 0.22);
+      if (s === 4 || s === 12) { this._rSnare(t, 0.105, 0.1); this._rNoise(t, 0.07, 0.04, { type: 'bandpass', freq: 1500, q: 2.2 }); }
+      if (s % 2 === 0) this._rNoise(t, 0.05, 0.028, { type: 'highpass', freq: 7200 });
+      else this._rNoise(t, 0.022, 0.012, { type: 'highpass', freq: 8000 });
+      if (bar % 2 === 1 && s % 2 === 0) {
+        const n = chord[(s / 2) % chord.length] + 12;
+        this._rTone(t, n, sd * 0.7, 'triangle', 0.03, { attack: 0.006, release: 0.18, cutoff: 2800, send: 0.32 });
+      }
+    } else if (ch === 'synthwave') {
+      // pulsing 16th saw bass, 4-on-floor kick + gated snare, detuned pad, up-down arp lead
+      if (s === 0) {
+        for (let i = 0; i < chord.length; i++) {
+          this._rTone(t, chord[i], sd * 15, 'sawtooth', 0.026, { attack: 0.25, release: 0.55, cutoff: 1250, q: 0.8, detune: (i - 1) * 7, send: 0.1 });
+          this._rTone(t, chord[i] - 12, sd * 15, 'triangle', 0.032, { attack: 0.2, release: 0.5, cutoff: 900 });
+        }
+      }
+      this._rTone(t, root + cfg.bass[s], sd * 0.72, 'sawtooth', 0.06, { attack: 0.004, release: 0.05, cutoff: 560, q: 3.2, glide: 0.5 });
+      if (s % 4 === 0 || s === 6 || s === 14) this._rTone(t, root + cfg.bass[s] - 12, sd * 0.9, 'sine', 0.055, { attack: 0.004, release: 0.07, cutoff: 300 });
+      if (s % 4 === 0) this._rKick(t, 0.24);
+      if (s === 4 || s === 12) this._rSnare(t, 0.125, 0.2);
+      if (s % 2 === 1) this._rNoise(t, 0.03, 0.022, { type: 'highpass', freq: 7000 });
+      const arpIdx = [0, 1, 2, 1][s % 4];
+      this._rTone(t, chord[arpIdx] + 12, sd * 0.6, 'square', 0.018, { attack: 0.004, release: 0.06, cutoff: 2900, q: 1.4, send: 0.34 });
+      this._rTone(t, chord[arpIdx] + 24, sd * 0.55, 'triangle', 0.014, { attack: 0.004, release: 0.07, cutoff: 3200, send: 0.2 });
+    }
+  }
+  radioPeak() {
+    if (!this.radioAnalyser) return 0;
+    this.radioAnalyser.getFloatTimeDomainData(this.radioPeakBuf);
+    let p = 0; for (let i = 0; i < this.radioPeakBuf.length; i++) { const a = Math.abs(this.radioPeakBuf[i]); if (a > p) p = a; }
+    return p;
+  }
+  radioState() {
+    return { channel: this.radio.channel, volume: this.radio.volume, step: this.radio.step, notes: this.radio.notes, bars: this.radio.bars,
+      busGain: this.radioBus ? +this.radioBus.gain.value.toFixed(4) : null, hasBus: !!this.radioBus, hasTimer: !!this.radio.timer,
+      ctxState: this.ctx ? this.ctx.state : 'none', log: this.radio.log.slice(-8) };
   }
 }

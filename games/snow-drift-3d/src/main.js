@@ -2,16 +2,17 @@
 // exit/enter on-foot mode, 4 cameras, cockpit, 13-category garage tuning, FX pipeline & HUD.
 import * as THREE from 'three';
 import { buildTrack, makeWorldMaterials, buildWorld } from './world.js';
-import { makePlayerCar, makeTrafficFactory } from './car.js';
+import { makePlayerCar, makeVinishPlayerCar, makeTrafficFactory } from './car.js';
 import { createPost } from './post.js';
 import {
-  makeGlowTexture, makeSoftDotTexture, makePowderAtlasTexture, makeFlakeTexture, makeTreadNormalTexture, mulberry32,
+  makeGlowTexture, makeSoftDotTexture, makePowderAtlasTexture, makeFlakeTexture, makeTreadNormalTexture, makeRainTexture, mulberry32,
 } from './textures.js';
 import { GameAudio } from './audio.js';
-import { loadAssets } from './assets.js';
+import { loadAssets, loadCarGltf } from './assets.js';
 import {
   NCH, BIOME_CHUNKS, BIOMES, BIOME_VIS, BIOME_SKY, GARAGE_SPEC, GARAGE_DEFAULT, GEAR_GAIN, DEST_FRAC,
   PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, EXHAUSTS, ENGINES, TIRES, AMBIENTS, findOpt,
+  CARS, CAR_CATS, findCar, TIME_MODES, TIME_VIS, WEATHER_MODES, WEATHER_VIS, RADIO_CHANNELS,
 } from './config.js';
 
 const params = new URLSearchParams(location.search);
@@ -37,6 +38,9 @@ const elGarageBtn = $('garageBtn'), elGaragePanel = $('garagePanel'), elGarageBo
 const elDriveManual = $('driveManual'), elDriveHud = $('driveHud'), elWalkUI = $('walkUI'), elExitBtn = $('exitBtn'), elEnterBtn = $('enterBtn');
 const elWheel = $('steerWheel'), elWheelSpin = $('wheelSpin'), elGearBar = $('gearBar'), elPedalBrake = $('pedalBrake'), elPedalGas = $('pedalGas');
 const elJoyBase = $('joyBase'), elJoyKnob = $('joyKnob');
+const elEnvBtn = $('envBtn'), elEnvPanel = $('envPanel'), elEnvSummary = $('envSummary');
+const elEnvTime = $('envTime'), elEnvWeather = $('envWeather'), elEnvRadio = $('envRadio');
+const elRadioVol = $('radioVol'), elRadioVolTxt = $('radioVolTxt'), elRadioNow = $('radioNow');
 
 // ------------------------------------------------------------------ local assets
 const assets = await loadAssets();
@@ -170,10 +174,68 @@ try {
 } catch (e) { /* ignore */ }
 function saveGarage() { try { localStorage.setItem('snowdrift3d.garage', JSON.stringify(garage)); } catch (e) { /* */ } }
 
-// ------------------------------------------------------------------ hero car
-const car = makePlayerCar(assets.playerCar, assets);
+// ------------------------------------------------------------------ hero car (V3.3: 13 selectable cars)
+// 911 = bespoke rig (makePlayerCar). The other 12 are vinish.dev CC BY 4.0 realistic cars built with the
+// generic rig (makeVinishPlayerCar): 4 reuse the traffic GLBs already in the bundle, 8 lazy-load from
+// assets/cars/ on first selection so the initial bundle stays the same size.
+const loadedGlb = {};          // lazy GLB cache key -> gltf
+const carVisits = {};          // id -> times built (test/diagnostic)
+let carBuilds = 0;
+let car = makePlayerCar(assets.playerCar, assets);
 scene.add(car.group);
 car.applyGarage(garage);
+
+function buildCarRig(spec, raw) {
+  if (spec.source === '911') return makePlayerCar(assets.playerCar, assets);
+  return makeVinishPlayerCar(raw, spec, assets);
+}
+// free the per-build canvas textures (plate / cluster / grille / carbon) when a car rig is swapped out
+function disposeCarRig(rig) {
+  if (!rig || !rig.group) return;
+  rig.group.traverse((o) => {
+    const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of mats) {
+      if (!m) continue;
+      for (const k of ['map', 'emissiveMap', 'normalMap']) { const t = m[k]; if (t && t.isCanvasTexture) t.dispose(); }
+    }
+  });
+}
+function selectCar(id, opts = {}) {
+  const spec = findCar(id);
+  const finish = (raw) => {
+    let next;
+    try { next = buildCarRig(spec, raw); } catch (e) { console.warn('car build failed', e); toast('차량 생성 실패 — ' + spec.name, 1.5); return false; }
+    next.applyGarage(garage);
+    next.setBlinkers(false, false);
+    disposeCarRig(car);
+    scene.remove(car.group);
+    car = next;
+    scene.add(car.group);
+    state.carId = spec.id; state.carSpec = spec;
+    carVisits[spec.id] = (carVisits[spec.id] || 0) + 1;
+    carBuilds++;
+    garage.car = spec.id; saveGarage(); syncGarageUI();
+    snapCamera();
+    if (!opts.silent) { audio.click(opts.initial ? 300 : 460); if (!opts.initial) toast(`${spec.name} — 탑승 완료`); }
+    return true;
+  };
+  if (spec.source === '911') return Promise.resolve(finish(null));
+  if (spec.source.startsWith('traffic:')) return Promise.resolve(finish(assets.traffic[spec.source.slice(8)]));
+  const key = spec.source.slice(4);
+  if (loadedGlb[key]) return Promise.resolve(finish(loadedGlb[key]));
+  return (async () => {
+    try {
+      toast('차량 불러오는 중… ' + spec.name, 1.4);
+      loadedGlb[key] = await loadCarGltf(key);
+      return finish(loadedGlb[key]);
+    } catch (e) {
+      console.warn('car lazy load failed', e);
+      toast('차량 로드 실패 — ' + spec.name, 1.5);
+      garage.car = state.carId; saveGarage(); syncGarageUI();
+      return false;
+    }
+  })();
+}
 
 // ------------------------------------------------------------------ traffic
 const trafficPool = [];
@@ -332,6 +394,27 @@ const snowfall = (() => {
   return { pts, geo, pos, seed, N, base: pos.slice(), mat };
 })();
 
+// V3.3 rain (streaks falling fast around the camera — only active with weather = 비)
+const rainfall = (() => {
+  const N = 1300;
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(N * 3), seed = new Float32Array(N * 2);
+  const rnd = mulberry32(131);
+  for (let i = 0; i < N; i++) {
+    pos[i * 3] = (rnd() - 0.5) * 46; pos[i * 3 + 1] = rnd() * 22; pos[i * 3 + 2] = (rnd() - 0.5) * 46;
+    seed[i * 2] = 0.8 + rnd() * 0.5; seed[i * 2 + 1] = rnd() * 6.28;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({
+    map: makeRainTexture(), size: 0.62, sizeAttenuation: true, transparent: true, depthWrite: false,
+    opacity: 0.55, color: 0xbcd4f2, blending: THREE.NormalBlending, fog: true,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false; pts.layers.set(1); pts.renderOrder = 4; pts.visible = false;
+  scene.add(pts);
+  return { pts, geo, pos, seed, N, base: pos.slice(), mat };
+})();
+
 // tyre trails
 const TRAIL_MAX = 150;
 const trailMat = new THREE.MeshStandardMaterial({
@@ -417,7 +500,7 @@ function applyFX(key, on) {
     case 'reflection': shared.uRefl.value = on ? 1 : 0; break;
     case 'sss': shared.uSss.value = on ? 1 : 0; break;
     case 'particles':
-      snowfall.pts.visible = on; spray.points.visible = on; sparks.points.visible = on; flames.points.visible = on;
+      snowfall.pts.visible = on; rainfall.pts.visible = on && state.rainAmt > 0.02; spray.points.visible = on; sparks.points.visible = on; flames.points.visible = on;
       break;
     case 'volumetric':
       car.beams.visible = on; sunHaze.visible = on;
@@ -482,8 +565,80 @@ elMute.addEventListener('click', (e) => {
 });
 elFxPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
 
+// ------------------------------------------------------------------ V3.3 environment panel: time of day / weather / drive radio
+const envChips = { time: {}, weather: {}, radio: {} };
+function buildEnvUI() {
+  for (const m of TIME_MODES) {
+    const b = document.createElement('button'); b.className = 'env-chip'; b.dataset.v = m.id; b.textContent = `${m.icon} ${m.name}`;
+    b.addEventListener('click', (e) => { e.stopPropagation(); setTimeOfDay(m.id); });
+    elEnvTime.appendChild(b); envChips.time[m.id] = b;
+  }
+  for (const m of WEATHER_MODES) {
+    const b = document.createElement('button'); b.className = 'env-chip'; b.dataset.v = m.id; b.textContent = `${m.icon} ${m.name}`;
+    b.addEventListener('click', (e) => { e.stopPropagation(); setWeather(m.id); });
+    elEnvWeather.appendChild(b); envChips.weather[m.id] = b;
+  }
+  for (const m of RADIO_CHANNELS) {
+    const b = document.createElement('button'); b.className = 'env-chip radio-chip'; b.dataset.v = m.id; b.textContent = m.name;
+    b.addEventListener('click', (e) => { e.stopPropagation(); setRadio(m.id); });
+    elEnvRadio.appendChild(b); envChips.radio[m.id] = b;
+  }
+  elRadioVol.value = String(Math.round(state.radioVol * 100));
+  elRadioVolTxt.textContent = Math.round(state.radioVol * 100) + '%';
+  elRadioVol.addEventListener('input', () => { setRadioVolume(Number(elRadioVol.value) / 100); });
+  elRadioVol.addEventListener('pointerdown', (e) => e.stopPropagation());
+  elEnvBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = !elEnvPanel.classList.contains('open');
+    elEnvPanel.classList.toggle('open', open);
+    if (open) elFxPanel.classList.remove('open');
+  });
+  elEnvPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+  syncEnvUI();
+}
+function syncEnvUI() {
+  for (const k of ['time', 'weather', 'radio']) for (const id of Object.keys(envChips[k])) envChips[k][id].classList.toggle('on', state[k === 'time' ? 'timeOfDay' : k === 'weather' ? 'weather' : 'radio'] === id);
+  const tn = (TIME_MODES.find((m) => m.id === state.timeOfDay) || TIME_MODES[0]);
+  const wn = (WEATHER_MODES.find((m) => m.id === state.weather) || WEATHER_MODES[0]);
+  const rn = (RADIO_CHANNELS.find((m) => m.id === state.radio) || RADIO_CHANNELS[0]);
+  if (elEnvSummary) elEnvSummary.textContent = `${wn.icon} ${tn.name} · ${wn.name}`;
+  if (elRadioNow) elRadioNow.textContent = state.radio === 'off' ? 'RADIO · OFF' : `RADIO · ${rn.name} · ${Math.round(state.radioVol * 100)}%`;
+  if (elRadioVolTxt) elRadioVolTxt.textContent = Math.round(state.radioVol * 100) + '%';
+}
+function setTimeOfDay(id) {
+  if (!TIME_MODES.some((m) => m.id === id)) id = 'auto';
+  state.timeOfDay = id;
+  const m = TIME_MODES.find((x) => x.id === id);
+  syncEnvUI();
+  if (state.mode === 'playing') { toast(`시간대 · ${m.name}`, 1.0); audio.click(400); }
+}
+function setWeather(id) {
+  if (!WEATHER_MODES.some((m) => m.id === id)) id = 'auto';
+  state.weather = id;
+  const m = WEATHER_MODES.find((x) => x.id === id);
+  syncEnvUI();
+  if (state.mode === 'playing') { toast(`날씨 · ${m.name}`, 1.0); audio.click(440); }
+}
+function setRadio(id) {
+  if (!RADIO_CHANNELS.some((m) => m.id === id)) id = 'off';
+  state.radio = id;
+  if (id !== 'off') audio.unlock();
+  audio.setRadio(id);
+  syncEnvUI();
+  const m = RADIO_CHANNELS.find((x) => x.id === id);
+  if (state.mode === 'playing' && id !== 'off') toast(`라디오 · ${m.name}`, 1.0);
+}
+function setRadioVolume(v) {
+  state.radioVol = Math.max(0, Math.min(1, Number(v) || 0));
+  audio.setRadioVolume(state.radioVol);
+  syncEnvUI();
+}
+
 // ------------------------------------------------------------------ audio
 const audio = new GameAudio();
+
+// V3.3: engine/tire values scaled per selected car class (top speed, acceleration, lateral grip)
+function carPhysics() { return (state.carSpec && state.carSpec.physics) || CARS[0].physics; }
 
 // ------------------------------------------------------------------ game state
 const state = {
@@ -507,6 +662,9 @@ const state = {
   prevThrottle: 0, gearMaxSeen: 1,
   signalL: false, signalR: false, blinkPhase: 0, autoBlink: 0, autoBlinkT: 0, lastCollide: null,
   lightK: 0.2, trailBiome: -1,
+  carId: '911', carSpec: CARS[0],
+  timeOfDay: 'auto', weather: 'auto', radio: 'off', radioVol: 0.6,
+  rainAmt: 0, weatherWind: 1, wetVal: 1,
   walk: { s: 0, lat: 0, yaw: 0, pitch: 0, bob: 0, carDist: 99 },
 };
 
@@ -534,12 +692,44 @@ function currentBiomeIdx() { return state.biome; }
 
 // ------------------------------------------------------------------ garage UI
 const garageChips = {};
+let carFilter = 'all';
+let carFilterChips = [];
+function applyCarFilter() {
+  for (const b of (garageChips.car || [])) b.style.display = (carFilter === 'all' || b.dataset.cat === carFilter) ? '' : 'none';
+  for (const fb of carFilterChips) fb.classList.toggle('on', fb.dataset.cat === carFilter);
+}
 function buildGarageUI() {
   for (const spec of GARAGE_SPEC) {
     const sec = document.createElement('div'); sec.className = 'g-sec';
     const head = document.createElement('div'); head.className = 'g-head';
     head.innerHTML = `<b>${spec.label}</b><span>${spec.sub}</span>`;
     sec.appendChild(head);
+    if (spec.key === 'car') {
+      // V3.3 vehicle picker: 46 cars (911 GTS + 12 vinish realistic + 33 CC0 low-poly) with category filter chips
+      const filt = document.createElement('div'); filt.className = 'g-opts g-car-filter'; filt.id = 'carFilter';
+      carFilterChips = [];
+      for (const cat of CAR_CATS) {
+        const fb = document.createElement('button'); fb.className = 'g-chip cat-chip' + (cat.id === carFilter ? ' on' : ''); fb.dataset.cat = cat.id;
+        fb.textContent = cat.name;
+        fb.addEventListener('click', (e) => { e.stopPropagation(); carFilter = cat.id; applyCarFilter(); });
+        filt.appendChild(fb); carFilterChips.push(fb);
+      }
+      sec.appendChild(filt);
+      const opts = document.createElement('div'); opts.className = 'g-opts g-cars'; opts.id = 'carChips';
+      garageChips.car = [];
+      for (const c of CARS) {
+        const b = document.createElement('button'); b.className = 'g-chip car-chip'; b.dataset.v = c.id; b.dataset.cat = c.cat;
+        b.innerHTML = `<span class="car-name">${c.name}</span>`;
+        b.title = `${c.sub} · ${c.len.toFixed(2)}m`;
+        b.addEventListener('click', (e) => { e.stopPropagation(); setGarageValue('car', c.id); });
+        opts.appendChild(b); garageChips.car.push(b);
+      }
+      sec.appendChild(opts);
+      const note = document.createElement('div'); note.className = 'g-car-note'; note.id = 'carNote'; sec.appendChild(note);
+      applyCarFilter();
+      elGarageBody.appendChild(sec);
+      continue;
+    }
     if (spec.key === 'plate') {
       const row = document.createElement('div'); row.className = 'g-plate-row';
       const inp = document.createElement('input');
@@ -568,15 +758,32 @@ function buildGarageUI() {
 function syncGarageUI() {
   for (const k of Object.keys(garageChips)) for (const b of garageChips[k]) b.classList.toggle('on', b.dataset.v === garage[k]);
   const inp = $('plateInput'); if (inp && inp.value !== garage.plate) inp.value = garage.plate;
+  const note = $('carNote');
+  if (note) {
+    const sp = findCar(garage.car); const ph = sp.physics;
+    note.textContent = `${sp.sub} · 길이 ${sp.len.toFixed(2)} m · 최고속 ×${ph.top.toFixed(2)} · 가속 ×${ph.accel.toFixed(2)} · 조향 ×${ph.steer.toFixed(2)} · 롤 ×${ph.roll.toFixed(2)}${loadedGlb[sp.source.replace(/^car:/, '')] || sp.source !== 'car:' ? '' : ' · 첫 선택 시 로드'}`;
+  }
 }
 function setGarageValue(key, val) {
+  if (key === 'car') {
+    if (val === state.carId && garage.car === val) return;
+    garage.car = val; saveGarage(); syncGarageUI();
+    selectCar(val);
+    return;
+  }
   garage[key] = val;
   car.applyGarage({ [key]: val });
   saveGarage();
   syncGarageUI();
 }
 function setGarageAll(obj) { Object.assign(garage, obj); car.applyGarage(garage); saveGarage(); syncGarageUI(); }
-function resetGarage() { garage = { ...GARAGE_DEFAULT }; car.applyGarage(garage); saveGarage(); syncGarageUI(); }
+function resetGarage() {
+  const cur = garage.car;
+  garage = { ...GARAGE_DEFAULT };
+  if (cur && cur !== '911') selectCar('911', { silent: true });
+  else car.applyGarage(garage);
+  saveGarage(); syncGarageUI();
+}
 buildGarageUI();
 
 elGarageBtn.addEventListener('click', (e) => { e.stopPropagation(); elGaragePanel.classList.toggle('open'); });
@@ -629,6 +836,7 @@ function refreshModeUI() {
   const auto = state.auto && !walk;
   elNav.classList.toggle('open', auto);
   document.body.classList.toggle('auto-mode', auto);
+  if (auto && elEnvPanel) elEnvPanel.classList.remove('open');
   elDriveManual.classList.toggle('hidden', auto || walk);
   elDriveHud.style.opacity = (auto || walk) ? '0' : '1';
   elDriveHud.style.visibility = (auto || walk) ? 'hidden' : 'visible';
@@ -646,8 +854,8 @@ function refreshModeUI() {
 // ------------------------------------------------------------------ cameras
 const CAM_ORDER = ['chase', 'cockpit', 'hood', 'cinematic'];
 const CAM_NAMES = { chase: '추격', cockpit: '운전석', hood: '보닛', cinematic: '시네마' };
-const COCKPIT_EYE = new THREE.Vector3(-0.326, 1.035, 0.25);
-const HOOD_EYE = new THREE.Vector3(0.0, 1.045, -1.16);
+// V3.3: cockpit / hood eye positions come from car.cameraRig (per-car: 911 constants, vinish cars derived
+// from the model's steering wheel + roof height).
 function setCamera(m) {
   if (!CAM_ORDER.includes(m)) return;
   state.cameraMode = m;
@@ -698,7 +906,8 @@ function updateCamera(dt, f) {
   if (Math.abs(camera.near - near) > 1e-4) { camera.near = near; camera.updateProjectionMatrix(); }
 
   if (mode === 'cockpit' || mode === 'hood') {
-    const local = mode === 'cockpit' ? COCKPIT_EYE : HOOD_EYE.clone();
+    const rig = car.cameraRig;
+    const local = (mode === 'cockpit' ? rig.cockpit : rig.hood).clone();
     // pitch kick & shake
     const kick = state.camKick * (mode === 'cockpit' ? 0.016 : 0.012);
     local.y += car.body.position.y + kick * 0.25;
@@ -710,7 +919,7 @@ function updateCamera(dt, f) {
     }
     // look direction = car forward (+steer look-in, + pitch kick)
     const yaw = f.yaw + state.steerVis * (mode === 'cockpit' ? -0.11 : -0.05) * (state.speed > 2 ? 1 : 0);
-    const pitch = (mode === 'cockpit' ? -0.115 : -0.095) - kick * 2.0 - (state.camKick > 0.01 ? state.camKick * 0.01 : 0);
+    const pitch = (mode === 'cockpit' ? rig.cockpitPitch : rig.hoodPitch) - kick * 2.0 - (state.camKick > 0.01 ? state.camKick * 0.01 : 0);
     const dx = -Math.sin(yaw) * Math.cos(pitch), dz = -Math.cos(yaw) * Math.cos(pitch), dy = Math.sin(pitch);
     camera.lookAt(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10);
     camera.rotation.z += car.body.rotation.z * 0.25;
@@ -978,6 +1187,7 @@ function autoControl(dt, f, eng, tire) {
   if (Math.abs(laneErr) < 0.05) latCmd = 0;
   const ff = f.k * state.speed * 0.55;  // curvature feed-forward keeps the wheel turning gently with the road
   const steer = clamp(latCmd / Math.max(1, maxLat) + ff, -1, 1);
+  speedTarget = Math.min(speedTarget, eng.top * 0.92);
   return { steer, speedTarget, throttle: speedTarget > state.speed + 0.3 ? 1 : 0, brake: speedTarget < state.speed - 1.5 };
 }
 
@@ -998,8 +1208,12 @@ function step(dt) {
     return;
   }
 
-  const eng = findOpt(ENGINES, garage.engine);
-  const tire = findOpt(TIRES, garage.tires);
+  const ph = carPhysics();
+  const engBase = findOpt(ENGINES, garage.engine);
+  const tireBase = findOpt(TIRES, garage.tires);
+  // V3.3 car class scaling: top speed, acceleration, lateral grip/max lateral speed
+  const eng = { ...engBase, top: engBase.top * ph.top, accel: engBase.accel * ph.accel };
+  const tire = { ...tireBase, latMax: tireBase.latMax * ph.grip };
   const top = eng.top;
 
   if (state.mode !== 'playing') {
@@ -1073,7 +1287,7 @@ function step(dt) {
 
   // ---------------- lateral
   const maxLat = tire.latMax * (0.40 + 0.60 * Math.min(1, Math.abs(state.speed) / 52));
-  state.latVel += (steerIn * maxLat - state.latVel) * Math.min(1, dt * 7.0 * tire.grip);
+  state.latVel += (steerIn * maxLat - state.latVel) * Math.min(1, dt * 7.0 * tire.grip * ph.steer);
   state.latVel += -f.k * state.speed * state.speed * 0.13 * dt;
   state.lat += state.latVel * dt;
   const lim = world.latLimits(state.s);
@@ -1100,7 +1314,8 @@ function step(dt) {
   if (state.autoBlinkT > 0) { state.autoBlinkT -= dt; if (state.autoBlinkT <= 0) { state.autoBlink = 0; state.autoBlinkT = 0; } }
   if (!state.auto) state.autoBlink = 0;
   {
-    const hit = world.collide(state.s, state.lat, 2.15, 0.92);
+    const he = car.halfExtents;
+    const hit = world.collide(state.s, state.lat, he.collideS, he.collideLat);
     if (hit) {
       const lateral = hit.penLat <= hit.penS;
       const n = lateral ? (hit.dl >= 0 ? 1 : -1) : (hit.ds >= 0 ? 1 : -1);
@@ -1181,9 +1396,10 @@ function updateCarVisual(dt, f) {
   car.group.rotation.y = f2.yaw - cy;
   car.updateWheels(state.speed * dt, -state.steerVis * 0.34);
   const leanT = state.steerVis * (0.25 + 0.5 * Math.min(1, Math.abs(state.speed) / 60)) * tire.drift;
+  const phC = carPhysics();
   const accelT = state.nitroActive ? 0.022 : state.throttle ? 0.014 : state.braking ? -0.045 : -0.004;
-  car.body.rotation.z += (leanT * 0.065 - car.body.rotation.z) * Math.min(1, dt * 6);
-  car.body.rotation.x += (accelT - car.body.rotation.x) * Math.min(1, dt * 5);
+  car.body.rotation.z += (leanT * 0.065 * phC.roll - car.body.rotation.z) * Math.min(1, dt * 6);
+  car.body.rotation.x += (accelT * (0.7 + 0.3 * phC.roll) - car.body.rotation.x) * Math.min(1, dt * 5);
   // steering wheel 3D rotation (manual + auto overtake / lane change)
   const steerAngle = -state.steerVis * 1.85;
   car.steerPivot.quaternion.setFromAxisAngle(car.steerAxis, steerAngle);
@@ -1231,7 +1447,7 @@ function stepTraffic(dt, collide) {
     if (t.s >= L) t.s -= L;
     const ds = wrapDelta(t.s, state.s);
     if (t.hitT > 0) t.hitT -= dt;
-    if (collide && state.hitCd <= 0 && Math.abs(ds) < 2.25 + t.halfLen && Math.abs(t.lat - state.lat) < 1.95) {
+    if (collide && state.hitCd <= 0 && Math.abs(ds) < car.halfExtents.trafficS + t.halfLen && Math.abs(t.lat - state.lat) < car.halfExtents.trafficLat) {
       t.hitT = 2.0; state.hitCd = 1.5;
       state.speed *= 0.45;
       state.latVel += Math.sign(t.lat - state.lat || (Math.random() - 0.5)) * 7.5;
@@ -1322,39 +1538,79 @@ function applyCarLighting(k) {
 function updateBiome(dt) {
   const { a, b, t } = world.smoothstepBlend(state.s);
   const va = BIOME_VIS[a], vb = BIOME_VIS[b];
-  cSunA.setHex(va.sunColor); cSunB.setHex(vb.sunColor); sun.color.copy(cSunA).lerp(cSunB, t);
-  sun.intensity = lerp(va.sunInt, vb.sunInt, t);
-  cHemiA.setHex(va.hemiSky); cHemiB.setHex(vb.hemiSky); hemi.color.copy(cHemiA).lerp(cHemiB, t);
-  cGndA.setHex(va.hemiGnd); cGndB.setHex(vb.hemiGnd); hemi.groundColor.copy(cGndA).lerp(cGndB, t);
-  hemi.intensity = lerp(va.hemiInt, vb.hemiInt, t);
-  cFogA.setHex(va.fog); cFogB.setHex(vb.fog); fog.color.copy(cFogA).lerp(cFogB, t);
-  fog.density = lerp(va.fogD, vb.fogD, t);
-  shared.uWet.value = lerp(va.wet, vb.wet, t);
+  const T = TIME_VIS[state.timeOfDay] || null;   // V3.3 time-of-day override (null = auto → biome default)
+  const W = WEATHER_VIS[state.weather] || null;   // V3.3 weather override (null = auto → biome default)
+  let ka, kb, skyInt, skyTint, skyMix, envI, lightK, lampK, hazeAmt, wetVal, snowAmt, rainAmt, fogMul, wind;
+  if (T) {
+    sun.color.setHex(T.sunColor); sun.intensity = T.sunInt;
+    hemi.color.setHex(T.hemiSky); hemi.groundColor.setHex(T.hemiGnd); hemi.intensity = T.hemiInt;
+    fog.color.setHex(T.fog); fog.density = T.fogD;
+    ka = T.skyKey; kb = T.skyKey; skyMix = 0; skyInt = T.skyInt; skyTint = T.skyTint; envI = T.env;
+    sunDir.set(T.sunDir[0], T.sunDir[1], T.sunDir[2]).normalize();
+    lightK = T.lightK; lampK = T.lamp;
+    hazeAmt = T.skyKey === 'city' ? 0 : 1;
+    wetVal = lerp(va.wet, vb.wet, t); // biome wet default (overridden by weather below)
+    snowAmt = lerp(va.snow, vb.snow, t); // biome precipitation default (overridden by weather below)
+    rainAmt = 0; fogMul = 1; wind = 1;
+  } else {
+    cSunA.setHex(va.sunColor); cSunB.setHex(vb.sunColor); sun.color.copy(cSunA).lerp(cSunB, t);
+    sun.intensity = lerp(va.sunInt, vb.sunInt, t);
+    cHemiA.setHex(va.hemiSky); cHemiB.setHex(vb.hemiSky); hemi.color.copy(cHemiA).lerp(cHemiB, t);
+    cGndA.setHex(va.hemiGnd); cGndB.setHex(vb.hemiGnd); hemi.groundColor.copy(cGndA).lerp(cGndB, t);
+    hemi.intensity = lerp(va.hemiInt, vb.hemiInt, t);
+    cFogA.setHex(va.fog); cFogB.setHex(vb.fog); fog.color.copy(cFogA).lerp(cFogB, t);
+    fog.density = lerp(va.fogD, vb.fogD, t);
+    ka = BIOME_SKY[a]; kb = BIOME_SKY[b]; skyMix = t;
+    skyInt = lerp(va.skyInt, vb.skyInt, t);
+    skyTint = [lerp(va.skyTint[0], vb.skyTint[0], t), lerp(va.skyTint[1], vb.skyTint[1], t), lerp(va.skyTint[2], vb.skyTint[2], t)];
+    envI = lerp(va.env, vb.env, t);
+    sunDir.set(0.40, 0.14, 0.90).normalize();
+    const kA = LIGHT_ENV[a] ?? 0.2, kB = LIGHT_ENV[b] ?? 0.2;
+    lightK = lerp(kA, kB, t); lampK = 0.8;
+    const daytime = (k) => (k === 'dark' || k === 'city') ? 0 : 1;
+    hazeAmt = lerp(daytime(ka), daytime(kb), t);
+    wetVal = lerp(va.wet, vb.wet, t);
+    snowAmt = lerp(va.snow, vb.snow, t);
+    rainAmt = 0; fogMul = 1; wind = 1;
+  }
+  // weather layer
+  if (W) {
+    snowAmt = W.snow; rainAmt = W.rain; wetVal = W.wet; fogMul = W.fogMul; wind = W.wind;
+    lampK = Math.max(lampK, W.lamp);
+    if (W.rain > 0.05 || W.snow > 1.0) lightK = Math.max(lightK, 0.58);   // headlights on in rain / blizzard
+  }
+  fog.density *= fogMul;
+  shared.uWet.value = wetVal;
   shared.uSss.value = FX.sss ? 1 : 0;
+  state.wetVal = wetVal; state.rainAmt = rainAmt; state.weatherWind = wind; state.snowAmt = snowAmt;
+  if (world && world.lampGlowMat) world.lampGlowMat.opacity = lampK;
 
-  const ka = BIOME_SKY[a], kb = BIOME_SKY[b];
   skyMat.uniforms.tA.value = skyTex[ka];
   skyMat.uniforms.tB.value = skyTex[kb];
-  skyMat.uniforms.uMix.value = t;
-  skyMat.uniforms.uInt.value = lerp(va.skyInt, vb.skyInt, t) * (FX.hdri ? 1 : 0);
-  skyMat.uniforms.uTint.value.set(
-    lerp(va.skyTint[0], vb.skyTint[0], t), lerp(va.skyTint[1], vb.skyTint[1], t), lerp(va.skyTint[2], vb.skyTint[2], t));
+  skyMat.uniforms.uMix.value = skyMix;
+  skyMat.uniforms.uInt.value = skyInt * (FX.hdri ? 1 : 0);
+  skyMat.uniforms.uTint.value.set(skyTint[0], skyTint[1], skyTint[2]);
 
   if (FX.hdri) {
-    const key = t < 0.5 ? ka : kb;
+    const key = T ? T.envKey : (t < 0.5 ? ka : kb);
     if (key !== envKey) { envKey = key; scene.environment = envMaps[key]; }
-    scene.environmentIntensity = lerp(va.env, vb.env, t);
+    scene.environmentIntensity = envI;
   } else { scene.environmentIntensity = 0; }
 
-  // snow drift opacity & haze
-  const snowAmt = lerp(va.snow, vb.snow, t);
-  state.snowAmt = snowAmt;
-  snowfall.mat.opacity = 0.75 * snowAmt;
-  snowfall.pts.visible = FX.particles && snowAmt > 0.02;
-  const daytime = (k) => (k === 'dark' || k === 'city') ? 0 : 1;
-  const hazeAmt = lerp(daytime(ka), daytime(kb), t);
+  // sun haze sprites follow the sun direction (time of day) & fade at night
+  if (sunHaze.children.length >= 2) {
+    sunHaze.children[0].position.copy(sunDir).multiplyScalar(1180);
+    sunHaze.children[1].position.copy(sunDir).multiplyScalar(1150).setY(140);
+  }
   sunHaze.visible = FX.volumetric && hazeAmt > 0.05;
   sunHaze.children.forEach((c) => { c.material.opacity = (c.scale.x > 1000 ? 0.38 : 0.9) * hazeAmt; });
+
+  // precipitation visibility (snowfall / rainfall); snowstorm = denser + windier flakes
+  snowfall.mat.opacity = Math.min(0.95, 0.75 * snowAmt);
+  snowfall.mat.size = 0.15 * (snowAmt > 1 ? 1.15 : 1);
+  snowfall.pts.visible = FX.particles && snowAmt > 0.02;
+  rainfall.mat.opacity = 0.55 * rainAmt;
+  rainfall.pts.visible = FX.particles && rainAmt > 0.02;
 
   // biome index
   state.biome = t < 0.5 ? a : b;
@@ -1365,10 +1621,9 @@ function updateBiome(dt) {
   if (Math.abs(state.tunnel) < 0.002) state.tunnel = 0;
 
   // V3.2: light curve across biomes; inside the tunnel it is always "night" for the car lights
-  const kA = LIGHT_ENV[a] ?? 0.2, kB = LIGHT_ENV[b] ?? 0.2;
-  const lightK = Math.max(lerp(kA, kB, t), state.tunnel);
-  state.lightK = lightK;
-  applyCarLighting(lightK);
+  const lightK2 = Math.max(lightK, state.tunnel);
+  state.lightK = lightK2;
+  applyCarLighting(lightK2);
 }
 
 // ------------------------------------------------------------------ particles update
@@ -1376,23 +1631,44 @@ const emitAcc = { spray: 0 };
 function updateParticles(dt, f, walking) {
   if (!FX.particles) { updatePS(spray, dt, -4.2, 1.3); updatePS(sparks, dt, -14, 0.9); updatePS(flames, dt, 1.5, 2.5); return; }
   const q = QUALITY[qualityName];
-  // falling snow around the camera
-  {
+  // falling snow around the camera (snowstorm: weatherWind accelerates the wind + fall speed)
+  if (state.snowAmt > 0.02) {
     const { pos, seed, N } = snowfall;
     const n = Math.max(150, Math.floor(N * q.snow));
     const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    const wW = state.weatherWind || 1;
+    const drift = 1 + (wW - 1) * 0.9, fallMul = 1 + (wW - 1) * 0.35;
     for (let i = 0; i < n; i++) {
       const k = i * 3;
-      const fall = seed[k + 1], ph = seed[k];
-      pos[k] += (1.4 + Math.sin(state.time * 0.9 + ph) * 0.9) * dt;
+      const fall = seed[k + 1] * fallMul, ph = seed[k];
+      pos[k] += (1.4 + Math.sin(state.time * 0.9 + ph) * 0.9) * dt * drift;
       pos[k + 1] -= fall * dt;
-      pos[k + 2] += (0.6 + Math.cos(state.time * 0.7 + ph) * 0.8) * dt;
+      pos[k + 2] += (0.6 + Math.cos(state.time * 0.7 + ph) * 0.8) * dt * drift;
       if (pos[k + 1] < cy - 4) pos[k + 1] += 26;
       if (pos[k + 1] > cy + 22) pos[k + 1] -= 26;
       if (pos[k] - cx > 32) pos[k] -= 64; else if (pos[k] - cx < -32) pos[k] += 64;
       if (pos[k + 2] - cz > 32) pos[k + 2] -= 64; else if (pos[k + 2] - cz < -32) pos[k + 2] += 64;
     }
     snowfall.geo.attributes.position.needsUpdate = true;
+  }
+  // falling rain around the camera (weather = 비): fast drops with a slight wind slant
+  if (state.rainAmt > 0.02) {
+    const { pos, seed, N } = rainfall;
+    const n = Math.max(200, Math.floor(N * q.snow));
+    const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    const wW = state.weatherWind || 1;
+    for (let i = 0; i < n; i++) {
+      const k = i * 3;
+      const fall = (20 + seed[i * 2] * 12), ph = seed[i * 2 + 1];
+      pos[k] += (1.1 * wW + Math.sin(state.time * 1.3 + ph) * 0.3) * dt;
+      pos[k + 1] -= fall * dt;
+      pos[k + 2] += 0.5 * wW * dt;
+      if (pos[k + 1] < cy - 4) pos[k + 1] += 24;
+      if (pos[k + 1] > cy + 20) pos[k + 1] -= 24;
+      if (pos[k] - cx > 24) pos[k] -= 48; else if (pos[k] - cx < -24) pos[k] += 48;
+      if (pos[k + 2] - cz > 24) pos[k + 2] -= 48; else if (pos[k + 2] - cz < -24) pos[k + 2] += 48;
+    }
+    rainfall.geo.attributes.position.needsUpdate = true;
   }
   // tyre snow spray (snow biomes only) + wet road mist in city/coast
   if (!walking && state.mode === 'playing' && Math.abs(state.speed) > 10 && state.snowAmt > 0.15) {
@@ -1500,8 +1776,8 @@ function renderMirror() {
   const enabled = FX.reflection && qualityName !== 'LOW' && state.cameraMode === 'cockpit' && state.appMode === 'drive' && state.mode === 'playing';
   if (!enabled) { car.setMirrorTexture(null); return; }
   car.group.updateMatrixWorld(true);
-  _mp.set(0, 1.27, 1.52); car.group.localToWorld(_mp);
-  _ml.set(0, 0.72, 26); car.group.localToWorld(_ml);
+  _mp.copy(car.cameraRig.mirrorPos); car.group.localToWorld(_mp);
+  _ml.copy(car.cameraRig.mirrorLook); car.group.localToWorld(_ml);
   mirrorCam.position.copy(_mp); mirrorCam.up.set(0, 1, 0); mirrorCam.lookAt(_ml); mirrorCam.updateMatrixWorld();
   const prevVis = car.group.visible, prevTarget = renderer.getRenderTarget();
   car.group.visible = false; skyDome.visible = false;
@@ -1663,6 +1939,10 @@ window.addEventListener('keydown', (e) => {
   if (c === 'KeyG') elGaragePanel.classList.toggle('open');
   if (c === 'KeyE') { if (state.appMode === 'walk') enterCar(); else exitCar(); }
   if (c === 'KeyT') { if (state.appMode === 'drive') setAuto(!state.auto); }
+  // V3.3 env hotkeys: L cycles radio, N cycles time of day, B cycles weather
+  if (c === 'KeyL') { const o = RADIO_CHANNELS.map((m) => m.id); setRadio(o[(o.indexOf(state.radio) + 1) % o.length]); }
+  if (c === 'KeyN') { const o = TIME_MODES.map((m) => m.id); setTimeOfDay(o[(o.indexOf(state.timeOfDay) + 1) % o.length]); }
+  if (c === 'KeyB') { const o = WEATHER_MODES.map((m) => m.id); setWeather(o[(o.indexOf(state.weather) + 1) % o.length]); }
   // V3.2 gear keys: P / R / V(D) and 1 / 2 / 3 — unambiguous, no collision with WASD steering
   if (c === 'KeyP' || c === 'Digit1' || c === 'Numpad1') setGear('P');
   if (c === 'KeyR' || c === 'Digit2' || c === 'Numpad2') setGear('R');
@@ -1760,7 +2040,7 @@ elJoyBase.addEventListener('pointerup', endJoy);
 elJoyBase.addEventListener('pointercancel', endJoy);
 
 function isUiTarget(e) {
-  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr');
+  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel');
 }
 // walk look drag on the canvas
 window.addEventListener('pointerdown', (e) => {
@@ -1783,8 +2063,10 @@ window.addEventListener('pointercancel', endLook);
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ------------------------------------------------------------------ boot
+buildEnvUI();
 applyQuality('HIGH');
 resize();
+if (garage.car && garage.car !== '911') await selectCar(garage.car, { initial: true, silent: true });
 resetGame();
 applyAll(true);
 updateFxChip();
@@ -1808,7 +2090,12 @@ function loop() {
 window.__game = {
   state, garage, FX, FX_KEYS, applyFX, applyAll, toggleAll, startGame, step, renderFrame,
   QUALITY, applyQuality, getQuality: () => qualityName, assets, audio,
-  camera, renderer, scene, car, track, world, post, shared, sun, hemi, skyMat, skyDome, envMaps, mats, mirrorRT, mirrorCam,
+  camera, renderer, scene, track, world, post, shared, sun, hemi, skyMat, skyDome, envMaps, mats, mirrorRT, mirrorCam,
+  get car() { return car; },
+  selectCar, setTimeOfDay, setWeather, setRadio, setRadioVolume, carPhysics, CARS, CAR_CATS, findCar, TIME_VIS, WEATHER_VIS, RADIO_CHANNELS,
+  loadedGlb, carVisits: () => ({ ...carVisits }), getCarBuilds: () => carBuilds,
+  buildCarRig(id, raw) { return buildCarRig(findCar(id), raw); },
+  rainfall, snowfall,
   spawnTraffic, spawnSparks, resetTraffic, emitFlames,
   clearTraffic() { for (const t of trafficPool) { t.active = false; t.mesh.visible = false; } },
   trafficList() { return trafficPool.filter((t) => t.active).map((t) => ({ s: t.s, lat: t.lat, kind: t.kind, v: t.v, ds: wrapDelta(t.s, state.s) })); },
@@ -1847,6 +2134,15 @@ window.__game = {
       navOpen: elNav.classList.contains('open'), manualHidden: elDriveManual.classList.contains('hidden'),
       envKey, tunnelLights: tunnelLights.map((l) => +l.intensity.toFixed(1)),
       signalL: state.signalL, signalR: state.signalR, autoBlink: state.autoBlink, lastCollide: state.lastCollide,
+      carId: state.carId, carName: state.carSpec ? state.carSpec.name : null, carCat: state.carSpec ? state.carSpec.cat : null,
+      carPhysics: { ...carPhysics() }, carLen: state.carSpec ? state.carSpec.len : null,
+      loadedCars: Object.keys(loadedGlb), carBuilds, carVisits: { ...carVisits },
+      timeOfDay: state.timeOfDay, weather: state.weather, wet: +shared.uWet.value.toFixed(2), rainAmt: +state.rainAmt.toFixed(2), weatherWind: +state.weatherWind.toFixed(2),
+      rainVisible: rainfall.pts.visible, snowVisible: snowfall.pts.visible, radio: audio.radioState(),
+      envSummary: elEnvSummary ? elEnvSummary.textContent : '', envPanelOpen: elEnvPanel ? elEnvPanel.classList.contains('open') : false,
+      envBtnDisplay: elEnvBtn ? getComputedStyle(elEnvBtn).display : '',
+      carRig: { cockpit: car.cameraRig.cockpit.toArray().map((x) => +x.toFixed(2)), hood: car.cameraRig.hood.toArray().map((x) => +x.toFixed(2)), mirrorPos: car.cameraRig.mirrorPos.toArray().map((x) => +x.toFixed(2)) },
+      carHas911Extras: !!(car.spec && car.spec.is911),
       blinker: { left: !!(state.blinker && state.blinker.left), right: !!(state.blinker && state.blinker.right),
         leftOpacity: +car.blinkerMats.L.opacity.toFixed(2), rightOpacity: +car.blinkerMats.R.opacity.toFixed(2),
         leftEmissive: +car.blinkerMats.L.emissiveIntensity.toFixed(1), rightEmissive: +car.blinkerMats.R.emissiveIntensity.toFixed(1) },

@@ -104,6 +104,7 @@ export const AMBIENTS = [
 ];
 
 export const GARAGE_SPEC = [
+  { key: 'car', label: '차종 선택', sub: 'VEHICLE — 46 CARS', list: null, get: () => null },
   { key: 'paint', label: '차체 도색', sub: 'BODY PAINT', list: PAINTS, get: (v) => v.hex },
   { key: 'caliper', label: '브레이크 캘리퍼', sub: 'CALIPER', list: CALIPERS, get: (v) => v.hex },
   { key: 'wheel', label: '휠 컬러', sub: 'WHEEL', list: WHEELS, get: (v) => v.hex },
@@ -120,6 +121,7 @@ export const GARAGE_SPEC = [
 ];
 
 export const GARAGE_DEFAULT = {
+  car: '911',
   paint: 'carmine_red', caliper: 'red', wheel: 'silver', wing: 'gt3', tint: 'medium',
   drl: 'white', plate: '12가 3456', suspension: 'stock', camber: 'stock',
   exhaust: 'sport', engine: 'stock', tires: 'snow', ambient: 'red',
@@ -132,3 +134,114 @@ export const GEAR_GAIN = [6.25, 3.85, 2.70, 2.00, 1.59, 1.25, 1.00];
 
 // destinations = biome start/centre points (fractions of L); auto tour cycles them in order
 export const DEST_FRAC = [0.075, 0.295, 0.435, 0.635, 0.870];
+
+// ---------------------------------------------------------------- V3.3 garage — 13 selectable cars
+// source: '911' = bespoke player_car.glb rig | 'traffic:<kind>' = the 4 vinish GLBs already bundled for traffic
+// (instant, 0 extra bytes) | 'car:<key>' = lazy-loaded from assets/cars/ on first selection (meshopt GLB).
+// physics: multipliers on the garage engine/tire setup — top (top speed), accel (acceleration),
+// steer (lateral response), grip (max lateral speed), roll (body roll & pitch lean).
+export const CAR_CATS = [
+  { id: 'all', name: '전체' },
+  { id: 'sport', name: '스포츠·슈퍼' },
+  { id: 'sedan', name: '세단' },
+  { id: 'suv', name: 'SUV·픽업' },
+  { id: 'classic', name: '해치·클래식' },
+  { id: 'special', name: '특수·트럭' },
+];
+const CPHYS = {
+  sport:     { top: 1.00, accel: 1.08, steer: 1.05, grip: 1.03, roll: 0.95 },
+  sedan:     { top: 0.94, accel: 0.90, steer: 0.88, grip: 0.99, roll: 1.10 },
+  suv:       { top: 0.90, accel: 0.80, steer: 0.82, grip: 0.97, roll: 1.40 },
+  classic:   { top: 0.85, accel: 0.85, steer: 1.00, grip: 1.00, roll: 1.15 },
+  bus:       { top: 0.62, accel: 0.55, steer: 0.66, grip: 0.90, roll: 1.55 },
+  truck:     { top: 0.82, accel: 0.68, steer: 0.72, grip: 0.93, roll: 1.40 },
+  van:       { top: 0.88, accel: 0.82, steer: 0.82, grip: 0.96, roll: 1.35 },
+  emergency: { top: 0.86, accel: 0.78, steer: 0.80, grip: 0.96, roll: 1.30 },
+  tractor:   { top: 0.55, accel: 0.50, steer: 0.75, grip: 0.90, roll: 1.20 },
+};
+const P = (k, o = {}) => ({ ...CPHYS[k], ...o });
+export const CARS = [
+  // ---- realistic tier (high-detail GLBs with full interiors): 911 GTS + 12 vinish.dev CC BY 4.0 cars
+  { id: '911',       name: '911 Carrera GTS',       sub: 'REAR-ENGINE SPORTS COUPE', cat: 'sport', source: '911',                        len: 4.42, width: 1.85, physics: P('sport', { top: 1.00, accel: 1.00, steer: 1.00, grip: 1.00, roll: 1.00 }) },
+  { id: 'sport',     name: '스포츠 세단',           sub: 'SPORT SEDAN',              cat: 'sport', source: 'traffic:sport',              len: 4.81, width: 2.10, physics: P('sport', { top: 0.97, accel: 1.10, steer: 0.96, grip: 1.04, roll: 0.90 }) },
+  { id: 'sedan',     name: '이그제큐티브 세단',     sub: 'EXECUTIVE SEDAN',          cat: 'sedan', source: 'traffic:sedan',              len: 5.01, width: 2.17, physics: P('sedan', { top: 0.93, accel: 0.88, steer: 0.84, grip: 0.98, roll: 1.15 }) },
+  { id: 'suv',       name: '럭셔리 SUV',            sub: 'LUXURY SUV',               cat: 'suv',   source: 'traffic:suv',                len: 4.96, width: 2.35, physics: P('suv', { top: 0.90, accel: 0.78, steer: 0.80, grip: 0.96, roll: 1.45 }) },
+  { id: 'hatch',     name: '핫 해치백',             sub: 'HOT HATCHBACK',            cat: 'classic', source: 'traffic:hatch',            len: 4.22, width: 2.10, physics: P('classic', { top: 0.92, accel: 0.95, steer: 1.22, grip: 1.02, roll: 1.05 }) },
+  { id: 'limo',      name: '럭셔리 리무진',         sub: 'LUXURY LIMOUSINE',         cat: 'sedan', source: 'car:luxury_limousine',       len: 5.49, width: 2.30, physics: P('sedan', { top: 0.90, accel: 0.80, steer: 0.75, grip: 0.95, roll: 1.35 }) },
+  { id: 'offroader', name: '박시 오프로더',         sub: 'BOXY OFF-ROADER 4x4',      cat: 'suv',   source: 'car:boxy_off_roader',        len: 4.86, width: 2.29, physics: P('suv', { top: 0.80, accel: 0.70, steer: 0.78, grip: 0.92, roll: 1.60 }) },
+  { id: 'coupe',     name: '리어엔진 스포츠 쿠페',  sub: 'REAR-ENGINE SPORTS COUPE', cat: 'sport', source: 'car:rear_engine_sports_coupe', len: 4.33, width: 2.00, physics: P('sport', { top: 0.98, accel: 1.06, steer: 1.05, grip: 1.02, roll: 0.95 }) },
+  { id: 'gt',        name: '그랜드 투어러',         sub: 'GRAND TOURER',             cat: 'sport', source: 'car:grand_tourer',           len: 4.78, width: 2.08, physics: P('sport', { top: 1.00, accel: 1.04, steer: 0.90, grip: 1.00, roll: 1.05 }) },
+  { id: 'muscle',    name: 'V8 머슬 쿠페',          sub: 'MUSCLE COUPE',             cat: 'sport', source: 'car:muscle_coupe',           len: 4.87, width: 2.11, physics: P('sport', { top: 0.99, accel: 1.12, steer: 0.85, grip: 0.96, roll: 1.15 }) },
+  { id: 'city',      name: '레트로 시티카',         sub: 'RETRO CITY CAR',           cat: 'classic', source: 'car:retro_city_car',       len: 3.59, width: 1.93, physics: P('classic', { top: 0.72, accel: 0.72, steer: 1.12, grip: 1.00, roll: 1.20 }) },
+  { id: 'ev',        name: '일렉트릭 패스트백',     sub: 'ELECTRIC FASTBACK',        cat: 'sedan', source: 'car:electric_fastback',      len: 4.60, width: 2.10, physics: P('sedan', { top: 0.96, accel: 1.25, steer: 0.95, grip: 1.02, roll: 1.00 }) },
+  { id: 'supercar',  name: '미드엔진 슈퍼카',       sub: 'MID-ENGINE SUPERCAR',      cat: 'sport', source: 'car:mid_engine_supercar',    len: 4.46, width: 2.15, physics: P('sport', { top: 1.08, accel: 1.30, steer: 1.15, grip: 1.06, roll: 0.90 }) },
+  // ---- Kenney Car Kit 3.1 (CC0, kenney.nl) — 18 distinct bodies
+  { id: 'k_ambulance',      name: '구급차 밴',        sub: 'KENNEY · AMBULANCE',       cat: 'special', source: 'car:k_ambulance',      len: 5.2, width: 2.05, physics: P('emergency') },
+  { id: 'k_delivery',       name: '배달 밴',          sub: 'KENNEY · DELIVERY',        cat: 'special', source: 'car:k_delivery',       len: 4.6, width: 2.00, physics: P('van') },
+  { id: 'k_delivery_flat',  name: '플랫 배달 밴',     sub: 'KENNEY · DELIVERY FLAT',   cat: 'special', source: 'car:k_delivery_flat',  len: 4.6, width: 2.00, physics: P('van') },
+  { id: 'k_firetruck',      name: '소방차',           sub: 'KENNEY · FIRETRUCK',       cat: 'special', source: 'car:k_firetruck',      len: 5.4, width: 2.10, physics: P('emergency') },
+  { id: 'k_garbage_truck',  name: '청소 트럭',        sub: 'KENNEY · GARBAGE TRUCK',   cat: 'special', source: 'car:k_garbage_truck',  len: 5.6, width: 2.20, physics: P('truck', { top: 0.75, accel: 0.60, roll: 1.50 }) },
+  { id: 'k_hatchback_sports', name: '스포츠 해치백',  sub: 'KENNEY · HATCHBACK SPORTS', cat: 'classic', source: 'car:k_hatchback_sports', len: 4.1, width: 1.85, physics: P('classic', { top: 0.92, accel: 0.95, steer: 1.18 }) },
+  { id: 'k_race_future',    name: '퓨처 레이스카',    sub: 'KENNEY · RACE FUTURE',     cat: 'sport', source: 'car:k_race_future',     len: 4.4, width: 1.95, physics: P('sport', { top: 1.02, accel: 1.18, steer: 1.10, grip: 1.05, roll: 0.85 }) },
+  { id: 'k_race',           name: '클래식 레이스카',  sub: 'KENNEY · RACE',            cat: 'sport', source: 'car:k_race',            len: 4.3, width: 1.95, physics: P('sport', { top: 1.00, accel: 1.15, steer: 1.10, grip: 1.04, roll: 0.85 }) },
+  { id: 'k_sedan_sports',   name: '스포츠 세단 GT',   sub: 'KENNEY · SEDAN SPORTS',    cat: 'sport', source: 'car:k_sedan_sports',    len: 4.5, width: 1.90, physics: P('sport') },
+  { id: 'k_sedan',          name: '시티 세단',        sub: 'KENNEY · SEDAN',           cat: 'sedan', source: 'car:k_sedan',           len: 4.4, width: 1.90, physics: P('sedan') },
+  { id: 'k_suv_luxury',     name: '시티 럭셔리 SUV',  sub: 'KENNEY · SUV LUXURY',      cat: 'suv',   source: 'car:k_suv_luxury',      len: 4.5, width: 1.95, physics: P('suv') },
+  { id: 'k_suv',            name: '오프로드 SUV',     sub: 'KENNEY · SUV',             cat: 'suv',   source: 'car:k_suv',             len: 4.4, width: 1.95, physics: P('suv') },
+  { id: 'k_tractor',        name: '트랙터',           sub: 'KENNEY · TRACTOR',         cat: 'special', source: 'car:k_tractor',       len: 3.4, width: 1.65, physics: P('tractor') },
+  { id: 'k_truck',          name: '카고 트럭',        sub: 'KENNEY · TRUCK',           cat: 'special', source: 'car:k_truck',           len: 4.9, width: 2.00, physics: P('truck') },
+  { id: 'k_truck_flat',     name: '플랫베드 트럭',    sub: 'KENNEY · TRUCK FLAT',      cat: 'special', source: 'car:k_truck_flat',      len: 4.9, width: 2.00, physics: P('truck') },
+  { id: 'k_van',            name: '시티 밴',          sub: 'KENNEY · VAN',             cat: 'special', source: 'car:k_van',             len: 4.4, width: 1.90, physics: P('van') },
+  { id: 'k_taxi',           name: '노란 택시',        sub: 'KENNEY · TAXI',            cat: 'sedan', source: 'car:k_taxi',            len: 4.5, width: 1.90, physics: P('sedan') },
+  { id: 'k_police',         name: '폴리스 크루저',    sub: 'KENNEY · POLICE',          cat: 'sedan', source: 'car:k_police',          len: 4.6, width: 1.95, physics: P('sedan', { top: 0.97, accel: 0.98 }) },
+  // ---- rgsdev Free Low Poly Vehicles Pack (CC0, Raphael Gonçalves / OGA) — FBX→GLB converted, 13 distinct bodies
+  { id: 'rgs_ambulance',    name: '구급차 (레트로)',  sub: 'RGSDEV · AMBULANCE',       cat: 'special', source: 'car:rgs_ambulance',    len: 5.0, width: 2.05, physics: P('emergency') },
+  { id: 'rgs_bus',          name: '시티 버스',        sub: 'RGSDEV · BUS',             cat: 'special', source: 'car:rgs_bus',          len: 10.5, width: 2.75, physics: P('bus') },
+  { id: 'rgs_firetruck',    name: '소방 밴',          sub: 'RGSDEV · FIRETRUCK',       cat: 'special', source: 'car:rgs_firetruck',    len: 7.4, width: 2.55, physics: P('emergency', { top: 0.80, accel: 0.70 }) },
+  { id: 'rgs_hatchback',    name: '컴팩트 해치백',    sub: 'RGSDEV · HATCHBACK',       cat: 'classic', source: 'car:rgs_hatchback',   len: 3.9, width: 1.75, physics: P('classic', { steer: 1.12 }) },
+  { id: 'rgs_limousine',    name: '스트레치 리무진',  sub: 'RGSDEV · LIMOUSINE',       cat: 'sedan', source: 'car:rgs_limousine',     len: 7.2, width: 2.05, physics: P('sedan', { top: 0.86, accel: 0.76, steer: 0.72, roll: 1.35 }) },
+  { id: 'rgs_monster_truck', name: '몬스터 트럭',     sub: 'RGSDEV · MONSTER TRUCK',   cat: 'suv',   source: 'car:rgs_monster_truck', len: 5.2, width: 3.0, physics: P('suv', { top: 0.82, accel: 0.78, roll: 1.70 }) },
+  { id: 'rgs_muscle',       name: '머슬 쿠페',        sub: 'RGSDEV · MUSCLE',          cat: 'sport', source: 'car:rgs_muscle',        len: 4.7, width: 1.95, physics: P('sport', { accel: 1.12, steer: 0.86, roll: 1.10 }) },
+  { id: 'rgs_pickup',       name: '픽업트럭',         sub: 'RGSDEV · PICKUP',          cat: 'suv',   source: 'car:rgs_pickup',        len: 4.9, width: 1.95, physics: P('suv') },
+  { id: 'rgs_sedan',        name: '클래식 세단',      sub: 'RGSDEV · SEDAN',           cat: 'sedan', source: 'car:rgs_sedan',         len: 4.6, width: 1.90, physics: P('sedan') },
+  { id: 'rgs_sports',       name: '스포츠 쿠페 90',   sub: 'RGSDEV · SPORTS',          cat: 'sport', source: 'car:rgs_sports',        len: 4.2, width: 1.85, physics: P('sport') },
+  { id: 'rgs_suv',          name: '패밀리 SUV',       sub: 'RGSDEV · SUV',             cat: 'suv',   source: 'car:rgs_suv',           len: 4.8, width: 1.95, physics: P('suv') },
+  { id: 'rgs_truck',        name: '대형 카고 트럭',   sub: 'RGSDEV · TRUCK',           cat: 'special', source: 'car:rgs_truck',       len: 6.2, width: 2.35, physics: P('truck') },
+  { id: 'rgs_van',          name: '카고 밴',          sub: 'RGSDEV · VAN',             cat: 'special', source: 'car:rgs_van',           len: 5.0, width: 2.00, physics: P('van') },
+  // ---- single CC0 models (OpenGameArt)
+  { id: 'redcar',           name: '레드 컴팩트',      sub: 'OGA · MABACI (CC0)',       cat: 'classic', source: 'car:redcar',          len: 4.0, width: 1.78, physics: P('classic', { top: 0.9, accel: 0.92, steer: 1.06 }) },
+  { id: 'lyricsz_jeep',     name: '블루 지프 4x4',    sub: 'OGA · LYRICSZ (CC0)',      cat: 'suv',   source: 'car:lyricsz_jeep',      len: 4.5, width: 1.90, physics: P('suv') },
+];
+export function findCar(id) { return CARS.find((c) => c.id === id) || CARS[0]; }
+
+// ---------------------------------------------------------------- V3.3 time of day & weather presets
+// 'auto' keeps the per-biome look exactly as V3.2 (regression screens unchanged).
+export const TIME_MODES = [
+  { id: 'auto', name: '자동', icon: '🔄' },
+  { id: 'day', name: '낮', icon: '☀️' },
+  { id: 'sunset', name: '노을', icon: '🌇' },
+  { id: 'night', name: '밤', icon: '🌙' },
+];
+export const TIME_VIS = {
+  day:    { sunColor: 0xfff4e0, sunInt: 5.2, hemiSky: 0x9fc4ff, hemiGnd: 0xb8c0cc, hemiInt: 0.64, fog: 0xbcd4ea, fogD: 0.00042, env: 0.78, skyInt: 0.95, skyTint: [1.00, 1.00, 1.04], skyKey: 'alpine', envKey: 'alpine', sunDir: [0.32, 0.72, 0.62], lightK: 0.16, lamp: 0.18 },
+  sunset: { sunColor: 0xff8438, sunInt: 4.8, hemiSky: 0xffb27a, hemiGnd: 0x4a3d5f, hemiInt: 0.42, fog: 0xdd8a54, fogD: 0.00048, env: 0.72, skyInt: 0.98, skyTint: [1.22, 0.93, 0.78], skyKey: 'coast',  envKey: 'coast',  sunDir: [0.40, 0.14, 0.90], lightK: 0.55, lamp: 0.80 },
+  night:  { sunColor: 0x8ea4e6, sunInt: 0.62, hemiSky: 0x2c3658, hemiGnd: 0x0b0c12, hemiInt: 0.44, fog: 0x0a0d1c, fogD: 0.00088, env: 0.74, skyInt: 0.66, skyTint: [0.80, 0.88, 1.08], skyKey: 'city',  envKey: 'city',   sunDir: [-0.35, 0.55, 0.55], lightK: 0.96, lamp: 1.00 },
+};
+export const WEATHER_MODES = [
+  { id: 'auto', name: '자동', icon: '🔄' },
+  { id: 'clear', name: '맑음', icon: '☀️' },
+  { id: 'snowstorm', name: '눈보라', icon: '❄️' },
+  { id: 'rain', name: '비', icon: '🌧️' },
+];
+// snow / rain = particle amount 0..1 (snowstorm 1.15 = denser+windier), wet = road uWet override, fogMul, wind (flake speed)
+export const WEATHER_VIS = {
+  clear:    { snow: 0.0,  rain: 0.0, wet: 0.30, fogMul: 0.85, wind: 1.0,  lamp: 0.05 },
+  snowstorm: { snow: 1.25, rain: 0.0, wet: 0.65, fogMul: 2.10, wind: 2.4,  lamp: 0.35 },
+  rain:     { snow: 0.0,  rain: 1.0, wet: 1.00, fogMul: 1.45, wind: 1.5,  lamp: 0.35 },
+};
+export const RADIO_CHANNELS = [
+  { id: 'off', name: 'OFF' },
+  { id: 'lofi', name: 'Lo-Fi' },
+  { id: 'citypop', name: '시티팝' },
+  { id: 'synthwave', name: '신스웨이브' },
+];

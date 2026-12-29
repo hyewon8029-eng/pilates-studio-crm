@@ -150,3 +150,80 @@ V3.1 추가: **vinish.dev Realistic Cars 4종 (CC BY 4.0)** — 위 2절 V3.1 �
 | `vendor/three.module.js` (three.js r170, MIT) | 공식 배포 `build/three.module.min.js`(r170)로 교체 | 1.28 → 0.68 MB |
 - `assets/player_car.glb`는 원본부터 이미 meshopt+WebP 압축이라 재가공하지 않았습니다(노드 이름 의존 코드 보호).
 - 결과: 배포 정적 빌드 **26.70 MB → 9.63 MB (−63.9 %)**.
+
+---
+
+# V3.3 추가 에셋 — 개러지 차종 46종 (전부 상업용 무료: CC BY 4.0 / CC0)
+
+V3.3에서 개러지 `차종 선택`에 46종(911 GTS 1 + vinish.dev 실사 12 + CC0 저폴리 33)을 넣었습니다. **모든 차종은 서로 다른 GLB 차체**이며 색만 바꾼 중복은 없습니다(같은 차체의 변형인 rgsdev `Muscle 2`·`Roadster`와 Quaternius Cars Pack은 본문에 넣지 않았습니다). 41개 신규 GLB는 모두 `gltfpack 1.3 -cc -km -kn`(meshopt, MIT © Arseny Kapoulkine)으로 압축해 `assets/cars/`에 두었고, 첫 화면에서는 로드하지 않고 **개러지에서 선택할 때만 지연 로드**합니다(합계 8.66 MB, 초기 번들 무증가).
+
+## 14. vinish.dev Realistic Cars — 신규 8종 (CC BY 4.0, 실사·풀 인테리어)
+출처: https://vinish.dev/free-3d-models/realistic-cars — 원작자 **vinish.dev**, 라이선스 **CC BY 4.0**, 각 GLB `asset.copyright`에 `"<제목>" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0` 내장. 개별 GLB: `https://models.vinish.dev/realistic-cars/<slug>.glb`. 인게임 수정: −Z 전면 정렬·실차 길이 정규화·`Paint_*` 클리어코트 PBR 재도색·유리 틴팅·캘리퍼/휠 적용·번호판/라디오/클러스터/전·후면등 절차 추가·gltfpack `-si 0.85 -se 0.01` 감면.
+| 파일 (`assets/cars/`) | 원본 제목 (slug) | 압축 후 | 압축 후 tris | 원본 tris |
+|---|---|---|---|---|
+| `luxury_limousine.glb` | Luxury Limousine (`luxury-limousine`) | 1,040 KB | 101,420 | 151,956 |
+| `boxy_off_roader.glb` | Boxy Off-Roader (`boxy-off-roader`) | 1,149 KB | 115,509 | 176,380 |
+| `rear_engine_sports_coupe.glb` | Rear-Engine Sports Coupe (`rear-engine-sports-coupe`) | 963 KB | 93,126 | 130,463 |
+| `grand_tourer.glb` | Grand Tourer (`grand-tourer`) | 1,008 KB | 92,191 | 130,382 |
+| `muscle_coupe.glb` | Muscle Coupe (`muscle-coupe`) | 987 KB | 102,423 | 140,620 |
+| `retro_city_car.glb` | Retro City Car (`retro-city-car`) | 855 KB | 74,607 | 115,393 |
+| `electric_fastback.glb` | Electric Fastback (`electric-fastback`) | 956 KB | 84,625 | 129,600 |
+| `mid_engine_supercar.glb` | Mid-Engine Supercar (`mid-engine-supercar`) | 992 KB | 92,146 | 129,311 |
+(나머지 4종 Executive Sedan / Sport Sedan / Luxury SUV / Hot Hatchback은 2절 V3.1 표와 `assets/traffic/car_*.glb` 그대로이며 플레이어 차종으로도 재사용합니다 — 추가 용량 0.)
+
+## 15. Kenney Car Kit 3.1 — 18종 (CC0 1.0)
+- 원작자 **Kenney (kenney.nl)** — https://kenney.nl/assets/car-kit · 라이선스 **CC0 1.0** (크레딧 불요, 원문 "Credit Kenney.nl or www.kenney.nl, this is not mandatory"). 입수: OpenGameArt 미러 https://opengameart.org/content/car-kit → `kenney_car-kit_3.1.zip`(`Models/GLB format/*.glb` + `Textures/colormap.png`). 원본 라이선스 `License.txt` 동봉 확인.
+- 수정: 외장 `Textures/colormap.png`를 gltfpack이 GLB에 내장·meshopt 압축, 플레이어 리그(바퀴 4개 steer/spin 피벗 분리·번호판·클러스터·라디오·전·후면등·블링커)·실차 길이 정규화·아틀라스 틴트 도색.
+| 파일 (`assets/cars/`) | 차종 | 압축 후 | tris |
+|---|---|---|---|
+| `k_ambulance.glb` | 구급차 밴 (ambulance) | 32 KB | 1,750 |
+| `k_delivery.glb` | 배달 밴 (delivery) | 28 KB | 1,454 |
+| `k_delivery_flat.glb` | 플랫 배달 밴 (delivery-flat) | 28 KB | 1,542 |
+| `k_firetruck.glb` | 소방차 (firetruck) | 31 KB | 1,717 |
+| `k_garbage_truck.glb` | 청소 트럭 (garbage-truck) | 35 KB | 2,036 |
+| `k_hatchback_sports.glb` | 스포츠 해치백 (hatchback-sports) | 26 KB | 1,278 |
+| `k_police.glb` | 폴리스 크루저 (police) | 28 KB | 1,471 |
+| `k_race.glb` | 클래식 레이스카 (race) | 25 KB | 1,156 |
+| `k_race_future.glb` | 퓨처 레이스카 (race-future) | 26 KB | 1,260 |
+| `k_sedan.glb` | 시티 세단 (sedan) | 25 KB | 1,228 |
+| `k_sedan_sports.glb` | 스포츠 세단 GT (sedan-sports) | 27 KB | 1,284 |
+| `k_suv.glb` | 오프로드 SUV (suv) | 29 KB | 1,626 |
+| `k_suv_luxury.glb` | 시티 럭셔리 SUV (suv-luxury) | 26 KB | 1,278 |
+| `k_taxi.glb` | 노란 택시 (taxi) | 26 KB | 1,264 |
+| `k_tractor.glb` | 트랙터 (tractor) | 31 KB | 1,860 |
+| `k_truck.glb` | 카고 트럭 (truck) | 26 KB | 1,274 |
+| `k_truck_flat.glb` | 플랫베드 트럭 (truck-flat) | 28 KB | 1,465 |
+| `k_van.glb` | 시티 밴 (van) | 26 KB | 1,274 |
+(Go-kart 5종·tractor-police·부품/디브리 GLB는 선택 목록에서 제외)
+
+## 16. rgsdev Free Low Poly Vehicles Pack — 13종 (CC0 1.0)
+- 원작자 **Raphael Gonçalves (Rgsdev)** — https://opengameart.org/content/free-low-poly-vehicles-pack · 라이선스 **CC0 1.0** (동봉 `License.txt`: "This asset is under CC0 License. Public domain and free to use on any project, even commercial."). 원본은 `.fbx`.
+- 수정: **FBX → GLB 변환**(three.js r170 `FBXLoader`+`GLTFExporter`, MIT, `tools/prep_v33_cars.py` 참조) 후 `gltfpack -cc -km -kn -si 0.9` meshopt 압축. 원본 FBX의 중복 바디 프리미티브는 동일 재질·동일 위치라 시각 영향 없음. 플레이어 리그·바퀴 4개(노드명 `…_wheel_front_left` 등) 피벗·실차 길이 정규화·`body *` 재질을 클리어코트 도색으로 교체.
+| 파일 (`assets/cars/`) | 차종 | 압축 후 | tris |
+|---|---|---|---|
+| `rgs_ambulance.glb` | 구급차 (레트로) (Ambulance) | 21 KB | 1,464 |
+| `rgs_bus.glb` | 시티 버스 (Bus) | 22 KB | 1,577 |
+| `rgs_firetruck.glb` | 소방 밴 (Firetruck) | 42 KB | 3,266 |
+| `rgs_hatchback.glb` | 컴팩트 해치백 (Hatchback) | 19 KB | 1,310 |
+| `rgs_limousine.glb` | 스트레치 리무진 (Limousine) | 21 KB | 1,544 |
+| `rgs_monster_truck.glb` | 몬스터 트럭 (Monster Truck) | 44 KB | 3,458 |
+| `rgs_muscle.glb` | 머슬 쿠페 (Muscle) | 24 KB | 1,647 |
+| `rgs_pickup.glb` | 픽업트럭 (Pickup) | 22 KB | 1,563 |
+| `rgs_sedan.glb` | 클래식 세단 (Sedan) | 20 KB | 1,389 |
+| `rgs_sports.glb` | 스포츠 쿠페 90 (Sports) | 18 KB | 1,034 |
+| `rgs_suv.glb` | 패밀리 SUV (SUV) | 23 KB | 1,652 |
+| `rgs_truck.glb` | 대형 카고 트럭 (Truck) | 20 KB | 1,409 |
+| `rgs_van.glb` | 카고 밴 (Van) | 19 KB | 1,292 |
+(같은 차체 변형인 `Muscle 2`·`Roadster`, 경찰 도색 4종, `Truck with trailer` 제외)
+
+## 17. OpenGameArt 개별 CC0 모델 — 2종
+| 파일 (`assets/cars/`) | 원본 제목 / 작가 | 출처 | 라이선스 | 압축 후 | tris | 수정 |
+|---|---|---|---|---|---|---|
+| `redcar.glb` | **3D Car Model for Unity & Unreal Engine** — mabaci | https://opengameart.org/content/3d-car-model-for-unity-unreal-engine-ready-for-car-controller-%F0%9F%9A%97 (`redcar.zip`) | **CC0 1.0** | 63 KB | 3,289 | gltfpack meshopt, 바퀴 4개(FrontLeftTire 등) 피벗 분리, 플레이어 리그·번호판·클러스터 추가 |
+| `lyricsz_jeep.glb` | **3D Car** — Lyricsz | https://opengameart.org/content/3d-car-0 (`car_2.zip`) | **CC0 1.0** ("not mandatory https://lyricsz-assets.itch.io/") | 40 KB | 8,011 | gltfpack meshopt, 플레이어 리그·번호판·클러스터 추가(단일 메시 — 바퀴 회전 없음) |
+
+## 18. V3.3 도구·스크립트
+- `tools/prep_v33_cars.py` — V3.3 차종 다운로드 URL·FBX→GLB 변환·gltfpack 압축 절차 기록(재현용)
+- `tools/capture_v33.py` — V3.3 검수 스크린샷 6장
+- `tools/functest.py` — V3.3 체크 19개 추가(총 134)
+- `gltfpack 1.3`(meshoptimizer, MIT) · 변환용 three.js r170 `FBXLoader`/`GLTFExporter`/`fflate`(MIT) — 런타임 번들에 포함되지 않는 빌드 도구

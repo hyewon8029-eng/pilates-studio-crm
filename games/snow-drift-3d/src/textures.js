@@ -403,7 +403,15 @@ export function makeFlakeTexture() {
   return canvasTex(c, { srgb: true, repeat: false });
 }
 
-// ---------------------------------------------------------------- procedural sunset HDRI (equirectangular)
+// V3.3 rain streak sprite (8×64, soft vertical drop) for the weather toggle's rain particle system
+export function makeRainTexture() {
+  const w = 16, h = 64, c = makeCanvas(w, h), ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, 'rgba(210,228,255,0)'); g.addColorStop(0.35, 'rgba(210,228,255,0.55)'); g.addColorStop(0.85, 'rgba(235,244,255,0.95)'); g.addColorStop(1, 'rgba(235,244,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.ellipse(w / 2, h / 2, w * 0.14, h * 0.48, 0, 0, Math.PI * 2); ctx.fill();
+  return canvasTex(c, { srgb: true, repeat: false });
+}
 // sunDir: THREE.Vector3 (unit) — where the sun disc sits in the sky
 export function makeSkyTexture(sunDir, W = 2048, H = 1024) {
   const c = makeCanvas(W, H);
