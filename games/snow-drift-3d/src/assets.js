@@ -9,12 +9,12 @@ import { RGBELoader } from '../vendor/RGBELoader.js';
 export const ASSET_FILES = {
   playerCar: './assets/player_car.glb',
   truck: './assets/traffic_truck.glb',
-  sprigA: './assets/fir_sprig_a.png',
-  sprigASnow: './assets/fir_sprig_a_snow.png',
-  sprigB: './assets/fir_sprig_b.png',
-  sprigBSnow: './assets/fir_sprig_b_snow.png',
+  sprigA: './assets/fir_sprig_a.webp',
+  sprigASnow: './assets/fir_sprig_a_snow.webp',
+  sprigB: './assets/fir_sprig_b.webp',
+  sprigBSnow: './assets/fir_sprig_b_snow.webp',
   bark: './assets/tree_bark.jpg',
-  emblem: './assets/emblem_gold_alpine.png',
+  emblem: './assets/emblem_gold_alpine.webp',
   emblemMetal: './assets/emblem_gold_alpine_m.png',
 };
 
@@ -26,11 +26,12 @@ const TRAFFIC_CARS = {
   hatch: './assets/traffic/car_hatch.glb',   // Hot Hatchback    (112k tris)
 };
 
+// V3.2: Poly Haven props are meshopt-compressed single .glb files (textures embedded)
 const PH_PROPS = {
-  streetLamp: ['./assets/ph/street_lamp/street_lamp_02.gltf', 6.4],
-  picnicTable: ['./assets/ph/picnic_table/wooden_picnic_table.gltf', 0.75],
-  bench: ['./assets/ph/bench/painted_wooden_bench.gltf', 0.89],
-  barrier: ['./assets/ph/road_barrier/concrete_road_barrier_02.gltf', 1.11],
+  streetLamp: ['./assets/ph/street_lamp/street_lamp_02.glb', 6.4],
+  picnicTable: ['./assets/ph/picnic_table/wooden_picnic_table.glb', 0.75],
+  bench: ['./assets/ph/bench/painted_wooden_bench.glb', 0.89],
+  barrier: ['./assets/ph/road_barrier/concrete_road_barrier_02.glb', 1.11],
 };
 
 const PH_TEX = {
@@ -93,8 +94,11 @@ function buildLanternFromPH(gltf) {
     for (const [name, attr] of Object.entries(geo.attributes)) {
       const size = attr.itemSize;
       const arr = new Float32Array(used.length * size);
+      // V3.2: V3.2 meshopt GLBs quantize positions/normals (normalized integer attributes) — read them
+      // through the denormalising getters so the lantern geometry keeps real model-space units.
+      const getters = [attr.getX && attr.getX.bind(attr), attr.getY && attr.getY.bind(attr), attr.getZ && attr.getZ.bind(attr), attr.getW && attr.getW.bind(attr)];
       for (let k = 0; k < used.length; k++) {
-        for (let c = 0; c < size; c++) arr[k * size + c] = attr.array[used[k] * size + c];
+        for (let c = 0; c < size; c++) arr[k * size + c] = getters[c] ? getters[c](used[k]) : attr.array[used[k] * size + c];
       }
       ng.setAttribute(name, new THREE.BufferAttribute(arr, size));
     }

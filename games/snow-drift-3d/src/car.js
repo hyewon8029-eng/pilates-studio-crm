@@ -5,7 +5,7 @@
 //    custom plate, 3 wing variants and the full 13-category garage tuning hook (applyGarage).
 //  • Traffic: Kenney Car Kit CC0 sedan/SUV/taxi/van/hatch GLBs + Cesium truck & milk van.
 import * as THREE from 'three';
-import { makeCarbonTexture, makeGlowTexture, drawPlate, makePlateTexture, makeMirrorGradientTexture, mulberry32 } from './textures.js';
+import { makeCarbonTexture, makeGlowTexture, drawPlate, makePlateTexture, makeMirrorGradientTexture, makeGrilleTexture, mulberry32 } from './textures.js';
 import {
   findOpt, PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, AMBIENTS,
 } from './config.js';
@@ -326,6 +326,42 @@ export function makePlayerCar(gltf, assets) {
     body.add(engineCover);
   }
 
+  // ---- V3.2 rear engine bay closure: perforated mesh grille deck over the rear-deck tray (z 1.51..1.95),
+  // vertical rear grille lip / front panel / side walls + lower baffle so the bright blue/silver inner chassis
+  // parts can never be seen from behind, above or the side.
+  const rearGrille = new THREE.Group();
+  {
+    const grilleTex = makeGrilleTexture();
+    grilleTex.repeat.set(2, 1.0);
+    const grilleMat = new THREE.MeshStandardMaterial({ map: grilleTex, color: 0xbcc3cd, roughness: 0.5, metalness: 0.42, envMapIntensity: 0.65, side: THREE.DoubleSide });
+    const baffleMat = new THREE.MeshStandardMaterial({ color: 0x07080b, roughness: 0.78, metalness: 0.22, envMapIntensity: 0.25 });
+    // horizontal mesh grille deck (front edge slightly higher, dips toward the rear deck lip)
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.028, 0.44), grilleMat);
+    deck.position.set(0, 0.945, 1.73); deck.rotation.x = 0.075; deck.name = 'rear_grille_deck'; rearGrille.add(deck);
+    // vertical rear lip panel under the deck's rear edge (closes the tray from a low rear view)
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.20, 0.03), grilleMat);
+    panel.position.set(0, 0.855, 1.95); panel.name = 'rear_grille_panel'; rearGrille.add(panel);
+    // dark frame rails along the deck sides (contain the grille between the fenders)
+    for (const sx of [-0.475, 0.475]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 0.44), baffleMat);
+      rail.position.set(sx, 0.938, 1.73); rail.rotation.x = 0.075; rearGrille.add(rail);
+    }
+    // front wall closing the gap between the engine cover back panel and the new deck
+    const front = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.16, 0.03), baffleMat);
+    front.position.set(0, 0.882, 1.525); rearGrille.add(front);
+    // side walls closing the bay from oblique / side angles
+    for (const sx of [-0.472, 0.472]) {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.41), baffleMat);
+      side.position.set(sx, 0.85, 1.73); rearGrille.add(side);
+    }
+    // lower baffle floor under the tray
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.035, 0.45), baffleMat);
+    floor.position.set(0, 0.775, 1.735); floor.name = 'rear_lower_baffle'; rearGrille.add(floor);
+    rearGrille.name = 'rear_grille_baffle';
+    rearGrille.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+    body.add(rearGrille);
+  }
+
   const brakeLight = new THREE.PointLight(0xff2418, 0, 16, 2);
   brakeLight.position.set(0, 0.752, 2.5);
   car.add(brakeLight);
@@ -621,9 +657,9 @@ export function makePlayerCar(gltf, assets) {
     blinkerMats.R.opacity = rightOn ? 1 : 0; blinkerMats.R.emissiveIntensity = rightOn ? 6.5 : 0;
   }
   return {
-    group: car, body, wheels, beams, beamMat, spotL, brakeLight, tailParts, M, T,
+    group: car, body, wheels, beams, beamMat, spotL, headSprites, brakeLight, tailParts, M, T,
     steerPivot, steerAxis, emblemMeshes, emblemMat, wingGt3, stockDuckMeshes,
-    engineCover, blinkerMats, blinkerMeshes, setBlinkers,
+    engineCover, rearGrille, blinkerMats, blinkerMeshes, setBlinkers,
     mirrorGlass, mirrorStaticMat, mirrorRTMat, setMirrorTexture, getMirrorMode: () => mirrorMode,
     clusterBoxes: () => clusterBoxes,
     ducktailVisible: () => stockDuckMeshes.some((m) => m.visible),
@@ -634,7 +670,7 @@ export function makePlayerCar(gltf, assets) {
     stats: {
       tris: Math.round(tris), meshes: swapList.length, glb: true, wheelRadius, debrandedTris: strippedTris,
       emblems: emblemMeshes.length, tailLampBars: tailParts.length, steeringWheelMeshes: swMeshes.length,
-      engineSlats: 9, blinkers: blinkerMeshes.length, engineCoverKids: engineCover.children.length,
+      engineSlats: 9, blinkers: blinkerMeshes.length, engineCoverKids: engineCover.children.length, rearGrilleKids: rearGrille.children.length,
       steerCenter: steerCenter.toArray().map((x) => +x.toFixed(3)),
     },
   };

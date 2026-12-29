@@ -137,3 +137,16 @@ V3.1 추가: **vinish.dev Realistic Cars 4종 (CC BY 4.0)** — 위 2절 V3.1 �
 - `tools/prep_v3_assets.py` — Kenney GLB·Poly Haven gltf/텍스처(512px)·HDRI·RGBELoader 스테이징
 - `tools/functest.py` — V3 기능 79개 자동 검증 (콘솔 에러·경고 0)
 - `tools/capture.py` — V3 검수 스크린샷 캡처
+
+## 13. V3.2 압축·경량화 수정 내역 (원작자·라이선스 변경 없음)
+`tools/optimize_assets_v32.py` (gltfpack 1.3 — meshoptimizer, MIT © Arseny Kapoulkine)로 모든 외부 에셋을 재가공만 했으며 원 라이선스(CC BY 4.0 / CC0 1.0 / Apache-2.0 / MIT)와 출처 표기는 그대로 유지합니다.
+| 대상 | 수정 | 전 → 후 |
+|---|---|---|
+| `assets/traffic/car_{sedan,sport,suv,hatch}.glb` (vinish.dev, CC BY 4.0) | gltfpack `-cc -km -kn -si 0.85 -se 0.01`: EXT_meshopt_compression + KHR_mesh_quantization, 재질·노드 이름 보존, 107k/110k/129k/112k → 91k/94k/110k/95k tris | 16.25 → 4.03 MB |
+| `assets/traffic_truck.glb` (Cesium Cougar, Apache-2.0) | gltfpack `-cc -km -kn` meshopt 압축 | 1.33 → 0.67 MB |
+| `assets/ph/*/*.glb` (Poly Haven, CC0) | `.gltf+.bin+텍스처` → 텍스처 내장 meshopt `.glb` 1개로 통합 | 1.86 → 0.86 MB |
+| `assets/hdri/*.hdr` (Poly Haven, CC0) | 1024×512 → 512×256 (RGBE 2× 박스 필터 + RLE 재인코딩) | 3.89 → 1.27 MB |
+| `assets/fir_sprig_*.webp` · `emblem_gold_alpine.webp` (Poly Haven CC0 / 오리지널) | PNG RGBA → WebP q88(알파 유지) | 1.13 → 0.42 MB |
+| `vendor/three.module.js` (three.js r170, MIT) | 공식 배포 `build/three.module.min.js`(r170)로 교체 | 1.28 → 0.68 MB |
+- `assets/player_car.glb`는 원본부터 이미 meshopt+WebP 압축이라 재가공하지 않았습니다(노드 이름 의존 코드 보호).
+- 결과: 배포 정적 빌드 **26.70 MB → 9.63 MB (−63.9 %)**.

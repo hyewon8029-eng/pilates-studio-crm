@@ -1,4 +1,4 @@
-# SNOW DRIFT 3D — V3.1 오픈월드 드라이브 (10.9 km · 5 바이옴 · 오토/수동 · 개러지 13종)
+# SNOW DRIFT 3D — V3.2 오픈월드 드라이브 (10.9 km · 5 바이옴 · 오토/수동 · 개러지 13종)
 
 Three.js r170 기반 **오픈월드 3D 드라이빙 게임**. 10.9 km 순환 루프를 27개 청크(≈403 m)로 스트리밍하며
 **설산 알파인 패스 → 숲속 휴게소·전망대 → 장대 산악 터널 → 노을 해안도로 → 네온 도심 외곽** 5개 바이옴을
@@ -8,8 +8,9 @@ Three.js r170 기반 **오픈월드 3D 드라이빙 게임**. 10.9 km 순환 루
 - 배포: **https://hyewon8029-eng.github.io/snow-drift-drive-3d/** (GitHub Pages, `main` 브랜치 루트)
 - 로컬 실행: `cd games/snow-drift-3d && python3 -m http.server 8080` → `http://127.0.0.1:8080/index.html`
   (ES 모듈 + 로컬 `.glb/.gltf/.hdr/.png` 로딩이라 `file://`는 막힙니다)
-- 검증: `python3 tools/functest.py` (**101개 체크**, 콘솔 `errors: [] / warnings: []` — V3 79개 + V3.1 신규 22개)
-- 스크린샷 재캡처: `python3 tools/capture_v31.py` (V3.1, 10장) / `python3 tools/capture.py` (V3 원본)
+- 검증: `python3 tools/functest.py` (**115개 체크**, 콘솔 `errors: [] / warnings: []` — V3 79 + V3.1 22 + V3.2 14)
+- 스크린샷 재캡처: `python3 tools/capture_v32.py` (V3.2, 10장) / `capture_v31.py` (V3.1) / `capture.py` (V3 원본)
+- 배포 용량: **9.63 MB** (V3.1 26.7 MB → V3.2 9.63 MB, −64 %). 트래픽 GLB 4종 + 트럭 + Poly Haven 소품 GLB는 `EXT_meshopt_compression`(gltfpack) 압축, HDRI 512×256, 전나무 카드·엠블럼 WebP, three.module.min.js(vendor).
 
 ## 폴더 구조
 
@@ -32,16 +33,32 @@ games/snow-drift-3d/
 ├─ assets/               로컬 번들 (출처·라이선스는 ASSETS_LICENSE.md)
 │  ├─ player_car.glb (CC BY 4.0, de-branded) · traffic_truck.glb (Apache-2.0)
 │  ├─ emblem_gold_alpine.png / _m.png  (오리지널 골드 알파인 방패 — 알파 컷아웃 + 메탈 마스크)
-│  ├─ traffic/car_{sedan,sport,suv,hatch}.glb (vinish.dev Realistic Cars, CC BY 4.0 — 99~129k tris)
-│  ├─ ph/street_lamp · picnic_table · bench · road_barrier (Poly Haven CC0, gltf 1k→512px)
+│  ├─ traffic/car_{sedan,sport,suv,hatch}.glb (vinish.dev Realistic Cars, CC BY 4.0 — 91~110k tris, V3.2 meshopt 압축 0.97~1.08 MB/대)
+│  ├─ ph/street_lamp · picnic_table · bench · road_barrier (.glb — Poly Haven CC0, V3.2 meshopt 단일 GLB)
 │  ├─ tex/{tunnel_concrete,shelter_wood,coast_rock,asphalt}_{diff,nor_gl}.jpg (Poly Haven CC0)
-│  ├─ hdri/{alpine_sunset,coast_sunset,city_night}.hdr (Poly Haven CC0, 1k)
-│  └─ fir_sprig_*.png · tree_bark.jpg (Poly Haven CC0)
-├─ vendor/               three.module.js r170, GLTFLoader, BufferGeometryUtils, meshopt_decoder, RGBELoader (전부 MIT)
+│  ├─ hdri/{alpine_sunset,coast_sunset,city_night}.hdr (Poly Haven CC0, V3.2 512×256 RLE)
+│  └─ fir_sprig_*.webp · tree_bark.jpg (Poly Haven CC0) · emblem_gold_alpine.webp
+├─ vendor/               three.module.js r170(공식 min 빌드), GLTFLoader, BufferGeometryUtils, meshopt_decoder, RGBELoader (전부 MIT)
 ├─ emblems/              원본 엠블럼 시안 3종(선택: emblem_1_gold_alpine.png)
 ├─ shots/                검수 스크린샷 (V1/V2 + V3 + V3.1)
-└─ tools/                functest.py · capture_v31.py · capture.py · prep_emblem.py · prep_v3_assets.py · prep_player_car.py · prep_tree_textures.py · optimize_assets.py
+└─ tools/                functest.py · capture_v32.py · capture_v31.py · capture.py · optimize_assets_v32.py · prep_emblem.py · prep_v3_assets.py · prep_player_car.py · prep_tree_textures.py · optimize_assets.py
 ```
+
+## V3.2 패치 (코드버그 5 · 육안 티 5 · 용량 압축)
+
+### A. 소스코드 버그 5건
+1. **번호판 `<input>` 단축키 가드** — `keydown`/`keyup` 리스너 상단 `isTextEntry(e)` (INPUT/TEXTAREA/contentEditable) 조기 반환. 인풋 포커스 중 `P·R·E·G·C·F·T·Z·X·V·D·1·2·3`를 눌러도 기어·하차·개러지·카메라·FX·방향지시등이 전혀 바뀌지 않고 텍스트만 입력됨(실제 키보드 타이핑 검증).
+2. **전나무 밑둥 공중 부양** — `buildFirs()`에 지형 메쉬와 동일한 `gentle`(알파인 0 / 휴게소 1)을 전달하고 `y = terrainHeight(s,d,gentle) − 0.25`로 25 cm 지면 아래에 박음. `world.firAudit` 실측 4,923그루 중 뜬 나무 0그루(최대 diff −0.25 m), 휴게소 주변 187그루 정상.
+3. **`KeyD` 충돌·중복 리스너 제거** — `D`는 우회전 전용(기어 변속 없음), 기어는 `P`/`R`/`V`(D) + `1`/`2`/`3` 명시 키. 죽은 주석·1641행 중복 keydown 삭제, `index.html` 힌트 동기화.
+4. **청크 `disposeChunk()` GPU 누수 보강** — `SHARED_TEX` Set으로 공유 월드 텍스처 보호, `userData.temp` 재질의 `map·emissiveMap·normalMap·roughnessMap·metalnessMap·aoMap·alphaMap` 등 전 슬롯 안전 dispose. 추가로 청크별로 만들어지던 도형이 전역 `SHARED_GEO`에 남던 누수(도심 가로등·마킹 박스·터널 램프·휴게소 스트라이프·알파인 포스트·야자 줄기)와 Points 지오메트리 누수를 제거하고, 소품·랜턴 자산 지오메트리는 반대로 공유 보호. 3바퀴 스트리밍 검증: 미공유 지오메트리 100 % 1회 dispose, `renderer.info.memory` textures/geometries 증가 0.
+5. **모바일 멀티터치 페달** — `bindHold()`에 `setPointerCapture(e.pointerId)` + `pointerup`/`pointercancel`/`lostpointercapture`에서만 해제(`pointerleave` 오해제 제거), `pointerId`별 분리로 핸들+페달 동시 조작에도 가속 유지.
+
+### B. 육안 결함 5건 + 압축
+1. **해안·도심 차선/횡단보도/인도** — 해안: 노란 중앙 점선(9 m 간격 3.4 m 대시) + 흰 실선 엣지(±5.75) + 갓길선(±6.78). 도심: 흰 점선 차선(±1.8) + 이중 황색 중앙선 + 실선 엣지/갓길선 + **128 m 간격 제브라 횡단보도**(11바)+정지선. 도심 인도는 절차적 **보도블럭(파버) 텍스처**(256², 4×4 엇갈림 블록+줄눈). 흰 눈 타이어 자국은 설산/휴게소만, 해안/도심은 아주 은은한 어두운 젖은 자국(불투명 ≤0.16), 터널은 끔 — 바이옴 경계에서 기존 자국 자동 초기화.
+2. **911 후면 엔진 틈 완전 마감** — 리어 데크 트레이(z 1.51~1.95, y 0.73~0.95) 위에 **수직 블랙 메쉬 그릴 패널 + 경사 메쉬 그릴 데크 + 프레임 레일 + 하부 배플 + 측면/전면 벽** (`car.rearGrille`, 9메시, 헥스 메쉬 텍스처). 4개 카메라 각도 레이캐스트로 내부 파란/은색 섀시 부품 노출 0.
+3. **상가 간판 4종·야자 잎 볼륨** — `makeRetailTexture` 변형 2→4종(간판 세트·어닝 색·셔터 확률·점등 비율·간판 높이 차별화, 4종 모두 다른 이미지)으로 `24 MART`·`치킨`·`HOTEL` 기계적 반복 완화. 야자 잎 카드 128×256→**256×512** 로 다시 그려 두 겹(40+46잎/측) 두툼한 테이퍼 잎이 겹쳐 빗살 느낌 제거(불투명 커버리지 0.621), 야자당 잎 9→**12장**(4단 드룹).
+4. **트래픽 GLB `meshopt` 압축** — `tools/optimize_assets_v32.py`: gltfpack 1.3 `-cc -km -kn -si 0.85 -se 0.01`로 트래픽 4종(16.25 → 4.03 MB, 91~110k tris 유지, 재질/노드 이름 보존), 트럭(1.33 → 0.67 MB), Poly Haven 소품 4종 `.gltf+.bin+텍스처` → meshopt `.glb`(1.86 → 0.86 MB), HDRI 1024×512 → 512×256(3.89 → 1.27 MB), 전나무 카드·엠블럼 WebP q88(1.13 → 0.42 MB), `three.module.js` → 공식 r170 min 빌드(1.28 → 0.68 MB). **dist 26.70 MB → 9.63 MB (−63.9 %)**.
+5. **전조등 빔·후면 레드 글로우 낮/밤 곡선** — 바이옴별 `LIGHT_ENV`(알파인 0.16 · 휴게소 0.20 · 해안 노을 0.48 · 도심 밤 0.92 · 터널 1.0)으로 빔 콘 불투명(0.10+0.90k), 렌즈 스프라이트(0.28+0.57k), 스포트라이트(75·(0.14+0.86k)), 브레이크 포인트라이트 바닥 레드 글로우(14·(0.12+0.88k))를 연속 조절. 밝은 낮 알파인 빔 0.244·스포트 20.8·레드 3.8, 도심 밤 빔 0.928·스포트 69.8·레드 13.2.
 
 ## V3.1 패치 (버그·퀄리티 6곳 완전 수정)
 
@@ -119,13 +136,25 @@ games/snow-drift-3d/
 ### 9) 비주얼 FX 12종 & 품질 프리셋 (V2 계승)
 - `FX 12/12` 토글(noise·normal·texture·pbr·hdri·shadow·reflection·sss·particles·volumetric·motionblur·grade), `HIGH/MED/LOW`(DPR·반사 해상도·그림자 맵·파티클/강설 수).
 
-## 검수 결과 (최종 `tools/functest.py` — V3.1)
-- **CHECKS 101/101 통과** (V3 79개 + V3.1 22개), 콘솔 `errors: []`, `warnings: []`.
+## 검수 결과 (최종 `tools/functest.py` — V3.2)
+- **CHECKS 115/115 통과** (V3 79 + V3.1 22 + V3.2 14), 콘솔 `errors: []`, `warnings: []`.
+- V3.2 신규 검증(14): 번호판 인풋 가드(합성 14키 + 실제 타자) 및 blur 후 단축키 복귀, 전나무 4,923그루 지면 밀착(뜬 나무 0·gentle 일치), KeyD 우회전 전용·기어키 P/R/V/1/2/3·힌트, disposeChunk 임시 텍스처 6/6+공유 보존+재질·지오메트리 dispose, 3바퀴 스트리밍 지오메트리 누수 0·메모리 평탄, 페달 pointerId 캡처(leave 무시·타이핑 중 유지·pointercancel 해제), 해안/도심 차선·횡단보도 2343바·보도블럭, 상가 4종·야자 12잎(커버리지 0.621), 바이옴 타이어 자국 분기, 911 후면 그릴 4각도 노출 0, 낮/노을/밤·터널 조명 곡선, 트래픽 GLB meshopt(4대 4.12 MB·EXT_meshopt_compression), dist ≤10.5 MB(실측 9.63 MB).
+- V3.1 검증 기록: **101/101 통과** (V3 79 + V3.1 22), 콘솔 `errors: []`, `warnings: []`.
 - V3.1 신규 검증: 휴게소 콜라이더 6종(테이블·쉼터·벤치·가로등·전나무·주차차량), 가로등 기둥 접지·랜턴 상단(y≥4.4 m)·기둥 최고 ≥4.3 m, 전나무 이격 ≥30 m(실측 35.4 m), 차량→테이블 차단·스파크/셰이크, 차량→쉼터 차단, 보행자→테이블 차단, 파사드 점등률 20~35 %·알베도/에미시브 분리·podium==building·roof/aviation/signs, 항공등 점멸 색 변화, 클러스터 텍스트 박스 겹침 0·4행, EXIT 버튼 대비, 룸미러 RT(HIGH)→gradient(LOW), 트래픽 8대·유형·≥80k tris·저채도(≤0.25)·클리어코트·틴팅, 웅덩이 커버리지 37.3 %·아스팔트 roughness 0.58, 터널 점선/실선/데리네이터/비상구(정면 향함·텍스처), 911 엔진 커버 14메시 좌표, 수동 Z 점멸·우측 꺼짐·토글 오프, 오토 SPORT 차선변경 점멸.
 
 ## V3 검수 당시 기록 (`tools/functest.py` V3)
 - **CHECKS 79/79 통과**, 콘솔 `errors: []`, `warnings: []`.
 - 주요 검증: 10,887 m·27청크 스트리밍/디스포즈, 차량 GLB/휠 4개, 엠블럼 3곳 좌표(후드·테일게이트·핸들 피벗), 곡면 테일램프 밀착(최대 |x| 0.74·갭 0.033 m·모서리 감김 z 1.78), 수동 가속·7단 도달·변속 컷 0.085 s·캠 킥·브레이크등, 스티어링 휠 드래그·3D 핸들 회전, AUTO UI 숨김/내비 5칩, NORMAL ACC(차선 중앙·감속), SPORT 추월(차선 변경·핸들 회전·194 km/h·SPORT 프로파일 변속), 다운시프트 레브매칭 로그, 4종 카메라 거리·근평면·유리 투과, 5개 바이옴 판정·터널 반향·터널등, 청크 콘텐츠(전나무 인스턴싱·터널 셸·바다 셰이더·야자·네온·휴게소), 주차장 진입(lat>8), 개러지 13종 반영+localStorage, Stage2 컷 0.13 s·최고 284 km/h·트랙 백파이어 114파티클·드리프트 타이어 횡슬립 증가, P 정차 하차→1.65 m 보행→WASD/드래그→근접 탑승→E 키 토글, FX 12↔0, 품질 3단, 모바일 390px 내비 레이아웃.
+
+## V3.2 검수 스크린샷 (`shots/`, `tools/capture_v32.py`)
+| 파일 | 내용 |
+|---|---|
+| `v32_rest_collide.png` | 휴게소 충돌 — 전나무 밑둥이 지면에 단단히 박힘(부양 0) |
+| `v32_coast_reflection.png` | 해안 노을 — 중앙 점선·갓길 실선, 흰 눈 자국 제거, 볼륨 있는 야자 잎 |
+| `v32_city_clean.png` | 도심 — 차선·이중 중앙선·횡단보도·보도블럭, 상가 간판 4종 다양화 |
+| `v32_rear_closeup.png` | 911 후면 클로즈업 — 메쉬 그릴 데크로 엔진 틈 완전 마감 |
+| `v32_walk_traffic.png` | 도보 — meshopt 압축 후 트래픽 차량 품질 유지·가로등/전나무 정상 |
+| `v32_rest_stop.png` · `v32_rest_cine.png` · `v32_city_neon.png` · `v32_cockpit_1p.png` · `v32_tunnel.png` | 동일 앵글 전체 세트(낮 레드 글로우 완화 확인) |
 
 ## V3.1 검수 스크린샷 (`shots/`, `tools/capture_v31.py`)
 | 파일 | 내용 |
@@ -156,5 +185,6 @@ games/snow-drift-3d/
 - 검증 환경은 GPU 없는 SwiftShader 소프트웨어 래스터라이저라 실기기 FPS를 대표하지 않습니다(실기기 GPU에서는 HIGH/MED/LOW 프리셋으로 픽셀·그림자·반사 해상도를 낮춥니다).
 - 룸미러는 HIGH/MED + 운전석 모드에서만 후방 카메라 렌더타깃(320×96)을 쓰고, LOW에서는 틴트 그라데이션 폴백입니다. 후방 카메라 렌더는 차체를 숨기고 촬영하므로 리어 윙·차체 후면은 비치지 않습니다.
 - 도심 파사드 창문은 절차 텍스처(별도 알베도/에미시브, 점등률 23~33 %)이며 개별 점포·창문은 반복 타일입니다. 해안 바다는 분석적 파동 노멀 + 평면 반사 텍스처 조합입니다.
-- 트래픽은 vinish.dev CC BY 4.0 실사형 차량 4종(99~129k tris/대, 8대 활성) + Cesium 트럭이며, 차량별 서스펜션·바퀴 회전 물리 애니메이션은 없습니다. 번들 크기 증가(assets 26 MB) 때문에 저사양 기기에서는 LOW 프리셋을 권장합니다.
+- 트래픽은 vinish.dev CC BY 4.0 실사형 차량 4종(V3.2 meshopt 압축 91~110k tris/대, 8대 활성) + Cesium 트럭이며, 차량별 서스펜션·바퀴 회전 물리 애니메이션은 없습니다. V3.2에서 배포 번들을 9.63 MB로 줄였습니다(assets 6.6 MB).
+- HDRI 환경맵은 V3.2에서 512×256으로 줄여 차체 클리어코트 반사가 약간 부드러워졌습니다(스카이돔은 절차 하늘 텍스처라 영향 없음).
 - 방향지시등은 리어 앰버 렌즈만 (전면 렌즈·실내 클러스터 화살표 없음).

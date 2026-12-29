@@ -7,7 +7,8 @@
 import * as THREE from 'three';
 import {
   makeSnowTextures, makeRoadTextures, makeGuardrailTexture, makeSignTexture, makeMountainTexture,
-  makeFacadeTexture, makeRetailTexture, makeNeonTexture, makeExitSignTexture, makePalmFrondTexture, mulberry32, ROAD_W, ROAD_TILE,
+  makeFacadeTexture, makeRetailTexture, makeNeonTexture, makeExitSignTexture, makePalmFrondTexture,
+  makeSidewalkTexture, makeGrilleTexture, mulberry32, ROAD_W, ROAD_TILE,
 } from './textures.js';
 import { NCH, BIOME_CHUNKS, biomeOfChunk, BIOMES } from './config.js';
 
@@ -182,8 +183,10 @@ export function makeWorldMaterials(shared, assets) {
     map: assets.tex.asphalt, normalMap: assets.tex.asphaltN, normalScale: new THREE.Vector2(0.5, 0.5),
     color: 0x8c8c92, roughness: 0.62, metalness: 0.05, envMapIntensity: 0.6,
   });
+  // V3.2 city sidewalk: procedural paver-block texture (staggered blocks + grout), not raw concrete
+  const sidewalkTex = makeSidewalkTexture();
   const sidewalkMat = new THREE.MeshStandardMaterial({
-    map: assets.tex.tunnelConcrete, color: 0x9fa0a6, roughness: 0.7, metalness: 0.04, envMapIntensity: 0.5,
+    map: sidewalkTex, color: 0xc4c6cc, roughness: 0.78, metalness: 0.03, envMapIntensity: 0.35,
   });
   const concreteMat = new THREE.MeshStandardMaterial({
     map: assets.tex.tunnelConcrete, normalMap: assets.tex.tunnelConcreteN, normalScale: new THREE.Vector2(0.8, 0.8),
@@ -206,6 +209,9 @@ export function makeWorldMaterials(shared, assets) {
   const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.55, metalness: 0.6 });
   const lampHeadMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
   const whiteLineMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.7 });
+  // V3.2 surface road paint: warm white lane paint + yellow centre paint (slightly emissive so they read in low sun/wet)
+  const roadWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe4e5df, roughness: 0.58, metalness: 0.02, emissive: 0x3a3a36, emissiveIntensity: 0.55, envMapIntensity: 0.3, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const roadYellowMat = new THREE.MeshStandardMaterial({ color: 0xe3ae32, roughness: 0.58, metalness: 0.02, emissive: 0x3c2a08, emissiveIntensity: 0.6, envMapIntensity: 0.3, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   const palmTrunkMat = new THREE.MeshStandardMaterial({ map: assets.bark, color: 0xa5855f, roughness: 0.92 });
   const palmFrondMat = new THREE.MeshStandardMaterial({
     map: makePalmFrondTexture(), alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.82, metalness: 0, envMapIntensity: 0.35,
@@ -222,7 +228,8 @@ export function makeWorldMaterials(shared, assets) {
       roughness: 0.58, metalness: 0.08, envMapIntensity: 0.32,
     });
   });
-  const retailMats = [0, 1].map((v) => {
+  // V3.2: 4 shopfront strip variants instead of 2 (sign order, colours, shutters, awnings all differ)
+  const retailMats = [0, 1, 2, 3].map((v) => {
     const t = makeRetailTexture(v);
     return new THREE.MeshStandardMaterial({
       map: t.map, emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 0.9, color: 0xffffff,
@@ -256,12 +263,45 @@ export function makeWorldMaterials(shared, assets) {
     tunnelLamp: tunnelLampMat, lampPole: lampPoleMat, lampHead: lampHeadMat, whiteLine: whiteLineMat,
     palmTrunk: palmTrunkMat, palmFrond: palmFrondMat, palmFrondToy, windowMats, retailMats, neonMats, neonVertMats, neonHorizMats,
     facadeStats, lampMetal, lampGlass, aviationMat, roofMat, tunnelLineMat, delineatorMat, exitSignMat,
+    roadWhite: roadWhiteMat, roadYellow: roadYellowMat, sidewalkTex,
     snowTex: snow, roadTex: road,
   };
 }
 
 // ------------------------------------------------------------------ geometry helpers
 const SHARED_GEO = new Set();
+// V3.2: textures owned by the shared world materials (created once in makeWorldMaterials) must never be
+// disposed when a streamed chunk is dropped. Per-chunk temporary materials mark themselves userData.temp
+// and only their own (non-shared) texture slots are released by disposeChunk().
+const SHARED_TEX = new Set();
+const TEMP_TEX_SLOTS = [
+  'map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap', 'bumpMap', 'displacementMap',
+  'lightMap', 'specularMap', 'clearcoatMap', 'clearcoatNormalMap', 'clearcoatRoughnessMap', 'sheenColorMap', 'sheenRoughnessMap',
+  'transmissionMap', 'thicknessMap', 'iridescenceMap', 'anisotropyMap', 'envMap', 'gradientMap',
+];
+function registerSharedMaterialTextures(obj, depth = 0) {
+  if (!obj || depth > 3) return;
+  if (obj.isTexture) { SHARED_TEX.add(obj); return; }
+  if (Array.isArray(obj)) { for (const o of obj) registerSharedMaterialTextures(o, depth + 1); return; }
+  if (obj.isMaterial) {
+    for (const k of TEMP_TEX_SLOTS) { const t = obj[k]; if (t && t.isTexture) SHARED_TEX.add(t); }
+    return;
+  }
+  if (typeof obj === 'object') {
+    for (const k of Object.keys(obj)) {
+      const v = obj[k];
+      if (v && (v.isMaterial || v.isTexture || Array.isArray(v))) registerSharedMaterialTextures(v, depth + 1);
+    }
+  }
+}
+function disposeTempMaterial(m) {
+  if (!m || !(m.userData && m.userData.temp)) return;
+  for (const k of TEMP_TEX_SLOTS) {
+    const t = m[k];
+    if (t && t.isTexture && !SHARED_TEX.has(t) && !(t.userData && t.userData.shared)) t.dispose();
+  }
+  m.dispose();
+}
 
 function ribbonGeo(track, s0, s1, lats, yFn, uvFn, step = 2) {
   const rows = Math.max(1, Math.round((s1 - s0) / step)) + 1;
@@ -300,8 +340,10 @@ function makeSign(track, s, lat, lines, variant, mats, world, group, texCache) {
   const g = new THREE.Group();
   const box = new THREE.BoxGeometry(5.2, 2.6, 0.08);
   const key = lines.join('|') + '|' + variant;
-  if (!texCache[key]) texCache[key] = makeSignTexture(lines, variant);
+  if (!texCache[key]) { texCache[key] = makeSignTexture(lines, variant); SHARED_TEX.add(texCache[key]); }
   const mat = new THREE.MeshStandardMaterial({ map: texCache[key], roughness: 0.5, metalness: 0.1, emissive: 0xffffff, emissiveMap: texCache[key], emissiveIntensity: 0.28 });
+  // per-chunk material (its map is the shared signTexCache texture → protected by SHARED_TEX)
+  mat.userData.temp = true;
   const toy = new THREE.MeshLambertMaterial({ color: variant === 1 ? 0x1f7a4c : 0x1d5cb0 });
   const board = new THREE.Mesh(box, world.flags.texture ? mat : toy);
   board.position.y = 4.9; board.castShadow = true;
@@ -340,7 +382,9 @@ function initFirAssets(assets) {
   };
 }
 
-function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -1) {
+function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -1, gentle = 0) {
+  // V3.2: sample the EXACT same terrain function the terrain mesh uses (alpine gentle=0, rest gentle=1)
+  // and sink the trunk base slightly below ground so no fir can hover over the snow.
   const rnd = mulberry32(seed);
   const places = [];
   const step = 8.5 / density;
@@ -354,8 +398,10 @@ function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -
       if (nearPark) d = Math.max(d, 34 + rnd() * 10);
       const f = track.sample(s, {});
       const lat = side * d;
-      const y = terrainHeight(s, d) - 0.15;
+      const ground = terrainHeight(s, d, gentle);
+      const y = ground - 0.25; // trunk base buried 25 cm below the real terrain mesh height
       places.push({ x: f.px + f.rx * lat, y, z: f.pz + f.rz * lat, sc: 0.85 + rnd() * 0.65, rot: rnd() * 6.28, hue: rnd() });
+      if (world && world.firAudit) world.firAudit.push({ ci, s: +s.toFixed(2), lat: +lat.toFixed(2), side, gentle, ground: +ground.toFixed(3), y: +y.toFixed(3), diff: +(y - ground).toFixed(3) });
       if (side > 0 && world.inParkRange(s, 24) && d < 46) world.addCollider(ci, { s, lat: d, halfS: 0.5, halfLat: 0.5, kind: 'fir' });
       if (side > 0 && world.inParkRange(s, 2)) world.firMinParkDist = Math.min(world.firMinParkDist ?? 1e9, d);
     }
@@ -443,7 +489,7 @@ function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -
 }
 
 // ------------------------------------------------------------------ palms (coast)
-const PALM = { cardGeo: null };
+const PALM = { cardGeo: null, trunkGeo: null };
 function buildPalms(group, track, s0, s1, seed, mats, world, texOn) {
   if (!PALM.cardGeo) { const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0); g.rotateX(Math.PI / 2); PALM.cardGeo = g; SHARED_GEO.add(g); }
   const rnd = mulberry32(seed);
@@ -461,10 +507,11 @@ function buildPalms(group, track, s0, s1, seed, mats, world, texOn) {
     }
   }
   if (!palms.length) return;
-  const trunkGeo = new THREE.CylinderGeometry(0.13, 0.24, 1, 7);
-  trunkGeo.translate(0, 0.5, 0); SHARED_GEO.add(trunkGeo);
-  const trunk = new THREE.InstancedMesh(trunkGeo, mats.palmTrunk, palms.length);
-  const frond = new THREE.InstancedMesh(PALM.cardGeo, texOn ? mats.palmFrond : mats.palmFrondToy, palms.length * 9);
+  if (!PALM.trunkGeo) { const tg = new THREE.CylinderGeometry(0.13, 0.24, 1, 7); tg.translate(0, 0.5, 0); PALM.trunkGeo = tg; SHARED_GEO.add(tg); }
+  const trunk = new THREE.InstancedMesh(PALM.trunkGeo, mats.palmTrunk, palms.length);
+  // V3.2: 12 fuller fronds per palm (4 droop tiers), wider cards → layered natural crown instead of a thin comb
+  const FRONDS = 12;
+  const frond = new THREE.InstancedMesh(PALM.cardGeo, texOn ? mats.palmFrond : mats.palmFrondToy, palms.length * FRONDS);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
   let fi = 0;
   palms.forEach((pl, i) => {
@@ -472,15 +519,17 @@ function buildPalms(group, track, s0, s1, seed, mats, world, texOn) {
     p.set(pl.x, pl.y, pl.z); s.set(1, pl.h, 1);
     m4.compose(p, q, s); trunk.setMatrixAt(i, m4);
     const topX = pl.x + Math.sin(pl.lean) * pl.h * 0.45, topZ = pl.z + pl.lean * pl.h * 0.35;
-    for (let k = 0; k < 9; k++) {
-      const az = (k / 9) * Math.PI * 2 + pl.rot;
-      const droop = 0.36 + (k % 3) * 0.22 + rnd() * 0.12;
-      e.set(droop, az, (rnd() - 0.5) * 0.3, 'YXZ'); q.setFromEuler(e);
-      p.set(topX, pl.y + pl.h, topZ);
-      const len = 2.9 + rnd() * 1.1;
-      s.set(len * 0.72, 1, len);
+    for (let k = 0; k < FRONDS; k++) {
+      const az = (k / FRONDS) * Math.PI * 2 + pl.rot;
+      const tier = k % 4;
+      const droop = 0.16 + tier * 0.24 + rnd() * 0.10; // upper fronds lift, lower ones arch down
+      e.set(droop, az, (rnd() - 0.5) * 0.34, 'YXZ'); q.setFromEuler(e);
+      p.set(topX, pl.y + pl.h + (tier === 0 ? 0.14 : 0), topZ);
+      const len = (tier === 0 ? 2.5 : 2.9) + rnd() * 1.25;
+      s.set(len * 0.86, 1, len);
       m4.compose(p, q, s); frond.setMatrixAt(fi, m4);
-      col.setRGB(0.78 + pl.hue * 0.22, 0.84 + pl.hue * 0.16, 0.72 + pl.hue * 0.2); frond.setColorAt(fi, col);
+      const shade = 0.80 + tier * 0.05 + (pl.hue - 0.5) * 0.16;
+      col.setRGB(shade * (0.84 + pl.hue * 0.16), shade * (0.90 + pl.hue * 0.10), shade * 0.70); frond.setColorAt(fi, col);
       fi++;
     }
   });
@@ -638,7 +687,7 @@ function buildTunnel(group, track, s0, s1, mats, world, rnd, texOn) {
         L.push(m);
       }
     }
-    const box = new THREE.BoxGeometry(1, 1, 1); SHARED_GEO.add(box);
+    const box = new THREE.BoxGeometry(1, 1, 1);
     const im = new THREE.InstancedMesh(box, mats.tunnelLamp, L.length);
     L.forEach((m, i) => im.setMatrixAt(i, m));
     im.instanceMatrix.needsUpdate = true; im.frustumCulled = false;
@@ -650,7 +699,7 @@ function buildTunnel(group, track, s0, s1, mats, world, rnd, texOn) {
 // V3.1 tunnel dressing: dashed lane dividers, solid edge lines, amber wall delineators, green exit signs
 function buildTunnelMarkings(group, track, s0, s1, mats, world) {
   const st = world.tunnelStats || (world.tunnelStats = { dashes: 0, edges: 0, delineators: 0, exits: 0 });
-  const box = new THREE.BoxGeometry(1, 1, 1); SHARED_GEO.add(box);
+  const box = new THREE.BoxGeometry(1, 1, 1);
   const makeInst = (list, mat, name) => {
     const im = new THREE.InstancedMesh(box, mat, list.length);
     list.forEach((m, i) => im.setMatrixAt(i, m));
@@ -689,9 +738,9 @@ function buildTunnelMarkings(group, track, s0, s1, mats, world) {
   // green emergency exit signs every 96 m, alternating walls
   {
     let k = 0;
-    const frameGeo = new THREE.BoxGeometry(2.76, 0.98, 0.08); SHARED_GEO.add(frameGeo);
-    const signGeo = new THREE.PlaneGeometry(2.6, 0.84); SHARED_GEO.add(signGeo);
-    const armGeo = new THREE.BoxGeometry(0.07, 0.07, 0.95); SHARED_GEO.add(armGeo);
+    const frameGeo = new THREE.BoxGeometry(2.76, 0.98, 0.08);
+    const signGeo = new THREE.PlaneGeometry(2.6, 0.84);
+    const armGeo = new THREE.BoxGeometry(0.07, 0.07, 0.95);
     for (let s = s0 + 44; s < s1; s += 84, k++) {
       const f = track.sample(s, {});
       const side = k % 2 === 0 ? 1 : -1;
@@ -704,6 +753,91 @@ function buildTunnelMarkings(group, track, s0, s1, mats, world) {
       g.add(frame, sign); g.name = 'tunnel_exit_sign'; g.userData.s = s;
       group.add(g); st.exits++;
     }
+  }
+}
+
+// ------------------------------------------------------------------ V3.2 surface road markings (coast / city)
+function markingMatrix(px, py, pz, yaw, sx, sy, sz) {
+  return new THREE.Matrix4().compose(
+    new THREE.Vector3(px, py, pz),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
+    new THREE.Vector3(sx, sy, sz));
+}
+function addMarkingInst(group, mat, list, name) {
+  if (!list.length) return null;
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const im = new THREE.InstancedMesh(box, mat, list.length);
+  list.forEach((m, i) => im.setMatrixAt(i, m));
+  im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; im.name = name; im.receiveShadow = false;
+  group.add(im); return im;
+}
+// Coast road: dashed centre line + solid lane edge lines + outer shoulder line (2-lane scenic road, 14 m)
+function buildCoastMarkings(group, track, s0, s1, mats, world) {
+  const st = world.roadMarkStats;
+  // centre dashed line (lat 0): 3.4 m dash every 9 m
+  {
+    const list = [];
+    for (let s = s0 + 3; s < s1; s += 9) {
+      const f = track.sample(s, {});
+      list.push(markingMatrix(f.px, 0.026, f.pz, f.yaw, 0.17, 0.012, 3.4));
+    }
+    addMarkingInst(group, mats.roadYellow, list, 'coast_center_dashes'); st.coastDashes += list.length;
+  }
+  // solid lane edge lines (lat ±5.75) + shoulder outer line (lat ±6.78)
+  {
+    const list = [];
+    for (let s = s0 + 2; s < s1; s += 4) {
+      const f = track.sample(s, {});
+      for (const lat of [-5.75, 5.75]) list.push(markingMatrix(f.px + f.rx * lat, 0.026, f.pz + f.rz * lat, f.yaw, 0.18, 0.012, 4.06));
+      for (const lat of [-6.78, 6.78]) list.push(markingMatrix(f.px + f.rx * lat, 0.026, f.pz + f.rz * lat, f.yaw, 0.10, 0.012, 4.06));
+    }
+    addMarkingInst(group, mats.roadWhite, list, 'coast_edge_lines'); st.coastEdges += list.length;
+  }
+}
+// City road: white dashed lane dividers (±1.8), double yellow centre, solid edge/shoulder lines,
+// plus zebra crosswalks (piano-key bars along the travel direction) with stop lines.
+function buildCityMarkings(group, track, s0, s1, mats, world) {
+  const st = world.roadMarkStats;
+  {
+    const list = [];
+    for (let s = s0 + 4.5; s < s1; s += 9) {
+      const f = track.sample(s, {});
+      for (const lat of [-1.8, 1.8]) list.push(markingMatrix(f.px + f.rx * lat, 0.026, f.pz + f.rz * lat, f.yaw, 0.15, 0.012, 3.1));
+    }
+    addMarkingInst(group, mats.roadWhite, list, 'city_lane_dashes'); st.cityDashes += list.length;
+  }
+  {
+    const center = [], edges = [];
+    for (let s = s0 + 2; s < s1; s += 4) {
+      const f = track.sample(s, {});
+      for (const lat of [-0.17, 0.17]) center.push(markingMatrix(f.px + f.rx * lat, 0.026, f.pz + f.rz * lat, f.yaw, 0.12, 0.012, 4.06));
+      for (const lat of [-5.5, 5.5]) edges.push(markingMatrix(f.px + f.rx * lat, 0.026, f.pz + f.rz * lat, f.yaw, 0.17, 0.012, 4.06));
+      for (const lat of [-6.78, 6.78]) edges.push(markingMatrix(f.px + f.rx * lat, 0.026, f.pz + f.rz * lat, f.yaw, 0.10, 0.012, 4.06));
+    }
+    addMarkingInst(group, mats.roadYellow, center, 'city_center_double_yellow');
+    addMarkingInst(group, mats.roadWhite, edges, 'city_edge_lines');
+    st.cityEdges += edges.length;
+    st.cityCenter += center.length;
+  }
+  // zebra crosswalk every ~128 m + stop lines before it
+  {
+    const bars = [], stops = [];
+    let cw = 0;
+    for (let sc = s0 + 58; sc < s1 - 18; sc += 128) {
+      const fc = track.sample(sc, {});
+      for (let lat = -5.0; lat <= 5.001; lat += 1.0) {
+        bars.push(markingMatrix(fc.px + fc.rx * lat, 0.028, fc.pz + fc.rz * lat, fc.yaw, 0.50, 0.012, 4.0));
+      }
+      // stop lines: approaching lanes stop just before the crossing (right-hand traffic)
+      const f1 = track.sample(sc - 2.6, {});
+      stops.push(markingMatrix(f1.px + f1.rx * 2.75, 0.028, f1.pz + f1.rz * 2.75, f1.yaw, 5.0, 0.012, 0.42));
+      const f2 = track.sample(sc + 4.0 + 2.6, {});
+      stops.push(markingMatrix(f2.px - f2.rx * 2.75, 0.028, f2.pz - 2.75 * f2.rz, f2.yaw, 5.0, 0.012, 0.42));
+      cw++;
+    }
+    addMarkingInst(group, mats.roadWhite, bars, 'city_crosswalk_bars');
+    addMarkingInst(group, mats.roadWhite, stops, 'city_crosswalk_stops');
+    st.crosswalks += cw; st.crosswalkBars += bars.length;
   }
 }
 
@@ -850,8 +984,8 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
     group.add(new THREE.Mesh(cg, mats.barrier));
   }
 
-  const box = new THREE.BoxGeometry(1, 1, 1); SHARED_GEO.add(box);
-  const sphere = new THREE.SphereGeometry(0.26, 8, 6); SHARED_GEO.add(sphere);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const sphere = new THREE.SphereGeometry(0.26, 8, 6);
   const PG_H = 4.4;                       // retail podium storey height
   const placeBuilding = (s, side, front, len, depth, h, matIdx, isFar) => {
     const f = track.sample(s, {});
@@ -863,7 +997,8 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
       const uv = geo.attributes.uv;
       const rep = Math.max(1, Math.round(len / 16));
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * rep, uv.getY(i));
-      const pm = new THREE.Mesh(geo, mats.retailMats[(matIdx + (rnd() < 0.5 ? 1 : 0)) % mats.retailMats.length]);
+      // V3.2: pick among all 4 retail strips (never the same as the neighbouring tower index) → varied signs
+      const pm = new THREE.Mesh(geo, mats.retailMats[(matIdx + 1 + Math.floor(rnd() * (mats.retailMats.length - 1))) % mats.retailMats.length]);
       const latC = side * (pFront + pD / 2);
       pm.position.set(f.px + f.rx * latC, 0.15 + PG_H / 2, f.pz + f.rz * latC);
       pm.rotation.y = yaw; pm.scale.set(pD, PG_H, len);
@@ -987,9 +1122,9 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
         heads.push({ x: f.px + f.rx * (lat - side * 1.3), y: 8.6, z: f.pz + f.rz * (lat - side * 1.3) });
       }
     }
-    const poleGeo = new THREE.CylinderGeometry(0.07, 0.11, 8.4, 6); poleGeo.translate(0, 4.3, 0); SHARED_GEO.add(poleGeo);
-    const armGeo = new THREE.BoxGeometry(1.5, 0.08, 0.08); SHARED_GEO.add(armGeo);
-    const headGeo = new THREE.BoxGeometry(0.55, 0.12, 0.24); SHARED_GEO.add(headGeo);
+    const poleGeo = new THREE.CylinderGeometry(0.07, 0.11, 8.4, 6); poleGeo.translate(0, 4.3, 0);
+    const armGeo = new THREE.BoxGeometry(1.5, 0.08, 0.08);
+    const headGeo = new THREE.BoxGeometry(0.55, 0.12, 0.24);
     const pIM = new THREE.InstancedMesh(poleGeo, mats.lampPole, poles.length);
     const aIM = new THREE.InstancedMesh(armGeo, mats.lampPole, poles.length);
     const hIM = new THREE.InstancedMesh(headGeo, mats.lampHead, poles.length);
@@ -1059,7 +1194,7 @@ function buildRest(group, track, s0, s1, mats, world, assets, rnd, texOn, ci, me
         new THREE.Vector3(0.12, 0.02, 4.6)));
     }
     if (stripes.length) {
-      const b = new THREE.BoxGeometry(1, 1, 1); SHARED_GEO.add(b);
+      const b = new THREE.BoxGeometry(1, 1, 1);
       const im = new THREE.InstancedMesh(b, mats.whiteLine, stripes.length);
       stripes.forEach((m, i) => im.setMatrixAt(i, m));
       im.instanceMatrix.needsUpdate = true; im.frustumCulled = false;
@@ -1194,7 +1329,7 @@ function buildRest(group, track, s0, s1, mats, world, assets, rnd, texOn, ci, me
     makeSign(track, s0 + 24, 10.2, ['휴게소·전망대', '주차장 P 200 m'], 1, mats, world, group, world.signTexCache);
   }
   // firs sparse around rest area (right side pushed ≥ 34 m clear of the apron inside buildFirs)
-  buildFirs(group, track, s0, s1, 3000 + ci * 37, world, texOn, 0.42, ci);
+  buildFirs(group, track, s0, s1, 3000 + ci * 37, world, texOn, 0.42, ci, 1);
 }
 
 // ------------------------------------------------------------------ world
@@ -1208,7 +1343,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     track, chunkLen, NCH, parkS0, parkS1,
     chunks: new Map(), swaps: [], signTexCache: {}, flags: { texture: true },
     glowTex: opts.glowTex || null, stats: { builds: 0, disposes: 0 },
-    colliders: [], lampCount: 0, firMinParkDist: null, cityStats: null, tunnelStats: null,
+    colliders: [], lampCount: 0, firMinParkDist: null, cityStats: null, tunnelStats: null, firAudit: [],
     lampGlowMat: new THREE.SpriteMaterial({ map: opts.glowTex || null, color: 0xffd49a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }),
   };
 
@@ -1241,6 +1376,22 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   };
 
   initFirAssets(assets);
+  // protect every texture owned by the shared material set before any chunk can be disposed
+  registerSharedMaterialTextures(mats);
+  // V3.2: asset prop / lantern geometries are shared by many chunk clones — never dispose them with a chunk
+  {
+    const registerAssetGeos = (obj, depth = 0) => {
+      if (!obj || depth > 4 || typeof obj !== 'object' || obj.isTexture || obj.isMaterial) return;
+      if (obj.isMesh && obj.geometry) { SHARED_GEO.add(obj.geometry); return; }
+      if (obj.isObject3D) { obj.traverse((o) => { if (o.isMesh && o.geometry) SHARED_GEO.add(o.geometry); }); return; }
+      if (Array.isArray(obj)) { for (const o of obj) registerAssetGeos(o, depth + 1); return; }
+      for (const k of Object.keys(obj)) { const v = obj[k]; if (v && typeof v === 'object' && (v.isObject3D || v.isMesh || Array.isArray(v) || v.scene)) registerAssetGeos(v, depth + 1); }
+    };
+    registerAssetGeos(assets);
+  }
+  world.SHARED_TEX = SHARED_TEX;
+  world.terrainHeight = terrainHeight;
+  world.roadMarkStats = { coastDashes: 0, coastEdges: 0, cityDashes: 0, cityEdges: 0, cityCenter: 0, crosswalks: 0, crosswalkBars: 0 };
 
   const seaMat = new THREE.ShaderMaterial({
     uniforms: {
@@ -1336,7 +1487,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
       }
       // posts
       const step = 4, n = Math.floor((s1 - s0) / step);
-      const postGeo = new THREE.BoxGeometry(0.09, 0.82, 0.09); SHARED_GEO.add(postGeo);
+      const postGeo = new THREE.BoxGeometry(0.09, 0.82, 0.09);
       const posts = new THREE.InstancedMesh(postGeo, texOn ? mats.post : mats.postToy, n * 2);
       const dummy = new THREE.Object3D(); let pi = 0; const f = {};
       for (const side of [-1, 1]) for (let k = 0; k < n; k++) {
@@ -1347,7 +1498,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
       }
       posts.frustumCulled = false; group.add(posts);
       if (texOn) world.swaps.push({ mesh: posts, tex: mats.post, toy: mats.postToy });
-      buildFirs(group, track, s0, s1, chunkSeed(ci), world, texOn, 1.0, ci);
+      buildFirs(group, track, s0, s1, chunkSeed(ci), world, texOn, 1.0, ci, 0);
       // signs
       if (ci % 2 === 0) {
         const texts = [['서울', '84 km'], ['양양', '32 km'], ['속초', '48 km'], ['대관령', '12 km'], ['평창', '19 km'], ['춘천', '36 km']];
@@ -1447,6 +1598,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     } else if (b === 3) {
       // ---- COAST
       buildCoast(group, track, s0, s1, mats, world, rnd, texOn, seaMat);
+      buildCoastMarkings(group, track, s0, s1, mats, world);
       if (ci % 3 === 0) {
         const texts = [['해안도로', 'Sunset Coast'], ['방파제', '2 km'], ['바다 전망대', '5 km']];
         makeSign(track, s0 + 90, -10.6, texts[(ci / 3) % texts.length | 0], 0, mats, world, group, world.signTexCache);
@@ -1454,6 +1606,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     } else {
       // ---- CITY
       buildCity(group, track, s0, s1, chunkSeed(ci), mats, world, assets, rnd, texOn);
+      buildCityMarkings(group, track, s0, s1, mats, world);
       if (ci === 21) makeSign(track, s0 + 40, -10.2, ['네온 시티', '다운타운 2 km'], 0, mats, world, group, world.signTexCache);
     }
 
@@ -1464,13 +1617,17 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   function disposeChunk(ci) {
     const c = world.chunks.get(ci);
     if (!c) return;
+    const geoDone = new Set(); // V3.2: a geometry shared by several meshes inside one chunk is disposed once
     c.group.traverse((o) => {
-      if (o.isMesh) {
-        if (o.geometry && !SHARED_GEO.has(o.geometry)) o.geometry.dispose();
-        if (o.material && o.material !== undefined) {
-          if (Array.isArray(o.material)) o.material.forEach((m) => { if (m.userData.temp) { m.map?.dispose(); m.dispose(); } });
-          else if (o.material.userData && o.material.userData.temp) { o.material.map?.dispose(); o.material.dispose(); }
-        }
+      if (o.isSprite) return; // Sprites use three's internal shared unit geometry
+      if (o.geometry) {
+        const geo = o.geometry;
+        if (!SHARED_GEO.has(geo) && !geoDone.has(geo)) { geoDone.add(geo); geo.dispose(); }
+      }
+      if (o.isMesh && o.material && o.material !== undefined) {
+        // V3.2: dispose ALL temporary texture slots of temp materials (shared world textures stay alive)
+        if (Array.isArray(o.material)) o.material.forEach((m) => disposeTempMaterial(m));
+        else disposeTempMaterial(o.material);
       }
     });
     // drop swaps + colliders belonging to this chunk
@@ -1481,6 +1638,9 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     world.stats.disposes++;
   }
   function isDescendant(o, root) { let p = o; while (p) { if (p === root) return true; p = p.parent; } return false; }
+  world.disposeChunk = disposeChunk;
+  world.isSharedTexture = (t) => SHARED_TEX.has(t);
+  world.isSharedGeometry = (g) => SHARED_GEO.has(g);
 
   world.update = function (s, force = false) {
     const cur = Math.floor(((s % L) + L) % L / chunkLen) % NCH;
@@ -1572,7 +1732,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
 }
 
 function makeMountainMat(world) {
-  if (!world._mountTex) world._mountTex = makeMountainTexture(7);
+  if (!world._mountTex) { world._mountTex = makeMountainTexture(7); SHARED_TEX.add(world._mountTex); }
   return new THREE.MeshBasicMaterial({
     color: 0x7e82a6, map: world._mountTex, transparent: true, alphaTest: 0.45, depthWrite: true, fog: true, side: THREE.DoubleSide,
   });

@@ -718,34 +718,48 @@ export function makeFacadeTexture(variant = 0) {
 }
 
 // Ground-floor retail podium tile: 4 shopfronts (16 m) x 1 storey (4.4 m).
+// V3.2: 4 distinct sign sets / awning colours / shutter & lighting mixes so neighbouring buildings never
+// repeat the same 24 MART · 치킨 · HOTEL strip mechanically.
+const RETAIL_SIGN_SETS = [
+  [['카페', '#ffca6a'], ['24 MART', '#7de3ff'], ['NOODLE', '#ff8c6b'], ['약국', '#8ff0a8']],
+  [['BAKERY', '#ffd28a'], ['치킨', '#ffb24a'], ['HOTEL', '#ff7ad1'], ['편의점', '#9fe8ff']],
+  [['라멘', '#ff9e5e'], ['FLOWER', '#ff8fd0'], ['분식', '#ffd45e'], ['24H', '#7dff6a']],
+  [['SUSHI', '#8fe6ff'], ['미용실', '#c39bff'], ['CAFE', '#ffbe6b'], ['MART', '#8ff0a8']],
+];
+const RETAIL_STYLES = [
+  { awning: '#4a3a2a', closedP: 0.16, warmP: 0.68, signH: 24 },
+  { awning: '#3b2a4c', closedP: 0.26, warmP: 0.55, signH: 22 },
+  { awning: '#2d4a3c', closedP: 0.10, warmP: 0.78, signH: 26 },
+  { awning: '#4a2d33', closedP: 0.20, warmP: 0.62, signH: 23 },
+];
 export function makeRetailTexture(variant = 0) {
   const W = 512, H = 160;
+  const v = ((variant % 4) + 4) % 4;
   const c = makeCanvas(W, H), ctx = c.getContext('2d');
   const ce = makeCanvas(W, H), ectx = ce.getContext('2d');
-  const rnd = mulberry32(7300 + variant * 97);
+  const rnd = mulberry32(7300 + v * 97);
   ectx.fillStyle = '#000000'; ectx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#1c1f25'; ctx.fillRect(0, 0, W, H);
   // top cornice + plinth
   ctx.fillStyle = '#2d3038'; ctx.fillRect(0, 0, W, 18);
   ctx.fillStyle = '#101216'; ctx.fillRect(0, H - 14, W, 14);
-  const signs = variant === 0
-    ? [['카페', '#ffca6a'], ['24 MART', '#7de3ff'], ['NOODLE', '#ff8c6b'], ['약국', '#8ff0a8']]
-    : [['BAKERY', '#ffd28a'], ['치킨', '#ffb24a'], ['HOTEL', '#ff7ad1'], ['편의점', '#9fe8ff']];
+  const signs = RETAIL_SIGN_SETS[v];
+  const style = RETAIL_STYLES[v];
   const bays = 4, bw = W / bays;
   for (let b = 0; b < bays; b++) {
     const x0 = Math.round(b * bw);
     // sign band (lit board)
-    const [label, col] = signs[(b + variant) % signs.length];
+    const [label, col] = signs[(b + v) % signs.length];
     ctx.fillStyle = '#0d0f13'; ctx.fillRect(x0 + 3, 22, bw - 6, 30);
-    ctx.fillStyle = col; ctx.globalAlpha = 0.95; ctx.fillRect(x0 + 6, 25, bw - 12, 24); ctx.globalAlpha = 1;
+    ctx.fillStyle = col; ctx.globalAlpha = 0.95; ctx.fillRect(x0 + 6, 25, bw - 12, style.signH); ctx.globalAlpha = 1;
     ctx.fillStyle = '#0a0c10'; ctx.font = '900 20px "Noto Sans KR", "Inter", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, x0 + bw / 2, 38);
-    ectx.fillStyle = col; ectx.fillRect(x0 + 6, 25, bw - 12, 24);
+    ctx.fillText(label, x0 + bw / 2, 25 + style.signH / 2);
+    ectx.fillStyle = col; ectx.fillRect(x0 + 6, 25, bw - 12, style.signH);
     ectx.fillStyle = '#0a0c10'; ectx.font = '900 20px "Noto Sans KR", "Inter", sans-serif'; ectx.textAlign = 'center'; ectx.textBaseline = 'middle';
-    ectx.fillText(label, x0 + bw / 2, 38);
+    ectx.fillText(label, x0 + bw / 2, 25 + style.signH / 2);
     // shopfront glazing with warm interior
     const wx = x0 + 8, wy = 58, ww = bw - 16, wh = H - 14 - 8 - wy;
-    const warm = rnd() < 0.68;
+    const warm = rnd() < style.warmP;
     const ic = warm ? ['#ffd79a', '#ffb45e', '#ffe9c9'] : ['#bfe4ff', '#8fc6ef', '#e6f4ff'];
     const ig = ctx.createLinearGradient(0, wy, 0, wy + wh);
     ig.addColorStop(0, ic[2]); ig.addColorStop(0.5, ic[0]); ig.addColorStop(1, ic[1]);
@@ -753,7 +767,7 @@ export function makeRetailTexture(variant = 0) {
     const eg = ectx.createLinearGradient(0, wy, 0, wy + wh);
     eg.addColorStop(0, ic[2]); eg.addColorStop(0.5, ic[0]); eg.addColorStop(1, ic[1]);
     ectx.fillStyle = eg; ectx.fillRect(wx, wy, ww, wh);
-    const closed = rnd() < 0.16;
+    const closed = rnd() < style.closedP;
     const dim = 0.2 + rnd() * 0.42;
     if (closed) {
       for (const g of [ctx, ectx]) {
@@ -783,9 +797,61 @@ export function makeRetailTexture(variant = 0) {
       g.fillRect(x0 + bw - 2, 18, 4, H - 32);
     }
   }
-  // awning strip above windows
-  ctx.fillStyle = 'rgba(20,22,28,0.85)'; ctx.fillRect(0, 53, W, 5);
+  // awning strip above windows (per-variant colour)
+  ctx.fillStyle = style.awning; ctx.fillRect(0, 53, W, 5);
   return { map: canvasTex(c, { srgb: true, repeat: true, aniso: 8 }), emissive: canvasTex(ce, { srgb: true, repeat: true, aniso: 4 }) };
+}
+
+// V3.2 city sidewalk paver blocks (tileable 256): staggered rectangular pavers, grout lines + wear
+export function makeSidewalkTexture() {
+  const S = 256, c = makeCanvas(S, S), ctx = c.getContext('2d');
+  const rnd = mulberry32(8811);
+  ctx.fillStyle = '#3a3c42'; ctx.fillRect(0, 0, S, S);
+  const rows = 4, cols = 4, ph = S / rows, pw = S / cols;
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * pw * 0.5;
+    for (let k = -1; k < cols; k++) {
+      const x = Math.round(k * pw + off), y = Math.round(r * ph);
+      const g = 0.80 + rnd() * 0.30;
+      ctx.fillStyle = `rgb(${Math.round(126 * g)},${Math.round(128 * g)},${Math.round(134 * g)})`;
+      ctx.fillRect(x + 2, y + 2, pw - 4, ph - 4);
+      ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(x + 2, y + 2, pw - 4, 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(x + 2, y + ph - 4, pw - 4, 2);
+      for (let d = 0; d < 9; d++) {
+        const dark = rnd() < 0.55;
+        ctx.fillStyle = dark ? `rgba(0,0,0,${0.03 + rnd() * 0.06})` : `rgba(255,255,255,${0.03 + rnd() * 0.05})`;
+        ctx.fillRect(x + 4 + rnd() * (pw - 12), y + 4 + rnd() * (ph - 12), 2 + rnd() * 5, 2 + rnd() * 4);
+      }
+    }
+  }
+  // grout seams (wrap around seamlessly)
+  ctx.fillStyle = 'rgba(24,26,30,0.92)';
+  for (let r = 0; r <= rows; r++) ctx.fillRect(0, Math.round(r * ph) - 1, S, 3);
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * pw * 0.5;
+    for (let k = 0; k <= cols; k++) {
+      const x = Math.round((k * pw + off) % S) - 1;
+      ctx.fillRect(x, Math.round(r * ph), 3, Math.round(ph));
+      if (x < 0) ctx.fillRect(x + S, Math.round(r * ph), 3, Math.round(ph));
+    }
+  }
+  return canvasTex(c, { srgb: true, repeat: true, aniso: 8 });
+}
+
+// V3.2 911 rear deck grille: fine black hex/mesh perforation (alpha-free dark texture with subtle sheen)
+export function makeGrilleTexture() {
+  const S = 256, c = makeCanvas(S, S), ctx = c.getContext('2d');
+  ctx.fillStyle = '#08090b'; ctx.fillRect(0, 0, S, S);
+  const step = 16, r = 5.2;
+  for (let row = 0; row < S / step + 1; row++) {
+    for (let col = 0; col < S / step + 1; col++) {
+      const cx = col * step + (row % 2 ? step / 2 : 0), cy = row * step;
+      ctx.fillStyle = '#121418';
+      ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r * 0.9, cy - r * 0.5); ctx.lineTo(cx + r * 0.9, cy + r * 0.5); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r * 0.9, cy + r * 0.5); ctx.lineTo(cx - r * 0.9, cy - r * 0.5); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(95,102,112,0.55)'; ctx.lineWidth = 1.1; ctx.stroke();
+    }
+  }
+  return canvasTex(c, { srgb: true, repeat: true, aniso: 4 });
 }
 
 // glowing neon sign board (transparent background) — clean readable graphic
@@ -854,27 +920,65 @@ export function makeMirrorGradientTexture() {
   return canvasTex(c, { srgb: true, repeat: false });
 }
 
-// palm frond card (alpha)
+// palm frond card (alpha) — V3.2 fuller, overlapping tapered leaflets (no comb/brush look)
 export function makePalmFrondTexture() {
-  const W = 128, H = 256, c = makeCanvas(W, H), ctx = c.getContext('2d');
+  const W = 256, H = 512, c = makeCanvas(W, H), ctx = c.getContext('2d');
   ctx.clearRect(0, 0, W, H);
   const rnd = mulberry32(991);
-  // central rib from bottom centre upward
-  ctx.strokeStyle = '#2e4a20'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(W / 2, H - 6); ctx.quadraticCurveTo(W / 2 + 4, H * 0.5, W / 2, 8); ctx.stroke();
-  // leaflets along both sides, longest mid-frond, arching down
-  for (let side = -1; side <= 1; side += 2) {
-    for (let i = 0; i < 34; i++) {
-      const t = i / 33;
-      const y = H - 14 - t * (H - 30);
-      const len = (24 + 48 * Math.sin(Math.PI * (0.12 + 0.82 * t))) * (0.85 + rnd() * 0.25);
-      const g = ctx.createLinearGradient(W / 2, y, W / 2 + side * len, y + 26);
-      const gcol = rnd() < 0.5 ? '#2f6a2c' : '#3d7d34';
-      g.addColorStop(0, '#28561f'); g.addColorStop(0.5, gcol); g.addColorStop(1, '#557f37');
-      ctx.strokeStyle = g; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(W / 2, y);
-      ctx.quadraticCurveTo(W / 2 + side * len * 0.55, y + 4, W / 2 + side * len, y + 20 + rnd() * 14);
-      ctx.stroke();
+  // central rib from bottom centre upward (tapered)
+  const ribG = ctx.createLinearGradient(0, H, 0, 0);
+  ribG.addColorStop(0, '#24431a'); ribG.addColorStop(0.5, '#31551f'); ribG.addColorStop(1, '#4c6b2a');
+  const drawBlade = (side, y, len, droop, w0, w1, c0, c1, c2) => {
+    const segs = 9;
+    const bx = W / 2;
+    const pt = (t) => {
+      // quadratic curve: leaves the rib slightly upward, then arches down toward the tip
+      const p0x = bx, p0y = y, p1x = bx + side * len * 0.56, p1y = y - len * 0.14, p2x = bx + side * len, p2y = y + droop;
+      const u = 1 - t;
+      return [u * u * p0x + 2 * u * t * p1x + t * t * p2x, u * u * p0y + 2 * u * t * p1y + t * t * p2y];
+    };
+    ctx.lineCap = 'round';
+    for (let j = 0; j < segs; j++) {
+      const t0 = j / segs, t1 = (j + 1) / segs, tm = (t0 + t1) / 2;
+      const [x0, y0] = pt(t0), [x1, y1] = pt(t1);
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      const col = tm < 0.45 ? c0 : tm < 0.8 ? c1 : c2;
+      g.addColorStop(0, col); g.addColorStop(1, col);
+      ctx.strokeStyle = g;
+      ctx.lineWidth = Math.max(1.4, w0 + (w1 - w0) * Math.pow(tm, 0.8));
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+  };
+  // two layers: a darker back layer offset by half a step, then the main lighter layer → dense crown
+  const greens = [
+    ['#1f4518', '#2a5a1f', '#3f6f28'],
+    ['#25521c', '#336d27', '#4f8430'],
+    ['#2c5e21', '#3c7a2d', '#5f9639'],
+    ['#2f6a2c', '#458a36', '#6aa243'],
+  ];
+  for (let layer = 0; layer < 2; layer++) {
+    const n = layer === 0 ? 40 : 46;
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = 0; i < n; i++) {
+        const t = (i + (layer === 0 ? 0.5 : 0)) / n;
+        const y = H - 26 - t * (H - 56);
+        const prof = Math.sin(Math.PI * (0.10 + 0.84 * Math.min(1, t)));
+        const len = (52 + 70 * prof) * (0.86 + rnd() * 0.26);
+        const droop = len * (0.30 + 0.20 * t) * (0.85 + rnd() * 0.3);
+        const w0 = layer === 0 ? 8 + rnd() * 3 : 10 + rnd() * 4; // thick at the rib, tapering to a point
+        const w1 = 1.6 + rnd() * 1.4;
+        const pal = greens[(layer === 0 ? 0 : 1) + Math.floor(rnd() * (layer === 0 ? 2 : 3))];
+        drawBlade(side, y, len, droop, w0, w1, pal[0], pal[1], pal[2]);
+      }
+    }
+    if (layer === 0) {
+      // rib drawn between the back and front leaflet layers so it sits on top of the back layer
+      ctx.strokeStyle = ribG; ctx.lineCap = 'round';
+      for (let j = 0; j < 10; j++) {
+        const t0 = j / 10, t1 = (j + 1) / 10;
+        ctx.lineWidth = 10 - 6 * (t0 + t1) / 2;
+        ctx.beginPath(); ctx.moveTo(W / 2 + 2 * Math.sin(t0 * 3.14), H - 8 - t0 * (H - 16)); ctx.lineTo(W / 2 + 2 * Math.sin(t1 * 3.14), H - 8 - t1 * (H - 16)); ctx.stroke();
+      }
     }
   }
   return canvasTex(c, { srgb: true, repeat: false });

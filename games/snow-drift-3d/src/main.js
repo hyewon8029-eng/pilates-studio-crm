@@ -421,7 +421,7 @@ function applyFX(key, on) {
       break;
     case 'volumetric':
       car.beams.visible = on; sunHaze.visible = on;
-      for (const s of car.spotL) s.intensity = on ? 75 : 0;
+      applyCarLighting(state.lightK ?? 0.2);
       break;
     case 'motionblur': if (!on) post.mat.uniforms.uMotion.value = 0; break;
     case 'grade': post.mat.uniforms.uGrade.value = on ? 1 : 0; break;
@@ -506,6 +506,7 @@ const state = {
   shiftsUp: 0, shiftsDown: 0, lastShift: null, flamesEmitted: 0, shiftCd: 0,
   prevThrottle: 0, gearMaxSeen: 1,
   signalL: false, signalR: false, blinkPhase: 0, autoBlink: 0, autoBlinkT: 0, lastCollide: null,
+  lightK: 0.2, trailBiome: -1,
   walk: { s: 0, lat: 0, yaw: 0, pitch: 0, bob: 0, carDist: 99 },
 };
 
@@ -1187,7 +1188,6 @@ function updateCarVisual(dt, f) {
   const steerAngle = -state.steerVis * 1.85;
   car.steerPivot.quaternion.setFromAxisAngle(car.steerAxis, steerAngle);
   car.setBrake(state.braking || state.gear === 'P' || state.appMode === 'walk', FX.pbr);
-  car.beamMat.uniforms.uOpacity.value = 1.0;
   car.group.updateMatrixWorld(true);
 
   // tunnel ceiling lights near the car
@@ -1306,6 +1306,19 @@ function stepWalk(dt) {
 let envKey = '';
 const cSunA = new THREE.Color(), cSunB = new THREE.Color(), cHemiA = new THREE.Color(), cHemiB = new THREE.Color();
 const cGndA = new THREE.Color(), cGndB = new THREE.Color(), cFogA = new THREE.Color(), cFogB = new THREE.Color();
+// V3.2 adaptive exterior lighting curve: 0 = bright daytime, 1 = night / tunnel darkness.
+// alpine (bright snow day) < rest < coast sunset < city night = tunnel.
+const LIGHT_ENV = [0.16, 0.20, 1.0, 0.48, 0.92];
+function applyCarLighting(k) {
+  k = clamp(k, 0, 1);
+  // headlight beam cone + lens sprites + real spot lights fade back in daylight
+  if (car.beamMat && car.beamMat.uniforms && car.beamMat.uniforms.uOpacity) car.beamMat.uniforms.uOpacity.value = 0.10 + 0.90 * k;
+  if (car.headSprites) for (const sp of car.headSprites) sp.material.opacity = 0.28 + 0.57 * k;
+  const spot = (FX.volumetric ? 75 : 0) * (0.14 + 0.86 * k);
+  for (const s of car.spotL) s.intensity = spot;
+  // rear red floor glow (brake light point light): 14 at night → ~3.8 in bright daylight
+  if (car.brakeLight && car.brakeLight.intensity > 0.01) car.brakeLight.intensity = 14 * (0.12 + 0.88 * k);
+}
 function updateBiome(dt) {
   const { a, b, t } = world.smoothstepBlend(state.s);
   const va = BIOME_VIS[a], vb = BIOME_VIS[b];
@@ -1350,6 +1363,12 @@ function updateBiome(dt) {
   const inTun = world.inTunnel(state.s) ? 1 : 0;
   state.tunnel += (inTun - state.tunnel) * Math.min(1, dt * (inTun ? 3.2 : 2.2));
   if (Math.abs(state.tunnel) < 0.002) state.tunnel = 0;
+
+  // V3.2: light curve across biomes; inside the tunnel it is always "night" for the car lights
+  const kA = LIGHT_ENV[a] ?? 0.2, kB = LIGHT_ENV[b] ?? 0.2;
+  const lightK = Math.max(lerp(kA, kB, t), state.tunnel);
+  state.lightK = lightK;
+  applyCarLighting(lightK);
 }
 
 // ------------------------------------------------------------------ particles update
@@ -1412,12 +1431,31 @@ function updateParticles(dt, f, walking) {
   updatePS(flames, dt, 1.5, 2.6);
 }
 
+// V3.2 biome-aware tyre trails: only the snow biomes (alpine / rest) leave the bright white snow trail;
+// coast & city get a very faint dark wet smear; the tunnel leaves no trail at all.
+const TRAIL_STYLE = [
+  { visible: true, snow: true, color: 0xa9b6cd, base: 0.26, gain: 0.34, normal: 1.25 },   // 0 alpine — white snow trail
+  { visible: true, snow: true, color: 0xa9b6cd, base: 0.26, gain: 0.34, normal: 1.25 },   // 1 rest — white snow trail
+  { visible: false, snow: false, color: 0x151b24, base: 0, gain: 0, normal: 0.4 },         // 2 tunnel — none
+  { visible: true, snow: false, color: 0x1b212a, base: 0.05, gain: 0.09, normal: 0.55 }, // 3 coast — faint wet dark
+  { visible: true, snow: false, color: 0x151a22, base: 0.06, gain: 0.10, normal: 0.55 }, // 4 city — faint wet dark
+];
 function updateTrails(dt, f) {
-  if (!FX.normal) return;
-  if (state.mode !== 'playing' || Math.abs(state.speed) < 4 || state.appMode !== 'drive') { trailMat.opacity = 0.30; return; }
+  const b = state.biome;
+  const st = TRAIL_STYLE[b] || TRAIL_STYLE[0];
+  if (state.trailBiome !== b) {
+    state.trailBiome = b;
+    clearTrails(); // never carry a white snow strip across a biome border
+    trailMat.color.setHex(st.color);
+    trailMat.normalScale.set(st.normal, st.normal);
+  }
+  const vis = !!FX.normal && st.visible;
+  trailL.mesh.visible = vis; trailR.mesh.visible = vis;
+  if (!vis) { trailMat.opacity = 0; return; }
+  if (state.mode !== 'playing' || Math.abs(state.speed) < 4 || state.appMode !== 'drive') { trailMat.opacity = st.base; return; }
   const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
   const I = state.braking ? 1.0 : 0.45 + 0.55 * Math.min(1, state.slip);
-  trailMat.opacity = 0.26 + 0.34 * I;
+  trailMat.opacity = st.base + st.gain * I;
   for (const [tr, side] of [[trailL, -1], [trailR, 1]]) {
     const wx = cx - f.tx * 1.15 + f.rx * side * 0.86;
     const wz = cz - f.tz * 1.15 + f.rz * side * 0.86;
@@ -1603,11 +1641,17 @@ function updateHud() {
 }
 
 // ------------------------------------------------------------------ input: keyboard
+// V3.2: while typing in a text field (license plate input etc.) game hotkeys must never fire.
+function isTextEntry(e) {
+  const t = e.target;
+  return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable));
+}
 window.addEventListener('keydown', (e) => {
+  if (isTextEntry(e)) return;
   const c = e.code;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(c)) e.preventDefault();
   if (c === 'ArrowLeft' || c === 'KeyA') keys.left = true;
-  if (c === 'ArrowRight' || c === 'KeyD') keys.right = true;
+  if (c === 'ArrowRight' || c === 'KeyD') keys.right = true; // KeyD = steer right ONLY (never a gear key)
   if (c === 'ArrowUp' || c === 'KeyW') keys.up = true;
   if (c === 'ArrowDown' || c === 'KeyS') keys.down = true;
   if (c === 'Space' || c === 'ShiftLeft' || c === 'ShiftRight') keys.nitro = true;
@@ -1619,15 +1663,16 @@ window.addEventListener('keydown', (e) => {
   if (c === 'KeyG') elGaragePanel.classList.toggle('open');
   if (c === 'KeyE') { if (state.appMode === 'walk') enterCar(); else exitCar(); }
   if (c === 'KeyT') { if (state.appMode === 'drive') setAuto(!state.auto); }
-  if (c === 'KeyP') setGear('P');
-  if (c === 'KeyR') setGear('R');
+  // V3.2 gear keys: P / R / V(D) and 1 / 2 / 3 — unambiguous, no collision with WASD steering
+  if (c === 'KeyP' || c === 'Digit1' || c === 'Numpad1') setGear('P');
+  if (c === 'KeyR' || c === 'Digit2' || c === 'Numpad2') setGear('R');
+  if (c === 'KeyV' || c === 'Digit3' || c === 'Numpad3') setGear('D');
   if (c === 'KeyZ') { if (state.auto) toast('오토 모드에서는 자동 점멸'); else { state.signalL = !state.signalL; state.signalR = false; toast(state.signalL ? '좌측 방향지시등 ON' : '좌측 방향지시등 OFF', 0.8); } }
   if (c === 'KeyX') { if (state.auto) toast('오토 모드에서는 자동 점멸'); else { state.signalR = !state.signalR; state.signalL = false; toast(state.signalR ? '우측 방향지시등 ON' : '우측 방향지시등 OFF', 0.8); } }
-  if (c === 'KeyD' && state.mode === 'playing' && !keys.right) { /* D is also steer right; gear D via KeyN? */ }
-  if (c === 'KeyV') setGear('D');
   if (c === 'Enter') { if (state.mode === 'ready') startGame(); }
 });
 window.addEventListener('keyup', (e) => {
+  if (isTextEntry(e)) return;
   const c = e.code;
   if (c === 'ArrowLeft' || c === 'KeyA') keys.left = false;
   if (c === 'ArrowRight' || c === 'KeyD') keys.right = false;
@@ -1636,17 +1681,26 @@ window.addEventListener('keyup', (e) => {
   if (c === 'Space' || c === 'ShiftLeft' || c === 'ShiftRight') keys.nitro = false;
 });
 
-// conflict: D is both "steer right" and "gear D" in the brief (WASD + P/R/D). Steering right takes priority
-// while driving in D; pressing D while in P/R (not steering) selects gear D.
-window.addEventListener('keydown', (e) => {
-  if (e.code === 'KeyD' && !e.repeat && state.appMode === 'drive' && state.gear !== 'D' && state.mode === 'playing') setGear('D');
-});
-
 // ------------------------------------------------------------------ input: touch pedals & gear
+// V3.2: pointer capture per pedal — a finger sliding slightly off the button keeps the pedal held;
+// release happens only on pointerup / pointercancel (and only for the pointerId that pressed it),
+// so simultaneous steering-wheel + gas/brake multi-touch never drops the throttle.
 function bindHold(el, on, off) {
-  el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); on(); el.classList.add('on'); audio.unlock(); });
-  const up = (e) => { off(); el.classList.remove('on'); };
-  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', up);
+  let holdId = null;
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (holdId !== null) return; // this pedal is already held by another finger
+    holdId = e.pointerId;
+    try { el.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
+    on(); el.classList.add('on'); audio.unlock();
+  });
+  const release = (e) => {
+    if (holdId === null || (e && e.pointerId !== undefined && e.pointerId !== holdId)) return;
+    holdId = null; off(); el.classList.remove('on');
+  };
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+  el.addEventListener('lostpointercapture', release);
 }
 bindHold(elPedalGas, () => { touchGas = true; }, () => { touchGas = false; });
 bindHold(elPedalBrake, () => { touchBrake = true; }, () => { touchBrake = false; });
@@ -1766,6 +1820,7 @@ window.__game = {
   // V3 control hooks
   setAuto, setAutoProfile, setCamera, cycleCamera, setGear, exitCar, enterCar, canExit, setDestIdx,
   setGarageValue, setGarageAll, resetGarage, setPlate: (t) => setGarageValue('plate', t),
+  trailMat, trailL, trailR, clearTrails, isTextEntry, applyCarLighting, LIGHT_ENV,
   warp(chunkFrac) { // teleport to s = chunkFrac * L
     state.s = ((chunkFrac % 1) + 1) % 1 * L; state.lat = 0; state.latVel = 0;
     world.update(state.s, true);
