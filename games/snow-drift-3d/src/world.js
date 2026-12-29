@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import {
   makeSnowTextures, makeRoadTextures, makeGuardrailTexture, makeSignTexture, makeMountainTexture,
-  makeWindowTexture, makeNeonTexture, makePalmFrondTexture, mulberry32, ROAD_W, ROAD_TILE,
+  makeFacadeTexture, makeRetailTexture, makeNeonTexture, makeExitSignTexture, makePalmFrondTexture, mulberry32, ROAD_W, ROAD_TILE,
 } from './textures.js';
 import { NCH, BIOME_CHUNKS, biomeOfChunk, BIOMES } from './config.js';
 
@@ -136,23 +136,26 @@ export function makeWorldMaterials(shared, assets) {
   if (uRefl > 0.001) {
     float w = sin(vWPos.x * 0.021 + sin(vWPos.z * 0.013) * 1.7) * 0.5 + 0.5;
     w = w * 0.75 + 0.25 * (sin(vWPos.z * 0.043 + vWPos.x * 0.019) * 0.5 + 0.5);
-    float wet = smoothstep(0.52 - 0.32 * uWet, 0.86 - 0.30 * uWet, w) * uRefl;
+    // V3.1 balance: sparse puddles (~25-35 % cover) so the wet-asphalt grain stays visible between them
+    float wet = smoothstep(0.66 - 0.16 * uWet, 0.96 - 0.10 * uWet, w) * uRefl;
     vec4 rc = uReflMatrix * vec4(vWPos, 1.0);
     vec2 ruv = rc.xy / max(rc.w, 1e-4);
-    vec3 refl = texture2D(tReflect, ruv + vec2(0.0, 0.0045)).rgb
-              + texture2D(tReflect, ruv).rgb
-              + texture2D(tReflect, ruv + vec2(0.0, -0.0045)).rgb;
-    refl /= 3.0;
-    float fres = pow(1.0 - ndv, 3.2);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.52, wet * 0.85);
-    gl_FragColor.rgb += refl * (0.20 + 0.95 * fres) * wet * (0.55 + 0.65 * uWet);
+    // micro-ripple along the asphalt normal — puddles are glossy, not perfect mirrors
+    vec2 rip = normalize(Nw.xz + vec2(1e-4)) * 0.0045 + vec2(Nw.x, Nw.z) * 0.006;
+    vec3 refl = texture2D(tReflect, ruv + rip + vec2(0.0, 0.006)).rgb
+              + texture2D(tReflect, ruv).rgb * 1.2
+              + texture2D(tReflect, ruv - rip + vec2(0.0, -0.006)).rgb;
+    refl /= 3.2;
+    float fres = pow(1.0 - ndv, 4.0);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.66, wet * 0.8);
+    gl_FragColor.rgb += refl * (0.13 + 0.78 * fres) * wet * (0.5 + 0.5 * uWet);
   }` : ''}
 }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${isRoad ? `{
   float w2 = sin(vWPos.x * 0.021 + sin(vWPos.z * 0.013) * 1.7) * 0.5 + 0.5;
   w2 = w2 * 0.75 + 0.25 * (sin(vWPos.z * 0.043 + vWPos.x * 0.019) * 0.5 + 0.5);
-  float wet2 = smoothstep(0.52 - 0.32 * uWet, 0.86 - 0.30 * uWet, w2) * uRefl;
-  roughnessFactor = mix(roughnessFactor, 0.07, wet2 * (0.6 + 0.4 * uWet));
+  float wet2 = smoothstep(0.66 - 0.16 * uWet, 0.96 - 0.10 * uWet, w2) * uRefl;
+  roughnessFactor = mix(roughnessFactor, 0.11, wet2 * (0.55 + 0.45 * uWet));
 }` : ''}`);
     };
     mat.customProgramCacheKey = () => (isRoad ? 'snowroad' : 'snowterr');
@@ -171,9 +174,9 @@ export function makeWorldMaterials(shared, assets) {
 
   // wet asphalt (Poly Haven CC0 asphalt_04) — coast & city & tunnel road, and the rest-stop apron
   const roadAsphaltMat = inject(new THREE.MeshStandardMaterial({
-    map: assets.tex.asphalt, normalMap: assets.tex.asphaltN, normalScale: new THREE.Vector2(0.7, 0.7),
-    color: 0x9a9aa2, roughness: 0.42, metalness: 0.06, envMapIntensity: 0.9,
-  }), { road: true, flat: [0.22, 0.23, 0.26] });
+    map: assets.tex.asphalt, normalMap: assets.tex.asphaltN, normalScale: new THREE.Vector2(1.05, 1.05),
+    color: 0x8f9098, roughness: 0.58, metalness: 0.05, envMapIntensity: 0.5,
+  }), { road: true, flat: [0.24, 0.25, 0.28] });
 
   const apronMat = new THREE.MeshStandardMaterial({
     map: assets.tex.asphalt, normalMap: assets.tex.asphaltN, normalScale: new THREE.Vector2(0.5, 0.5),
@@ -209,28 +212,50 @@ export function makeWorldMaterials(shared, assets) {
   });
   const palmFrondToy = new THREE.MeshLambertMaterial({ map: palmFrondMat.map, alphaTest: 0.36, side: THREE.DoubleSide, color: 0x2f6b46 });
 
+  // V3.1 realistic facades: separate albedo + emissive (lit windows only), 4 variants
+  const facadeStats = [];
   const windowMats = [0, 1, 2, 3].map((v) => {
-    const t = makeWindowTexture(v);
+    const t = makeFacadeTexture(v);
+    facadeStats.push({ variant: v, litRatio: +t.litRatio.toFixed(3) });
     return new THREE.MeshStandardMaterial({
-      map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 1.05, color: 0x8a8f9c,
-      roughness: 0.8, metalness: 0.1, envMapIntensity: 0.4,
+      map: t.map, emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 0.82, color: 0xffffff,
+      roughness: 0.58, metalness: 0.08, envMapIntensity: 0.32,
+    });
+  });
+  const retailMats = [0, 1].map((v) => {
+    const t = makeRetailTexture(v);
+    return new THREE.MeshStandardMaterial({
+      map: t.map, emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 0.9, color: 0xffffff,
+      roughness: 0.68, metalness: 0.04, envMapIntensity: 0.22,
     });
   });
 
   const neonTexts = [
-    ['NEON', '#38e8ff'], ['호텔', '#ff4fd0'], ['카페', '#ffd23c'], ['24H', '#7dff6a'],
-    ['MOTEL', '#ff5a3c'], ['CLUB', '#b06bff'], ['치킨', '#ffb13c'], ['PC방', '#4fb8ff'],
-    ['BAR', '#ff4fd0'], ['주유소', '#7dff6a'], ['SAUNA', '#38e8ff'], ['노래방', '#ffd23c'],
+    ['NEON', '#38e8ff', false], ['호텔', '#ff4fd0', true], ['카페', '#ffd23c', false], ['24H', '#7dff6a', false],
+    ['MOTEL', '#ff5a3c', false], ['CLUB', '#b06bff', false], ['치킨', '#ffb13c', true], ['PC방', '#4fb8ff', true],
+    ['BAR', '#ff4fd0', false], ['주유소', '#7dff6a', true], ['SAUNA', '#38e8ff', false], ['노래방', '#ffd23c', true],
   ];
-  const neonMats = neonTexts.map(([txt, col], i) => new THREE.MeshBasicMaterial({
-    map: makeNeonTexture(txt, col, i % 3 === 1), transparent: true, side: THREE.DoubleSide, depthWrite: false,
+  const neonMats = neonTexts.map(([txt, col, vert]) => new THREE.MeshBasicMaterial({
+    map: makeNeonTexture(txt, col, vert), transparent: true, side: THREE.DoubleSide, depthWrite: false, toneMapped: false,
   }));
+  const neonVertMats = neonMats.filter((_, i) => neonTexts[i][2]);
+  const neonHorizMats = neonMats.filter((_, i) => !neonTexts[i][2]);
+
+  // V3.1 street-lamp post metal, roof/aviation and tunnel marking materials
+  const lampMetal = new THREE.MeshStandardMaterial({ color: 0x1d2326, roughness: 0.46, metalness: 0.78, envMapIntensity: 0.9 });
+  const lampGlass = new THREE.MeshStandardMaterial({ color: 0xfff0cc, emissive: 0xffc87c, emissiveIntensity: 2.6, roughness: 0.25, metalness: 0.0, transparent: true, opacity: 0.92 });
+  const aviationMat = new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x33363d, roughness: 0.82, metalness: 0.15, envMapIntensity: 0.4 });
+  const tunnelLineMat = new THREE.MeshStandardMaterial({ color: 0xdfe4ea, emissive: 0x4a505a, emissiveIntensity: 0.7, roughness: 0.55, metalness: 0.0 });
+  const delineatorMat = new THREE.MeshStandardMaterial({ color: 0xffb43c, emissive: 0xff8f1c, emissiveIntensity: 1.9, roughness: 0.4, metalness: 0.0 });
+  const exitSignMat = new THREE.MeshBasicMaterial({ map: makeExitSignTexture(), side: THREE.DoubleSide, toneMapped: false });
 
   return {
     road: roadSnowMat, roadAsphalt: roadAsphaltMat, terrain: terrainSnowMat, apron: apronMat, sidewalk: sidewalkMat,
     concrete: concreteMat, barrier: barrierMat, rock: rockMat, wood: woodMat, rail: railMat, railToy, post: postMat, postToy,
     tunnelLamp: tunnelLampMat, lampPole: lampPoleMat, lampHead: lampHeadMat, whiteLine: whiteLineMat,
-    palmTrunk: palmTrunkMat, palmFrond: palmFrondMat, palmFrondToy, windowMats, neonMats,
+    palmTrunk: palmTrunkMat, palmFrond: palmFrondMat, palmFrondToy, windowMats, retailMats, neonMats, neonVertMats, neonHorizMats,
+    facadeStats, lampMetal, lampGlass, aviationMat, roofMat, tunnelLineMat, delineatorMat, exitSignMat,
     snowTex: snow, roadTex: road,
   };
 }
@@ -315,7 +340,7 @@ function initFirAssets(assets) {
   };
 }
 
-function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1) {
+function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -1) {
   const rnd = mulberry32(seed);
   const places = [];
   const step = 8.5 / density;
@@ -323,11 +348,16 @@ function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1) {
     for (const side of [-1, 1]) {
       if (rnd() > 0.74) continue;
       const s = ss + rnd() * step;
-      const d = 12.5 + rnd() * 28;
+      let d = 12.5 + rnd() * 28;
+      // V3.1 rest stop: push right-side firs well clear of the parking apron / rest deck (≥ 34 m)
+      const nearPark = side > 0 && world.inParkRange(s, 18);
+      if (nearPark) d = Math.max(d, 34 + rnd() * 10);
       const f = track.sample(s, {});
       const lat = side * d;
       const y = terrainHeight(s, d) - 0.15;
       places.push({ x: f.px + f.rx * lat, y, z: f.pz + f.rz * lat, sc: 0.85 + rnd() * 0.65, rot: rnd() * 6.28, hue: rnd() });
+      if (side > 0 && world.inParkRange(s, 24) && d < 46) world.addCollider(ci, { s, lat: d, halfS: 0.5, halfLat: 0.5, kind: 'fir' });
+      if (side > 0 && world.inParkRange(s, 2)) world.firMinParkDist = Math.min(world.firMinParkDist ?? 1e9, d);
     }
   }
   const TIERS = 8, PER_TIER = 6;
@@ -461,6 +491,60 @@ function buildPalms(group, track, s0, s1, seed, mats, world, texOn) {
   if (texOn) world.swaps.push({ mesh: frond, tex: mats.palmFrond, toy: mats.palmFrondToy });
 }
 
+
+// ------------------------------------------------------------------ V3.1 street lamp (fixed floating lantern)
+// V3 scaled Poly Haven "Street Lamp 02" (a WALL bracket lantern with no pole) to 6.4 m, so only the
+// lantern head floated in the air. V3.1 builds a proper cast-iron post (base + collar + shaft) and
+// mounts the Poly Haven lantern head (assets.lantern, re-centred on its base) on top at y≈4.95 m.
+function makeStreetLamp(track, s, lat, y, yaw, mats, assets, world, ci = -1, addCol = false) {
+  const g = new THREE.Group();
+  const metal = mats.lampMetal;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.44, 0.55, 12), metal);
+  base.position.y = 0.275; base.castShadow = true; g.add(base);
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.30, 0.34, 10), metal);
+  plinth.position.y = 0.72; g.add(plinth);
+  const collar1 = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.09, 10), metal);
+  collar1.position.y = 1.32; g.add(collar1);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.135, 3.55, 10), metal);
+  pole.position.y = 0.89 + 3.55 / 2; pole.castShadow = true; g.add(pole);
+  const collar2 = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.10, 0.16, 10), metal);
+  collar2.position.y = 4.52; g.add(collar2);
+  const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.10, 10), metal);
+  seat.position.y = 4.64; g.add(seat);
+  // lantern head (Poly Haven CC0 lantern geometry) or procedural fallback
+  const lanternBaseY = 4.68;
+  let headH = 1.05;
+  if (assets && assets.lantern) {
+    const head = assets.lantern.clone(true);
+    head.position.y = lanternBaseY;
+    head.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+    g.add(head);
+    headH = assets.lantern.userData.height || 1.05;
+  } else {
+    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.24, 0.52, 6), mats.lampGlass);
+    glass.position.y = lanternBaseY + 0.30; g.add(glass);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.30, 6), metal);
+    cap.position.y = lanternBaseY + 0.72; g.add(cap);
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), metal);
+    finial.position.y = lanternBaseY + 0.92; g.add(finial);
+  }
+  // warm glow burst at the lantern centre
+  if (world && world.lampGlowMat) {
+    const glow = new THREE.Sprite(world.lampGlowMat);
+    glow.scale.set(2.4, 2.4, 1);
+    glow.position.y = lanternBaseY + headH * 0.45;
+    g.add(glow);
+  }
+  const fr = track.sample(s, {});
+  g.position.set(fr.px + fr.rx * lat, y, fr.pz + fr.rz * lat);
+  g.rotation.y = yaw;
+  g.name = 'street_lamp_post';
+  g.userData.lamp = { baseY: y, poleBottom: y, poleTop: y + 4.62, headY: y + lanternBaseY + headH * 0.5, height: +(lanternBaseY + headH).toFixed(2) };
+  if (ci >= 0) world.lampCount = (world.lampCount || 0) + 1;
+  if (addCol && ci >= 0) world.addCollider(ci, { s, lat, halfS: 0.45, halfLat: 0.45, kind: 'lamp' });
+  return g;
+}
+
 // ------------------------------------------------------------------ tunnel interior + lights + outer mountain shell
 const TUNNEL_PROFILE = [
   [-7.7, 0], [-7.7, 3.5], [-7.15, 4.85], [-5.65, 5.95], [-3.05, 6.65], [0, 6.85],
@@ -559,6 +643,67 @@ function buildTunnel(group, track, s0, s1, mats, world, rnd, texOn) {
     L.forEach((m, i) => im.setMatrixAt(i, m));
     im.instanceMatrix.needsUpdate = true; im.frustumCulled = false;
     group.add(im);
+  }
+}
+
+
+// V3.1 tunnel dressing: dashed lane dividers, solid edge lines, amber wall delineators, green exit signs
+function buildTunnelMarkings(group, track, s0, s1, mats, world) {
+  const st = world.tunnelStats || (world.tunnelStats = { dashes: 0, edges: 0, delineators: 0, exits: 0 });
+  const box = new THREE.BoxGeometry(1, 1, 1); SHARED_GEO.add(box);
+  const makeInst = (list, mat, name) => {
+    const im = new THREE.InstancedMesh(box, mat, list.length);
+    list.forEach((m, i) => im.setMatrixAt(i, m));
+    im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; im.name = name; im.receiveShadow = false;
+    group.add(im); return im;
+  };
+  const m4 = (px, py, pz, yaw, sx, sy, sz) => new THREE.Matrix4().compose(
+    new THREE.Vector3(px, py, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), new THREE.Vector3(sx, sy, sz));
+  // dashed lane dividers (3 lanes: lat −3.6 / 0 / 3.6 → dividers at ±1.8)
+  {
+    const list = [];
+    for (let s = s0 + 4.5; s < s1; s += 9) {
+      const f = track.sample(s, {});
+      for (const lat of [-1.8, 1.8]) list.push(m4(f.px + f.rx * lat, 0.024, f.pz + f.rz * lat, f.yaw, 0.15, 0.014, 3.1));
+    }
+    if (list.length) { makeInst(list, mats.tunnelLineMat, 'tunnel_lane_dashes'); st.dashes += list.length; }
+  }
+  // solid lane edge lines (±5.5) + shoulder edge (±6.78)
+  {
+    const list = [];
+    for (let s = s0 + 2; s < s1; s += 4) {
+      const f = track.sample(s, {});
+      for (const lat of [-6.78, -5.5, 5.5, 6.78]) list.push(m4(f.px + f.rx * lat, 0.023, f.pz + f.rz * lat, f.yaw, (Math.abs(lat) < 6 ? 0.15 : 0.10), 0.012, 4.06));
+    }
+    if (list.length) { makeInst(list, mats.tunnelLineMat, 'tunnel_edge_lines'); st.edges += list.length; }
+  }
+  // amber reflective delineators on both tunnel walls every 11 m
+  {
+    const list = [];
+    for (let s = s0 + 6; s < s1; s += 11) {
+      const f = track.sample(s, {});
+      for (const side of [-1, 1]) list.push(m4(f.px + f.rx * side * 7.58, 0.95, f.pz + f.rz * side * 7.58, f.yaw, 0.06, 0.26, 0.20));
+    }
+    if (list.length) { makeInst(list, mats.delineatorMat, 'tunnel_delineators'); st.delineators += list.length; }
+  }
+  // green emergency exit signs every 96 m, alternating walls
+  {
+    let k = 0;
+    const frameGeo = new THREE.BoxGeometry(2.76, 0.98, 0.08); SHARED_GEO.add(frameGeo);
+    const signGeo = new THREE.PlaneGeometry(2.6, 0.84); SHARED_GEO.add(signGeo);
+    const armGeo = new THREE.BoxGeometry(0.07, 0.07, 0.95); SHARED_GEO.add(armGeo);
+    for (let s = s0 + 44; s < s1; s += 84, k++) {
+      const f = track.sample(s, {});
+      const side = k % 2 === 0 ? 1 : -1;
+      const g = new THREE.Group();
+      g.position.set(f.px + f.rx * side * 6.75, 3.2, f.pz + f.rz * side * 6.75);
+      g.rotation.y = f.yaw;              // faces oncoming traffic (readable while driving forward)
+      const arm = new THREE.Mesh(armGeo, mats.lampMetal); arm.position.set(side * 0.72, 0.35, -0.06); g.add(arm);
+      const frame = new THREE.Mesh(frameGeo, mats.lampMetal); frame.position.z = -0.05;
+      const sign = new THREE.Mesh(signGeo, mats.exitSignMat);
+      g.add(frame, sign); g.name = 'tunnel_exit_sign'; g.userData.s = s;
+      group.add(g); st.exits++;
+    }
   }
 }
 
@@ -674,18 +819,17 @@ function buildCoast(group, track, s0, s1, mats, world, rnd, texOn, seaMats) {
 }
 
 // ------------------------------------------------------------------ city
+// V3.1: realistic towers — glass facade tiles with separate emissive (20-30 % irregular lit windows),
+// retail shopfront podium, stepped setbacks, roof plant rooms + antennas + blinking red aviation lights,
+// clean vertical/horizontal neon signboards with dark backing boxes.
 function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) {
+  const cs = world.cityStats || (world.cityStats = { buildings: 0, podiums: 0, roofs: 0, aviation: 0, signs: 0, streetLamps: 0 });
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   // sidewalks + curb
   for (const side of [-1, 1]) {
     const lats = side > 0 ? [7.2, 8.0, 13.2] : [-13.2, -8.0, -7.2];
     const g = ribbonGeo(track, s0, s1, lats, () => 0.15, (s, lat) => [lat / 3, s / 3], 3);
     group.add(new THREE.Mesh(g, mats.sidewalk));
-    // curb face
-    const geo = ribbonGeo(track, s0, s1, [side * 7.2, side * 7.2], (s, lat) => 0, () => [0, 0], 3);
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setY(i, i % 2 === 0 ? 0 : 0.15);
-    geo.dispose();
-    // simple curb: thin box ribbon
     const rows = Math.round((s1 - s0) / 4) + 1;
     const pos = new Float32Array(rows * 2 * 3), uv = new Float32Array(rows * 2 * 2), idx = [];
     const f = {};
@@ -698,61 +842,138 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
         uv[k * 2] = s / 2; uv[k * 2 + 1] = c;
       }
     }
-    for (let r = 0; r < rows - 1; r++) { const a = r * 2, b = a + 1, c = a + 2, d = a + 3; idx.push(a, b, c, b, d, c); }
+    for (let r = 0; r < rows - 1; r++) { const a2 = r * 2, b2 = a2 + 1, c2 = a2 + 2, d = a2 + 3; idx.push(a2, b2, c2, b2, d, c2); }
     const cg = new THREE.BufferGeometry();
     cg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     cg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     cg.setIndex(idx); cg.computeVertexNormals();
     group.add(new THREE.Mesh(cg, mats.barrier));
   }
-  // buildings (near + far skyline)
+
   const box = new THREE.BoxGeometry(1, 1, 1); SHARED_GEO.add(box);
-  const placeBuilding = (s, lat, len, depth, h, matIdx) => {
+  const sphere = new THREE.SphereGeometry(0.26, 8, 6); SHARED_GEO.add(sphere);
+  const PG_H = 4.4;                       // retail podium storey height
+  const placeBuilding = (s, side, front, len, depth, h, matIdx, isFar) => {
     const f = track.sample(s, {});
-    const geo = box.clone(); // per-building uv scale
-    const uv = geo.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(1, Math.round(len / 7)), uv.getY(i) * Math.max(1, Math.round(h / 3.6)));
-    const mesh = new THREE.Mesh(geo, mats.windowMats[matIdx % mats.windowMats.length]);
-    mesh.position.set(f.px + f.rx * lat, h / 2 + 0.15, f.pz + f.rz * lat);
-    mesh.rotation.y = f.yaw;
-    mesh.scale.set(depth, h, len);
-    group.add(mesh);
-    return { f, mesh };
+    const yaw = f.yaw;
+    // ---- retail podium (ground floor shops + sign band)
+    {
+      const pD = depth + 0.6, pFront = front - 0.3;
+      const geo = box.clone();
+      const uv = geo.attributes.uv;
+      const rep = Math.max(1, Math.round(len / 16));
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * rep, uv.getY(i));
+      const pm = new THREE.Mesh(geo, mats.retailMats[(matIdx + (rnd() < 0.5 ? 1 : 0)) % mats.retailMats.length]);
+      const latC = side * (pFront + pD / 2);
+      pm.position.set(f.px + f.rx * latC, 0.15 + PG_H / 2, f.pz + f.rz * latC);
+      pm.rotation.y = yaw; pm.scale.set(pD, PG_H, len);
+      group.add(pm); cs.podiums++;
+    }
+    // ---- tower shaft with floor slab bands + curtain-wall glass
+    const upperH = Math.max(6, h - PG_H);
+    {
+      const geo = box.clone();
+      const uv = geo.attributes.uv;
+      const rx = Math.max(0.5, len / 32), ry = Math.max(0.5, upperH / 21.6);
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * rx, uv.getY(i) * ry);
+      const mesh = new THREE.Mesh(geo, mats.windowMats[matIdx % mats.windowMats.length]);
+      const latC = side * (front + depth / 2);
+      mesh.position.set(f.px + f.rx * latC, PG_H + upperH / 2, f.pz + f.rz * latC);
+      mesh.rotation.y = yaw; mesh.scale.set(depth, upperH, len);
+      group.add(mesh);
+    }
+    let topY = h, topLen = len, topDepth = depth, topFront = front;
+    // ---- stepped setback crown on tall towers
+    if (!isFar && h > 30 && rnd() < 0.7) {
+      const tH = 4 + rnd() * 9, tLen = len * (0.58 + rnd() * 0.14), tD = depth * 0.62;
+      const geo = box.clone();
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(0.5, tLen / 32), uv.getY(i) * Math.max(0.3, tH / 21.6));
+      const mesh = new THREE.Mesh(geo, mats.windowMats[(matIdx + 1) % mats.windowMats.length]);
+      const latC = side * (front + depth / 2);
+      mesh.position.set(f.px + f.rx * latC, topY + tH / 2, f.pz + f.rz * latC);
+      mesh.rotation.y = yaw; mesh.scale.set(tD, tH, tLen);
+      group.add(mesh);
+      topY += tH; topLen = tLen; topDepth = tD;
+    }
+    // ---- rooftop plant room + antenna mast + red aviation obstruction light
+    if (!isFar) {
+      const so = (rnd() - 0.5) * topLen * 0.45, lo = (rnd() - 0.5) * topDepth * 0.4;
+      const rw = Math.min(6.5, topDepth * 0.42), rl = Math.min(7.0, topLen * 0.34), rh = 2.0 + rnd() * 2.2;
+      const latC = side * (topFront + topDepth / 2) + lo * Math.sign(side);
+      const roof = new THREE.Mesh(box, mats.roofMat);
+      roof.position.set(f.px + f.rx * latC - f.tx * so, topY + rh / 2, f.pz + f.rz * latC - f.tz * so);
+      roof.rotation.y = yaw; roof.scale.set(rw, rh, rl);
+      group.add(roof); cs.roofs++;
+      // antenna mast + aviation light
+      const ao = (rnd() - 0.5) * topLen * 0.5;
+      const mastH = 3.2 + rnd() * 4.5;
+      const latM = side * (topFront + topDepth * 0.28);
+      const mx = f.px + f.rx * latM - f.tx * ao, mz = f.pz + f.rz * latM - f.tz * ao;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, mastH, 6), mats.lampMetal);
+      mast.position.set(mx, topY + rh + mastH / 2, mz);
+      group.add(mast);
+      const beacon = new THREE.Mesh(sphere, mats.aviationMat);
+      beacon.position.set(mx, topY + rh + mastH + 0.2, mz);
+      beacon.name = 'aviation_light';
+      group.add(beacon); cs.aviation++;
+    }
+    cs.buildings++;
+    return { s, side, front, h: topY, len };
   };
+
   const near = [];
   for (const side of [-1, 1]) {
-    let s = s0 + 14 + rnd() * 8;
+    let s = s0 + 12 + rnd() * 8;
     while (s < s1 - 16) {
-      const len = 18 + rnd() * 16;
-      const depth = 14 + rnd() * 14;
-      const h = 14 + rnd() * 58;
-      const front = 14.6 + rnd() * 4;          // lat of the facade facing the road
-      const lat = side * (front + depth / 2);
-      placeBuilding(Math.min(s1 - 12, s + len / 2), lat, len, depth, h, Math.floor(rnd() * 4));
-      near.push({ s: s + len / 2, side, latFace: side * front, h, len });
-      s += len + 2.5 + rnd() * 4;
+      const len = 17 + rnd() * 14;
+      const depth = 14 + rnd() * 15;
+      const h = 15 + Math.pow(rnd(), 1.55) * 68;
+      const front = 15.2 + rnd() * 6.5;
+      const sc = Math.min(s1 - 11, s + len / 2);
+      const rec = placeBuilding(sc, side, front, len, depth, h, Math.floor(rnd() * 4), false);
+      near.push(rec);
+      s += len + 2.4 + rnd() * 4.0;
     }
     // far skyline towers
     for (let k = 0; k < 2; k++) {
       const sFar = s0 + (k + 0.5 + (rnd() - 0.5) * 0.4) * (s1 - s0) / 2;
-      placeBuilding(sFar, side * (66 + rnd() * 46), 22 + rnd() * 18, 20 + rnd() * 14, 50 + rnd() * 70, Math.floor(rnd() * 4));
+      placeBuilding(sFar, side, 62 + rnd() * 40, 20 + rnd() * 16, 18 + rnd() * 14, 52 + rnd() * 78, Math.floor(rnd() * 4), true);
     }
   }
-  // neon signs on building faces facing the road
+
+  // neon signs: vertical boards on tower faces + horizontal shop boards over the podium
+  const signPlane = (w, h) => { const g = new THREE.PlaneGeometry(w, h); return g; };
   for (const b of near) {
-    if (rnd() > 0.9) continue;
-    const mat = mats.neonMats[Math.floor(rnd() * mats.neonMats.length)];
-    const vert = rnd() < 0.45;
-    const w = vert ? 2.0 : 5.4, hgt = vert ? 6.4 : 1.8;
-    const geo = new THREE.PlaneGeometry(w, hgt);
-    const sign = new THREE.Mesh(geo, mat);
-    const f = track.sample(b.s + (rnd() - 0.5) * 8, {});
-    const y = 4.2 + rnd() * Math.min(14, Math.max(3, b.h - 12));
-    const lf = b.latFace - b.side * 0.35;    // just in front of the facade
-    sign.position.set(f.px + f.rx * lf, y, f.pz + f.rz * lf);
-    sign.rotation.y = f.yaw + (b.side > 0 ? -Math.PI / 2 : Math.PI / 2);
-    group.add(sign);
+    if (rnd() < 0.88) {
+      const mat = pick(mats.neonVertMats);
+      const w = 1.9, hgt = 6.4;
+      const f = track.sample(b.s + (rnd() - 0.5) * 6, {});
+      const y = 5.2 + rnd() * Math.min(15, Math.max(2, b.h - 9.5));
+      const lf = b.side * b.front - b.side * 0.78;
+      const sign = new THREE.Mesh(signPlane(w, hgt), mat);
+      sign.position.set(f.px + f.rx * lf, y, f.pz + f.rz * lf);
+      sign.rotation.y = f.yaw + (b.side > 0 ? -Math.PI / 2 : Math.PI / 2);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, hgt + 0.2, 0.10), mats.roofMat);
+      back.position.set(f.px + f.rx * (lf + b.side * 0.13), y, f.pz + f.rz * (lf + b.side * 0.13));
+      back.rotation.y = sign.rotation.y;
+      group.add(back, sign); cs.signs++;
+    }
+    if (rnd() < 0.72) {
+      const mat = pick(mats.neonHorizMats);
+      const w = 4.4, hgt = 1.32;
+      const f = track.sample(b.s + (rnd() - 0.5) * 4, {});
+      const lf = b.side * b.front - b.side * 0.66;
+      const sign = new THREE.Mesh(signPlane(w, hgt), mat);
+      sign.position.set(f.px + f.rx * lf, 3.62, f.pz + f.rz * lf);
+      sign.rotation.y = f.yaw + (b.side > 0 ? -Math.PI / 2 : Math.PI / 2);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(w + 0.18, hgt + 0.18, 0.10), mats.roofMat);
+      back.position.set(f.px + f.rx * (lf + b.side * 0.12), 3.62, f.pz + f.rz * (lf + b.side * 0.12));
+      back.rotation.y = sign.rotation.y;
+      group.add(back, sign); cs.signs++;
+    }
   }
+
   // street lamps: instanced pole + head + glow points, both sides every 26 m
   {
     const poles = [], heads = [];
@@ -776,7 +997,6 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
     poles.forEach((p, i) => {
       e.set(0, p.yaw, 0); q.setFromEuler(e);
       m4.compose(v.set(p.x, 0.15, p.z), q, sc); pIM.setMatrixAt(i, m4);
-      m4.compose(v.set(p.x - Math.cos(p.yaw) * 0 + (p.side > 0 ? -1 : 1) * 0, 8.35, p.z), q, sc);
       // place arm from pole toward road centre: local X = right; side>0 (right) arm points to -R
       const ax = p.x + (p.side > 0 ? -0.7 : 0.7) * Math.cos(p.yaw), az = p.z - (p.side > 0 ? -0.7 : 0.7) * Math.sin(p.yaw);
       m4.compose(v.set(ax, 8.4, az), q, sc); aIM.setMatrixAt(i, m4);
@@ -797,34 +1017,41 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
     const pts = new THREE.Points(pg, pm); pts.layers.set(1); pts.frustumCulled = false;
     group.add(pts);
   }
-  // two Poly Haven street lamp props per chunk on the sidewalk for close-up detail
-  if (assets.streetLamp) {
+  // two proper cast-iron post lamps per chunk on the sidewalk for close-up detail
+  {
     const f = {};
     for (let k = 0; k < 2; k++) {
       const s = s0 + (k + 0.5) * (s1 - s0) / 2 + 40;
       track.sample(s, f);
+      if (s > s1 - 4) continue;
       const side = k === 0 ? -1 : 1;
-      const lamp = assets.streetLamp.clone(true);
-      lamp.position.set(f.px + f.rx * side * 9.6, 0.15, f.pz + f.rz * side * 9.6);
-      lamp.rotation.y = f.yaw + (side > 0 ? Math.PI / 2 : -Math.PI / 2);
-      group.add(lamp);
+      const lamp = makeStreetLamp(track, s, side * 9.7, 0.15, f.yaw + 0.6, mats, assets, world, -1, false);
+      group.add(lamp); cs.streetLamps++;
     }
   }
 }
 
 // ------------------------------------------------------------------ rest stop
+// V3.1 layout (parking aisle and rest zone are physically separated):
+//   ZONE A  s = parkS0+8 … +104 : perpendicular parking bays against the outer edge (lat 22.3–26.9),
+//                                  striped + 2 static parked cars (colliders), drive aisle lat 6.2–21.8.
+//   ZONE B  s = parkS0+108 … +171 : raised wooden rest deck (lat 19.8–26.8) with timber shelter,
+//                                  picnic tables, benches and cast-iron post lamps — every prop has a real
+//                                  AABB collider (car bounces/slows, pedestrians blocked).
 function buildRest(group, track, s0, s1, mats, world, assets, rnd, texOn, ci, mex) {
   const { parkS0, parkS1 } = world;
-  // parking apron (drivable lay-by) — asphalt
   const a0 = Math.max(s0, parkS0), a1 = Math.min(s1, parkS1);
+  const f = {};
+  const ZONE_A_END = parkS0 + 104;
+  const DECK_S0 = parkS0 + 108, DECK_S1 = parkS0 + 171, DECK_Y = 0.13;
   if (a1 > a0) {
+    // parking apron (drivable lay-by) — asphalt from road edge to lat 27
     const lats = [6.2, 10, 15, 20, 27];
     const g = ribbonGeo(track, a0, a1, lats, () => 0.02, (s, lat) => [lat / 5, s / 5], 2);
     group.add(new THREE.Mesh(g, mats.apron));
-    // bay stripes (instanced white boxes)
+    // bay stripes (instanced white boxes) — only along the parking zone A outer band
     const stripes = [];
-    const f = {};
-    for (let s = a0 + 10; s < a1 - 6; s += 3.4) {
+    for (let s = parkS0 + 10; s <= ZONE_A_END; s += 3.4) {
       track.sample(s, f);
       stripes.push(new THREE.Matrix4().compose(
         new THREE.Vector3(f.px + f.rx * 24.6, 0.035, f.pz + f.rz * 24.6),
@@ -838,69 +1065,102 @@ function buildRest(group, track, s0, s1, mats, world, assets, rnd, texOn, ci, me
       im.instanceMatrix.needsUpdate = true; im.frustumCulled = false;
       group.add(im);
     }
-    // wooden shelter (posts + gable roof) at lat 20.5
-    const shS = (parkS0 + parkS1) / 2 - 6;
-    track.sample(shS, f);
-    const px = f.px + f.rx * 20.5, pz = f.pz + f.rz * 20.5;
-    const shelter = new THREE.Group();
-    shelter.position.set(px, 0.02, pz); shelter.rotation.y = f.yaw;
-    const wood = mats.wood;
-    for (const sx of [-2.8, 2.8]) for (const sz of [-1.9, 1.9]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.1, 0.22), wood);
-      post.position.set(sx, 1.55, sz); post.castShadow = true; shelter.add(post);
+    // a white "REST" kerb line separating aisle from parking bays? — low bollards at zone A inner edge
+    // raised wooden rest deck (zone B, lat 19.8–26.8)
+    {
+      const d0 = Math.max(a0, DECK_S0), d1 = Math.min(a1, DECK_S1);
+      if (d1 > d0) {
+        const dg = ribbonGeo(track, d0, d1, [19.8, 26.8], () => DECK_Y, (s, lat) => [lat / 3.2, s / 3.2], 2);
+        group.add(new THREE.Mesh(dg, mats.wood));
+        // deck front edge beam (dark kerb face along lat 19.8)
+        const rows = Math.round((d1 - d0) / 4) + 1;
+        const pos = new Float32Array(rows * 2 * 3), uv = new Float32Array(rows * 2 * 2), idx = [];
+        for (let r = 0; r < rows; r++) {
+          const s = d0 + (d1 - d0) * (r / (rows - 1));
+          track.sample(s, f);
+          for (let cIdx = 0; cIdx < 2; cIdx++) {
+            const k = r * 2 + cIdx, y = cIdx === 0 ? 0.02 : DECK_Y + 0.005;
+            pos[k * 3] = f.px + f.rx * 19.8; pos[k * 3 + 1] = y; pos[k * 3 + 2] = f.pz + f.rz * 19.8;
+            uv[k * 2] = s / 3.2; uv[k * 2 + 1] = cIdx;
+          }
+        }
+        for (let r = 0; r < rows - 1; r++) { const a2 = r * 2, b2 = a2 + 1, c2 = a2 + 2, d = a2 + 3; idx.push(a2, b2, c2, b2, d, c2); }
+        const eg = new THREE.BufferGeometry();
+        eg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        eg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+        eg.setIndex(idx); eg.computeVertexNormals();
+        group.add(new THREE.Mesh(eg, mats.wood));
+      }
     }
-    for (const sx of [-2.8, 2.8]) {
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 4.2), wood);
-      beam.position.set(sx, 3.05, 0); shelter.add(beam);
-    }
-    for (const sd of [-1, 1]) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.14, 2.65), wood);
-      slab.position.set(0, 3.55, sd * 1.08); slab.rotation.x = sd * 0.44; slab.castShadow = true; shelter.add(slab);
-    }
-    const ridge = new THREE.Mesh(new THREE.BoxGeometry(6.7, 0.16, 0.22), wood);
-    ridge.position.set(0, 4.36, 0); shelter.add(ridge);
-    // bench inside
-    const bench0 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 0.55), wood);
-    bench0.position.set(0, 0.55, 1.1); shelter.add(bench0);
-    for (const sx of [-1.3, 1.3]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.55, 0.5), wood);
-      leg.position.set(sx, 0.27, 1.1); shelter.add(leg);
-    }
-    group.add(shelter);
 
-    // PH props: picnic tables + benches + street lamps
     const put = (obj, s, lat, y, yawOff = 0, scale = 1) => {
-      if (!obj) return;
+      if (!obj) return null;
       const fr = track.sample(s, f);
       const o = obj.clone(true);
       o.position.set(fr.px + fr.rx * lat, y, fr.pz + fr.rz * lat);
       o.rotation.y = fr.yaw + yawOff;
       o.scale.setScalar(scale);
       group.add(o);
+      return o;
     };
-    put(assets.picnicTable, parkS0 + 26, 17.5, 0.02, 0.4, 1.0);
-    put(assets.picnicTable, parkS0 + 48, 15.5, 0.02, 2.1, 1.0);
-    put(assets.picnicTable, parkS0 + 132, 17.0, 0.02, 1.2, 1.0);
-    put(assets.bench, parkS0 + 92, 25.2, 0.02, Math.PI / 2, 1.0);
-    put(assets.bench, parkS0 + 106, 25.2, 0.02, Math.PI / 2, 1.0);
-    put(assets.bench, parkS0 + 150, 24.8, 0.02, Math.PI / 2, 1.0);
-    for (let k = 0; k < 4; k++) put(assets.streetLamp, parkS0 + 14 + k * 48, 8.7, 0.02, Math.PI / 2, 1.0);
-    // parked cars (static) in two bays
-    if (mex && mex.parkedCar) {
-      put(mex.parkedCar('sedan', 1), parkS0 + 40, 22.8, 0.02, Math.PI / 2, 1.0);
-      put(mex.parkedCar('suv', 3), parkS0 + 78, 22.8, 0.02, Math.PI / 2, 1.0);
+    const col = (s, lat, halfS, halfLat, kind) => world.addCollider(ci, { s, lat, halfS, halfLat, kind });
+
+    // ---- wooden shelter (posts + gable roof + inner bench) at the centre of the rest deck
+    const shS = parkS0 + 142, shLat = 23.2;
+    {
+      track.sample(shS, f);
+      const px = f.px + f.rx * shLat, pz = f.pz + f.rz * shLat;
+      const shelter = new THREE.Group();
+      shelter.position.set(px, DECK_Y, pz); shelter.rotation.y = f.yaw; shelter.name = 'rest_shelter';
+      const wood = mats.wood;
+      for (const sx of [-2.8, 2.8]) for (const sz of [-1.9, 1.9]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.1, 0.22), wood);
+        post.position.set(sx, 1.55, sz); post.castShadow = true; shelter.add(post);
+      }
+      for (const sx of [-2.8, 2.8]) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 4.2), wood);
+        beam.position.set(sx, 3.05, 0); shelter.add(beam);
+      }
+      for (const sd of [-1, 1]) {
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.14, 2.65), wood);
+        slab.position.set(0, 3.55, sd * 1.08); slab.rotation.x = sd * 0.44; slab.castShadow = true; shelter.add(slab);
+      }
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(6.7, 0.16, 0.22), wood);
+      ridge.position.set(0, 4.36, 0); shelter.add(ridge);
+      const bench0 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 0.55), wood);
+      bench0.position.set(0, 0.55, 1.1); shelter.add(bench0);
+      for (const sx of [-1.3, 1.3]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.55, 0.5), wood);
+        leg.position.set(sx, 0.27, 1.1); shelter.add(leg);
+      }
+      group.add(shelter);
+      col(shS, shLat, 3.45, 2.35, 'shelter');
     }
-    // lamp glow at apron lamps
-    const gp = [];
+
+    // ---- rest deck props: picnic tables, benches (all with colliders)
+    put(assets.picnicTable, parkS0 + 115, 21.9, DECK_Y, 0.35, 0.95); col(parkS0 + 115, 21.9, 1.35, 1.35, 'table');
+    put(assets.picnicTable, parkS0 + 129, 25.5, DECK_Y, 1.85, 0.95); col(parkS0 + 129, 25.5, 1.35, 1.35, 'table');
+    put(assets.picnicTable, parkS0 + 159, 22.4, DECK_Y, 0.30, 0.95); col(parkS0 + 159, 22.4, 1.35, 1.35, 'table');
+    put(assets.bench, parkS0 + 121, 25.9, DECK_Y, 0.0, 1.0); col(parkS0 + 121, 25.9, 1.05, 0.75, 'bench');
+    put(assets.bench, parkS0 + 151, 25.9, DECK_Y, 0.0, 1.0); col(parkS0 + 151, 25.9, 1.05, 0.75, 'bench');
+    put(assets.bench, parkS0 + 167, 23.8, DECK_Y, Math.PI / 2, 1.0); col(parkS0 + 167, 23.8, 0.75, 1.05, 'bench');
+
+    // ---- cast-iron post lamps along the deck edge / aisle (real posts + colliders)
     for (let k = 0; k < 4; k++) {
-      const fr = track.sample(parkS0 + 14 + k * 48, f);
-      gp.push(fr.px + fr.rx * 8.3, 5.6, fr.pz + fr.rz * 8.3);
+      const sL = parkS0 + 12 + k * 52;      // 12, 64, 116, 168
+      track.sample(sL, f);
+      const lamp = makeStreetLamp(track, sL, 19.15, 0.02, f.yaw + Math.PI * 0.0, mats, assets, world, ci, true);
+      group.add(lamp);
     }
-    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
-    const pm = new THREE.PointsMaterial({ map: world.glowTex, color: 0xffc98a, size: 3.6, sizeAttenuation: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
-    const pts = new THREE.Points(pg, pm); pts.layers.set(1); pts.frustumCulled = false; group.add(pts);
+
+    // ---- parked cars in zone A bays (static, colliders)
+    if (mex && mex.parkedCar) {
+      put(mex.parkedCar('sedan', 1), parkS0 + 40, 24.3, 0.02, Math.PI / 2, 1.0); col(parkS0 + 40, 24.3, 1.1, 2.4, 'parked_car');
+      put(mex.parkedCar('suv', 3), parkS0 + 78, 24.3, 0.02, Math.PI / 2, 1.0); col(parkS0 + 78, 24.3, 1.15, 2.5, 'parked_car');
+      put(mex.parkedCar('hatch', 2), parkS0 + 26, 24.3, 0.02, Math.PI / 2, 1.0); col(parkS0 + 26, 24.3, 1.05, 2.25, 'parked_car');
+    }
   }
-  // viewpoint deck (chunk 8): wooden platform on the left with railing + bench + lamp
+  // viewpoint deck (chunk 8): wooden platform on the left with railing + bench + post lamp
   if (ci === 8) {
     const vS = s0 + 190;
     const fr = track.sample(vS, {});
@@ -912,29 +1172,29 @@ function buildRest(group, track, s0, s1, mats, world, assets, rnd, texOn, ci, me
     for (const sx of [-3.6, 3.6]) for (const sz of [-2.1, 2.1]) {
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.4, 0.22), wood); leg.position.set(sx, -0.82, sz); deck.add(leg);
     }
-    // railing on 4 edges (gap on road side)
     for (const [w, x, z] of [[7.5, 0, 2.25], [4.6, 3.7, 0], [4.6, -3.7, 0], [2.6, -2.4, -2.25], [2.6, 2.4, -2.25]]) {
       const r1 = new THREE.Mesh(new THREE.BoxGeometry(w === 4.6 ? 0.12 : w, 0.10, w === 4.6 ? 4.6 : 0.12), wood);
       r1.position.set(x, 0.95, z); deck.add(r1);
       const r2 = new THREE.Mesh(r1.geometry, wood); r2.position.set(x, 0.55, z); deck.add(r2);
     }
     group.add(deck);
-    const put = (obj, s, lat, y, yawOff = 0) => {
+    const putV = (obj, s, lat, y, yawOff = 0) => {
       if (!obj) return;
       const f2 = track.sample(s, {});
       const o = obj.clone(true);
       o.position.set(f2.px + f2.rx * lat, y, f2.pz + f2.rz * lat);
       o.rotation.y = f2.yaw + yawOff; group.add(o);
     };
-    put(assets.bench, vS, -16.0, 0.68, Math.PI); // facing valley (away from road)
-    put(assets.streetLamp, vS + 8, -10.8, 0, 0.6);
+    putV(assets.bench, vS, -16.0, 0.68, Math.PI);
+    const fl = track.sample(vS + 8, {});
+    group.add(makeStreetLamp(track, vS + 8, -10.8, 0, fl.yaw + 0.6, mats, assets, world, ci, false));
   }
   // rest-area sign at the beginning
   if (ci === 6) {
     makeSign(track, s0 + 24, 10.2, ['휴게소·전망대', '주차장 P 200 m'], 1, mats, world, group, world.signTexCache);
   }
-  // firs sparse around rest area (skip the parking side)
-  buildFirs(group, track, s0, s1, 3000 + ci * 37, world, texOn, 0.42);
+  // firs sparse around rest area (right side pushed ≥ 34 m clear of the apron inside buildFirs)
+  buildFirs(group, track, s0, s1, 3000 + ci * 37, world, texOn, 0.42, ci);
 }
 
 // ------------------------------------------------------------------ world
@@ -948,6 +1208,36 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     track, chunkLen, NCH, parkS0, parkS1,
     chunks: new Map(), swaps: [], signTexCache: {}, flags: { texture: true },
     glowTex: opts.glowTex || null, stats: { builds: 0, disposes: 0 },
+    colliders: [], lampCount: 0, firMinParkDist: null, cityStats: null, tunnelStats: null,
+    lampGlowMat: new THREE.SpriteMaterial({ map: opts.glowTex || null, color: 0xffd49a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }),
+  };
+
+  // ---- V3.1 prop colliders (track-space AABBs / circles): rest-stop tables, shelter, benches, lamps, firs, parked cars
+  world.addCollider = function (ci, c) { c.ci = ci; world.colliders.push(c); };
+  world.inParkRange = function (s, margin = 0) {
+    const ss = ((s % L) + L) % L;
+    return ss >= parkS0 - margin && ss <= parkS1 + margin;
+  };
+  world.deckRange = function (s) {
+    const ss = ((s % L) + L) % L;
+    return ss >= parkS0 + 108 && ss <= parkS0 + 171;
+  };
+  const wrapSD = (a, b) => { let d = (a - b) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; };
+  world.collide = function (s, lat, halfS, halfLat) {
+    let best = null;
+    for (const c of world.colliders) {
+      const ds = wrapSD(s, c.s);
+      if (Math.abs(ds) > halfS + c.halfS + 2) continue;
+      const dl = lat - c.lat;
+      if (Math.abs(dl) > halfLat + c.halfLat + 2) continue;
+      const penS = halfS + c.halfS - Math.abs(ds);
+      const penLat = halfLat + c.halfLat - Math.abs(dl);
+      if (penS > 0 && penLat > 0) {
+        const rec = { col: c, penS, penLat, ds, dl };
+        if (!best || Math.min(penS, penLat) > Math.min(best.penS, best.penLat)) best = rec;
+      }
+    }
+    return best;
   };
 
   initFirAssets(assets);
@@ -1057,7 +1347,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
       }
       posts.frustumCulled = false; group.add(posts);
       if (texOn) world.swaps.push({ mesh: posts, tex: mats.post, toy: mats.postToy });
-      buildFirs(group, track, s0, s1, chunkSeed(ci), world, texOn, 1.0);
+      buildFirs(group, track, s0, s1, chunkSeed(ci), world, texOn, 1.0, ci);
       // signs
       if (ci % 2 === 0) {
         const texts = [['서울', '84 km'], ['양양', '32 km'], ['속초', '48 km'], ['대관령', '12 km'], ['평창', '19 km'], ['춘천', '36 km']];
@@ -1151,6 +1441,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     } else if (b === 2) {
       // ---- TUNNEL
       buildTunnel(group, track, s0, s1, mats, world, rnd, texOn);
+      buildTunnelMarkings(group, track, s0, s1, mats, world);
       if (ci === 10) buildPortal(group, track, s0 + 0.5, mats);
       if (ci === 13) buildPortal(group, track, s1 - 0.5, mats);
     } else if (b === 3) {
@@ -1182,8 +1473,9 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
         }
       }
     });
-    // drop swaps belonging to this chunk
+    // drop swaps + colliders belonging to this chunk
     world.swaps = world.swaps.filter((sw) => !isDescendant(sw.mesh, c.group));
+    world.colliders = world.colliders.filter((col) => col.ci !== ci);
     scene.remove(c.group);
     world.chunks.delete(ci);
     world.stats.disposes++;
@@ -1240,7 +1532,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     if (b === 2) return { min: -6.9, max: 6.9 };
     if (b === 3) return { min: -12.5, max: 8.3 };
     if (b === 4) return { min: -13.0, max: 13.0 };
-    if (b === 1 && world.inPark(s)) return { min: -26, max: 25.5 };
+    if (b === 1 && world.inPark(s)) return { min: -26, max: 26.3 };
     return { min: -26, max: 26 };
   };
   world.groundY = function (s, lat) {
@@ -1249,7 +1541,10 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     const b = world.biomeAt(s);
     if (b === 0) return terrainHeight(s, a);
     if (b === 1) {
-      if (lat > 6.0 && world.inPark(s)) return lat < 27 ? 0.02 : terrainHeight(s, a, 1);
+      if (lat > 6.0 && world.inPark(s)) {
+        if (lat >= 19.8 && lat <= 26.8 && world.deckRange(s)) return 0.13;
+        return lat < 27 ? 0.02 : terrainHeight(s, a, 1);
+      }
       return terrainHeight(s, a, 1);
     }
     if (b === 2) return 0;

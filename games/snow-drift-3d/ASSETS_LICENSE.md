@@ -38,15 +38,19 @@ V2에서 추가된 모든 외부 에셋은 **상업 이용·수정·재배포가
 | 라이선스 | **Apache License 2.0** (Cesium 저장소) — © 2018 Analytical Graphics, Inc. |
 | 수정 | 10장 텍스처 512px JPEG 재압축(6.1 MB → 1.36 MB), 애니메이션·불필요 노드 제거(`tools/optimize_assets.py`), 인게임에서 3가지 색조(내추럴/스틸블루/웜앰버) 틴트로 다양화, 길이 7.65 m 정규화 |
 
-### `assets/traffic_van.glb`
-| 항목 | 내용 |
-|---|---|
-| 원본 | **Cesium Milk Truck** — © 2017 Cesium |
-| 출처 | KhronosGroup glTF-Sample-Assets `Models/CesiumMilkTruck/glTF-Binary/CesiumMilkTruck.glb` — https://github.com/KhronosGroup/glTF-Sample-Assets |
-| 라이선스 | **CC BY 4.0** (© 2017 Cesium) |
-| 수정 | 수정 없이 원본 그대로(2,856 트라이앵글, 370 KB). 인게임에서 4가지 파스텔 색조 틴트로 다양화, 길이 4.7 m 정규화 |
+### V3.1 — `assets/traffic/car_{sedan,sport,suv,hatch}.glb` (vinish.dev, CC BY 4.0)
+| 파일 | 원본 제목 | 삼각형 | 크기 | 출처 GLB |
+|---|---|---|---|---|
+| `assets/traffic/car_sedan.glb` | **Executive Sedan** | 107,398 | 3.64 MB | https://models.vinish.dev/realistic-cars/executive-sedan.glb |
+| `assets/traffic/car_sport.glb` | **Sport Sedan** | 110,369 | 3.98 MB | https://models.vinish.dev/realistic-cars/sport-sedan.glb |
+| `assets/traffic/car_suv.glb` | **Luxury SUV** | 129,238 | 4.46 MB | https://models.vinish.dev/realistic-cars/luxury-suv.glb |
+| `assets/traffic/car_hatch.glb` | **Hot Hatchback** | 112,208 | 4.00 MB | https://models.vinish.dev/realistic-cars/hot-hatchback.glb |
 
-> 세단·SUV 트래픽은 상업용 무료 실사 `.glb` 후보 중 라이선스가 명확한 모델이 없어 기존 절차 생성 모델을 유지했습니다.
+- 작가·출처: **vinish.dev — "Free Realistic Car 3D Models"** (https://vinish.dev/free-3d-models/realistic-cars), 원작자 **vinish.dev**
+- 라이선스: **Creative Commons Attribution 4.0 (CC BY 4.0)** — https://creativecommons.org/licenses/by/4.0/ . 각 GLB의 `asset.copyright` 필드에 원문이 내장되어 있음: `"Executive Sedan" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0` (모델별 제목만 다름). 원본은 코드로 생성된 오리지널 디자인(실제 제조사·모델명·로고 없음)임.
+- 표기(attribution): **"Executive Sedan", "Sport Sedan", "Luxury SUV", "Hot Hatchback" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0 — 도색 재적용·유리 틴팅·휠 톤 변경·스케일 정규화·스티어링 휠 숨김(수정됨)**.
+- 인게임 수정 내역(V3.1 `src/car.js dressReal`): 앞방향 −Z로 회전·실차 길이(5.01/4.81/4.96/4.22 m) 정규화, `Paint_*` 재질을 저채도 도색 8색(펄 화이트·실버·그래파이트·다크 네이비·버건디·차콜·샌드·스틸 블루)으로 교체 + 클리어코트 1.0·금속도 0.62·거칠기 0.28, `Glass`를 어두운 프라이버시 틴팅(opacity 0.72·금속 0.55·거칠기 0.05), `Alloy` 다크 그레이, 타이어 색 0.55배, `Steering_Wheel` 노드 숨김. 트래픽 8대 활성(풀 10종: sedan/suv/hatch/sport/truck) + 휴게소 정적 주차 3대.
+- V3의 `assets/traffic/kenney_*.glb`(Kenney Car Kit 3.1, CC0) 6개와 `assets/traffic_van.glb`(Cesium Milk Truck)는 V3.1에서 **사용 중단·삭제**했습니다(위 실사형 모델로 교체). Cesium 트럭(`assets/traffic_truck.glb`, Apache-2.0)은 유지.
 
 ---
 
@@ -86,6 +90,8 @@ V2에서 추가된 모든 외부 에셋은 **상업 이용·수정·재배포가
 
 V3에서 새로 번들한 모든 외부 에셋은 **CC0(퍼블릭 도메인)** 또는 기존과 동일한 라이선스이며, 비상업(NC)·라이선스 불명 에셋은 사용하지 않았습니다. `tools/prep_v3_assets.py`로 `.tmp/dl`에서 `assets/`로 스테이징·축소했습니다.
 
+V3.1 추가: **vinish.dev Realistic Cars 4종 (CC BY 4.0)** — 위 2절 V3.1 표 참조. 새로 추가된 그 외 외부 에셋은 없습니다(파사드·상가·간판·비상구 표지·미러 그라데이션 텍스처는 모두 `src/textures.js`에서 런타임 절차 생성, 가로등 기둥은 `src/world.js` 자체 지오메트리).
+
 ## 6. 오리지널 엠블럼 (자체 제작 에셋)
 | 파일 | 내용 |
 |---|---|
@@ -95,24 +101,13 @@ V3에서 새로 번들한 모든 외부 에셋은 **CC0(퍼블릭 도메인)** �
 
 사용 위치: 전면 보닛 노즈, 후면 테일게이트 중앙, 1인칭 3D 스티어링 휠 허브.
 
-## 7. 트래픽 차량 — Kenney Car Kit 3.1 (**CC0 1.0**)
-| 파일 | 원본 모델 | 비고 |
-|---|---|---|
-| `assets/traffic/kenney_sedan.glb` | sedan | 2,032 tris · 단일 colormap |
-| `assets/traffic/kenney_suv.glb` | suv | 2,474 tris |
-| `assets/traffic/kenney_suv_luxury.glb` | suv-luxury | 2,086 tris |
-| `assets/traffic/kenney_taxi.glb` | taxi | 2,072 tris |
-| `assets/traffic/kenney_van.glb` | van | 2,082 tris |
-| `assets/traffic/kenney_hatchback_sports.glb` | hatchback-sports | 2,088 tris |
-
-- 작가: **Kenney (www.kenney.nl)** — "Car Kit (3.1)", 라이선스 **Creative Commons Zero (CC0)** (`License.txt`: "You can use this content for personal, educational, and commercial purposes").
-- 출처: https://kenney.nl/assets/car-kit · 배포 사본 https://github.com/Arslan12216775/kenney_car-kit (`License.txt` 동봉 확인)
-- 수정 내역: 없음(런타임에 앞방향 −Z 정렬·목표 길이 스케일·차체 색 틴트만 적용).
+## 7. 트래픽 차량 — vinish.dev Realistic Cars (**CC BY 4.0**, V3.1에서 Kenney CC0 대체)
+- V3에서 쓰던 **Kenney Car Kit 3.1 (CC0)** 6종은 V3.1에서 전량 제거하고 vinish.dev 실사형 모델 4종으로 교체했습니다(상세 표·수정 내역은 위 2절 V3.1 항목). Kenney 라이선스(CC0)는 제거된 파일에만 해당하며 현재 번들에 포함되지 않습니다.
 
 ## 8. Poly Haven CC0 — 소품 모델 (gltf 1k → 텍스처 512px 축소)
 | 폴더 | 원본 | 라이선스 | 수정 |
 |---|---|---|---|
-| `assets/ph/street_lamp/` | **Street Lamp 02** (`street_lamp_02`) — https://polyhaven.com/a/street_lamp_02 | CC0 1.0 | 텍스처 512px JPEG 재압축, 런타임 높이 6.4 m 정규화 |
+| `assets/ph/street_lamp/` | **Street Lamp 02** (`street_lamp_02`) — https://polyhaven.com/a/street_lamp_02 | CC0 1.0 | 텍스처 512px JPEG 재압축. V3.1: 이 모델은 벽걸이 브래킷 랜턴(기둥 없음)이라 **랜턴 헤드 삼각형만 추출·정점 압축**(`src/assets.js buildLanternFromPH`, 높이 1.05 m)해 자체 제작 캐스트 아이언 기둥(`src/world.js makeStreetLamp`, 총고 6.41 m) 위에 장착합니다. |
 | `assets/ph/picnic_table/` | **Wooden Picnic Table** (`wooden_picnic_table`) — https://polyhaven.com/a/wooden_picnic_table | CC0 1.0 | 텍스처 512px 재압축, 지면 기준 정규화 |
 | `assets/ph/bench/` | **Painted Wooden Bench** (`painted_wooden_bench`) — https://polyhaven.com/a/painted_wooden_bench | CC0 1.0 | 텍스처 512px 재압축 |
 | `assets/ph/road_barrier/` | **Concrete Road Barrier 02** (`concrete_road_barrier_02`) — https://polyhaven.com/a/concrete_road_barrier_02 | CC0 1.0 | 텍스처 512px 재압축 (휴게소/해안 비상 방벽용) |

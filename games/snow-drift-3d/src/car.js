@@ -5,7 +5,7 @@
 //    custom plate, 3 wing variants and the full 13-category garage tuning hook (applyGarage).
 //  • Traffic: Kenney Car Kit CC0 sedan/SUV/taxi/van/hatch GLBs + Cesium truck & milk van.
 import * as THREE from 'three';
-import { makeCarbonTexture, makeGlowTexture, drawPlate, makePlateTexture, mulberry32 } from './textures.js';
+import { makeCarbonTexture, makeGlowTexture, drawPlate, makePlateTexture, makeMirrorGradientTexture, mulberry32 } from './textures.js';
 import {
   findOpt, PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, AMBIENTS,
 } from './config.js';
@@ -267,6 +267,65 @@ export function makePlayerCar(gltf, assets) {
     buildBar(-0.29, 0.29, 0.752, 0.009, 10);
   }
 
+  // ---- V3.1 turn-signal blinkers: amber lenses over the outer ends of the LED tail bars
+  const blinkerMats = {
+    L: new THREE.MeshStandardMaterial({ color: 0xffb24a, emissive: 0xff8a12, emissiveIntensity: 0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+    R: new THREE.MeshStandardMaterial({ color: 0xffb24a, emissive: 0xff8a12, emissiveIntensity: 0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+  };
+  const blinkerMeshes = [];
+  {
+    const rc = new THREE.Raycaster();
+    const dirBack = new THREE.Vector3(0, 0, -1);
+    const zAt = (x, y) => {
+      rc.set(new THREE.Vector3(x, y, 5.0), dirBack);
+      const hits = rc.intersectObjects(lampCandidates, false);
+      for (const h of hits) { const k = h.object.userData.matKey; if (k === 'paint' || k === 'detail') return h.point.z; }
+      return 1.9;
+    };
+    const mk = (side, x0, x1, y, halfH) => {
+      const segs = 5, pos = new Float32Array((segs + 1) * 2 * 3), idx = [];
+      for (let i = 0; i <= segs; i++) {
+        const x = x0 + (x1 - x0) * (i / segs), z = zAt(x, y) + 0.020;
+        const k = i * 2;
+        pos[k * 3] = x; pos[k * 3 + 1] = y + halfH; pos[k * 3 + 2] = z;
+        pos[k * 3 + 3] = x; pos[k * 3 + 4] = y - halfH; pos[k * 3 + 5] = z;
+      }
+      for (let i = 0; i < segs; i++) { const a = i * 2, b = a + 1, c = a + 2, d = a + 3; idx.push(a, b, c, b, d, c); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setIndex(idx); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, blinkerMats[side]);
+      m.renderOrder = 3; m.name = 'blinker_' + side;
+      body.add(m); blinkerMeshes.push(m);
+    };
+    mk('L', -0.735, -0.565, 0.752, 0.015);
+    mk('R', 0.565, 0.735, 0.752, 0.015);
+  }
+
+  // ---- V3.1 engine bay cover + intake slats under the rear glass (matt carbon — closes the see-through gap)
+  const engineCover = new THREE.Group();
+  {
+    const ecMat = new THREE.MeshPhysicalMaterial({ color: 0x0b0c0f, metalness: 0.4, roughness: 0.46, map: carbonTex, clearcoat: 0.4, clearcoatRoughness: 0.35, envMapIntensity: 0.75 });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.03, 0.46), ecMat);
+    base.position.set(0, 0.858, 1.26); base.rotation.x = -0.10; engineCover.add(base);
+    for (let i = 0; i < 9; i++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.026, 0.058), ecMat);
+      slat.position.set(0, 0.948 - i * 0.0075, 1.06 + i * 0.053);
+      slat.rotation.x = 0.52; engineCover.add(slat);
+    }
+    for (const sx of [-0.51, 0.51]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.48), ecMat);
+      rail.position.set(sx, 0.905, 1.27); rail.rotation.x = -0.11; engineCover.add(rail);
+    }
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.12, 0.045), ecMat);
+    back.position.set(0, 0.925, 1.498); engineCover.add(back);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.045, 0.05), ecMat);
+    lip.position.set(0, 0.905, 1.035); engineCover.add(lip);
+    engineCover.name = 'engine_cover';
+    engineCover.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; swapList.push({ mesh: o, key: 'carbon' }); } });
+    body.add(engineCover);
+  }
+
   const brakeLight = new THREE.PointLight(0xff2418, 0, 16, 2);
   brakeLight.position.set(0, 0.752, 2.5);
   car.add(brakeLight);
@@ -352,13 +411,34 @@ export function makePlayerCar(gltf, assets) {
   mirrorPivot.position.set(0.03, 1.175, -0.46);
   mirrorPivot.quaternion.setFromUnitVectors(Z_AXIS, new THREE.Vector3(0, 0.22, 0.975).normalize());
   body.add(mirrorPivot);
+  const mirrorGradient = makeMirrorGradientTexture();
+  const mirrorStaticMat = new THREE.MeshStandardMaterial({ map: mirrorGradient, color: 0x9fb2c8, metalness: 0.4, roughness: 0.07, envMapIntensity: 0.9 });
+  const mirrorRTMat = new THREE.MeshBasicMaterial({ color: 0xb9c4d2 });
+  let mirrorMode = 'gradient';
+  let mirrorGlass = null;
   {
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.082, 0.02), M.trim);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.334, 0.104, 0.022), M.trim);
     frame.position.z = -0.012; mirrorPivot.add(frame);
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.245, 0.062), new THREE.MeshStandardMaterial({ color: 0x2b3644, metalness: 1.0, roughness: 0.04, envMapIntensity: 0.65 }));
-    mirrorPivot.add(glass);
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(0.315, 0.087, 0.008), new THREE.MeshStandardMaterial({ color: 0x16191e, roughness: 0.6, metalness: 0.4 }));
+    rim.position.z = -0.0015; mirrorPivot.add(rim);
+    mirrorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.295, 0.074), mirrorStaticMat);
+    mirrorGlass.position.z = 0.0035; mirrorGlass.name = 'rear_view_mirror';
+    mirrorPivot.add(mirrorGlass);
     const stalk = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.11, 0.025), M.trim);
-    stalk.position.set(0, 0.075, -0.015); mirrorPivot.add(stalk);
+    stalk.position.set(0, 0.085, -0.015); mirrorPivot.add(stalk);
+    // dark glass tint coat (subtle translucent gradient layer over the reflection)
+    const tintMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.295, 0.074), new THREE.MeshBasicMaterial({ color: 0x0b141e, transparent: true, opacity: 0.22, depthWrite: false }));
+    tintMesh.position.z = 0.0045; mirrorPivot.add(tintMesh);
+  }
+  function setMirrorTexture(tex) {
+    if (tex) {
+      mirrorRTMat.map = tex; mirrorRTMat.needsUpdate = true;
+      if (mirrorGlass.material !== mirrorRTMat) mirrorGlass.material = mirrorRTMat;
+      mirrorMode = 'rt';
+    } else {
+      if (mirrorGlass.material !== mirrorStaticMat) mirrorGlass.material = mirrorStaticMat;
+      mirrorMode = 'gradient';
+    }
   }
   const ambientLight = new THREE.PointLight(0xff2438, 1.5, 2.6, 2.0);
   ambientLight.position.set(-0.10, 0.99, 0.04);
@@ -474,45 +554,54 @@ export function makePlayerCar(gltf, assets) {
   }
   function setCockpitGlass(on) { cabinGlassMul = on ? 0.32 : 1.0; applyTint(); }
 
-  // ---- digital cluster canvas
+  // ---- digital cluster canvas (V3.1: clean 3-row grid — zero text overlap)
+  let clusterBoxes = [];
   function roundRectC(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
   function drawCluster(info) {
     const w = clusterCanvas.width, h = clusterCanvas.height, ctx = clusterCanvas.getContext('2d');
     ctx.clearRect(0, 0, w, h);
     // bezel
-    ctx.fillStyle = 'rgba(4,6,10,0.92)';
+    ctx.fillStyle = 'rgba(4,6,10,0.93)';
     roundRectC(ctx, 2, 2, w - 4, h - 4, 22); ctx.fill();
     ctx.strokeStyle = clusterAccent; ctx.lineWidth = 4; ctx.globalAlpha = 0.85;
     roundRectC(ctx, 6, 6, w - 12, h - 12, 18); ctx.stroke();
     ctx.globalAlpha = 1;
-    // RPM bar across the top
+    const boxes = [];
+    const put = (label, text, x, y, font, color, align) => {
+      ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle';
+      ctx.fillText(text, x, y);
+      const fs = parseInt((font.match(/(\d+)px/) || [0, 20])[1], 10);
+      const m = ctx.measureText(text);
+      const asc = m.actualBoundingBoxAscent || fs * 0.72, desc = m.actualBoundingBoxDescent || fs * 0.18;
+      const ww = m.width;
+      const bx = align === 'center' ? x - ww / 2 : align === 'right' ? x - ww : x;
+      boxes.push({ label, text, bx: +bx.toFixed(1), by: +(y - asc).toFixed(1), bw: +ww.toFixed(1), bh: +(asc + desc).toFixed(1) });
+    };
+    // Layout is kept inside the wheel-opening window (dash brow + steering-wheel rim hide canvas y<60).
+    // ROW 1 — single centred status line: AUTO/MANUAL · current biome
+    const modeLine = (info.mode || 'MANUAL') + (info.sub ? ' · ' + info.sub : '');
+    put('mode', modeLine, w / 2, 72, '800 14px "Inter", "Noto Sans KR", sans-serif', 'rgba(235,242,255,0.9)', 'center');
+    // ROW 2 — large speed readout + km/h
+    put('speed', String(info.kmh || 0), w / 2 + 26, 107, '900 40px "Inter", sans-serif', '#ffffff', 'right');
+    put('unit', 'km/h', w / 2 + 32, 115, '700 14px "Inter", sans-serif', 'rgba(230,238,250,0.74)', 'left');
+    // ROW 3 — gear (left, inside the wide lower opening) + segmented RPM bar
+    const gl = String(info.gearLabel || 'D');
+    const gearTxt = info.gearLabel === 'D' ? `${gl}${info.gear || 1}` : gl;
+    put('gear', gearTxt, w - 26, 137, '900 22px "Inter", sans-serif', clusterAccent, 'right');
+    const barX = 106, barY = 128, barW = 334, barH = 14;
+    ctx.fillStyle = 'rgba(255,255,255,0.10)'; roundRectC(ctx, barX, barY, barW, barH, 6); ctx.fill();
     const rpmN = Math.max(0, Math.min(1, info.rpm));
-    const segs = 28;
+    const segs = 22, segW = barW / segs;
     for (let i = 0; i < segs; i++) {
-      const on = i / segs < rpmN;
+      if (i / segs >= rpmN) break;
       const col = i / segs > 0.86 ? '#ff3b30' : i / segs > 0.72 ? '#ffb020' : '#e8ecf4';
-      ctx.fillStyle = on ? col : 'rgba(255,255,255,0.10)';
-      const sw = (w - 60) / segs;
-      ctx.fillRect(30 + i * sw, 22, sw - 4, 14);
+      ctx.fillStyle = col; roundRectC(ctx, barX + i * segW + 1, barY + 1, segW - 2, barH - 2, 3); ctx.fill();
     }
-    // gear
-    ctx.fillStyle = clusterAccent; ctx.font = '900 86px "Inter", "Noto Sans KR", sans-serif';
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(String(info.gearLabel || 'D'), 34, 104);
-    const gw = ctx.measureText(String(info.gearLabel || 'D')).width;
-    ctx.fillStyle = '#ffffff'; ctx.font = '800 44px "Inter", sans-serif';
-    ctx.fillText(String(info.gear || 1), 44 + gw + 6, 110);
-    // speed
-    ctx.textAlign = 'right'; ctx.fillStyle = '#ffffff'; ctx.font = '900 84px "Inter", "Noto Sans KR", sans-serif';
-    ctx.fillText(String(info.kmh || 0), w - 128, 106);
-    ctx.font = '700 24px "Inter", sans-serif'; ctx.fillStyle = 'rgba(230,238,250,0.72)';
-    ctx.fillText('km/h', w - 30, 122);
-    // mode
-    ctx.textAlign = 'center'; ctx.font = '800 24px "Inter", "Noto Sans KR", sans-serif';
-    ctx.fillStyle = 'rgba(235,242,255,0.82)';
-    ctx.fillText(info.mode || 'MANUAL', w / 2 + 20, 74);
-    ctx.font = '700 19px "Inter", "Noto Sans KR", sans-serif'; ctx.fillStyle = clusterAccent;
-    ctx.fillText(info.sub || '', w / 2 + 20, 100);
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1.5; roundRectC(ctx, barX, barY, barW, barH, 6); ctx.stroke();
+    // row divider
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.fillRect(100, 118, w - 124, 1.5);
+    clusterBoxes = boxes;
     clusterTex.needsUpdate = true;
   }
   function updateCluster(info) {
@@ -527,9 +616,16 @@ export function makePlayerCar(gltf, assets) {
   for (const k of ['fl', 'fr', 'rl', 'rr']) { car.attach(wheels[k].pivot); }
   car.updateMatrixWorld(true);
 
+  function setBlinkers(leftOn, rightOn) {
+    blinkerMats.L.opacity = leftOn ? 1 : 0; blinkerMats.L.emissiveIntensity = leftOn ? 6.5 : 0;
+    blinkerMats.R.opacity = rightOn ? 1 : 0; blinkerMats.R.emissiveIntensity = rightOn ? 6.5 : 0;
+  }
   return {
     group: car, body, wheels, beams, beamMat, spotL, brakeLight, tailParts, M, T,
     steerPivot, steerAxis, emblemMeshes, emblemMat, wingGt3, stockDuckMeshes,
+    engineCover, blinkerMats, blinkerMeshes, setBlinkers,
+    mirrorGlass, mirrorStaticMat, mirrorRTMat, setMirrorTexture, getMirrorMode: () => mirrorMode,
+    clusterBoxes: () => clusterBoxes,
     ducktailVisible: () => stockDuckMeshes.some((m) => m.visible),
     clusterMat, clusterCanvas, mirrorPivot, ambientLight, ambientStrips,
     plateMesh, plateCanvas, setPlate, exhaustTips,
@@ -538,6 +634,7 @@ export function makePlayerCar(gltf, assets) {
     stats: {
       tris: Math.round(tris), meshes: swapList.length, glb: true, wheelRadius, debrandedTris: strippedTris,
       emblems: emblemMeshes.length, tailLampBars: tailParts.length, steeringWheelMeshes: swMeshes.length,
+      engineSlats: 9, blinkers: blinkerMeshes.length, engineCoverKids: engineCover.children.length,
       steerCenter: steerCenter.toArray().map((x) => +x.toFixed(3)),
     },
   };
@@ -574,15 +671,28 @@ function dressVehicleGLB(gltf, { targetLen, tints, paintMats, variants }) {
   return out;
 }
 
-// Kenney Car Kit CC0 vehicles: single colormap material, front +Z → flip to −Z, scale to target length.
-function dressKenney(gltf, { targetLen, tints }) {
+// V3.1 realistic traffic: vinish.dev CC BY 4.0 cars (sedan / sport sedan / SUV / hatchback).
+// Front +Z → flipped to −Z, scaled to real length, paint recoloured to low-saturation realistic tones,
+// dark privacy glass, clearcoat paint, dark alloys and darker tyres so they sit beside the 911.
+const TRAFFIC_PAINTS = [
+  0xdfe1e2, // pearl white
+  0xa9adb2, // silver
+  0x3c4045, // graphite
+  0x18212f, // dark navy
+  0x4a1c20, // burgundy
+  0x24272b, // charcoal
+  0xb6ad9b, // desert sand
+  0x46566a, // steel blue
+];
+
+function dressReal(gltf, { targetLen, paints }) {
   const src = gltf.scene;
   src.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(src);
   const size = box.getSize(new THREE.Vector3());
   const s = targetLen / size.z;
   const out = [];
-  for (const tint of tints) {
+  for (const hex of paints) {
     const g = new THREE.Group();
     const inner = new THREE.Group();
     inner.rotation.y = Math.PI;
@@ -591,13 +701,26 @@ function dressKenney(gltf, { targetLen, tints }) {
     const clone = src.clone(true);
     clone.traverse((o) => {
       if (!o.isMesh) return;
+      if (/Steering_Wheel/i.test(o.name)) { o.visible = false; return; }
       o.castShadow = true; o.receiveShadow = false;
-      o.material = o.material.clone();
-      o.material.color = new THREE.Color().setHex(tint);
-      o.material.roughness = Math.min(0.6, o.material.roughness ?? 0.5);
+      const m = o.material.clone();
+      const nm = m.name || '';
+      if (/^Paint/i.test(nm)) {
+        m.color.setHex(hex); m.metalness = 0.62; m.roughness = 0.28;
+        if ('clearcoat' in m) { m.clearcoat = 1.0; m.clearcoatRoughness = 0.05; }
+        m.envMapIntensity = 1.25;
+      } else if (nm === 'Glass') {
+        m.color.setHex(0x070b10); m.opacity = 0.72; m.transparent = true; m.roughness = 0.05; m.metalness = 0.55; m.envMapIntensity = 1.6;
+      } else if (nm === 'Alloy') {
+        m.color.setHex(0x565b61); m.metalness = 0.9; m.roughness = 0.32;
+      } else if (/^(Tyre|Tread_Car|Sidewall)$/.test(nm)) {
+        m.color.multiplyScalar(0.55);
+      }
+      o.material = m;
     });
     inner.add(clone);
     g.add(inner);
+    g.userData.len = targetLen;
     out.push(g);
   }
   return out;
@@ -605,22 +728,19 @@ function dressKenney(gltf, { targetLen, tints }) {
 
 export function makeTrafficFactory(assets) {
   const K = assets.traffic;
-  const TINTS_CAR = [0xffffff, 0x9fc0ee, 0xffd2a0, 0xd8dce2, 0xf0a8a8, 0x9fe6c8, 0xffffff, 0xc8b4f0];
+  const P = { W: TRAFFIC_PAINTS[0], S: TRAFFIC_PAINTS[1], G: TRAFFIC_PAINTS[2], N: TRAFFIC_PAINTS[3], B: TRAFFIC_PAINTS[4], C: TRAFFIC_PAINTS[5], D: TRAFFIC_PAINTS[6], T: TRAFFIC_PAINTS[7] };
   const protos = {
-    sedan: dressKenney(K.sedan, { targetLen: 4.5, tints: TINTS_CAR }),
-    suv: dressKenney(K.suv, { targetLen: 4.65, tints: TINTS_CAR }),
-    suvLux: dressKenney(K.suvLux, { targetLen: 4.8, tints: TINTS_CAR }),
-    taxi: dressKenney(K.taxi, { targetLen: 4.6, tints: [0xffffff, 0xffe6a8] }),
-    kvan: dressKenney(K.kvan, { targetLen: 4.75, tints: TINTS_CAR }),
-    hatch: dressKenney(K.hatch, { targetLen: 4.25, tints: TINTS_CAR }),
+    sedan: dressReal(K.sedan, { targetLen: 5.01, paints: [P.W, P.S, P.N, P.G] }),
+    sport: dressReal(K.sport, { targetLen: 4.81, paints: [P.G, P.T, P.B] }),
+    suv: dressReal(K.suv, { targetLen: 4.96, paints: [P.W, P.G, P.S, P.B] }),
+    hatch: dressReal(K.hatch, { targetLen: 4.22, paints: [P.S, P.W, P.N, P.C] }),
     truck: dressVehicleGLB(assets.truck, { targetLen: 7.65, variants: 3, tints: [0xffffff, 0x9fb6d8, 0xffcf9e], paintMats: ['CougarOne', 'CougarTwo'] }),
-    milkvan: dressVehicleGLB(assets.van, { targetLen: 4.7, variants: 4, tints: [0xffffff, 0xa9c4ee, 0xffe1a8, 0xc9f0c2], paintMats: ['truck'] }),
   };
-  const LEN = { sedan: 4.5, suv: 4.65, suvLux: 4.8, taxi: 4.6, kvan: 4.75, hatch: 4.25, truck: 7.65, milkvan: 4.7 };
+  const LEN = { sedan: 5.01, sport: 4.81, suv: 4.96, hatch: 4.22, truck: 7.65 };
   return function createTraffic(kind, idx) {
     const list = protos[kind] || protos.sedan;
     const g = list[idx % list.length].clone(true);
-    g.userData.len = LEN[kind] || 4.5;
+    g.userData.len = LEN[kind] || 4.8;
     return g;
   };
 }

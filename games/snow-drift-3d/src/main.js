@@ -154,6 +154,12 @@ const tunnelLights = [0, 1].map(() => {
 
 const post = createPost(renderer);
 
+// V3.1 rear-view mirror camera (renders the actual road behind + following traffic into a low-res target)
+const mirrorRT = new THREE.WebGLRenderTarget(320, 96, { depthBuffer: true, stencilBuffer: false });
+const mirrorCam = new THREE.PerspectiveCamera(30, 320 / 96, 0.15, 700);
+mirrorCam.layers.enable(1);   // road ribbon, glow points & beams live on layer 1
+const mirrorRTState = { rendered: 0 };
+
 // ------------------------------------------------------------------ garage state (localStorage)
 let garage = { ...GARAGE_DEFAULT };
 try {
@@ -172,8 +178,8 @@ car.applyGarage(garage);
 // ------------------------------------------------------------------ traffic
 const trafficPool = [];
 {
-  const kinds = ['sedan', 'suv', 'taxi', 'suvLux', 'kvan', 'hatch', 'sedan', 'suv', 'truck', 'milkvan', 'sedan', 'taxi', 'suvLux', 'suv'];
-  const halfLen = { sedan: 2.25, suv: 2.32, suvLux: 2.4, taxi: 2.3, kvan: 2.38, hatch: 2.12, truck: 3.85, milkvan: 2.35 };
+  const kinds = ['sedan', 'suv', 'hatch', 'sedan', 'suv', 'sport', 'hatch', 'sedan', 'suv', 'truck'];
+  const halfLen = { sedan: 2.5, sport: 2.4, suv: 2.48, hatch: 2.11, truck: 3.85 };
   for (let i = 0; i < kinds.length; i++) {
     const kind = kinds[i];
     const mesh = createTraffic(kind, i);
@@ -182,7 +188,7 @@ const trafficPool = [];
     trafficPool.push({ mesh, kind, active: false, s: 0, lat: 0, v: 0, prevDs: 999, hitT: 0, halfLen: halfLen[kind] || 2.3 });
   }
 }
-const TRAFFIC_TARGET = 12;
+const TRAFFIC_TARGET = 8;
 const LANES = [-3.6, 0, 3.6];
 
 function wrapDelta(a, b) { let d = (a - b) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; }
@@ -200,7 +206,7 @@ function spawnTraffic(aheadMin = 300, aheadMax = 700, forceLat = null) {
   }
   if (!placed) { s = (state.s + aheadMin + Math.random() * (aheadMax - aheadMin)) % L; lat = lanes[0]; }
   t.active = true; t.s = s; t.lat = lat; t.hitT = 0;
-  t.v = t.kind === 'truck' ? 19 + Math.random() * 4 : t.kind === 'milkvan' ? 22 + Math.random() * 3 : 24 + Math.random() * 7;
+  t.v = t.kind === 'truck' ? 19 + Math.random() * 4 : 24 + Math.random() * 7;
   t.mesh.visible = true;
   t.prevDs = wrapDelta(t.s, state.s);
   return t;
@@ -499,6 +505,7 @@ const state = {
   hitCd: 0, lap: 0,
   shiftsUp: 0, shiftsDown: 0, lastShift: null, flamesEmitted: 0, shiftCd: 0,
   prevThrottle: 0, gearMaxSeen: 1,
+  signalL: false, signalR: false, blinkPhase: 0, autoBlink: 0, autoBlinkT: 0, lastCollide: null,
   walk: { s: 0, lat: 0, yaw: 0, pitch: 0, bob: 0, carDist: 99 },
 };
 
@@ -830,6 +837,8 @@ function resetGame() {
   state.nitro = 1; state.nitroActive = false; state.shake = 0; state.fovKick = 0; state.camKick = 0;
   state.gear = 'P'; state.gearIdx = 1; state.rpm = 0.12; state.shiftCut = 0;
   state.dist = 0; state.lap = 0; state.auto = false; state.appMode = 'drive'; state.hitCd = 0;
+  state.signalL = false; state.signalR = false; state.autoBlink = 0; state.autoBlinkT = 0; state.blinkPhase = 0; state.lastCollide = null;
+  car.setBlinkers(false, false);
   state.shiftsUp = 0; state.shiftsDown = 0; state.lastShift = null; state.flamesEmitted = 0; state.gearMaxSeen = 1; state.shiftCd = 0;
   state.cameraMode = 'chase'; elCamTxt.textContent = CAM_NAMES.chase; car.setCockpitGlass(false);
   clearTrails(); clearParticles(); resetTraffic();
@@ -952,7 +961,10 @@ function autoControl(dt, f, eng, tire) {
           const ds = wrapDelta(o.s, state.s);
           if (Math.abs(o.lat - LANES[ci]) < 2.05 && ds > -40 && ds < 120) { clear = false; break; }
         }
-        if (clear) { state.autoLane = ci; break; }
+        if (clear) {
+          if (ci !== state.autoLane) { state.autoBlink = ci > state.autoLane ? 1 : -1; state.autoBlinkT = 1.9; }
+          state.autoLane = ci; break;
+        }
       }
     } else if (!sport && leadGap < 5) {
       speedTarget = Math.min(speedTarget, Math.max(0, lead.v - 2));
@@ -1083,6 +1095,40 @@ function step(dt) {
   if (state.s < 0) state.s += L;
   state.dist += Math.abs(state.speed) * dt;
 
+  // ---------------- V3.1 prop collisions (tables, shelter, benches, lamps, firs, parked cars)
+  if (state.autoBlinkT > 0) { state.autoBlinkT -= dt; if (state.autoBlinkT <= 0) { state.autoBlink = 0; state.autoBlinkT = 0; } }
+  if (!state.auto) state.autoBlink = 0;
+  {
+    const hit = world.collide(state.s, state.lat, 2.15, 0.92);
+    if (hit) {
+      const lateral = hit.penLat <= hit.penS;
+      const n = lateral ? (hit.dl >= 0 ? 1 : -1) : (hit.ds >= 0 ? 1 : -1);
+      if (lateral) {
+        state.lat += n * hit.penLat;
+        state.latVel = -state.latVel * 0.2 + n * 1.6;
+        state.speed *= 0.9;
+      } else {
+        state.s += n * hit.penS;
+        if (state.s >= L) state.s -= L;
+        if (state.s < 0) state.s += L;
+        state.speed *= 0.86;
+      }
+      const impact = Math.abs(state.speed) + Math.abs(state.latVel) * 0.6;
+      if (impact > 2.4 && state.hitCd <= 0 && state.mode === 'playing') {
+        state.hitCd = 0.75;
+        state.speed *= lateral ? 0.62 : 0.42;
+        if (lateral) state.latVel = n * 3.0; else state.latVel *= 0.5;
+        state.shake = Math.max(state.shake, 0.8); state.fovKick = Math.max(state.fovKick, 0.6);
+        state.lastCollide = { kind: hit.col.kind, s: Math.round(state.s), lat: +state.lat.toFixed(2), t: +state.time.toFixed(2), impact: +impact.toFixed(1) };
+        const cf = track.sample(state.s, frameT);
+        const hx = cf.px + cf.rx * state.lat - cf.tx * 1.9, hz = cf.pz + cf.rz * state.lat - cf.tz * 1.9;
+        spawnSparks(hx, 0.6, hz, 18, 0.9);
+        audio.crash();
+        toast(hit.col.kind === 'table' ? '피크닉 테이블 충돌!' : hit.col.kind === 'shelter' ? '쉼터 충돌!' : hit.col.kind === 'lamp' ? '가로등 충돌!' : '장애물 충돌!', 0.9);
+      }
+    }
+  }
+
   // destination arrival (auto tour continues to the next biome)
   const rem = remainToDest();
   if (rem < 28 && rem > 0 && state.speed > 0) {
@@ -1161,12 +1207,20 @@ function updateCarVisual(dt, f) {
   sun.target.position.copy(car.group.position);
   sun.target.updateMatrixWorld();
 
+  // V3.1 turn-signal blinkers (manual Z / X toggles, auto lane-change / overtake indicator)
+  state.blinkPhase += dt * 9.2;
+  const blinkOn = (state.blinkPhase % (Math.PI * 2)) < Math.PI;
+  const wantL = state.auto ? state.autoBlink < 0 : state.signalL;
+  const wantR = state.auto ? state.autoBlink > 0 : state.signalR;
+  car.setBlinkers(blinkOn && wantL, blinkOn && wantR);
+  state.blinker = { left: blinkOn && wantL, right: blinkOn && wantR };
+
   // cluster readout
   const b = BIOMES[state.biome];
   car.updateCluster({
     kmh: Math.round(Math.abs(state.speed) * 3.6), gearLabel: state.gear, gear: state.gearIdx, rpm: state.rpm,
-    mode: state.auto ? 'AUTO ' + state.autoProfile : 'MANUAL',
-    sub: state.gear === 'P' ? 'PARK · EXIT 가능' : state.gear === 'R' ? 'REVERSE' : (b ? b.short : ''),
+    mode: state.auto ? 'AUTO · ' + state.autoProfile : 'MANUAL',
+    sub: b ? b.short : '',
   });
 }
 
@@ -1230,6 +1284,14 @@ function stepWalk(dt) {
     const lim = world.walkLimits(w.s);
     w.lat = clamp(w.lat, lim.min, lim.max);
     w.bob += dt * speed * 1.9;
+  }
+  // V3.1: props block the pedestrian too (tables, shelter, benches, lamps, firs, parked cars)
+  {
+    const wh = world.collide(w.s, w.lat, 0.3, 0.3);
+    if (wh) {
+      if (wh.penLat <= wh.penS) w.lat += (wh.dl >= 0 ? 1 : -1) * wh.penLat;
+      else { w.s += (wh.ds >= 0 ? 1 : -1) * wh.penS; if (w.s >= L) w.s -= L; if (w.s < 0) w.s += L; }
+    }
   }
   // distance to parked car
   const cf = track.sample(state.s, frame);
@@ -1394,6 +1456,25 @@ function renderReflection() {
   renderer.setRenderTarget(null);
 }
 
+// V3.1 rear-view mirror pass: camera just behind the rear glass looking back down the road
+const _mp = new THREE.Vector3(), _ml = new THREE.Vector3();
+function renderMirror() {
+  const enabled = FX.reflection && qualityName !== 'LOW' && state.cameraMode === 'cockpit' && state.appMode === 'drive' && state.mode === 'playing';
+  if (!enabled) { car.setMirrorTexture(null); return; }
+  car.group.updateMatrixWorld(true);
+  _mp.set(0, 1.27, 1.52); car.group.localToWorld(_mp);
+  _ml.set(0, 0.72, 26); car.group.localToWorld(_ml);
+  mirrorCam.position.copy(_mp); mirrorCam.up.set(0, 1, 0); mirrorCam.lookAt(_ml); mirrorCam.updateMatrixWorld();
+  const prevVis = car.group.visible, prevTarget = renderer.getRenderTarget();
+  car.group.visible = false; skyDome.visible = false;
+  renderer.setRenderTarget(mirrorRT);
+  renderer.render(scene, mirrorCam);
+  renderer.setRenderTarget(prevTarget);
+  skyDome.visible = true; car.group.visible = prevVis;
+  mirrorRTState.rendered++;
+  car.setMirrorTexture(mirrorRT.texture);
+}
+
 // ------------------------------------------------------------------ resize
 let vw = 1, vh = 1;
 function resize() {
@@ -1427,7 +1508,14 @@ function renderFrame() {
   post.mat.uniforms.uTime.value = state.time;
   skyDome.position.copy(camera.position);
 
+  // blinking red aviation obstruction lights on city rooftops
+  {
+    const ph = Math.sin(state.time * 3.4);
+    const k = ph > 0.15 ? 1.0 : 0.12;
+    mats.aviationMat.color.setRGB(0.95 * k, 0.13 * k, 0.07 * k);
+  }
   renderReflection();
+  renderMirror();
   post.render(scene, camera);
   frameCount++;
   updateHud();
@@ -1533,6 +1621,8 @@ window.addEventListener('keydown', (e) => {
   if (c === 'KeyT') { if (state.appMode === 'drive') setAuto(!state.auto); }
   if (c === 'KeyP') setGear('P');
   if (c === 'KeyR') setGear('R');
+  if (c === 'KeyZ') { if (state.auto) toast('오토 모드에서는 자동 점멸'); else { state.signalL = !state.signalL; state.signalR = false; toast(state.signalL ? '좌측 방향지시등 ON' : '좌측 방향지시등 OFF', 0.8); } }
+  if (c === 'KeyX') { if (state.auto) toast('오토 모드에서는 자동 점멸'); else { state.signalR = !state.signalR; state.signalL = false; toast(state.signalR ? '우측 방향지시등 ON' : '우측 방향지시등 OFF', 0.8); } }
   if (c === 'KeyD' && state.mode === 'playing' && !keys.right) { /* D is also steer right; gear D via KeyN? */ }
   if (c === 'KeyV') setGear('D');
   if (c === 'Enter') { if (state.mode === 'ready') startGame(); }
@@ -1664,7 +1754,7 @@ function loop() {
 window.__game = {
   state, garage, FX, FX_KEYS, applyFX, applyAll, toggleAll, startGame, step, renderFrame,
   QUALITY, applyQuality, getQuality: () => qualityName, assets, audio,
-  camera, renderer, scene, car, track, world, post, shared, sun, hemi, skyMat, skyDome, envMaps,
+  camera, renderer, scene, car, track, world, post, shared, sun, hemi, skyMat, skyDome, envMaps, mats, mirrorRT, mirrorCam,
   spawnTraffic, spawnSparks, resetTraffic, emitFlames,
   clearTraffic() { for (const t of trafficPool) { t.active = false; t.mesh.visible = false; } },
   trafficList() { return trafficPool.filter((t) => t.active).map((t) => ({ s: t.s, lat: t.lat, kind: t.kind, v: t.v, ds: wrapDelta(t.s, state.s) })); },
@@ -1701,6 +1791,15 @@ window.__game = {
       canExit: canExit(), exitBtnDisabled: elExitBtn.disabled, enterBtnDisabled: elEnterBtn.disabled,
       navOpen: elNav.classList.contains('open'), manualHidden: elDriveManual.classList.contains('hidden'),
       envKey, tunnelLights: tunnelLights.map((l) => +l.intensity.toFixed(1)),
+      signalL: state.signalL, signalR: state.signalR, autoBlink: state.autoBlink, lastCollide: state.lastCollide,
+      blinker: { left: !!(state.blinker && state.blinker.left), right: !!(state.blinker && state.blinker.right),
+        leftOpacity: +car.blinkerMats.L.opacity.toFixed(2), rightOpacity: +car.blinkerMats.R.opacity.toFixed(2),
+        leftEmissive: +car.blinkerMats.L.emissiveIntensity.toFixed(1), rightEmissive: +car.blinkerMats.R.emissiveIntensity.toFixed(1) },
+      mirror: { mode: car.getMirrorMode(), hasMap: !!car.mirrorRTMat.map, rendered: mirrorRTState.rendered },
+      clusterBoxes: car.clusterBoxes(),
+      props: { colliders: world.colliders.length, lamps: world.lampCount, firMinParkDist: world.firMinParkDist == null ? null : +world.firMinParkDist.toFixed(1),
+        city: world.cityStats, tunnel: world.tunnelStats },
+      facade: mats.facadeStats,
       garage: { ...garage },
       car: { emblems: car.stats.emblems, tailLampBars: car.stats.tailLamps || car.stats.tailLampBars, steerCenter: car.stats.steerCenter, bodyY: +car.body.position.y.toFixed(3), glassOpacity: +car.M.glass.opacity.toFixed(3), paint: '#' + car.M.paint.color.getHexString(), caliper: '#' + car.M.caliper.color.getHexString(), rim: '#' + car.M.rim.color.getHexString(), tailEmissive: +car.M.tail.emissiveIntensity.toFixed(1), headEmissiveHex: '#' + car.M.head.emissive.getHexString(), wingVisible: car.wingGt3.visible, duckVisible: car.ducktailVisible ? car.ducktailVisible() : null, ambientHex: '#' + car.ambientLight.color.getHexString(), plate: garage.plate },
     };

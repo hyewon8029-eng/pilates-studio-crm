@@ -1,4 +1,4 @@
-# SNOW DRIFT 3D — V3 오픈월드 드라이브 (10.9 km · 5 바이옴 · 오토/수동 · 개러지 13종)
+# SNOW DRIFT 3D — V3.1 오픈월드 드라이브 (10.9 km · 5 바이옴 · 오토/수동 · 개러지 13종)
 
 Three.js r170 기반 **오픈월드 3D 드라이빙 게임**. 10.9 km 순환 루프를 27개 청크(≈403 m)로 스트리밍하며
 **설산 알파인 패스 → 숲속 휴게소·전망대 → 장대 산악 터널 → 노을 해안도로 → 네온 도심 외곽** 5개 바이옴을
@@ -8,8 +8,8 @@ Three.js r170 기반 **오픈월드 3D 드라이빙 게임**. 10.9 km 순환 루
 - 배포: **https://hyewon8029-eng.github.io/snow-drift-drive-3d/** (GitHub Pages, `main` 브랜치 루트)
 - 로컬 실행: `cd games/snow-drift-3d && python3 -m http.server 8080` → `http://127.0.0.1:8080/index.html`
   (ES 모듈 + 로컬 `.glb/.gltf/.hdr/.png` 로딩이라 `file://`는 막힙니다)
-- 검증: `python3 tools/functest.py` (79개 체크, 콘솔 `errors: [] / warnings: []`)
-- 스크린샷 재캡처: `python3 tools/capture.py`
+- 검증: `python3 tools/functest.py` (**101개 체크**, 콘솔 `errors: [] / warnings: []` — V3 79개 + V3.1 신규 22개)
+- 스크린샷 재캡처: `python3 tools/capture_v31.py` (V3.1, 10장) / `python3 tools/capture.py` (V3 원본)
 
 ## 폴더 구조
 
@@ -22,26 +22,39 @@ games/snow-drift-3d/
 │  │                     바이옴 대기 전환(HDRI·안개·빛 보간), 미니맵, 파티클, 반사 패스, HUD, 입력
 │  ├─ world.js           10.9 km 트랙(청크 스트리밍 로딩/언로딩), 5개 바이옴 지형·소품, 터널 아치·터널 포털,
 │  │                     해안 바다 셰이더·야자, 도심 빌딩·네온, 휴게소 주차장·목조 쉼터·전망대, PBR 재질·반사 셰이더
-│  ├─ car.js             플레이어 911 GTS GLB(로고 제거) · 골드 알파인 엠블럼 3곳 · 곡면 LED 테일램프 ·
+│  ├─ car.js             플레이어 911 GTS GLB(로고 제거) · 골드 알파인 엠블럼 3곳 · 곡면 LED 테일램프 · 엔진 커버 슬랫 · 방향지시등 ·
 │  │                     3D 스티어링 휠 피벗 · 디지털 클러스터 · 실내 앰비언트 · 번호판 · 윙 3종 · 개러지 반영 ·
-│  │                     Kenney/Cesium 트래픽 GLB
+│  │                     vinish.dev 실사형 트래픽 GLB · Cesium 트럭 · 룸미러 RT 소재
 │  ├─ audio.js           Web Audio 합성(엔진·빙판·바람·슬립) + PDK 변속음/다운시프트 레브매칭/팝콘 + 터널 컨볼버·딜레이 리버브
-│  ├─ assets.js          로컬 에셋 로더(플레이어 GLB, Kenney/Cesium 차량, Poly Haven gltf 소품·텍스처·HDRI, 엠블럼)
+│  ├─ assets.js          로컬 에셋 로더(플레이어 GLB, vinish 실사 차량 4종·Cesium 트럭, Poly Haven gltf 소품·랜턴 헤드·텍스처·HDRI, 엠블럼)
 │  ├─ textures.js        절차 캔버스 텍스처(눈/노면/가드레일/표지판/창문/네온/야자/번호판/파우더 아틀라스/하늘)
 │  └─ post.js            HDR 씬 타깃 → 모션블러 + ACES + 그레이딩 + 비네트
 ├─ assets/               로컬 번들 (출처·라이선스는 ASSETS_LICENSE.md)
-│  ├─ player_car.glb (CC BY 4.0, de-branded) · traffic_truck.glb (Apache-2.0) · traffic_van.glb (CC BY 4.0)
+│  ├─ player_car.glb (CC BY 4.0, de-branded) · traffic_truck.glb (Apache-2.0)
 │  ├─ emblem_gold_alpine.png / _m.png  (오리지널 골드 알파인 방패 — 알파 컷아웃 + 메탈 마스크)
-│  ├─ traffic/kenney_*.glb (Kenney Car Kit 3.1, CC0)
+│  ├─ traffic/car_{sedan,sport,suv,hatch}.glb (vinish.dev Realistic Cars, CC BY 4.0 — 99~129k tris)
 │  ├─ ph/street_lamp · picnic_table · bench · road_barrier (Poly Haven CC0, gltf 1k→512px)
 │  ├─ tex/{tunnel_concrete,shelter_wood,coast_rock,asphalt}_{diff,nor_gl}.jpg (Poly Haven CC0)
 │  ├─ hdri/{alpine_sunset,coast_sunset,city_night}.hdr (Poly Haven CC0, 1k)
 │  └─ fir_sprig_*.png · tree_bark.jpg (Poly Haven CC0)
 ├─ vendor/               three.module.js r170, GLTFLoader, BufferGeometryUtils, meshopt_decoder, RGBELoader (전부 MIT)
 ├─ emblems/              원본 엠블럼 시안 3종(선택: emblem_1_gold_alpine.png)
-├─ shots/                검수 스크린샷 (V1/V2 + V3)
-└─ tools/                functest.py · capture.py · prep_emblem.py · prep_v3_assets.py · prep_player_car.py · prep_tree_textures.py · optimize_assets.py
+├─ shots/                검수 스크린샷 (V1/V2 + V3 + V3.1)
+└─ tools/                functest.py · capture_v31.py · capture.py · prep_emblem.py · prep_v3_assets.py · prep_player_car.py · prep_tree_textures.py · optimize_assets.py
 ```
+
+## V3.1 패치 (버그·퀄리티 6곳 완전 수정)
+
+1. **휴게소 재설계 + 실제 충돌 + 가로등 기둥 수정**
+   - 주차 구역(apron, `parkS0+8…+104`: 수직 주차선 + 정적 주차 차량 3대)과 휴식 구역(`parkS0+108…+171`: 높이 0.13 m 목재 데크 + 목조 쉼터 + 피크닉 테이블 3 + 벤치 3)을 s축으로 분리.
+   - 트랙 좌표 AABB 충돌 시스템(`world.colliders` / `world.collide()`, 청크 로드·디스포즈와 함께 등록/해제): 테이블·쉼터·벤치·가로등·전나무·정적 주차 차량 **20개 콜라이더**(휴게소 로드 청크 기준). 차량은 감속·반발(스파크·셰이크·`충돌!` 토스트), 보행자는 통과 불가.
+   - 전나무: apron 우측 반경은 `lat ≥ 34 m` 밖으로 밀어냄(실측 최소 35.4 m), `firMinParkDist` 기록.
+   - **가로등 기둥 버그 원인**: Poly Haven `Street Lamp 02`는 *벽걸이 브래킷 랜턴*(기둥 없음, z 0~0.81 m 벽 브래킷)인데 V3가 전체를 6.4 m로 확대해 랜턴만 공중에 뜸. → 랜턴 헤드만(삼각형 z>0.30·y>0.15, 정점 압축) 추출해 베이스 기준 재정렬(`assets.lantern`, 높이 1.05 m)하고, 캐스트 아이언 기둥(기단 r 0.44/0.30·h 0.55, 플린스, 칼라 2개, 테이퍼 샤프트 h 3.55, 랜턴 좌석 y 4.64) 위에 장착(`makeStreetLamp`, 총고 6.41 m) + 웜 글로우 스프라이트.
+2. **네온 도심 빌딩 외관 재설계**: 커튼월 타일 8bay×6층(32 m×21.6 m) × 4종, **알베도/에미시브 분리 텍스처**(켜진 창만 발광), 점등률 실측 22.9·29.2·31.3·33.3 %, 따뜻한 백열/차가운 형광 혼합·블라인드·가구 실루엣·어두운 층, 층간 콘크리트 슬래브 + 스팬드럴 밴드, 1층 상가 쇼윈도/간판 podium(2종: 카페·24 MART·NOODLE·약국 / BAKERY·치킨·HOTEL·편의점, 셔터 닫힌 점포·점포별 밝기 변화), 고층 계단형 셋백, 옥상 설비실+안테나+**빨간 항공장애등 점멸**(`mats.aviationMat`, sin 3.4 Hz). 세로 네온 간판 1.9×6.4 m + 가로 상가 간판 4.4×1.32 m, 어두운 백킹 박스(0.13 m 뒤)로 읽히는 그래픽.
+3. **1인칭 클러스터·룸미러**: 클러스터 512×160을 3행 그리드로 재배치해 **겹침 0**(텍스트 박스 교차 0 검증) — 1행 `MANUAL · 알파인`(중앙 14px), 2행 큰 속도 `58`+`km/h`(40px), 3행 기어 `D4`(우측) + 22분할 RPM 바. 핸들 림·대시 브로우에 가려지던 상·하단을 핸들 개구부 안(캔버스 y 60~142)으로 이동. `하차 EXIT` 대비 강화(흰색 900, 불투명 0.62, 활성 시 주황 테두리). 룸미러: **실제 후방 카메라 렌더타깃 320×96**(HIGH/MED, cockpit 모드, `renderMirror()`, 후방 추격 차량·뒷길 반사) → LOW에서는 어두운 글래스 틴트 그라데이션으로 폴백, 프레임/림/틴트 코트 추가.
+4. **트래픽 교체**: Kenney Car Kit 로우폴리 블록 SUV 6종 제거 → **vinish.dev "Free Realistic Car 3D Models" CC BY 4.0** 4종(Executive Sedan 107k / Sport Sedan 110k / Luxury SUV 129k / Hot Hatchback 112k tris)으로 교체(도합 14.6 MB). 저채도 도색 8색(펄 화이트·실버·그래파이트·다크 네이비·버건디·차콜·샌드·스틸 블루), 클리어코트 1.0, 어두운 프라이버시 글래스(opacity 0.72), 다크 알로이, 타이어 톤 다운. 활동 트래픽 8대(풀 10종: sedan/suv/hatch/sport/truck).
+5. **반사 밸런스·터널·911 후면**: 젖은 노면 마스크 `smoothstep(0.50,0.86)`(uWet=1, 웅덩이 커버리지 37.3 % — 기존 ~100 %), 반사 계수 `0.13+0.78·fresnel⁴`, 노멀 기반 미세 리플(3탭), 웅덩이 roughness 0.11 / 아스팔트 0.58, envMapIntensity 0.5, 노멀 스케일 1.05. 터널: 점선 차선 2열(9 m 간격 3.1 m 대시), 실선 엣지 4열(±5.5/±6.78), 벽면 앰버 데리네이터 11 m 간격(296개), 진행 방향을 향한 **비상구 EXIT 표지판** 84 m 간격(녹색 발광 텍스처, 20개). 911: 리어 글래스 아래 엔진 베이에 **카본 엔진 커버 + 인테이크 슬랫 9겹**(`engineCover`, 14메시, x ±0.54·y 0.84~1.01·z 0.99~1.50) — 위에서 내려다보는 레이캐스트 최상단이 커버로 닫힘.
+6. **방향지시등**: 수동 `Z`(좌)·`X`(우) 토글, 오토 `SPORT` 추월/차선 변경 시 해당 방향 자동 점멸(1.9 s), 9.2 Hz 사인 점멸 — 리어 LED 테일바 바깥쪽 앰버 렌즈 2개(`blinkerMats`/`setBlinkers`). HUD 힌트에 `Z / X 방향지시등` 추가.
 
 ## V3 기능 (전부 실제 구현)
 
@@ -49,17 +62,17 @@ games/snow-drift-3d/
 - 순환 루프 **10,887 m**, 27청크(≈403 m) 중 플레이어 주변 `[-1, +3]` 청크만 빌드하고 벗어나면 지오메트리를 즉시 `dispose` (메모리·60fps 유지).
 - 바이옴: `0 알파인(청크 0–5)` · `1 휴게소(6–9)` · `2 터널(10–13)` · `3 해안(14–20)` · `4 네온도심(21–26)`. 경계에서 하늘(HDRI)·안개·태양광·환경광·노면 젖음·강설이 부드럽게 보간됩니다.
 - **알파인**: 적설 전나무 알파 브런치(청크별 InstancedMesh), 가드레일·포스트, 고속도로 표지판, 원경 산맥, 젖은 얼음 평면 반사.
-- **휴게소**: 주차 구역(아스팔트 apron, **차로 진입 가능** — `latLimits` 확장), 목조 쉼터(지붕·기둥·벤치), Poly Haven 피크닉 테이블·벤치·가로등 소품, 정적 주차 차량, 전망대 데크·난간, 휴게소 표지판.
-- **터널**: 콘크리트 아치 셸(1.6 km), 천장 조명 2열(22 m 간격 InstancedMesh) + 차량 추종 실내등, 양쪽 터널 포털(아치 구멍 ExtrudeGeometry), 산악 외피. 진입 시 Web Audio 컨볼버+딜레이 리버브 자동 페이드.
+- **휴게소**: 주차 구역(아스팔트 apron, **차로 진입 가능** — `latLimits` 확장), 목조 쉼터(지붕·기둥·벤치), Poly Haven 피크닉 테이블·벤치 소품, 정적 주차 차량, 전망대 데크·난간, 휴게소 표지판. (V3.1: 주차 A구역 / 목재 데크 휴식 B구역 분리, 전 품목 충돌, 캐스트 아이언 가로등 기둥)
+- **터널**: 콘크리트 아치 셸(1.6 km), 천장 조명 2열(22 m 간격 InstancedMesh) + 차량 추종 실내등, 양쪽 터널 포털(아치 구멍 ExtrudeGeometry), 산악 외피. 진입 시 Web Audio 컨볼버+딜레이 리버브 자동 페이드. (V3.1: 차선 점선·엣지 실선·벽면 데리네이터·비상구 표지판)
 - **해안**: 바다 셰이더(평면 반사 텍스처 + 스웰 노멀 + 태양 글린트 + 파도 능선), 콘크리트 방파제 + 강철 레일, 야자수(인스턴스 잎 카드), 회색 암벽, 노을 HDRI.
-- **도심**: 젖은 아스팔트(강한 평면 반사), 발광 창문 빌딩(4종 창문 텍스처, 원경 스카이라인 포함), 네온 사인 12종(한글·영문), 가로등(인스턴스+글로우 포인트) + Poly Haven 가로등 소품, 달빛.
+- **도심**: 젖은 아스팔트(평면 반사 + 웅덩이 마스크), 커튼월 빌딩(4종 파사드, 상가 podium, 옥상 설비·항공장애등), 네온 간판(세로 5종·가로 7종), 가로등(인스턴스+글로우 포인트) + 캐스트 아이언 포스트 가로등, 보랏빛 야경.
 
 ### 2) 오토모드 / 수동 모드
 - **AUTO ON**: 스티어링 휠·페달·기어·니트로·속도 클러스터 등 수동 UI를 모두 숨기고 **내비게이션(미니맵·남은 거리·목적지 칩 5개·`NORMAL`/`SPORT`·현재 구간)** 만 표시.
   - `NORMAL`: 차선 중앙 유지 + 앞차 안전거리(ACC) + 2,500–3,500 rpm 저RPM 부드러운 변속, 크루즈 ≈108 km/h.
   - `SPORT`: ≈194 km/h 크루즈, 앞차/옆차 감지 후 빈 차선으로 **추월·차선 변경** (핸들 연동 회전), 7,000 rpm+ 고RPM 변속·킥다운, 브레이크 시 다운시프트 레브매칭.
   - 목적지 도착 시 토스트 후 다음 바이옴으로 자동 투어, 미니맵에 목적지·교통·플레이어 표시.
-- **수동**: 화면 스티어링 휠 드래그 회전 + GAS/BRAKE 페달 + `P/R/D` 기어 + NITRO + `EXIT`, 키보드 `W A S D / 방향키`, `P R D`, `C` 시점, `G` 개러지, `E` 하차/탑승, `T` 오토, `Space` 니트로, `F` FX.
+- **수동**: 화면 스티어링 휠 드래그 회전 + GAS/BRAKE 페달 + `P/R/D` 기어 + NITRO + `EXIT`, 키보드 `W A S D / 방향키`, `P R D`, `C` 시점, `G` 개러지, `E` 하차/탑승, `T` 오토, `Space` 니트로, `F` FX, `Z`/`X` 좌/우 방향지시등.
 
 ### 3) 하차 / 탑승
 - `P` 기어 + 정차(|speed|<0.25) 일 때만 `하차 EXIT` 활성화 → 눈높이 **1.65 m** 1인칭 도보(모바일 가상 조이스틱 + 화면 드래그 시점, PC `WASD` + 드래그). 바이옴별 보행 가능 범위·지면 높이(아스팔트·적설 지형·터널·해안·도심 보도) 자동 적용.
@@ -97,20 +110,38 @@ games/snow-drift-3d/
 - PBR 메탈릭(alphaTest 컷아웃, metalnessMap, roughness 0.28, env 반사): ① 전면 보닛 노즈(레이캐스트로 후드 표면·법선에 밀착) ② 후면 테일게이트 중앙(램프 스트립과 번호판 사이) ③ 1인칭 3D 핸들 허브(스티어링 피벗에 부착 → 핸들과 함께 회전).
 - **테일램프 수정**: 직선 박스가 차체 모서리 밖으로 돌출되던 문제를 없애고, 후면 차체 표면을 x 방향으로 레이캐스트해 **차체 곡면을 따라 감싸는 LED 바**(좌/우 + 센터 스트립)로 교체 — 하우징 안쪽에 밀착(검증: 최대 |x| 0.74, 표면 이탈 최대 0.033 m, 모서리 감김 z=1.78).
 
-### 8) 추가 상업용 무료 오픈소스 (전부 CC0 — `ASSETS_LICENSE.md`에 출처 기록)
-- Kenney **Car Kit 3.1 (CC0)**: 세단·SUV·럭셔리 SUV·택시·밴·해치백 GLB → 트래픽 12대에 적용.
-- Poly Haven CC0 모델: 가로등(`street_lamp_02`), 피크닉 테이블, 벤치, 콘크리트 방벽.
+### 8) 추가 상업용 무료 오픈소스 (전부 CC0 / CC BY 4.0 — `ASSETS_LICENSE.md`에 출처 기록)
+- vinish.dev **Realistic Cars (CC BY 4.0)** 4종: Executive Sedan·Sport Sedan·Luxury SUV·Hot Hatchback → 트래픽 8대 + 정적 주차 차량.
+- Poly Haven CC0 모델: 가로등(`street_lamp_02` — 랜턴 헤드만 추출해 자체 제작 기둥에 장착), 피크닉 테이블, 벤치, 콘크리트 방벽.
 - Poly Haven CC0 PBR 텍스처: 터널 콘크리트(`concrete_wall_004`), 쉼터 목재(`weathered_planks`), 해안 암벽(`rock_face`, 회색 암석으로 색 보정), 아스팔트(`asphalt_04`).
 - Poly Haven CC0 HDRI(1k): `kloppenheim_06_puresky`(알파인·휴게소), `belfast_sunset_puresky`(해안), `rooftop_night`(도심) → 하늘 돔 블렌딩 + PMREM 환경맵.
 
 ### 9) 비주얼 FX 12종 & 품질 프리셋 (V2 계승)
 - `FX 12/12` 토글(noise·normal·texture·pbr·hdri·shadow·reflection·sss·particles·volumetric·motionblur·grade), `HIGH/MED/LOW`(DPR·반사 해상도·그림자 맵·파티클/강설 수).
 
-## 검수 결과 (최종 `tools/functest.py`)
+## 검수 결과 (최종 `tools/functest.py` — V3.1)
+- **CHECKS 101/101 통과** (V3 79개 + V3.1 22개), 콘솔 `errors: []`, `warnings: []`.
+- V3.1 신규 검증: 휴게소 콜라이더 6종(테이블·쉼터·벤치·가로등·전나무·주차차량), 가로등 기둥 접지·랜턴 상단(y≥4.4 m)·기둥 최고 ≥4.3 m, 전나무 이격 ≥30 m(실측 35.4 m), 차량→테이블 차단·스파크/셰이크, 차량→쉼터 차단, 보행자→테이블 차단, 파사드 점등률 20~35 %·알베도/에미시브 분리·podium==building·roof/aviation/signs, 항공등 점멸 색 변화, 클러스터 텍스트 박스 겹침 0·4행, EXIT 버튼 대비, 룸미러 RT(HIGH)→gradient(LOW), 트래픽 8대·유형·≥80k tris·저채도(≤0.25)·클리어코트·틴팅, 웅덩이 커버리지 37.3 %·아스팔트 roughness 0.58, 터널 점선/실선/데리네이터/비상구(정면 향함·텍스처), 911 엔진 커버 14메시 좌표, 수동 Z 점멸·우측 꺼짐·토글 오프, 오토 SPORT 차선변경 점멸.
+
+## V3 검수 당시 기록 (`tools/functest.py` V3)
 - **CHECKS 79/79 통과**, 콘솔 `errors: []`, `warnings: []`.
 - 주요 검증: 10,887 m·27청크 스트리밍/디스포즈, 차량 GLB/휠 4개, 엠블럼 3곳 좌표(후드·테일게이트·핸들 피벗), 곡면 테일램프 밀착(최대 |x| 0.74·갭 0.033 m·모서리 감김 z 1.78), 수동 가속·7단 도달·변속 컷 0.085 s·캠 킥·브레이크등, 스티어링 휠 드래그·3D 핸들 회전, AUTO UI 숨김/내비 5칩, NORMAL ACC(차선 중앙·감속), SPORT 추월(차선 변경·핸들 회전·194 km/h·SPORT 프로파일 변속), 다운시프트 레브매칭 로그, 4종 카메라 거리·근평면·유리 투과, 5개 바이옴 판정·터널 반향·터널등, 청크 콘텐츠(전나무 인스턴싱·터널 셸·바다 셰이더·야자·네온·휴게소), 주차장 진입(lat>8), 개러지 13종 반영+localStorage, Stage2 컷 0.13 s·최고 284 km/h·트랙 백파이어 114파티클·드리프트 타이어 횡슬립 증가, P 정차 하차→1.65 m 보행→WASD/드래그→근접 탑승→E 키 토글, FX 12↔0, 품질 3단, 모바일 390px 내비 레이아웃.
 
-## V3 검수 스크린샷 (`shots/`)
+## V3.1 검수 스크린샷 (`shots/`, `tools/capture_v31.py`)
+| 파일 | 내용 |
+|---|---|
+| `v31_rest_stop.png` | 휴게소 진입 동선 — 주차 bay·정적 SUV·전나무 35 m 이격·쉼터·가로등·911 엔진 커버 |
+| `v31_rest_cine.png` | V3와 동일 앵글(시네마틱) — 떠 있던 랜턴 자리에 기둥 있는 가로등 |
+| `v31_rest_collide.png` | 차량이 데크 위 피크닉 테이블에 막혀 정지(테이블·쉼터·가로등 기둥 배치) |
+| `v31_city_neon.png` | 도심(UI) — 커튼월 파사드·상가 podium·세로/가로 네온 간판·젖은 노면 반사 |
+| `v31_city_clean.png` | 도심 클린 샷 — 빌딩 외관·점등 비율·노면 |
+| `v31_coast_reflection.png` | 해안 노을 — 아스팔트 질감이 살아나는 웅덩이 반사 |
+| `v31_cockpit_1p.png` | 1인칭 — 3행 클러스터(겹침 0)·룸미러 후방 카메라 반사·EXIT 가독성 |
+| `v31_tunnel.png` | 터널 — 차선 점선/엣지 실선·벽면 데리네이터·비상구 표지판 |
+| `v31_walk_traffic.png` | 도보 — 실사형 트래픽 SUV·기둥 있는 가로등·911 후면 엔진 커버 |
+| `v31_rear_closeup.png` | 911 후면 클로즈업 — 카본 엔진 커버·인테이크 슬랫 |
+
+## V3 검수 스크린샷 (`shots/`, `tools/capture.py`)
 | 파일 | 내용 |
 |---|---|
 | `v3_garage_custom.png` | 마이애미 블루 + 옐로 캘리퍼 + 골드 브론즈 휠 + GT3 윙 + 커스텀 번호판 `서울 88나 9911` + 테일게이트 엠블럼 클로즈업 |
@@ -123,6 +154,7 @@ games/snow-drift-3d/
 
 ## 알려진 한계
 - 검증 환경은 GPU 없는 SwiftShader 소프트웨어 래스터라이저라 실기기 FPS를 대표하지 않습니다(실기기 GPU에서는 HIGH/MED/LOW 프리셋으로 픽셀·그림자·반사 해상도를 낮춥니다).
-- 룸미러는 실제 후방 렌더링이 아닌 금속 반사(환경맵) 소재입니다.
-- 도심 빌딩 창문은 절차 텍스처 그리드(스타일화된 야경)이며, 해안 바다는 분석적 파동 노멀 + 평면 반사 텍스처 조합입니다.
-- 트래픽은 Kenney CC0 저폴리 차량 + Cesium 트럭·밴이며 차량별 물리 애니메이션은 없습니다.
+- 룸미러는 HIGH/MED + 운전석 모드에서만 후방 카메라 렌더타깃(320×96)을 쓰고, LOW에서는 틴트 그라데이션 폴백입니다. 후방 카메라 렌더는 차체를 숨기고 촬영하므로 리어 윙·차체 후면은 비치지 않습니다.
+- 도심 파사드 창문은 절차 텍스처(별도 알베도/에미시브, 점등률 23~33 %)이며 개별 점포·창문은 반복 타일입니다. 해안 바다는 분석적 파동 노멀 + 평면 반사 텍스처 조합입니다.
+- 트래픽은 vinish.dev CC BY 4.0 실사형 차량 4종(99~129k tris/대, 8대 활성) + Cesium 트럭이며, 차량별 서스펜션·바퀴 회전 물리 애니메이션은 없습니다. 번들 크기 증가(assets 26 MB) 때문에 저사양 기기에서는 LOW 프리셋을 권장합니다.
+- 방향지시등은 리어 앰버 렌즈만 (전면 렌즈·실내 클러스터 화살표 없음).

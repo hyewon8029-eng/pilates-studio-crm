@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
-<title>SNOW DRIFT 3D V3 — 오픈월드 드라이브</title>
+<title>SNOW DRIFT 3D V3.1 — 오픈월드 드라이브</title>
 <style>
   :root {
     --glass: rgba(10, 14, 24, 0.42);
@@ -68,6 +68,12 @@
   .pill.sm { width: 38px; padding: 0; justify-content: center; font-size: 15px; }
   .pill.lg { height: 44px; padding: 0 16px; border-radius: 22px; font-size: 13.5px; }
   .pill[disabled] { opacity: 0.38; pointer-events: none; }
+  /* V3.1: EXIT button readability — stronger contrast/dark backing, clear enabled accent */
+  #exitBtn { background: rgba(8, 12, 20, 0.78); border: 1px solid rgba(255,255,255,0.32); color: #ffffff; font-weight: 900; text-shadow: 0 1px 4px rgba(0,0,0,0.85); }
+  #exitBtn span { opacity: 0.92; letter-spacing: 0.08em; }
+  #exitBtn:not([disabled]) { background: rgba(255, 138, 60, 0.42); border-color: rgba(255, 178, 122, 0.85); }
+  #exitBtn[disabled] { opacity: 0.62; }
+  #exitBtn[disabled] span { opacity: 0.8; }
   #fxPanel { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 48px); right: max(12px, env(safe-area-inset-right)); width: 262px; max-height: min(64vh, 540px); overflow-y: auto; border-radius: 18px; background: var(--glass-strong); border: 1px solid var(--line); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); padding: 8px 8px 10px; display: none; pointer-events: auto; z-index: 7; scrollbar-width: thin; }
   #fxPanel.open { display: block; }
   .fx-title { font-size: 10px; letter-spacing: 0.18em; color: var(--muted); font-weight: 700; padding: 6px 8px 8px; }
@@ -278,10 +284,10 @@
   </div>
 
   <div class="overlay" id="startOverlay">
-    <h1 class="brand">SNOW DRIFT 3D<span>V3 · 오픈월드 드라이브</span></h1>
+    <h1 class="brand">SNOW DRIFT 3D<span>V3.1 · 오픈월드 드라이브</span></h1>
     <div class="subtitle">10.9 km 멀티 바이옴 순환로 — 설산 알파인 패스 · 숲속 휴게소 · 산악 터널 · 노을 해안도로 · 네온 도심<br>오토모드로 풍경을 감상하거나, 수동 7단 PDK로 직접 몰고, P 기어로 정차해 차에서 내려 걸어 보세요</div>
     <div class="keys" id="hintDesktop">
-      <span class="key">W A S D / 방향키</span><span class="key">P · R · D 기어</span><span class="key">E 하차/탑승</span><span class="key">C 시점 4종</span><span class="key">G 개러지</span><span class="key">T 오토모드</span><span class="key">Space 니트로</span><span class="key">F FX</span>
+      <span class="key">W A S D / 방향키</span><span class="key">P · R · D 기어</span><span class="key">E 하차/탑승</span><span class="key">C 시점 4종</span><span class="key">G 개러지</span><span class="key">T 오토모드</span><span class="key">Z / X 방향지시등</span><span class="key">Space 니트로</span><span class="key">F FX</span>
     </div>
     <div class="keys" id="hintMobile">
       <span class="key">스티어링 휠 드래그</span><span class="key">GAS / BRAKE 페달</span><span class="key">P R D 기어</span><span class="key">AUTO · 개러지 · 시점</span>

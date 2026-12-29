@@ -1,6 +1,6 @@
-# snow-drift-3d V3 배포 안내 (정적 빌드, 13MB / 65파일)
+# snow-drift-3d V3.1 배포 안내 (정적 빌드, 27MB / 64파일)
 
-이 폴더는 `games/snow-drift-3d/`의 배포용 정적 파일만 추린 빌드입니다 (index.html, src/, vendor/, assets/, README.md, ASSETS_LICENSE.md, .nojekyll). git 저장소이며 `snow-drift-3d` 브랜치에 커밋 `88a014c`가 준비되어 있습니다 (루트 아래 `games/snow-drift-3d/` 경로).
+이 폴더는 `games/snow-drift-3d/`의 배포용 정적 파일만 추린 **V3.1** 빌드입니다 (index.html, src/, vendor/, assets/, README.md, ASSETS_LICENSE.md, .nojekyll). git 저장소이며 `snow-drift-3d` 브랜치에 V3.1 커밋이 준비되어 있습니다 (루트 아래 `games/snow-drift-3d/` 경로). V3.1 변경: 휴게소 충돌·가로등 기둥·도심 파사드·클러스터/룸미러·실사형 트래픽(vinish CC BY 4.0)·터널 마킹·911 엔진 커버·방향지시등.
 
 ## 방법 A — 기존 공개 레포 `pilates-studio-crm`에 새 브랜치로 추가 (main 브랜치·기존 파일은 그대로)
 ```bash

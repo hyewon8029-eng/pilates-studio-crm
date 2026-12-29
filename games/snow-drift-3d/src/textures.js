@@ -606,70 +606,251 @@ export function makePowderAtlasTexture() {
 
 // ---------------------------------------------------------------- V3 additions
 
-// city building facade (tileable window grid, lit windows act as emissive map too)
-export function makeWindowTexture(variant = 0) {
-  const S = 256, c = makeCanvas(S, S), ctx = c.getContext('2d');
-  const rnd = mulberry32(1000 + variant * 77);
-  const palette = [
-    [[34, 37, 50], ['#ffd98a', '#ffc46b', '#ffe7b0', '#fff1cf']],
-    [[28, 33, 48], ['#7fe3ff', '#4fc9ff', '#b8f1ff', '#e8f7ff']],
-    [[38, 32, 48], ['#ff7ad1', '#ff9de0', '#ffc0ee', '#ffd98a']],
-    [[32, 37, 42], ['#ffd27a', '#a8f0c8', '#ffe7b0', '#8fe0ff']],
-  ][variant % 4];
-  ctx.fillStyle = `rgb(${palette[0].join(',')})`;
-  ctx.fillRect(0, 0, S, S);
-  // facade seams / floors
-  const cols = 12, rows = 12, cw = S / cols, ch = S / rows;
-  for (let r = 0; r < rows; r++) {
-    ctx.fillStyle = 'rgba(0,0,0,0.42)'; ctx.fillRect(0, r * ch, S, 3);
-    const floorLit = rnd() < 0.22;          // occasional dark floor
-    for (let col = 0; col < cols; col++) {
-      const x = col * cw + 3, y = r * ch + 5, w = cw - 6, h = ch - 10;
-      const lit = !floorLit && rnd() < 0.46;
-      if (lit) {
-        ctx.fillStyle = palette[1][Math.floor(rnd() * palette[1].length)];
-        ctx.globalAlpha = 0.62 + rnd() * 0.38;
-      } else { ctx.fillStyle = '#0a0d16'; ctx.globalAlpha = 1; }
-      ctx.fillRect(x, y, w, h);
-      ctx.globalAlpha = 1;
+// ---------------------------------------------------------------- V3.1 realistic city facades
+// Curtain-wall tower tile: 8 bays (4 m) x 6 floors (3.6 m) = 32 m x 21.6 m per repeat.
+// Returns { map, emissive } — emissive holds ONLY the lit windows (20-35 % irregular occupancy,
+// mixed warm tungsten / cool fluorescent interiors, blinds & furniture silhouettes, dark floors).
+const FACADE_VARIANTS = [
+  { wall: '#23262c', slab: '#32353c', spandrel: '#14181d', glassA: '#070c15', glassB: '#132030', warm: 0.80, litTarget: 0.44 }, // residential warm
+  { wall: '#1e242c', slab: '#2d333c', spandrel: '#12171f', glassA: '#060b13', glassB: '#101b29', warm: 0.38, litTarget: 0.40 }, // office cool
+  { wall: '#22222a', slab: '#31313b', spandrel: '#16171f', glassA: '#070c15', glassB: '#151d30', warm: 0.60, litTarget: 0.46 }, // mixed
+  { wall: '#242627', slab: '#333537', spandrel: '#141618', glassA: '#070c12', glassB: '#121c26', warm: 0.70, litTarget: 0.42 }, // hotel dark glass
+];
+const FACADE_WARM = ['#ffdca6', '#ffd08c', '#ffe8c6', '#f6c377', '#ffe1b6'];
+const FACADE_COOL = ['#cfe2ff', '#bdd7ff', '#e6f0ff', '#aac9f2', '#d9ecff'];
+
+export function makeFacadeTexture(variant = 0) {
+  const V = FACADE_VARIANTS[variant % 4];
+  const S = 512, bays = 8, floors = 6, cw = S / bays, ch = S / floors;
+  const c = makeCanvas(S, S), ctx = c.getContext('2d');
+  const ce = makeCanvas(S, S), ectx = ce.getContext('2d');
+  const rnd = mulberry32(4200 + variant * 131);
+  ectx.fillStyle = '#000000'; ectx.fillRect(0, 0, S, S);
+  // curtain wall backing
+  const bg = ctx.createLinearGradient(0, 0, 0, S);
+  bg.addColorStop(0, V.glassB); bg.addColorStop(0.5, V.glassA); bg.addColorStop(1, V.glassB);
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, S, S);
+
+  // per-floor occupancy bias (office floors mostly dark, a couple of busy floors)
+  const floorBias = [];
+  for (let f = 0; f < floors; f++) floorBias.push([0.25, 0.95, 0.18, 0.62, 1.25, 0.34][(f + variant) % 6]);
+  const litCells = [];
+  for (let f = 0; f < floors; f++) for (let b = 0; b < bays; b++) {
+    // wait until after drawing glass to pick; store probability
+  }
+
+  let litCount = 0;
+  const total = bays * floors;
+  for (let f = 0; f < floors; f++) {
+    const y0 = Math.round(f * ch);
+    const fh = Math.round((f + 1) * ch) - y0;
+    // floor slab band (concrete) at top of each floor + spandrel panel below the window
+    const sg = ctx.createLinearGradient(0, y0, 0, y0 + 9);
+    sg.addColorStop(0, V.slab); sg.addColorStop(0.6, V.wall); sg.addColorStop(1, '#15181d');
+    ctx.fillStyle = sg; ctx.fillRect(0, y0, S, 9);
+    ctx.fillStyle = V.spandrel; ctx.fillRect(0, y0 + fh - 21, S, 21);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(0, y0 + fh - 21, S, 1.5);
+    for (let b = 0; b < bays; b++) {
+      const x0 = Math.round(b * cw);
+      const bw = Math.round((b + 1) * cw) - x0;
+      const wx = x0 + 3, ww = bw - 6, wy = y0 + 11, wh = fh - 32;
+      // dark reflective glass (vertical gradient + faint sky sheen)
+      const gg = ctx.createLinearGradient(0, wy, 0, wy + wh);
+      gg.addColorStop(0, V.glassB); gg.addColorStop(0.45, V.glassA); gg.addColorStop(1, V.glassB);
+      ctx.fillStyle = gg; ctx.fillRect(wx, wy, ww, wh);
+      // sheen streak on some panes
+      if (rnd() < 0.22) {
+        ctx.fillStyle = 'rgba(120,150,190,0.10)';
+        ctx.beginPath(); ctx.moveTo(wx, wy + wh * 0.55); ctx.lineTo(wx + ww * 0.55, wy); ctx.lineTo(wx + ww * 0.85, wy); ctx.lineTo(wx, wy + wh * 0.95); ctx.closePath(); ctx.fill();
+      }
+      // window frame + mullions (vertical centre + transom)
+      ctx.strokeStyle = 'rgba(8,10,14,0.85)'; ctx.lineWidth = 1.5;
+      ctx.strokeRect(wx + 0.5, wy + 0.5, ww - 1, wh - 1);
+      ctx.fillStyle = 'rgba(8,10,14,0.75)'; ctx.fillRect(wx + ww / 2 - 1, wy, 2, wh);
+      // mullion column
+      ctx.fillStyle = V.wall; ctx.fillRect(x0 + bw - 2, y0 + 9, 2, fh - 9);
+      // lit?
+      const p = V.litTarget * floorBias[f] * 1.18;
+      if (rnd() < p) {
+        litCount++;
+        const warm = rnd() < V.warm;
+        const pal = warm ? FACADE_WARM : FACADE_COOL;
+        const col = pal[Math.floor(rnd() * pal.length)];
+        const bright = 0.55 + rnd() * 0.45;
+        const drawPane = (g, alpha) => {
+          g.save(); g.globalAlpha = alpha;
+          const lg = g.createLinearGradient(0, wy, 0, wy + wh);
+          lg.addColorStop(0, col); lg.addColorStop(0.55, col); lg.addColorStop(1, '#f7e3c2');
+          g.fillStyle = lg; g.fillRect(wx + 1, wy + 1, ww - 2, wh - 2);
+          // ceiling light bar (brighter top) / desk lamps
+          if (rnd() < 0.5) { g.fillStyle = 'rgba(255,255,255,0.45)'; g.fillRect(wx + 3, wy + 3, ww - 6, 3); }
+          // blinds: horizontal slats on some windows
+          if (rnd() < 0.38) {
+            const drop = wh * (0.3 + rnd() * 0.55);
+            g.fillStyle = 'rgba(18,20,26,0.55)';
+            for (let yy = wy + 1; yy < wy + 1 + drop; yy += 4) g.fillRect(wx + 1, yy, ww - 2, 2);
+          }
+          // furniture / occupant silhouette
+          if (rnd() < 0.28) {
+            g.fillStyle = 'rgba(12,14,20,0.55)';
+            const fx = wx + 6 + rnd() * (ww - 22), fh2 = 8 + rnd() * (wh * 0.35);
+            g.fillRect(fx, wy + wh - fh2, 7 + rnd() * 10, fh2);
+          }
+          // mullion shadow over lit pane
+          g.fillStyle = 'rgba(8,10,14,0.85)'; g.fillRect(wx + ww / 2 - 1, wy, 2, wh);
+          g.restore();
+        };
+        drawPane(ctx, bright);
+        drawPane(ectx, bright);
+        litCells.push({ f, b });
+      }
     }
   }
-  // vertical mullions
-  ctx.fillStyle = 'rgba(0,0,0,0.30)';
-  for (let col = 0; col < cols; col++) ctx.fillRect(col * cw, 0, 2, S);
-  const t = canvasTex(c, { srgb: true, repeat: true });
-  t.anisotropy = 4;
-  return t;
+  // subtle vertical grime / weathering streaks on the concrete bands (tileable)
+  for (let i = 0; i < 26; i++) {
+    const x = Math.floor(rnd() * S);
+    ctx.fillStyle = `rgba(0,0,0,${0.03 + rnd() * 0.05})`;
+    ctx.fillRect(x, 0, 1 + Math.floor(rnd() * 2), S);
+  }
+  const map = canvasTex(c, { srgb: true, repeat: true, aniso: 8 });
+  const emissive = canvasTex(ce, { srgb: true, repeat: true, aniso: 4 });
+  return { map, emissive, litRatio: litCount / total };
 }
 
-// glowing neon sign board (transparent background)
+// Ground-floor retail podium tile: 4 shopfronts (16 m) x 1 storey (4.4 m).
+export function makeRetailTexture(variant = 0) {
+  const W = 512, H = 160;
+  const c = makeCanvas(W, H), ctx = c.getContext('2d');
+  const ce = makeCanvas(W, H), ectx = ce.getContext('2d');
+  const rnd = mulberry32(7300 + variant * 97);
+  ectx.fillStyle = '#000000'; ectx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#1c1f25'; ctx.fillRect(0, 0, W, H);
+  // top cornice + plinth
+  ctx.fillStyle = '#2d3038'; ctx.fillRect(0, 0, W, 18);
+  ctx.fillStyle = '#101216'; ctx.fillRect(0, H - 14, W, 14);
+  const signs = variant === 0
+    ? [['카페', '#ffca6a'], ['24 MART', '#7de3ff'], ['NOODLE', '#ff8c6b'], ['약국', '#8ff0a8']]
+    : [['BAKERY', '#ffd28a'], ['치킨', '#ffb24a'], ['HOTEL', '#ff7ad1'], ['편의점', '#9fe8ff']];
+  const bays = 4, bw = W / bays;
+  for (let b = 0; b < bays; b++) {
+    const x0 = Math.round(b * bw);
+    // sign band (lit board)
+    const [label, col] = signs[(b + variant) % signs.length];
+    ctx.fillStyle = '#0d0f13'; ctx.fillRect(x0 + 3, 22, bw - 6, 30);
+    ctx.fillStyle = col; ctx.globalAlpha = 0.95; ctx.fillRect(x0 + 6, 25, bw - 12, 24); ctx.globalAlpha = 1;
+    ctx.fillStyle = '#0a0c10'; ctx.font = '900 20px "Noto Sans KR", "Inter", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, x0 + bw / 2, 38);
+    ectx.fillStyle = col; ectx.fillRect(x0 + 6, 25, bw - 12, 24);
+    ectx.fillStyle = '#0a0c10'; ectx.font = '900 20px "Noto Sans KR", "Inter", sans-serif'; ectx.textAlign = 'center'; ectx.textBaseline = 'middle';
+    ectx.fillText(label, x0 + bw / 2, 38);
+    // shopfront glazing with warm interior
+    const wx = x0 + 8, wy = 58, ww = bw - 16, wh = H - 14 - 8 - wy;
+    const warm = rnd() < 0.68;
+    const ic = warm ? ['#ffd79a', '#ffb45e', '#ffe9c9'] : ['#bfe4ff', '#8fc6ef', '#e6f4ff'];
+    const ig = ctx.createLinearGradient(0, wy, 0, wy + wh);
+    ig.addColorStop(0, ic[2]); ig.addColorStop(0.5, ic[0]); ig.addColorStop(1, ic[1]);
+    ctx.fillStyle = ig; ctx.fillRect(wx, wy, ww, wh);
+    const eg = ectx.createLinearGradient(0, wy, 0, wy + wh);
+    eg.addColorStop(0, ic[2]); eg.addColorStop(0.5, ic[0]); eg.addColorStop(1, ic[1]);
+    ectx.fillStyle = eg; ectx.fillRect(wx, wy, ww, wh);
+    const closed = rnd() < 0.16;
+    const dim = 0.2 + rnd() * 0.42;
+    if (closed) {
+      for (const g of [ctx, ectx]) {
+        g.fillStyle = '#2a2e34'; g.fillRect(wx, wy, ww, wh);
+        g.fillStyle = 'rgba(0,0,0,0.35)';
+        for (let yy = wy + 4; yy < wy + wh; yy += 7) g.fillRect(wx, yy, ww, 2);
+        g.strokeStyle = '#0c0e12'; g.lineWidth = 4; g.strokeRect(wx, wy, ww, wh);
+        g.fillRect(x0 + bw - 2, 18, 4, H - 32);
+      }
+      continue;
+    }
+    if (dim > 0.2) {
+      for (const g of [ctx, ectx]) { g.fillStyle = `rgba(6,8,12,${dim})`; g.fillRect(wx, wy, ww, wh); }
+    }
+    // interior shelves / counter silhouettes in both
+    for (const g of [ctx, ectx]) {
+      g.fillStyle = 'rgba(30,20,12,0.42)';
+      for (let s = 0; s < 3; s++) g.fillRect(wx + 6 + s * (ww / 3.4), wy + wh * 0.28, ww / 4.6, wh * 0.16);
+      g.fillRect(wx + 4, wy + wh - 12, ww - 8, 12);
+      // door frame
+      g.fillStyle = 'rgba(10,12,16,0.9)';
+      g.fillRect(wx + ww - 30, wy + 12, 26, wh - 12);
+      g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(wx + ww - 12, wy + wh * 0.55, 2, 6);
+      // window frame
+      g.strokeStyle = '#0c0e12'; g.lineWidth = 4; g.strokeRect(wx, wy, ww, wh);
+      g.fillStyle = '#0c0e12'; g.fillRect(wx + ww / 2 - 2, wy, 4, wh);
+      g.fillRect(x0 + bw - 2, 18, 4, H - 32);
+    }
+  }
+  // awning strip above windows
+  ctx.fillStyle = 'rgba(20,22,28,0.85)'; ctx.fillRect(0, 53, W, 5);
+  return { map: canvasTex(c, { srgb: true, repeat: true, aniso: 8 }), emissive: canvasTex(ce, { srgb: true, repeat: true, aniso: 4 }) };
+}
+
+// glowing neon sign board (transparent background) — clean readable graphic
 export function makeNeonTexture(text, color = '#38e8ff', vertical = false) {
   const W = vertical ? 160 : 512, H = vertical ? 512 : 160;
   const c = makeCanvas(W, H), ctx = c.getContext('2d');
   ctx.clearRect(0, 0, W, H);
-  // dark backing tube frame
-  ctx.fillStyle = 'rgba(6,6,12,0.55)';
-  roundRect(ctx, 4, 4, W - 8, H - 8, 18); ctx.fill();
-  ctx.strokeStyle = color; ctx.lineWidth = 5; ctx.shadowColor = color; ctx.shadowBlur = 18;
-  roundRect(ctx, 9, 9, W - 18, H - 18, 14); ctx.stroke();
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#ffffff'; ctx.shadowColor = color; ctx.shadowBlur = 26;
+  // dark backing panel (physical sign board)
+  ctx.fillStyle = 'rgba(7,9,15,0.94)';
+  roundRect(ctx, 3, 3, W - 6, H - 6, 16); ctx.fill();
+  // crisp double border with soft glow
+  ctx.save();
+  ctx.shadowColor = color; ctx.shadowBlur = 12;
+  ctx.strokeStyle = color; ctx.lineWidth = 4;
+  roundRect(ctx, 10, 10, W - 20, H - 20, 12); ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1;
+  roundRect(ctx, 16, 16, W - 32, H - 32, 9); ctx.stroke();
+
+  const drawTxt = (g, txt, x, y, fs) => {
+    g.font = `900 ${fs}px "Noto Sans KR", "Inter", sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.save(); g.shadowColor = color; g.shadowBlur = 10; g.fillStyle = color; g.fillText(txt, x, y); g.restore();
+    g.fillStyle = 'rgba(255,255,255,0.72)'; g.fillText(txt, x, y);
+  };
   if (vertical) {
     const chars = [...text];
-    const fs = Math.min(92, Math.floor((H - 44) / chars.length));
-    ctx.font = `900 ${fs}px "Noto Sans CJK KR", "Noto Sans KR", sans-serif`;
+    const fs = Math.min(112, Math.floor((H - 56) / chars.length * 0.86));
     chars.forEach((ch, i) => {
-      const y = 22 + (H - 44) * (i + 0.5) / chars.length;
-      ctx.fillStyle = color; ctx.fillText(ch, W / 2, y);
-      ctx.fillStyle = 'rgba(255,255,255,0.86)'; ctx.shadowBlur = 10; ctx.fillText(ch, W / 2, y);
-      ctx.shadowBlur = 26;
+      const y = 34 + (H - 68) * (i + 0.5) / chars.length;
+      drawTxt(ctx, ch, W / 2, y, fs);
     });
   } else {
-    ctx.font = `900 84px "Noto Sans CJK KR", "Noto Sans KR", sans-serif`;
-    ctx.fillStyle = color; ctx.fillText(text, W / 2, H / 2 + 4);
-    ctx.fillStyle = 'rgba(255,255,255,0.82)'; ctx.shadowBlur = 8;
-    ctx.fillText(text, W / 2, H / 2 + 4);
+    let fs = 96;
+    ctx.font = `900 ${fs}px "Noto Sans KR", "Inter", sans-serif`;
+    while (ctx.measureText(text).width > W - 56 && fs > 34) { fs -= 6; ctx.font = `900 ${fs}px "Noto Sans KR", "Inter", sans-serif`; }
+    drawTxt(ctx, text, W / 2, H / 2 + 4, fs);
   }
+  return canvasTex(c, { srgb: true, repeat: false });
+}
+
+// green emergency exit sign (tunnel wall)
+export function makeExitSignTexture() {
+  const W = 384, H = 128, c = makeCanvas(W, H), ctx = c.getContext('2d');
+  ctx.fillStyle = '#0b7b3c'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#f2fff5'; ctx.lineWidth = 6; ctx.strokeRect(5, 5, W - 10, H - 10);
+  // doorway pictogram
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(22, 26, 54, 78); ctx.fillStyle = '#0b7b3c'; ctx.fillRect(31, 34, 36, 70);
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(118, 64); ctx.lineTo(160, 34); ctx.lineTo(160, 52); ctx.lineTo(196, 52); ctx.lineTo(196, 76); ctx.lineTo(160, 76); ctx.lineTo(160, 94); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.font = '900 46px "Noto Sans KR", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText('비상구', 210, 50);
+  ctx.font = '800 26px "Inter", sans-serif'; ctx.fillStyle = '#d9ffe6'; ctx.fillText('EXIT  →', 212, 96);
+  return canvasTex(c, { srgb: true, repeat: false });
+}
+
+// static reflection gradient for the rear-view mirror fallback (LOW / FX off)
+export function makeMirrorGradientTexture() {
+  const W = 256, H = 64, c = makeCanvas(W, H), ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#33445a'); g.addColorStop(0.42, '#5e7489'); g.addColorStop(0.5, '#8ea2b4');
+  g.addColorStop(0.56, '#2a3a4c'); g.addColorStop(1, '#0b1017');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const r = ctx.createLinearGradient(0, 0, W, 0);
+  r.addColorStop(0, 'rgba(0,0,0,0.35)'); r.addColorStop(0.35, 'rgba(255,255,255,0.08)'); r.addColorStop(0.6, 'rgba(255,255,255,0.13)'); r.addColorStop(1, 'rgba(0,0,0,0.4)');
+  ctx.fillStyle = r; ctx.fillRect(0, 0, W, H);
   return canvasTex(c, { srgb: true, repeat: false });
 }
 

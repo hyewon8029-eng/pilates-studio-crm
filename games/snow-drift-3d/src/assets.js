@@ -1,6 +1,6 @@
-// Local asset loading (V3): CC-BY 4.0 player 911 GLB, CC0/Apache/Cesium traffic GLBs,
-// Kenney Car Kit CC0 traffic vehicles, Poly Haven CC0 props / PBR textures / HDRIs, emblem textures.
-// Everything is served from ./assets/ (offline / WebView friendly); see ASSETS_LICENSE.md.
+// Local asset loading (V3.1): CC-BY 4.0 player 911 GLB, CC-BY 4.0 vinish.dev traffic cars (sedan /
+// sport sedan / SUV / hatchback) + Apache-2.0 Cesium truck, Poly Haven CC0 props / PBR textures / HDRIs,
+// emblem + mirror textures. Everything is served from ./assets/ (offline / WebView friendly); see ASSETS_LICENSE.md.
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/meshopt_decoder.module.js';
@@ -9,7 +9,6 @@ import { RGBELoader } from '../vendor/RGBELoader.js';
 export const ASSET_FILES = {
   playerCar: './assets/player_car.glb',
   truck: './assets/traffic_truck.glb',
-  van: './assets/traffic_van.glb',
   sprigA: './assets/fir_sprig_a.png',
   sprigASnow: './assets/fir_sprig_a_snow.png',
   sprigB: './assets/fir_sprig_b.png',
@@ -19,13 +18,12 @@ export const ASSET_FILES = {
   emblemMetal: './assets/emblem_gold_alpine_m.png',
 };
 
-const TRAFFIC_KENNEY = {
-  sedan: './assets/traffic/kenney_sedan.glb',
-  suv: './assets/traffic/kenney_suv.glb',
-  suvLux: './assets/traffic/kenney_suv_luxury.glb',
-  taxi: './assets/traffic/kenney_taxi.glb',
-  kvan: './assets/traffic/kenney_van.glb',
-  hatch: './assets/traffic/kenney_hatchback_sports.glb',
+// V3.1 realistic traffic (vinish.dev "Free Realistic Car 3D Models", CC BY 4.0 — original designs, no logos)
+const TRAFFIC_CARS = {
+  sedan: './assets/traffic/car_sedan.glb',   // Executive Sedan  (107k tris)
+  sport: './assets/traffic/car_sport.glb',   // Sport Sedan      (110k tris)
+  suv: './assets/traffic/car_suv.glb',       // Luxury SUV       (129k tris)
+  hatch: './assets/traffic/car_hatch.glb',   // Hot Hatchback    (112k tris)
 };
 
 const PH_PROPS = {
@@ -64,6 +62,59 @@ function normalizeProp(scene, targetHeight) {
   return outer;
 }
 
+// Poly Haven Street Lamp 02 is a *wall-mounted* bracket lantern: wall plate + scroll arm + lantern head.
+// V3 placed the whole thing scaled to 6.4 m tall → the lantern floated with no pole (V3.1 bug report).
+// V3.1 keeps only the lantern head (triangles z > 0.30 / y > 0.15 in model space), re-centred on its base,
+// so it can sit on top of a proper cast-iron post built in world.js (makeStreetLamp).
+function buildLanternFromPH(gltf) {
+  const src = gltf.scene;
+  src.updateMatrixWorld(true);
+  const out = new THREE.Group();
+  src.traverse((o) => {
+    if (!o.isMesh) return;
+    const geo = o.geometry;
+    const pos = geo.attributes.position, idx = geo.index;
+    if (!pos || !idx) return;
+    const toRoot = new THREE.Matrix4().multiplyMatrices(src.matrixWorld.clone().invert(), o.matrixWorld);
+    const v = new THREE.Vector3();
+    const keepTri = [];
+    const nTri = idx.count / 3;
+    for (let t = 0; t < nTri; t++) {
+      const ia = idx.getX(t * 3), ib = idx.getX(t * 3 + 1), ic = idx.getX(t * 3 + 2);
+      let cz = 0, cy = 0;
+      for (const ii of [ia, ib, ic]) { v.fromBufferAttribute(pos, ii).applyMatrix4(toRoot); cz += v.z / 3; cy += v.y / 3; }
+      if (cz > 0.30 && cy > 0.15) keepTri.push(ia, ib, ic);
+    }
+    if (!keepTri.length) return;
+    // compact geometry: keep only vertices referenced by the kept lantern triangles
+    const map = new Map(); const used = [];
+    for (const ii of keepTri) { if (!map.has(ii)) { map.set(ii, used.length); used.push(ii); } }
+    const ng = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(geo.attributes)) {
+      const size = attr.itemSize;
+      const arr = new Float32Array(used.length * size);
+      for (let k = 0; k < used.length; k++) {
+        for (let c = 0; c < size; c++) arr[k * size + c] = attr.array[used[k] * size + c];
+      }
+      ng.setAttribute(name, new THREE.BufferAttribute(arr, size));
+    }
+    ng.setIndex(keepTri.map((ii) => map.get(ii)));
+    ng.computeBoundingBox(); ng.computeBoundingSphere();
+    const m = new THREE.Mesh(ng, o.material);
+    m.applyMatrix4(toRoot);
+    m.castShadow = true; m.receiveShadow = false;
+    out.add(m);
+  });
+  out.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  for (const m of out.children) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrix)); }
+  const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+  for (const m of out.children) { m.geometry.translate(-cx, -box.min.y, -cz); m.geometry.computeBoundingBox(); m.geometry.computeBoundingSphere(); }
+  out.userData.size = box.getSize(new THREE.Vector3()).toArray().map((x) => +x.toFixed(3));
+  out.userData.height = +(box.max.y - box.min.y).toFixed(3);
+  return out;
+}
+
 export async function loadAssets() {
   const gltf = new GLTFLoader();
   gltf.setMeshoptDecoder(MeshoptDecoder);
@@ -75,13 +126,12 @@ export async function loadAssets() {
   const tasks = {
     playerCar: L(ASSET_FILES.playerCar),
     truck: L(ASSET_FILES.truck),
-    van: L(ASSET_FILES.van),
     sprigA: T(ASSET_FILES.sprigA), sprigASnow: T(ASSET_FILES.sprigASnow),
     sprigB: T(ASSET_FILES.sprigB), sprigBSnow: T(ASSET_FILES.sprigBSnow),
     bark: T(ASSET_FILES.bark),
     emblem: T(ASSET_FILES.emblem), emblemMetal: T(ASSET_FILES.emblemMetal),
   };
-  for (const [k, u] of Object.entries(TRAFFIC_KENNEY)) tasks['traffic_' + k] = L(u);
+  for (const [k, u] of Object.entries(TRAFFIC_CARS)) tasks['car_' + k] = L(u);
   for (const [k, u] of Object.entries(PH_TEX)) tasks['tex_' + k] = T(u);
   for (const [k, u] of Object.entries(PH_HDRI)) tasks['hdri_' + k] = rgbe.loadAsync(u);
   for (const [k, [u]] of Object.entries(PH_PROPS)) tasks['ph_' + k] = L(u);
@@ -115,15 +165,18 @@ export async function loadAssets() {
   const props = {};
   for (const [k, [, h]] of Object.entries(PH_PROPS)) props[k] = normalizeProp(res['ph_' + k].scene, h);
 
-  const traffic = {};
-  for (const k of Object.keys(TRAFFIC_KENNEY)) traffic[k] = res['traffic_' + k];
-  traffic.truckGltf = res.truck; traffic.vanGltf = res.van;
+  const lantern = buildLanternFromPH(res.ph_streetLamp);
+
+  const traffic = {
+    sedan: res.car_sedan, sport: res.car_sport, suv: res.car_suv, hatch: res.car_hatch,
+    truckGltf: res.truck,
+  };
 
   return {
-    playerCar: res.playerCar, truck: res.truck, van: res.van,
+    playerCar: res.playerCar, truck: res.truck,
     sprigA: res.sprigA, sprigASnow: res.sprigASnow, sprigB: res.sprigB, sprigBSnow: res.sprigBSnow, bark: res.bark,
     emblem: res.emblem, emblemMetal: res.emblemMetal,
-    traffic, tex: texOut, hdri,
+    traffic, tex: texOut, hdri, lantern,
     streetLamp: props.streetLamp, picnicTable: props.picnicTable, bench: props.bench, barrier: props.barrier,
   };
 }
