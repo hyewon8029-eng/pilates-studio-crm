@@ -1,0 +1,129 @@
+// Local asset loading (V3): CC-BY 4.0 player 911 GLB, CC0/Apache/Cesium traffic GLBs,
+// Kenney Car Kit CC0 traffic vehicles, Poly Haven CC0 props / PBR textures / HDRIs, emblem textures.
+// Everything is served from ./assets/ (offline / WebView friendly); see ASSETS_LICENSE.md.
+import * as THREE from 'three';
+import { GLTFLoader } from '../vendor/GLTFLoader.js';
+import { MeshoptDecoder } from '../vendor/meshopt_decoder.module.js';
+import { RGBELoader } from '../vendor/RGBELoader.js';
+
+export const ASSET_FILES = {
+  playerCar: './assets/player_car.glb',
+  truck: './assets/traffic_truck.glb',
+  van: './assets/traffic_van.glb',
+  sprigA: './assets/fir_sprig_a.png',
+  sprigASnow: './assets/fir_sprig_a_snow.png',
+  sprigB: './assets/fir_sprig_b.png',
+  sprigBSnow: './assets/fir_sprig_b_snow.png',
+  bark: './assets/tree_bark.jpg',
+  emblem: './assets/emblem_gold_alpine.png',
+  emblemMetal: './assets/emblem_gold_alpine_m.png',
+};
+
+const TRAFFIC_KENNEY = {
+  sedan: './assets/traffic/kenney_sedan.glb',
+  suv: './assets/traffic/kenney_suv.glb',
+  suvLux: './assets/traffic/kenney_suv_luxury.glb',
+  taxi: './assets/traffic/kenney_taxi.glb',
+  kvan: './assets/traffic/kenney_van.glb',
+  hatch: './assets/traffic/kenney_hatchback_sports.glb',
+};
+
+const PH_PROPS = {
+  streetLamp: ['./assets/ph/street_lamp/street_lamp_02.gltf', 6.4],
+  picnicTable: ['./assets/ph/picnic_table/wooden_picnic_table.gltf', 0.75],
+  bench: ['./assets/ph/bench/painted_wooden_bench.gltf', 0.89],
+  barrier: ['./assets/ph/road_barrier/concrete_road_barrier_02.gltf', 1.11],
+};
+
+const PH_TEX = {
+  tunnelConcrete: './assets/tex/tunnel_concrete_diff.jpg', tunnelConcreteN: './assets/tex/tunnel_concrete_nor_gl.jpg',
+  shelterWood: './assets/tex/shelter_wood_diff.jpg', shelterWoodN: './assets/tex/shelter_wood_nor_gl.jpg',
+  coastRock: './assets/tex/coast_rock_diff.jpg', coastRockN: './assets/tex/coast_rock_nor_gl.jpg',
+  asphalt: './assets/tex/asphalt_diff.jpg', asphaltN: './assets/tex/asphalt_nor_gl.jpg',
+};
+
+const PH_HDRI = {
+  alpine: './assets/hdri/alpine_sunset.hdr',
+  coast: './assets/hdri/coast_sunset.hdr',
+  city: './assets/hdri/city_night.hdr',
+};
+
+function normalizeProp(scene, targetHeight) {
+  const box = new THREE.Box3().setFromObject(scene);
+  const size = box.getSize(new THREE.Vector3());
+  const scale = targetHeight / Math.max(0.0001, size.y);
+  const outer = new THREE.Group();
+  const inner = new THREE.Group();
+  inner.scale.setScalar(scale);
+  inner.position.y = -box.min.y * scale;
+  inner.position.x = -(box.min.x + box.max.x) / 2 * scale;
+  inner.position.z = -(box.min.z + box.max.z) / 2 * scale;
+  inner.add(scene);
+  outer.add(inner);
+  outer.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+  return outer;
+}
+
+export async function loadAssets() {
+  const gltf = new GLTFLoader();
+  gltf.setMeshoptDecoder(MeshoptDecoder);
+  const tex = new THREE.TextureLoader();
+  const rgbe = new RGBELoader();
+
+  const L = (u) => gltf.loadAsync(u);
+  const T = (u) => tex.loadAsync(u);
+  const tasks = {
+    playerCar: L(ASSET_FILES.playerCar),
+    truck: L(ASSET_FILES.truck),
+    van: L(ASSET_FILES.van),
+    sprigA: T(ASSET_FILES.sprigA), sprigASnow: T(ASSET_FILES.sprigASnow),
+    sprigB: T(ASSET_FILES.sprigB), sprigBSnow: T(ASSET_FILES.sprigBSnow),
+    bark: T(ASSET_FILES.bark),
+    emblem: T(ASSET_FILES.emblem), emblemMetal: T(ASSET_FILES.emblemMetal),
+  };
+  for (const [k, u] of Object.entries(TRAFFIC_KENNEY)) tasks['traffic_' + k] = L(u);
+  for (const [k, u] of Object.entries(PH_TEX)) tasks['tex_' + k] = T(u);
+  for (const [k, u] of Object.entries(PH_HDRI)) tasks['hdri_' + k] = rgbe.loadAsync(u);
+  for (const [k, [u]] of Object.entries(PH_PROPS)) tasks['ph_' + k] = L(u);
+
+  const keys = Object.keys(tasks);
+  const vals = await Promise.all(keys.map((k) => tasks[k]));
+  const res = {};
+  keys.forEach((k, i) => { res[k] = vals[i]; });
+
+  for (const t of [res.sprigA, res.sprigASnow, res.sprigB, res.sprigBSnow]) {
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  }
+  res.bark.colorSpace = THREE.SRGBColorSpace; res.bark.wrapS = res.bark.wrapT = THREE.RepeatWrapping; res.bark.anisotropy = 4;
+
+  res.emblem.colorSpace = THREE.SRGBColorSpace; res.emblem.anisotropy = 8; res.emblem.wrapS = res.emblem.wrapT = THREE.ClampToEdgeWrapping;
+  res.emblemMetal.anisotropy = 4; res.emblemMetal.wrapS = res.emblemMetal.wrapT = THREE.ClampToEdgeWrapping;
+
+  const texOut = {};
+  for (const k of Object.keys(PH_TEX)) {
+    const t = res['tex_' + k];
+    if (!k.endsWith('N')) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    texOut[k] = t;
+  }
+  const hdri = {};
+  for (const k of Object.keys(PH_HDRI)) {
+    const t = res['hdri_' + k];
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    hdri[k] = t;
+  }
+  const props = {};
+  for (const [k, [, h]] of Object.entries(PH_PROPS)) props[k] = normalizeProp(res['ph_' + k].scene, h);
+
+  const traffic = {};
+  for (const k of Object.keys(TRAFFIC_KENNEY)) traffic[k] = res['traffic_' + k];
+  traffic.truckGltf = res.truck; traffic.vanGltf = res.van;
+
+  return {
+    playerCar: res.playerCar, truck: res.truck, van: res.van,
+    sprigA: res.sprigA, sprigASnow: res.sprigASnow, sprigB: res.sprigB, sprigBSnow: res.sprigBSnow, bark: res.bark,
+    emblem: res.emblem, emblemMetal: res.emblemMetal,
+    traffic, tex: texOut, hdri,
+    streetLamp: props.streetLamp, picnicTable: props.picnicTable, bench: props.bench, barrier: props.barrier,
+  };
+}

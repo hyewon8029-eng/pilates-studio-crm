@@ -1,0 +1,1720 @@
+// SNOW DRIFT 3D V3 — open-world streamed drive with 5 biomes, auto-drive + manual PDK,
+// exit/enter on-foot mode, 4 cameras, cockpit, 13-category garage tuning, FX pipeline & HUD.
+import * as THREE from 'three';
+import { buildTrack, makeWorldMaterials, buildWorld } from './world.js';
+import { makePlayerCar, makeTrafficFactory } from './car.js';
+import { createPost } from './post.js';
+import {
+  makeGlowTexture, makeSoftDotTexture, makePowderAtlasTexture, makeFlakeTexture, makeTreadNormalTexture, mulberry32,
+} from './textures.js';
+import { GameAudio } from './audio.js';
+import { loadAssets } from './assets.js';
+import {
+  NCH, BIOME_CHUNKS, BIOMES, BIOME_VIS, BIOME_SKY, GARAGE_SPEC, GARAGE_DEFAULT, GEAR_GAIN, DEST_FRAC,
+  PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, EXHAUSTS, ENGINES, TIRES, AMBIENTS, findOpt,
+} from './config.js';
+
+const params = new URLSearchParams(location.search);
+const AUTORUN = params.get('autorun') === '1';
+const CAM_OVERRIDE = params.get('cam');
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// ------------------------------------------------------------------ DOM
+const $ = (id) => document.getElementById(id);
+const canvas = $('gl');
+const elSpd = $('spd'), elGearBadge = $('gearBadge'), elRpmFill = $('rpmFill');
+const elBiomeName = $('biomeName'), elDist = $('dist');
+const elNitroFill = $('nitroFill'), elNitroBar = $('nitroBar');
+const elFxMain = $('fxMain'), elFxMainTxt = $('fxMainTxt'), elFxPanel = $('fxPanel'), elFxChevron = $('fxChevron');
+const elMute = $('muteBtn'), elToast = $('toast');
+const startOverlay = $('startOverlay');
+const elNav = $('nav'), elMinimap = $('minimap'), elNavDestName = $('navDestName'), elNavRemain = $('navRemain'), elNavBiome = $('navBiome');
+const elNavDests = $('navDests'), elNavNormal = $('navNormal'), elNavSport = $('navSport');
+const elAutoBtn = $('autoBtn'), elAutoBtnTxt = $('autoBtnTxt'), elCamBtn = $('camBtn'), elCamTxt = $('camTxt');
+const elGarageBtn = $('garageBtn'), elGaragePanel = $('garagePanel'), elGarageBody = $('garageBody'), elGarageClose = $('garageClose');
+const elDriveManual = $('driveManual'), elDriveHud = $('driveHud'), elWalkUI = $('walkUI'), elExitBtn = $('exitBtn'), elEnterBtn = $('enterBtn');
+const elWheel = $('steerWheel'), elWheelSpin = $('wheelSpin'), elGearBar = $('gearBar'), elPedalBrake = $('pedalBrake'), elPedalGas = $('pedalGas');
+const elJoyBase = $('joyBase'), elJoyKnob = $('joyKnob');
+
+// ------------------------------------------------------------------ local assets
+const assets = await loadAssets();
+$('tapBtn').textContent = '탭하여 출발';
+
+// ------------------------------------------------------------------ quality presets
+const QUALITY = {
+  HIGH: { dpr: 2.0, refl: 0.50, shadow: 2048, particles: 1.00, snow: 1.00 },
+  MED: { dpr: 1.5, refl: 0.35, shadow: 1024, particles: 0.65, snow: 0.60 },
+  LOW: { dpr: 1.0, refl: 0.25, shadow: 512, particles: 0.42, snow: 0.35 },
+};
+let qualityName = 'HIGH';
+
+// ------------------------------------------------------------------ renderer / scene
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.NoToneMapping;
+canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); }, false);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.25, 3200);
+camera.layers.enable(1);
+
+// ------------------------------------------------------------------ track / world
+const track = buildTrack();
+const L = track.L;
+
+const sharedTime = { value: 0 };
+const shared = {
+  uUseNormal: { value: 1 }, uNoise: { value: 1 }, uSss: { value: 1 }, uRefl: { value: 1 }, uWet: { value: 1 },
+  uSunDir: { value: new THREE.Vector3(0.40, 0.14, 0.90).normalize() },
+  tReflect: { value: null }, uReflMatrix: { value: new THREE.Matrix4() },
+};
+const sunDir = shared.uSunDir.value;
+const mats = makeWorldMaterials(shared, assets);
+const createTraffic = makeTrafficFactory(assets);
+const glowTex = makeGlowTexture('rgba(255,214,150,1)', 'rgba(255,120,60,0.35)');
+const world = buildWorld(scene, track, mats, assets, {
+  glowTex, uTime: sharedTime, uSunDir: shared.uSunDir,
+  tReflect: shared.tReflect, uReflMatrix: shared.uReflMatrix,
+  parkedCar: (kind, i) => createTraffic(kind, i),
+});
+
+// ------------------------------------------------------------------ sky (Poly Haven CC0 HDRIs + dark) & PMREM env maps
+function makeDarkSkyTex() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 32;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 32);
+  g.addColorStop(0, '#05070f'); g.addColorStop(0.55, '#0a0d18'); g.addColorStop(1, '#04050a');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 32);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
+  return t;
+}
+const skyTex = { alpine: assets.hdri.alpine, coast: assets.hdri.coast, city: assets.hdri.city, dark: makeDarkSkyTex() };
+const envMaps = {};
+{
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  for (const k of ['alpine', 'coast', 'city', 'dark']) envMaps[k] = pmrem.fromEquirectangular(skyTex[k]).texture;
+  pmrem.dispose();
+}
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { tA: { value: skyTex.alpine }, tB: { value: skyTex.alpine }, uMix: { value: 0 }, uInt: { value: 0.6 }, uTint: { value: new THREE.Vector3(1, 1, 1) } },
+  vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }`,
+  fragmentShader: `
+    uniform sampler2D tA; uniform sampler2D tB; uniform float uMix; uniform float uInt; uniform vec3 uTint;
+    varying vec3 vDir;
+    vec2 eq(vec3 d){ return vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5); }
+    void main(){
+      vec3 d = normalize(vDir);
+      vec2 uv = eq(d);
+      vec3 c = mix(texture2D(tA, uv).rgb, texture2D(tB, uv).rgb, uMix) * uInt * uTint;
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+});
+const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), skyMat);
+skyDome.scale.setScalar(2500); skyDome.frustumCulled = false; skyDome.renderOrder = -10;
+scene.add(skyDome);
+scene.environment = envMaps.alpine;
+scene.environmentIntensity = 0.55;
+
+const fog = new THREE.FogExp2(0xab818a, 0.00055);
+scene.fog = fog;
+const hemi = new THREE.HemisphereLight(0x8aa2dc, 0x94809a, 0.30);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffa25e, 4.2);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -46; sun.shadow.camera.right = 46;
+sun.shadow.camera.top = 46; sun.shadow.camera.bottom = -46;
+sun.shadow.camera.near = 10; sun.shadow.camera.far = 330;
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
+scene.add(sun); scene.add(sun.target);
+
+const sunHaze = new THREE.Group();
+{
+  const hazeTex = makeGlowTexture('rgba(255,214,150,1)', 'rgba(255,120,60,0.35)');
+  const m1 = new THREE.SpriteMaterial({ map: hazeTex, color: 0xffc07a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const s1 = new THREE.Sprite(m1); s1.scale.set(460, 460, 1); s1.position.copy(sunDir).multiplyScalar(1180);
+  const m2 = new THREE.SpriteMaterial({ map: hazeTex, color: 0xff8a54, transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const s2 = new THREE.Sprite(m2); s2.scale.set(1500, 1100, 1); s2.position.copy(sunDir).multiplyScalar(1150).setY(140);
+  sunHaze.add(s1, s2);
+}
+scene.add(sunHaze);
+
+// tunnel ceiling fill lights (enabled while driving through the tunnel)
+const tunnelLights = [0, 1].map(() => {
+  const l = new THREE.PointLight(0xfff0d8, 0, 55, 1.6);
+  scene.add(l); return l;
+});
+
+const post = createPost(renderer);
+
+// ------------------------------------------------------------------ garage state (localStorage)
+let garage = { ...GARAGE_DEFAULT };
+try {
+  const saved = JSON.parse(localStorage.getItem('snowdrift3d.garage') || 'null');
+  if (saved && typeof saved === 'object') {
+    for (const k of Object.keys(GARAGE_DEFAULT)) if (saved[k] !== undefined) garage[k] = saved[k];
+  }
+} catch (e) { /* ignore */ }
+function saveGarage() { try { localStorage.setItem('snowdrift3d.garage', JSON.stringify(garage)); } catch (e) { /* */ } }
+
+// ------------------------------------------------------------------ hero car
+const car = makePlayerCar(assets.playerCar, assets);
+scene.add(car.group);
+car.applyGarage(garage);
+
+// ------------------------------------------------------------------ traffic
+const trafficPool = [];
+{
+  const kinds = ['sedan', 'suv', 'taxi', 'suvLux', 'kvan', 'hatch', 'sedan', 'suv', 'truck', 'milkvan', 'sedan', 'taxi', 'suvLux', 'suv'];
+  const halfLen = { sedan: 2.25, suv: 2.32, suvLux: 2.4, taxi: 2.3, kvan: 2.38, hatch: 2.12, truck: 3.85, milkvan: 2.35 };
+  for (let i = 0; i < kinds.length; i++) {
+    const kind = kinds[i];
+    const mesh = createTraffic(kind, i);
+    mesh.visible = false;
+    scene.add(mesh);
+    trafficPool.push({ mesh, kind, active: false, s: 0, lat: 0, v: 0, prevDs: 999, hitT: 0, halfLen: halfLen[kind] || 2.3 });
+  }
+}
+const TRAFFIC_TARGET = 12;
+const LANES = [-3.6, 0, 3.6];
+
+function wrapDelta(a, b) { let d = (a - b) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; }
+
+function spawnTraffic(aheadMin = 300, aheadMax = 700, forceLat = null) {
+  const t = trafficPool.find((p) => !p.active);
+  if (!t) return null;
+  const lanes = forceLat !== null ? [forceLat] : [...LANES].sort(() => Math.random() - 0.5);
+  let placed = false, s = 0, lat = 0;
+  for (const lane of lanes) {
+    s = (((state.s + aheadMin + Math.random() * (aheadMax - aheadMin)) % L) + L) % L;
+    let ok = true;
+    for (const o of trafficPool) if (o.active && Math.abs(wrapDelta(o.s, s)) < 55 && Math.abs(o.lat - lane) < 2.2) { ok = false; break; }
+    if (ok) { lat = lane + (Math.random() - 0.5) * 0.4; placed = true; break; }
+  }
+  if (!placed) { s = (state.s + aheadMin + Math.random() * (aheadMax - aheadMin)) % L; lat = lanes[0]; }
+  t.active = true; t.s = s; t.lat = lat; t.hitT = 0;
+  t.v = t.kind === 'truck' ? 19 + Math.random() * 4 : t.kind === 'milkvan' ? 22 + Math.random() * 3 : 24 + Math.random() * 7;
+  t.mesh.visible = true;
+  t.prevDs = wrapDelta(t.s, state.s);
+  return t;
+}
+function resetTraffic() {
+  for (const t of trafficPool) { t.active = false; t.mesh.visible = false; }
+  for (let i = 0; i < TRAFFIC_TARGET; i++) spawnTraffic(140 + i * 55, 190 + i * 55);
+}
+
+// ------------------------------------------------------------------ particles (snow spray / sparks / flames / snowfall)
+function makeParticleSystem(count, blending, additive = false) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 3), size = new Float32Array(count), alpha = new Float32Array(count);
+  const color = new Float32Array(count * 3), rot = new Float32Array(count), variant = new Float32Array(count);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(color, 3));
+  geo.setAttribute('aRot', new THREE.BufferAttribute(rot, 1));
+  geo.setAttribute('aVar', new THREE.BufferAttribute(variant, 1));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending,
+    uniforms: { tMap: { value: null }, uPointScale: { value: 600 }, uAtlas: { value: 1 }, uWarm: { value: 0 } },
+    vertexShader: `
+      attribute float aSize; attribute float aAlpha; attribute vec3 aColor; attribute float aRot; attribute float aVar;
+      varying float vAlpha; varying vec3 vColor; varying float vRot; varying float vVar;
+      uniform float uPointScale;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(aSize * uPointScale / max(0.2, -mv.z), 1.0, 240.0);
+        vAlpha = aAlpha; vColor = aColor; vRot = aRot; vVar = aVar;
+      }`,
+    fragmentShader: `
+      uniform sampler2D tMap; uniform float uAtlas; uniform float uWarm;
+      varying float vAlpha; varying vec3 vColor; varying float vRot; varying float vVar;
+      void main() {
+        vec2 p = gl_PointCoord - 0.5;
+        float c = cos(vRot), s = sin(vRot);
+        vec2 r = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+        vec2 inCell = (r + 0.5) * 0.96 + 0.02;
+        vec2 cell = vec2(mod(vVar, 2.0), floor(vVar / 2.0));
+        vec4 t = texture2D(tMap, (inCell + cell) / uAtlas);
+        float a = t.a * vAlpha;
+        if (a < 0.004) discard;
+        vec3 col = t.rgb * vColor;
+        col = mix(col, col * vec3(1.12, 0.84, 0.66), uWarm * (1.0 - smoothstep(0.08, 0.72, t.a)));
+        gl_FragColor = vec4(col, a);
+      }`,
+  });
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false; points.layers.set(1);
+  points.renderOrder = additive ? 8 : 6;
+  scene.add(points);
+  return { points, geo, mat, pos, size, alpha, color, rot, variant, count, active: count, cursor: 0 };
+}
+const dotTex = makeSoftDotTexture();
+const powderTex = makePowderAtlasTexture();
+const spray = makeParticleSystem(720, THREE.NormalBlending);
+spray.mat.uniforms.tMap.value = powderTex; spray.mat.uniforms.uAtlas.value = 2; spray.mat.uniforms.uWarm.value = 1;
+const sparks = makeParticleSystem(160, THREE.AdditiveBlending, true);
+sparks.mat.uniforms.tMap.value = dotTex; sparks.mat.uniforms.uAtlas.value = 1;
+const flames = makeParticleSystem(220, THREE.AdditiveBlending, true);
+flames.mat.uniforms.tMap.value = dotTex; flames.mat.uniforms.uAtlas.value = 1;
+for (const s of [spray, sparks, flames]) {
+  s.extra = {
+    vel: new Float32Array(s.count * 3), life: new Float32Array(s.count).fill(1e9), maxLife: new Float32Array(s.count).fill(1e9),
+    baseSize: new Float32Array(s.count), grow: new Float32Array(s.count), fade: new Float32Array(s.count), peak: new Float32Array(s.count),
+  };
+}
+function emitPS(sys, p, v, life, sz, r, g, b, grow = 2.6, fade = 1.35, peak = 1, rot = 0, variant = 0) {
+  const i = sys.cursor; sys.cursor = (sys.cursor + 1) % sys.active;
+  sys.pos[i * 3] = p.x; sys.pos[i * 3 + 1] = p.y; sys.pos[i * 3 + 2] = p.z;
+  const ex = sys.extra;
+  ex.vel[i * 3] = v.x; ex.vel[i * 3 + 1] = v.y; ex.vel[i * 3 + 2] = v.z;
+  ex.life[i] = 0; ex.maxLife[i] = life; ex.baseSize[i] = sz;
+  ex.grow[i] = grow; ex.fade[i] = fade; ex.peak[i] = peak;
+  sys.color[i * 3] = r; sys.color[i * 3 + 1] = g; sys.color[i * 3 + 2] = b;
+  sys.rot[i] = rot; sys.variant[i] = variant;
+  sys.size[i] = sz; sys.alpha[i] = 0;
+}
+function updatePS(sys, dt, gravity, drag) {
+  const ex = sys.extra;
+  for (let i = 0; i < sys.count; i++) {
+    if (ex.life[i] >= ex.maxLife[i]) { sys.alpha[i] = 0; continue; }
+    ex.life[i] += dt;
+    const t = ex.life[i] / ex.maxLife[i];
+    if (t >= 1) { sys.alpha[i] = 0; continue; }
+    ex.vel[i * 3 + 1] += gravity * dt;
+    const d = Math.max(0, 1 - drag * dt);
+    ex.vel[i * 3] *= d; ex.vel[i * 3 + 1] *= d; ex.vel[i * 3 + 2] *= d;
+    sys.pos[i * 3] += ex.vel[i * 3] * dt;
+    sys.pos[i * 3 + 1] += ex.vel[i * 3 + 1] * dt;
+    sys.pos[i * 3 + 2] += ex.vel[i * 3 + 2] * dt;
+    if (sys.pos[i * 3 + 1] < 0.02) { sys.pos[i * 3 + 1] = 0.02; ex.vel[i * 3 + 1] *= -0.15; }
+    sys.size[i] = ex.baseSize[i] * (1 + ex.grow[i] * t);
+    sys.alpha[i] = Math.min(1, t * 11) * ex.peak[i] * Math.pow(1 - t, ex.fade[i]);
+  }
+  const a = sys.geo.attributes;
+  a.position.needsUpdate = true; a.aSize.needsUpdate = true; a.aAlpha.needsUpdate = true;
+  a.aColor.needsUpdate = true; a.aRot.needsUpdate = true; a.aVar.needsUpdate = true;
+}
+
+// falling snow (opacity follows the snow amount of the current biome)
+const snowfall = (() => {
+  const N = 950;
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(N * 3);
+  const rnd = mulberry32(99);
+  const seed = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    pos[i * 3] = (rnd() - 0.5) * 64; pos[i * 3 + 1] = rnd() * 24; pos[i * 3 + 2] = (rnd() - 0.5) * 64;
+    seed[i * 3] = rnd() * 6.28; seed[i * 3 + 1] = 0.7 + rnd() * 1.5; seed[i * 3 + 2] = 1.2 + rnd() * 1.6;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({
+    map: makeFlakeTexture(), size: 0.15, sizeAttenuation: true, transparent: true, depthWrite: false,
+    opacity: 0.75, color: 0xf2f6ff, blending: THREE.NormalBlending, fog: true,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false; pts.layers.set(1); pts.renderOrder = 4;
+  scene.add(pts);
+  return { pts, geo, pos, seed, N, base: pos.slice(), mat };
+})();
+
+// tyre trails
+const TRAIL_MAX = 150;
+const trailMat = new THREE.MeshStandardMaterial({
+  color: 0xa9b6cd, normalMap: makeTreadNormalTexture(), normalScale: new THREE.Vector2(1.25, 1.25),
+  roughness: 0.62, metalness: 0.05, transparent: true, opacity: 0.5, vertexColors: true,
+  depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, envMapIntensity: 0.6,
+});
+function makeTrailStrip() {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL_MAX * 2 * 3), 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(TRAIL_MAX * 2 * 2), 2));
+  g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL_MAX * 2 * 4), 4));
+  const nrm = new Float32Array(TRAIL_MAX * 2 * 3);
+  for (let i = 0; i < TRAIL_MAX * 2; i++) nrm[i * 3 + 1] = 1;
+  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  const idx = [];
+  for (let i = 0; i < TRAIL_MAX - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  g.setIndex(idx);
+  const mesh = new THREE.Mesh(g, trailMat);
+  mesh.frustumCulled = false; mesh.layers.set(1); mesh.renderOrder = 1;
+  scene.add(mesh);
+  return { mesh, geo: g, pts: [], lastX: 1e9, lastZ: 1e9, dist: 0 };
+}
+const trailL = makeTrailStrip(), trailR = makeTrailStrip();
+function clearTrails() { for (const tr of [trailL, trailR]) { tr.pts.length = 0; tr.lastX = 1e9; tr.lastZ = 1e9; tr.dist = 0; tr.geo.setDrawRange(0, 0); } }
+function writeTrail(tr) {
+  const n = tr.pts.length;
+  const pos = tr.geo.attributes.position.array, uv = tr.geo.attributes.uv.array, col = tr.geo.attributes.color.array;
+  for (let i = 0; i < TRAIL_MAX; i++) {
+    const j = Math.min(i, n - 1);
+    const p = tr.pts[j] || { lx: 0, lz: 0, rx: 0, rz: 0, v: 0 };
+    pos[i * 6] = p.lx; pos[i * 6 + 1] = 0.02; pos[i * 6 + 2] = p.lz;
+    pos[i * 6 + 3] = p.rx; pos[i * 6 + 4] = 0.02; pos[i * 6 + 5] = p.rz;
+    uv[i * 4] = 0; uv[i * 4 + 1] = p.v; uv[i * 4 + 2] = 1; uv[i * 4 + 3] = p.v;
+    const a = i < n ? Math.min(1, (i / Math.max(1, n - 1)) / 0.35) * Math.min(1, (n - 1 - i) / 2 + 0.0001) : 0;
+    col[i * 8] = 1; col[i * 8 + 1] = 1; col[i * 8 + 2] = 1; col[i * 8 + 3] = Math.max(0, Math.min(1, a));
+    col[i * 8 + 4] = 1; col[i * 8 + 5] = 1; col[i * 8 + 6] = 1; col[i * 8 + 7] = Math.max(0, Math.min(1, a));
+  }
+  tr.geo.attributes.position.needsUpdate = true;
+  tr.geo.attributes.uv.needsUpdate = true;
+  tr.geo.attributes.color.needsUpdate = true;
+  tr.geo.setDrawRange(0, Math.max(0, n - 1) * 6);
+}
+
+// ------------------------------------------------------------------ FX toggles
+const FX_KEYS = ['noise', 'normal', 'texture', 'pbr', 'hdri', 'shadow', 'reflection', 'sss', 'particles', 'volumetric', 'motionblur', 'grade'];
+const FX = {}; for (const k of FX_KEYS) FX[k] = true;
+const FX_LIST = [
+  ['noise', 'Procedural noise', '절차적 눈·설원 노면/지형'],
+  ['normal', 'Normal map', '타이어 자국 입체 음영·노면 범프'],
+  ['texture', 'Texture map', '전나무·소나무·건물·표지판·바다'],
+  ['pbr', 'PBR material', '클리어코트 카본 스포츠카'],
+  ['hdri', 'HDRI sky', 'Poly Haven CC0 HDRI 환경맵'],
+  ['shadow', 'Soft shadows', 'PCF 소프트 사선 그림자'],
+  ['reflection', 'Planar reflection', '젖은 노면·아스팔트 평면 반사'],
+  ['sss', 'Subsurface', '노을이 스며드는 눈 산란광'],
+  ['particles', 'Particles', '뒷바퀴 눈가루 + 강설 + 백파이어'],
+  ['volumetric', 'Volumetric light', '전조등 빛줄기 + 태양 헤이즈'],
+  ['motionblur', 'Motion blur', '속도 방사형 모션 블러'],
+  ['grade', 'Color grade', 'ACES 필믹 + 노을·블루 그레이딩'],
+];
+let shadowDirty = false;
+function applyFX(key, on) {
+  FX[key] = on;
+  switch (key) {
+    case 'noise': shared.uNoise.value = on ? 1 : 0; break;
+    case 'normal':
+      shared.uUseNormal.value = on ? 1 : 0;
+      trailL.mesh.visible = on; trailR.mesh.visible = on;
+      break;
+    case 'texture': world.setTextureFX(on); break;
+    case 'pbr': car.setPBRAll(on); break;
+    case 'hdri':
+      skyDome.visible = on;
+      if (!on) { scene.environment = null; scene.environmentIntensity = 1; }
+      else { envKey = ''; }
+      break;
+    case 'shadow':
+      renderer.shadowMap.enabled = on;
+      sun.castShadow = on;
+      shadowDirty = true;
+      break;
+    case 'reflection': shared.uRefl.value = on ? 1 : 0; break;
+    case 'sss': shared.uSss.value = on ? 1 : 0; break;
+    case 'particles':
+      snowfall.pts.visible = on; spray.points.visible = on; sparks.points.visible = on; flames.points.visible = on;
+      break;
+    case 'volumetric':
+      car.beams.visible = on; sunHaze.visible = on;
+      for (const s of car.spotL) s.intensity = on ? 75 : 0;
+      break;
+    case 'motionblur': if (!on) post.mat.uniforms.uMotion.value = 0; break;
+    case 'grade': post.mat.uniforms.uGrade.value = on ? 1 : 0; break;
+  }
+  updateFxChip();
+}
+function fxCount() { let c = 0; for (const k of FX_KEYS) if (FX[k]) c++; return c; }
+function updateFxChip() {
+  const c = fxCount();
+  elFxMainTxt.textContent = `FX ${c}/12`;
+  elFxMain.classList.toggle('off', c === 0);
+  for (const k of FX_KEYS) { const row = document.querySelector(`.fx-row[data-k="${k}"]`); if (row) row.classList.toggle('on', FX[k]); }
+}
+function applyAll(on) { for (const k of FX_KEYS) applyFX(k, on); }
+function toggleAll() { applyAll(fxCount() > 0 ? false : true); }
+{
+  const rows = $('fxRows');
+  for (const [key, label, sub] of FX_LIST) {
+    const row = document.createElement('div');
+    row.className = 'fx-row on'; row.dataset.k = key;
+    row.innerHTML = `<div class="fx-name"><b>${label}</b><span>${sub}</span></div><div class="sw"></div>`;
+    row.addEventListener('click', (e) => { e.stopPropagation(); applyFX(key, !FX[key]); });
+    rows.appendChild(row);
+  }
+}
+
+// quality presets
+const elQBtns = document.querySelectorAll('.q-btn');
+function applyQuality(name) {
+  if (!QUALITY[name]) name = 'HIGH';
+  qualityName = name;
+  const q = QUALITY[name];
+  elQBtns.forEach((b) => b.classList.toggle('on', b.dataset.q === name));
+  sun.shadow.mapSize.set(q.shadow, q.shadow);
+  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  post.setReflectScale(q.refl);
+  const spN = Math.max(80, Math.floor(spray.count * q.particles));
+  spray.active = spN;
+  for (let i = spN; i < spray.count; i++) { spray.extra.life[i] = 1e9; spray.alpha[i] = 0; }
+  spray.geo.attributes.aAlpha.needsUpdate = true;
+  sparks.active = Math.max(40, Math.floor(sparks.count * q.particles));
+  flames.active = Math.max(60, Math.floor(flames.count * q.particles));
+  const snN = Math.max(150, Math.floor(snowfall.N * q.snow));
+  snowfall.pos.set(snowfall.base);
+  for (let i = snN; i < snowfall.N; i++) snowfall.pos[i * 3 + 1] = -999;
+  snowfall.geo.attributes.position.needsUpdate = true;
+  resize();
+  updateFxChip();
+}
+elQBtns.forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); applyQuality(b.dataset.q); }));
+$('qBtns').addEventListener('pointerdown', (e) => e.stopPropagation());
+elFxMain.addEventListener('click', (e) => { e.stopPropagation(); toggleAll(); });
+elFxChevron.addEventListener('click', (e) => { e.stopPropagation(); elFxPanel.classList.toggle('open'); });
+elMute.addEventListener('click', (e) => {
+  e.stopPropagation();
+  audio.setMuted(!audio.muted);
+  elMute.textContent = audio.muted ? '🔇' : '🔊';
+});
+elFxPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+// ------------------------------------------------------------------ audio
+const audio = new GameAudio();
+
+// ------------------------------------------------------------------ game state
+const state = {
+  mode: 'ready',           // ready | playing
+  appMode: 'drive',        // drive | walk
+  auto: false,
+  autoProfile: 'NORMAL',   // NORMAL | SPORT
+  autoLane: 1,
+  cameraMode: 'chase',     // chase | cockpit | hood | cinematic
+  gear: 'P',               // P | R | D
+  gearIdx: 1,
+  rpm: 0.12,
+  shiftCut: 0,
+  camKick: 0,
+  s: 0, lat: 0, latVel: 0, speed: 0, steer: 0, steerVis: 0,
+  throttle: 0, braking: false, nitro: 1, nitroActive: false,
+  dist: 0, shake: 0, time: 0, slip: 0, fovKick: 0,
+  destIdx: 3, tunnel: 0, biome: 0, snowAmt: 1, airFrac: 0.5,
+  hitCd: 0, lap: 0,
+  shiftsUp: 0, shiftsDown: 0, lastShift: null, flamesEmitted: 0, shiftCd: 0,
+  prevThrottle: 0, gearMaxSeen: 1,
+  walk: { s: 0, lat: 0, yaw: 0, pitch: 0, bob: 0, carDist: 99 },
+};
+
+const keys = { left: false, right: false, up: false, down: false, nitro: false };
+let touchGas = false, touchBrake = false, touchNitro = false;
+let wheelSteer = 0;        // -1..1 from the on-screen steering wheel
+let wheelAngle = 0;        // radians accumulated while dragging the wheel
+let dragLookId = null, lookLastX = 0, lookLastY = 0;
+
+const frame = {}, frameT = {}, frameW = {};
+const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpV3 = new THREE.Vector3();
+
+// ------------------------------------------------------------------ helpers: distance / biome
+function fmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.floor(m) + ' m'; }
+let toastTimer = 0;
+function toast(text, dur = 1.5) {
+  elToast.textContent = text;
+  elToast.classList.remove('show'); void elToast.offsetWidth;
+  elToast.classList.add('show');
+}
+function destS() { return DEST_FRAC[state.destIdx] * L; }
+function remainToDest() { return (((destS() - state.s) % L) + L) % L; }
+function biomeAtS(s) { return world.biomeAt(s); }
+function currentBiomeIdx() { return state.biome; }
+
+// ------------------------------------------------------------------ garage UI
+const garageChips = {};
+function buildGarageUI() {
+  for (const spec of GARAGE_SPEC) {
+    const sec = document.createElement('div'); sec.className = 'g-sec';
+    const head = document.createElement('div'); head.className = 'g-head';
+    head.innerHTML = `<b>${spec.label}</b><span>${spec.sub}</span>`;
+    sec.appendChild(head);
+    if (spec.key === 'plate') {
+      const row = document.createElement('div'); row.className = 'g-plate-row';
+      const inp = document.createElement('input');
+      inp.id = 'plateInput'; inp.maxLength = 12; inp.placeholder = '번호판 문구 (예: 12가 3456)'; inp.value = garage.plate;
+      inp.addEventListener('input', () => { setGarageValue('plate', inp.value); });
+      row.appendChild(inp); sec.appendChild(row);
+    } else {
+      const opts = document.createElement('div'); opts.className = 'g-opts';
+      garageChips[spec.key] = [];
+      for (const opt of spec.list) {
+        const b = document.createElement('button'); b.className = 'g-chip'; b.dataset.v = opt.id;
+        let sw = '';
+        if (spec.get(opt) !== null && typeof spec.get(opt) === 'number' && (spec.key === 'paint' || spec.key === 'caliper' || spec.key === 'wheel' || spec.key === 'drl' || spec.key === 'ambient')) {
+          sw = `<span class="g-swatch" style="background:#${opt.hex.toString(16).padStart(6, '0')}"></span>`;
+        }
+        b.innerHTML = sw + opt.name;
+        b.addEventListener('click', (e) => { e.stopPropagation(); setGarageValue(spec.key, opt.id); });
+        opts.appendChild(b); garageChips[spec.key].push(b);
+      }
+      sec.appendChild(opts);
+    }
+    elGarageBody.appendChild(sec);
+  }
+  syncGarageUI();
+}
+function syncGarageUI() {
+  for (const k of Object.keys(garageChips)) for (const b of garageChips[k]) b.classList.toggle('on', b.dataset.v === garage[k]);
+  const inp = $('plateInput'); if (inp && inp.value !== garage.plate) inp.value = garage.plate;
+}
+function setGarageValue(key, val) {
+  garage[key] = val;
+  car.applyGarage({ [key]: val });
+  saveGarage();
+  syncGarageUI();
+}
+function setGarageAll(obj) { Object.assign(garage, obj); car.applyGarage(garage); saveGarage(); syncGarageUI(); }
+function resetGarage() { garage = { ...GARAGE_DEFAULT }; car.applyGarage(garage); saveGarage(); syncGarageUI(); }
+buildGarageUI();
+
+elGarageBtn.addEventListener('click', (e) => { e.stopPropagation(); elGaragePanel.classList.toggle('open'); });
+elGarageClose.addEventListener('click', (e) => { e.stopPropagation(); elGaragePanel.classList.remove('open'); });
+elGaragePanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+// ------------------------------------------------------------------ nav UI (dest chips)
+const destChips = [];
+BIOMES.forEach((b, i) => {
+  const chip = document.createElement('button');
+  chip.className = 'dest-chip'; chip.dataset.i = i;
+  chip.textContent = `${b.icon} ${b.short}`;
+  chip.addEventListener('click', (e) => { e.stopPropagation(); setDestIdx(i); });
+  elNavDests.appendChild(chip); destChips.push(chip);
+});
+function setDestIdx(i) { state.destIdx = ((i % BIOMES.length) + BIOMES.length) % BIOMES.length; destChips.forEach((c, k) => c.classList.toggle('on', k === state.destIdx)); }
+setDestIdx(state.destIdx);
+
+function setAutoProfile(p) {
+  state.autoProfile = p === 'SPORT' ? 'SPORT' : 'NORMAL';
+  elNavNormal.classList.toggle('on', state.autoProfile === 'NORMAL');
+  elNavSport.classList.toggle('on', state.autoProfile === 'SPORT');
+}
+elNavNormal.addEventListener('click', (e) => { e.stopPropagation(); setAutoProfile('NORMAL'); toast('AUTO · NORMAL — 안전거리 유지'); });
+elNavSport.addEventListener('click', (e) => { e.stopPropagation(); setAutoProfile('SPORT'); toast('AUTO · SPORT — 추월 모드'); });
+elNav.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+function setAuto(on) {
+  if (state.appMode !== 'drive') return;
+  on = !!on;
+  if (state.auto === on) return;
+  state.auto = on;
+  if (on) {
+    if (state.gear !== 'D') state.gear = 'D';
+    let bi = 0, bd = 1e9;
+    for (let i = 0; i < 3; i++) { const d = Math.abs(LANES[i] - state.lat); if (d < bd) { bd = d; bi = i; } }
+    state.autoLane = bi;
+    toast(`AUTO-DRIVE · ${state.autoProfile}`);
+  } else {
+    toast('MANUAL — 직접 운전');
+    state.gear = 'D';
+  }
+  audio.click(on ? 520 : 360);
+  refreshModeUI();
+}
+elAutoBtn.addEventListener('click', (e) => { e.stopPropagation(); setAuto(!state.auto); });
+
+function refreshModeUI() {
+  const walk = state.appMode === 'walk';
+  const auto = state.auto && !walk;
+  elNav.classList.toggle('open', auto);
+  document.body.classList.toggle('auto-mode', auto);
+  elDriveManual.classList.toggle('hidden', auto || walk);
+  elDriveHud.style.opacity = (auto || walk) ? '0' : '1';
+  elDriveHud.style.visibility = (auto || walk) ? 'hidden' : 'visible';
+  elWalkUI.classList.toggle('open', walk);
+  elAutoBtn.classList.toggle('on', auto);
+  elAutoBtnTxt.textContent = auto ? 'AUTO ON' : 'AUTO';
+  elAutoBtn.style.display = walk ? 'none' : '';
+  elCamBtn.style.display = walk ? 'none' : '';
+  elGearBar.querySelectorAll('.gear-btn').forEach((b) => b.classList.toggle('on', b.dataset.g === state.gear));
+  elNavNormal.classList.toggle('on', state.autoProfile === 'NORMAL');
+  elNavSport.classList.toggle('on', state.autoProfile === 'SPORT');
+  elExitBtn.disabled = !(walk === false && state.gear === 'P' && Math.abs(state.speed) < 0.25 && state.mode === 'playing');
+}
+
+// ------------------------------------------------------------------ cameras
+const CAM_ORDER = ['chase', 'cockpit', 'hood', 'cinematic'];
+const CAM_NAMES = { chase: '추격', cockpit: '운전석', hood: '보닛', cinematic: '시네마' };
+const COCKPIT_EYE = new THREE.Vector3(-0.326, 1.035, 0.25);
+const HOOD_EYE = new THREE.Vector3(0.0, 1.045, -1.16);
+function setCamera(m) {
+  if (!CAM_ORDER.includes(m)) return;
+  state.cameraMode = m;
+  elCamTxt.textContent = CAM_NAMES[m];
+  car.setCockpitGlass(m === 'cockpit');
+  document.body.classList.toggle('cam-cockpit', m === 'cockpit' || m === 'hood');
+  snapCamera();
+}
+function cycleCamera() { const i = CAM_ORDER.indexOf(state.cameraMode); setCamera(CAM_ORDER[(i + 1) % CAM_ORDER.length]); }
+elCamBtn.addEventListener('click', (e) => { e.stopPropagation(); cycleCamera(); });
+
+const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
+let camInit = false;
+function carWorldPos(f, lat, out) { out.set(f.px + f.rx * lat, 0.015, f.pz + f.rz * lat); return out; }
+function desiredCamera(f, outPos, outLook) {
+  const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
+  if (CAM_OVERRIDE === 'closeup') {
+    outPos.set(cx - f.tx * 4.75 - f.rx * 2.85, 1.16, cz - f.tz * 4.75 - f.rz * 2.85);
+    outLook.set(cx - f.tx * 0.30 - f.rx * 0.05, 0.52, cz - f.tz * 0.30 - f.rz * 0.05);
+    return;
+  }
+  if (CAM_OVERRIDE === 'front') {
+    outPos.set(cx + f.tx * 4.4 + f.rx * 1.5, 1.18, cz + f.tz * 4.4 + f.rz * 1.5);
+    outLook.set(cx, 0.55, cz);
+    return;
+  }
+  if (CAM_OVERRIDE === 'rear') {
+    outPos.set(cx - f.tx * 4.35 - f.rx * 1.35, 1.02, cz - f.tz * 4.35 - f.rz * 1.35);
+    outLook.set(cx - f.tx * 0.1, 0.62, cz - f.tz * 0.1);
+    return;
+  }
+  const portrait = camera.aspect < 0.82;
+  const dist = portrait ? 6.4 : 6.2, height = portrait ? 2.75 : 2.62, lookAhead = portrait ? 9.6 : 9.1;
+  outPos.set(cx - f.tx * dist, height, cz - f.tz * dist);
+  outLook.set(cx + f.tx * lookAhead, portrait ? 0.72 : 1.15, cz + f.tz * lookAhead);
+}
+function snapCamera() {
+  const f = track.sample(state.s, frame);
+  desiredCamera(f, camPos, camLook);
+  camera.position.copy(camPos); camera.lookAt(camLook); camInit = true;
+}
+
+function updateCamera(dt, f) {
+  const portrait = camera.aspect < 0.82;
+  let fovT = 58;
+  const mode = CAM_OVERRIDE && CAM_OVERRIDE !== 'chase' ? CAM_OVERRIDE : state.cameraMode;
+  const near = (mode === 'cockpit' || mode === 'hood') ? 0.06 : 0.25;
+  if (Math.abs(camera.near - near) > 1e-4) { camera.near = near; camera.updateProjectionMatrix(); }
+
+  if (mode === 'cockpit' || mode === 'hood') {
+    const local = mode === 'cockpit' ? COCKPIT_EYE : HOOD_EYE.clone();
+    // pitch kick & shake
+    const kick = state.camKick * (mode === 'cockpit' ? 0.016 : 0.012);
+    local.y += car.body.position.y + kick * 0.25;
+    tmpV.copy(local); car.group.localToWorld(tmpV); // car.group has the car's world transform (body offset added above)
+    camera.position.copy(tmpV);
+    if (state.shake > 0.001) {
+      const s = state.shake * 0.10;
+      camera.position.x += (Math.random() - 0.5) * s; camera.position.y += (Math.random() - 0.5) * s * 0.7; camera.position.z += (Math.random() - 0.5) * s;
+    }
+    // look direction = car forward (+steer look-in, + pitch kick)
+    const yaw = f.yaw + state.steerVis * (mode === 'cockpit' ? -0.11 : -0.05) * (state.speed > 2 ? 1 : 0);
+    const pitch = (mode === 'cockpit' ? -0.115 : -0.095) - kick * 2.0 - (state.camKick > 0.01 ? state.camKick * 0.01 : 0);
+    const dx = -Math.sin(yaw) * Math.cos(pitch), dz = -Math.cos(yaw) * Math.cos(pitch), dy = Math.sin(pitch);
+    camera.lookAt(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10);
+    camera.rotation.z += car.body.rotation.z * 0.25;
+    fovT = (mode === 'cockpit' ? 74 : 66) + Math.min(1, state.speed / 90) * 3;
+    camPos.copy(camera.position); camLook.set(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10);
+    camera.updateMatrixWorld();
+    return;
+  }
+
+  if (mode === 'cinematic') {
+    const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
+    const t = state.time;
+    const ang = t * 0.21 + 0.4;
+    const radius = 7.4 + Math.sin(t * 0.13) * 1.7;
+    const h = 1.25 + Math.sin(t * 0.17 + 0.7) * 0.7 + Math.sin(t * 0.41) * 0.12;
+    const yaw = f.yaw;
+    const ox = Math.sin(ang) * radius, oz = Math.cos(ang) * radius;
+    tmpV.set(cx + ox * Math.cos(yaw) + oz * Math.sin(yaw), h, cz - ox * Math.sin(yaw) + oz * Math.cos(yaw));
+    tmpV2.set(cx, 0.62, cz);
+    const k = camInit ? 1 - Math.exp(-dt * 1.8) : 1;
+    camPos.lerp(tmpV, k); camLook.lerp(tmpV2, k);
+    fovT = 40 + Math.min(1, state.speed / 90) * 5;
+    camera.fov += (fovT - camera.fov) * Math.min(1, dt * 3);
+    camera.position.copy(camPos);
+    camera.lookAt(camLook);
+    camera.updateMatrixWorld();
+    return;
+  }
+
+  // chase (or closeup override)
+  const dispP = tmpV, dispL = tmpV2;
+  desiredCamera(f, dispP, dispL);
+  const k = CAM_OVERRIDE ? 1 : 1 - Math.exp(-dt * 9);
+  camPos.lerp(dispP, k); camLook.lerp(dispL, k);
+  const speedNorm = Math.min(1, state.speed / 90);
+  if (CAM_OVERRIDE === 'closeup') fovT = 36; else if (CAM_OVERRIDE === 'front' || CAM_OVERRIDE === 'rear') fovT = 38;
+  else fovT = (portrait ? 62 : 58) + speedNorm * 7 + (state.nitroActive ? 7 : 0) + state.fovKick * 6;
+  camera.fov += (fovT - camera.fov) * Math.min(1, dt * 5);
+  camera.position.copy(camPos);
+  camera.position.y -= state.camKick * (CAM_OVERRIDE ? 0 : 0.05);
+  if (state.shake > 0.001 && !CAM_OVERRIDE) {
+    const s = state.shake * 0.32;
+    camera.position.x += (Math.random() - 0.5) * s;
+    camera.position.y += (Math.random() - 0.5) * s * 0.7;
+    camera.position.z += (Math.random() - 0.5) * s;
+  }
+  camera.lookAt(camLook.x + (Math.random() - 0.5) * state.shake * 0.5, camLook.y + (Math.random() - 0.5) * state.shake * 0.4 - state.camKick * 0.10, camLook.z);
+  camera.updateMatrixWorld();
+}
+
+// walk camera
+function updateWalkCamera(dt) {
+  const w = state.walk;
+  const lim = world.walkLimits(w.s);
+  w.lat = clamp(w.lat, lim.min, lim.max);
+  const gy = world.groundY(w.s, w.lat);
+  const f = track.sample(w.s, frameW);
+  const bob = Math.sin(w.bob) * 0.035;
+  camera.near = 0.08; camera.fov = 68;
+  camera.updateProjectionMatrix();
+  camera.position.set(f.px + f.rx * w.lat, gy + 1.65 + bob, f.pz + f.rz * w.lat);
+  const cp = Math.cos(w.pitch);
+  const dx = -Math.sin(w.yaw) * cp, dz = -Math.cos(w.yaw) * cp, dy = Math.sin(w.pitch);
+  camera.lookAt(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10);
+  camera.updateMatrixWorld();
+}
+
+// ------------------------------------------------------------------ exit / enter
+function canExit() { return state.appMode === 'drive' && state.mode === 'playing' && state.gear === 'P' && Math.abs(state.speed) < 0.25; }
+function exitCar() {
+  if (!canExit()) { toast('P 기어 정차 후 하차 가능'); return false; }
+  state.appMode = 'walk';
+  const w = state.walk;
+  w.s = state.s + 0.6;
+  w.lat = clamp(state.lat - 1.9, -5.2, 5.2);
+  const f = track.sample(w.s, frameW);
+  const wpx = f.px + f.rx * w.lat, wpz = f.pz + f.rz * w.lat;
+  const cf = track.sample(state.s, frame);
+  const cpx = cf.px + cf.rx * state.lat, cpz = cf.pz + cf.rz * state.lat;
+  w.yaw = Math.atan2(-(cpx - wpx), -(cpz - wpz));
+  w.pitch = -0.05; w.bob = 0;
+  audio.click(420);
+  refreshModeUI();
+  toast('도보 모드 — 차 주변을 걸어 보세요');
+  return true;
+}
+function enterCar() {
+  if (state.appMode !== 'walk') return false;
+  if (state.walk.carDist > 5.0) { toast('차량에 더 가까이 가세요'); return false; }
+  state.appMode = 'drive';
+  state.cameraMode = state.cameraMode === 'cinematic' ? 'chase' : state.cameraMode;
+  snapCamera();
+  audio.click(300);
+  refreshModeUI();
+  toast('탑승 — P 기어 · D 로 출발');
+  return true;
+}
+elExitBtn.addEventListener('click', (e) => { e.stopPropagation(); exitCar(); });
+elEnterBtn.addEventListener('click', (e) => { e.stopPropagation(); enterCar(); });
+
+// ------------------------------------------------------------------ gear
+function setGear(g) {
+  if (state.appMode !== 'drive') return;
+  if (state.auto && g !== 'D') { toast('오토 모드에서는 D 고정'); return; }
+  if (g === 'P') {
+    if (Math.abs(state.speed) > 6) { toast('브레이크로 정차 후 P'); return; }
+    state.gear = 'P';
+  } else if (g === 'R') {
+    if (Math.abs(state.speed) > 3) { toast('정차 후 R'); return; }
+    state.gear = 'R';
+  } else if (g === 'D') {
+    state.gear = 'D';
+  }
+  elGearBar.querySelectorAll('.gear-btn').forEach((b) => b.classList.toggle('on', b.dataset.g === state.gear));
+  elGearBadge.textContent = state.gear;
+  elExitBtn.disabled = !canExit();
+}
+elGearBar.querySelectorAll('.gear-btn').forEach((b) => {
+  b.addEventListener('click', (e) => { e.stopPropagation(); setGear(b.dataset.g); });
+});
+
+// ------------------------------------------------------------------ game reset / start
+function resetGame() {
+  state.s = 0; state.lat = 0; state.latVel = 0; state.speed = 0; state.steer = 0; state.steerVis = 0;
+  state.nitro = 1; state.nitroActive = false; state.shake = 0; state.fovKick = 0; state.camKick = 0;
+  state.gear = 'P'; state.gearIdx = 1; state.rpm = 0.12; state.shiftCut = 0;
+  state.dist = 0; state.lap = 0; state.auto = false; state.appMode = 'drive'; state.hitCd = 0;
+  state.shiftsUp = 0; state.shiftsDown = 0; state.lastShift = null; state.flamesEmitted = 0; state.gearMaxSeen = 1; state.shiftCd = 0;
+  state.cameraMode = 'chase'; elCamTxt.textContent = CAM_NAMES.chase; car.setCockpitGlass(false);
+  clearTrails(); clearParticles(); resetTraffic();
+  world.update(state.s, false);
+  elGearBadge.textContent = state.gear;
+  setDestIdx(state.destIdx);
+  snapCamera();
+  refreshModeUI();
+}
+function clearParticles() {
+  for (const s of [spray, sparks, flames]) { s.extra.life.fill(1e9); s.extra.maxLife.fill(1e9); s.alpha.fill(0); s.geo.attributes.aAlpha.needsUpdate = true; }
+}
+function startGame() {
+  audio.unlock();
+  resetGame();
+  state.mode = 'playing';
+  startOverlay.classList.add('hidden');
+  audio.chime();
+  updateHud();
+}
+startOverlay.addEventListener('click', () => { if (state.mode === 'ready') startGame(); });
+
+// ------------------------------------------------------------------ flame emission (backfire)
+function emitFlames(dur = 0.12) {
+  if (!FX.particles) return;
+  const n = Math.floor(26 * dur / 0.12 * QUALITY[qualityName].particles);
+  car.group.updateMatrixWorld(true);
+  for (const tip of car.exhaustTips) {
+    tmpV.copy(tip); car.group.localToWorld(tmpV);
+    for (let k = 0; k < n; k++) {
+      const back = 3.5 + Math.random() * 4.5;
+      const fwd = car.group.rotation.y;
+      const bx = Math.sin(fwd) * back * -1, bz = Math.cos(fwd) * back * -1; // car backward = +Z local → world
+      tmpV2.set(bx * 0.2 + (Math.random() - 0.5) * 1.1, 0.4 + Math.random() * 1.2, bz * 0.2 + (Math.random() - 0.5) * 1.1);
+      const blue = Math.random() < 0.3;
+      emitPS(flames, tmpV, tmpV2, 0.07 + Math.random() * 0.11, 0.11 + Math.random() * 0.12,
+        blue ? 0.45 : 1.0, blue ? 0.6 : 0.52 + Math.random() * 0.25, blue ? 1.0 : 0.14, 1.6, 1.1, 0.95, Math.random() * 6.28, 0);
+      state.flamesEmitted++;
+    }
+  }
+}
+
+// ------------------------------------------------------------------ gearbox (7-speed PDK)
+function shiftEvent(up, profile, eng) {
+  if (up) state.shiftsUp++; else state.shiftsDown++;
+  state.shiftCut = eng.cut + (profile === 'SPORT' ? 0.025 : 0);
+  state.camKick = 1.0;
+  state.lastShift = { up, profile, cut: +state.shiftCut.toFixed(3), s: Math.round(state.s), gear: state.gearIdx, t: +state.time.toFixed(2) };
+  const ex = garage.exhaust;
+  if (up) {
+    audio.shift(profile === 'SPORT' ? 'SPORT' : 'NORMAL', true, Math.min(1, state.speed / eng.top));
+    if (ex === 'track') emitFlames(0.16);
+    else if (ex === 'sport' && profile === 'SPORT' && Math.random() < 0.6) audio.pop(0.6);
+  } else {
+    audio.downshift(profile === 'SPORT');
+    if (ex === 'track') emitFlames(0.10);
+  }
+}
+function updateGearbox(dt, eng, throttle, brake) {
+  if (state.shiftCd > 0) state.shiftCd -= dt;
+  if (state.gear !== 'D' || Math.abs(state.speed) < 0.6) {
+    state.gearIdx = 1; state.rpm += ((0.12 + throttle * 0.28) - state.rpm) * Math.min(1, dt * 8);
+    return;
+  }
+  const top = eng.top * (state.nitroActive ? 1.10 : 1);
+  const sn = clamp(Math.max(0, state.speed) / top, 0, 1.06);
+  const profile = state.auto ? state.autoProfile : 'MANUAL';
+  const rpmOf = (g, s0) => clamp(s0 * GEAR_GAIN[g - 1], 0.05, 1.06);
+  let g = state.gearIdx;
+  let rpmN = rpmOf(g, sn);
+  const upThr = profile === 'SPORT' ? 0.88 : profile === 'NORMAL' ? 0.34 : (0.36 + 0.28 * throttle);
+  const downThr = profile === 'SPORT' ? (brake ? 0.42 : 0.28) : profile === 'NORMAL' ? 0.12 : 0.11;
+  const kickdown = (profile === 'SPORT' && throttle > 0.5 && rpmN < 0.58) || (profile === 'MANUAL' && throttle > 0.5 && rpmN < 0.30);
+  if (state.shiftCut <= 0) {
+    if (rpmN > upThr && g < 7 && state.shiftCd <= 0) {
+      state.gearIdx = g + 1; state.shiftCd = 0.5; shiftEvent(true, profile, eng); g = state.gearIdx;
+    } else if (g > 1 && state.shiftCd <= 0 && (rpmN < downThr || kickdown)) {
+      state.gearIdx = g - 1; state.shiftCd = profile === 'SPORT' ? 0.35 : 0.5; shiftEvent(false, profile, eng); g = state.gearIdx;
+    }
+  } else {
+    state.shiftCut -= dt;
+  }
+  rpmN = rpmOf(g, sn);
+  if (state.shiftCut > 0) rpmN *= 0.84; // torque cut — rpm dips slightly
+  state.rpm += (rpmN - state.rpm) * Math.min(1, dt * 15);
+  if (state.gearIdx > state.gearMaxSeen) state.gearMaxSeen = state.gearIdx;
+  elGearBadge.textContent = state.gearIdx;
+  return { sn };
+}
+
+// ------------------------------------------------------------------ auto-drive AI
+function autoControl(dt, f, eng, tire) {
+  const sport = state.autoProfile === 'SPORT';
+  if (state.autoLane === undefined) state.autoLane = 1;
+  const targetLat = LANES[state.autoLane];
+  // lead vehicle in our lane
+  let lead = null, leadGap = 1e9;
+  for (const t of trafficPool) {
+    if (!t.active) continue;
+    const ds = wrapDelta(t.s, state.s);
+    if (ds > 2.0 && ds < 170 && Math.abs(t.lat - LANES[state.autoLane]) < 1.95) {
+      const gap = ds - (2.25 + t.halfLen);
+      if (gap < leadGap) { leadGap = gap; lead = t; }
+    }
+  }
+  const cruise = sport ? 54 : 30;
+  let speedTarget = cruise + f.k * 0; // cruise
+  const safeGap = 12 + Math.max(0, state.speed) * (sport ? 0.5 : 0.85);
+  if (lead) {
+    const follow = lead.v + (leadGap - safeGap) * 0.45;
+    speedTarget = Math.min(speedTarget, Math.max(0, follow));
+    if (sport && leadGap < 95) {
+      // overtake: change to an adjacent lane that is clear ahead & behind
+      const cands = [state.autoLane - 1, state.autoLane + 1].filter((i) => i >= 0 && i <= 2);
+      cands.sort(() => Math.random() - 0.5);
+      for (const ci of cands) {
+        let clear = true;
+        for (const o of trafficPool) {
+          if (!o.active) continue;
+          const ds = wrapDelta(o.s, state.s);
+          if (Math.abs(o.lat - LANES[ci]) < 2.05 && ds > -40 && ds < 120) { clear = false; break; }
+        }
+        if (clear) { state.autoLane = ci; break; }
+      }
+    } else if (!sport && leadGap < 5) {
+      speedTarget = Math.min(speedTarget, Math.max(0, lead.v - 2));
+    }
+  }
+  // lane-centering lateral command → steering input
+  const maxLat = tire.latMax * (0.40 + 0.60 * Math.min(1, Math.abs(state.speed) / 52));
+  const laneErr = LANES[state.autoLane] - state.lat;
+  let latCmd = clamp(laneErr * 1.25, -maxLat * 0.62, maxLat * 0.62);
+  if (Math.abs(laneErr) < 0.05) latCmd = 0;
+  const ff = f.k * state.speed * 0.55;  // curvature feed-forward keeps the wheel turning gently with the road
+  const steer = clamp(latCmd / Math.max(1, maxLat) + ff, -1, 1);
+  return { steer, speedTarget, throttle: speedTarget > state.speed + 0.3 ? 1 : 0, brake: speedTarget < state.speed - 1.5 };
+}
+
+// ------------------------------------------------------------------ simulation step
+function step(dt) {
+  state.time += dt; sharedTime.value = state.time;
+  const f = track.sample(state.s, frame);
+
+  if (state.appMode === 'walk') {
+    stepWalk(dt);
+    stepTraffic(dt, false);
+    updateCarVisual(dt, f);
+    updateWalkCamera(dt);
+    updateBiome(dt);
+    updateParticles(dt, f, true);
+    updateCameraEffectsDecay(dt);
+    audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: state.tunnel });
+    return;
+  }
+
+  const eng = findOpt(ENGINES, garage.engine);
+  const tire = findOpt(TIRES, garage.tires);
+  const top = eng.top;
+
+  if (state.mode !== 'playing') {
+    // ready screen: keep the world alive around the parked car
+    updateCarVisual(dt, f);
+    updateCamera(dt, f);
+    updateBiome(dt);
+    return;
+  }
+
+  if (state.hitCd > 0) state.hitCd -= dt;
+
+  // ---------------- inputs
+  let steerIn = 0, throttle = 0, brake = false, nitroIn = false, speedTarget = null;
+  if (state.auto) {
+    state.gear = 'D';
+    const a = autoControl(dt, f, eng, tire);
+    steerIn = a.steer; speedTarget = a.speedTarget; throttle = a.throttle; brake = a.brake;
+  } else {
+    steerIn = clamp(((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) + wheelSteer, -1, 1);
+    throttle = (keys.up || touchGas) ? 1 : 0;
+    brake = !!(keys.down || touchBrake);
+    nitroIn = !!(keys.nitro || touchNitro) && state.nitro > 0.02 && !brake && state.gear === 'D';
+  }
+
+  // ---------------- longitudinal
+  state.nitroActive = nitroIn;
+  if (nitroIn) state.nitro = Math.max(0, state.nitro - 0.22 * dt); else state.nitro = Math.min(1, state.nitro + 0.03 * dt);
+  if (state.shiftCut > 0) throttle = 0;
+
+  if (state.gear === 'P') {
+    state.speed = Math.max(0, state.speed - 42 * dt);
+    if (state.speed < 0.05) state.speed = 0;
+    state.throttle = 0; state.braking = true;
+  } else if (state.gear === 'R') {
+    const tgt = (keys.up || touchGas) ? -10 : 0;
+    if (state.speed > tgt + 0.05) state.speed = Math.max(tgt, state.speed - (state.speed > 0 ? 30 : 7) * dt);
+    else state.speed = Math.min(tgt, state.speed + 5 * dt);
+    state.throttle = (keys.up || touchGas) ? 1 : 0; state.braking = !!(keys.down || touchBrake);
+  } else if (state.auto) {
+    const dv = speedTarget - state.speed;
+    if (state.shiftCut <= 0) {
+      if (dv > 0) {
+        const sn = clamp(state.speed / top, 0, 1.1);
+        const acc = 7.6 * eng.accel * (1.15 - 0.72 * Math.pow(sn, 1.4));
+        state.speed = Math.min(speedTarget, state.speed + Math.min(dv, acc * dt));
+      } else {
+        state.speed = Math.max(speedTarget, state.speed - Math.min(30, 3 + Math.abs(dv) * 2.4) * dt);
+      }
+    }
+    state.throttle = (throttle > 0 && state.shiftCut <= 0) ? 1 : 0;
+    state.braking = state.speed > speedTarget + 1.2;
+  } else {
+    // manual D
+    const sn = clamp(state.speed / top, 0, 1.2);
+    if (brake) {
+      state.speed = Math.max(0, state.speed - (30 + sn * 10) * dt);
+    } else if (throttle > 0) {
+      const acc = 8.8 * eng.accel * (1.18 - 0.78 * Math.pow(sn, 1.4)) * (nitroIn ? 1.45 : 1.0);
+      state.speed += acc * dt;
+    } else {
+      state.speed = Math.max(0, state.speed - (3.2 + 0.012 * state.speed * state.speed) * dt);
+    }
+    state.speed = Math.min(state.speed, top * (nitroIn ? 1.14 : 1.0));
+    state.throttle = throttle; state.braking = brake;
+  }
+
+  // backfire on throttle lift at high rpm (track exhaust)
+  if (garage.exhaust === 'track' && state.prevThrottle > 0.5 && state.throttle === 0 && state.rpm > 0.55 && state.gear === 'D') { emitFlames(0.11); audio.pop(1.0); }
+  state.prevThrottle = state.throttle;
+
+  // ---------------- lateral
+  const maxLat = tire.latMax * (0.40 + 0.60 * Math.min(1, Math.abs(state.speed) / 52));
+  state.latVel += (steerIn * maxLat - state.latVel) * Math.min(1, dt * 7.0 * tire.grip);
+  state.latVel += -f.k * state.speed * state.speed * 0.13 * dt;
+  state.lat += state.latVel * dt;
+  const lim = world.latLimits(state.s);
+  if (state.lat < lim.min || state.lat > lim.max) {
+    const side = state.lat < lim.min ? -1 : 1;
+    state.lat = side < 0 ? lim.min : lim.max;
+    if (Math.abs(state.latVel) > 2.5) {
+      tmpV3.set(f.px + f.rx * state.lat - f.tx * 1.2, 0.55, f.pz + f.rz * state.lat - f.tz * 1.2);
+      spawnSparks(tmpV3.x, tmpV3.y, tmpV3.z, 8, 0.7);
+      state.shake = Math.max(state.shake, 0.22);
+      state.speed *= 0.985;
+    }
+    state.latVel = -side * Math.abs(state.latVel) * 0.3;
+  }
+  state.steerVis += (steerIn - state.steerVis) * Math.min(1, dt * 8.5);
+
+  // ---------------- progress
+  state.s += state.speed * dt;
+  if (state.s >= L) { state.s -= L; state.lap++; }
+  if (state.s < 0) state.s += L;
+  state.dist += Math.abs(state.speed) * dt;
+
+  // destination arrival (auto tour continues to the next biome)
+  const rem = remainToDest();
+  if (rem < 28 && rem > 0 && state.speed > 0) {
+    const arrived = BIOMES[state.destIdx];
+    if (state.auto) {
+      toast(`도착 — ${arrived.name}`);
+      setDestIdx((state.destIdx + 1) % BIOMES.length);
+    }
+  }
+
+  // ---------------- gearbox
+  updateGearbox(dt, eng, state.throttle, state.braking);
+
+  // ---------------- slip
+  state.slip = Math.min(1.4 * tire.drift, Math.abs(state.latVel) / 13 * tire.drift + (state.braking ? 0.55 : 0) + Math.abs(f.k) * state.speed * state.speed * 0.012);
+  state.nitroActive = nitroIn;
+
+  // ---------------- traffic
+  stepTraffic(dt, true);
+
+  // ---------------- car visual & world
+  updateCarVisual(dt, f);
+  updateCamera(dt, f);
+  updateBiome(dt);
+  world.update(state.s);
+  updateParticles(dt, f, false);
+  updateTrails(dt, f);
+  updateCameraEffectsDecay(dt);
+
+  // ---------------- audio
+  audio.update({
+    rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
+    nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
+    gear: state.gearIdx, exhaust: garage.exhaust, tunnel: state.tunnel,
+  });
+}
+
+function updateCameraEffectsDecay(dt) {
+  state.shake = Math.max(0, state.shake - dt * 2.4 - state.shake * dt * 3.0);
+  state.fovKick = Math.max(0, state.fovKick - dt * 1.8);
+  if (state.camKick > 0) state.camKick = Math.max(0, state.camKick - dt * 4.2);
+}
+
+function updateCarVisual(dt, f) {
+  const f2 = track.sample(state.s, frame);
+  const tire = findOpt(TIRES, garage.tires);
+  const cy = Math.atan2(state.latVel, Math.max(Math.abs(state.speed), 6)) * 0.6 * tire.drift * (state.appMode === 'drive' && state.mode === 'playing' ? 1 : 0);
+  car.group.position.set(f2.px + f2.rx * state.lat, 0.015, f2.pz + f2.rz * state.lat);
+  car.group.rotation.y = f2.yaw - cy;
+  car.updateWheels(state.speed * dt, -state.steerVis * 0.34);
+  const leanT = state.steerVis * (0.25 + 0.5 * Math.min(1, Math.abs(state.speed) / 60)) * tire.drift;
+  const accelT = state.nitroActive ? 0.022 : state.throttle ? 0.014 : state.braking ? -0.045 : -0.004;
+  car.body.rotation.z += (leanT * 0.065 - car.body.rotation.z) * Math.min(1, dt * 6);
+  car.body.rotation.x += (accelT - car.body.rotation.x) * Math.min(1, dt * 5);
+  // steering wheel 3D rotation (manual + auto overtake / lane change)
+  const steerAngle = -state.steerVis * 1.85;
+  car.steerPivot.quaternion.setFromAxisAngle(car.steerAxis, steerAngle);
+  car.setBrake(state.braking || state.gear === 'P' || state.appMode === 'walk', FX.pbr);
+  car.beamMat.uniforms.uOpacity.value = 1.0;
+  car.group.updateMatrixWorld(true);
+
+  // tunnel ceiling lights near the car
+  if (state.tunnel > 0.3) {
+    for (let i = 0; i < 2; i++) {
+      const sL = state.s + (i === 0 ? 14 : -12);
+      track.sample(sL, frameT);
+      tunnelLights[i].position.set(frameT.px, 5.2, frameT.pz);
+      tunnelLights[i].intensity = 46 * state.tunnel;
+    }
+  } else {
+    for (const l of tunnelLights) l.intensity = 0;
+  }
+
+  // sun / shadow frustum follows the car
+  sun.position.set(car.group.position.x + sunDir.x * 130, sunDir.y * 130, car.group.position.z + sunDir.z * 130);
+  sun.target.position.copy(car.group.position);
+  sun.target.updateMatrixWorld();
+
+  // cluster readout
+  const b = BIOMES[state.biome];
+  car.updateCluster({
+    kmh: Math.round(Math.abs(state.speed) * 3.6), gearLabel: state.gear, gear: state.gearIdx, rpm: state.rpm,
+    mode: state.auto ? 'AUTO ' + state.autoProfile : 'MANUAL',
+    sub: state.gear === 'P' ? 'PARK · EXIT 가능' : state.gear === 'R' ? 'REVERSE' : (b ? b.short : ''),
+  });
+}
+
+function stepTraffic(dt, collide) {
+  for (const t of trafficPool) {
+    if (!t.active) { continue; }
+    t.s += t.v * dt;
+    if (t.s >= L) t.s -= L;
+    const ds = wrapDelta(t.s, state.s);
+    if (t.hitT > 0) t.hitT -= dt;
+    if (collide && state.hitCd <= 0 && Math.abs(ds) < 2.25 + t.halfLen && Math.abs(t.lat - state.lat) < 1.95) {
+      t.hitT = 2.0; state.hitCd = 1.5;
+      state.speed *= 0.45;
+      state.latVel += Math.sign(t.lat - state.lat || (Math.random() - 0.5)) * 7.5;
+      state.shake = 1.0; state.fovKick = 1;
+      const f = track.sample(state.s, frameW);
+      const cx = f.px + f.rx * (state.lat + (t.lat - state.lat) * 0.5) - f.tx * 2.0;
+      const cz = f.pz + f.rz * (state.lat + (t.lat - state.lat) * 0.5) - f.tz * 2.0;
+      spawnSparks(cx, 0.75, cz, 42, 1.5);
+      audio.crash();
+      toast('CRASH!', 1.0);
+    }
+    t.prevDs = ds;
+    if (ds < -140) { t.active = false; t.mesh.visible = false; }
+    // traffic mesh transform
+    track.sample(t.s, frameT);
+    t.mesh.position.set(frameT.px + frameT.rx * t.lat, 0.0, frameT.pz + frameT.rz * t.lat);
+    t.mesh.rotation.y = frameT.yaw;
+  }
+  if (collide || state.appMode === 'walk') {
+    let activeCount = 0; for (const t of trafficPool) if (t.active) activeCount++;
+    if (activeCount < TRAFFIC_TARGET && Math.random() < 0.12) spawnTraffic(420, 760);
+  }
+}
+
+function spawnSparks(x, y, z, n = 26, hot = 1) {
+  for (let k = 0; k < n; k++) {
+    tmpV.set((Math.random() - 0.5) * 9 * hot, 1.5 + Math.random() * 6 * hot, (Math.random() - 0.5) * 9 * hot);
+    emitPS(sparks, tmpV2.set(x, y, z), tmpV, 0.35 + Math.random() * 0.45, 0.12 + Math.random() * 0.16, 1.0, 0.55 + Math.random() * 0.35, 0.18, 0.2, 0.7, 1);
+  }
+}
+
+// ------------------------------------------------------------------ walk step
+function stepWalk(dt) {
+  const w = state.walk;
+  let mx = 0, mz = 0;
+  if (joy.active) { mx = joy.x; mz = joy.y; }
+  if (keys.left) mx -= 1; if (keys.right) mx += 1; if (keys.up) mz += 1; if (keys.down) mz -= 1;
+  const mag = Math.min(1, Math.hypot(mx, mz));
+  const f = track.sample(w.s, frameW);
+  if (mag > 0.08) {
+    const n = Math.hypot(mx, mz) || 1;
+    const jx = mx / n, jz = mz / n;
+    const fx = -Math.sin(w.yaw), fz = -Math.cos(w.yaw);
+    const rx = Math.cos(w.yaw), rz = -Math.sin(w.yaw);
+    const wx = fx * jz + rx * jx, wz = fz * jz + rz * jx;
+    const speed = 4.6 * mag;
+    w.s += (wx * f.tx + wz * f.tz) * speed * dt;
+    w.lat += (wx * f.rx + wz * f.rz) * speed * dt;
+    if (w.s >= L) w.s -= L; if (w.s < 0) w.s += L;
+    const lim = world.walkLimits(w.s);
+    w.lat = clamp(w.lat, lim.min, lim.max);
+    w.bob += dt * speed * 1.9;
+  }
+  // distance to parked car
+  const cf = track.sample(state.s, frame);
+  const carX = cf.px + cf.rx * state.lat, carZ = cf.pz + cf.rz * state.lat;
+  const wf = track.sample(w.s, frameW);
+  const px = wf.px + wf.rx * w.lat, pz = wf.pz + wf.rz * w.lat;
+  w.carDist = Math.hypot(px - carX, pz - carZ);
+  elEnterBtn.disabled = w.carDist > 5.0;
+}
+
+// ------------------------------------------------------------------ biome atmosphere & sky
+let envKey = '';
+const cSunA = new THREE.Color(), cSunB = new THREE.Color(), cHemiA = new THREE.Color(), cHemiB = new THREE.Color();
+const cGndA = new THREE.Color(), cGndB = new THREE.Color(), cFogA = new THREE.Color(), cFogB = new THREE.Color();
+function updateBiome(dt) {
+  const { a, b, t } = world.smoothstepBlend(state.s);
+  const va = BIOME_VIS[a], vb = BIOME_VIS[b];
+  cSunA.setHex(va.sunColor); cSunB.setHex(vb.sunColor); sun.color.copy(cSunA).lerp(cSunB, t);
+  sun.intensity = lerp(va.sunInt, vb.sunInt, t);
+  cHemiA.setHex(va.hemiSky); cHemiB.setHex(vb.hemiSky); hemi.color.copy(cHemiA).lerp(cHemiB, t);
+  cGndA.setHex(va.hemiGnd); cGndB.setHex(vb.hemiGnd); hemi.groundColor.copy(cGndA).lerp(cGndB, t);
+  hemi.intensity = lerp(va.hemiInt, vb.hemiInt, t);
+  cFogA.setHex(va.fog); cFogB.setHex(vb.fog); fog.color.copy(cFogA).lerp(cFogB, t);
+  fog.density = lerp(va.fogD, vb.fogD, t);
+  shared.uWet.value = lerp(va.wet, vb.wet, t);
+  shared.uSss.value = FX.sss ? 1 : 0;
+
+  const ka = BIOME_SKY[a], kb = BIOME_SKY[b];
+  skyMat.uniforms.tA.value = skyTex[ka];
+  skyMat.uniforms.tB.value = skyTex[kb];
+  skyMat.uniforms.uMix.value = t;
+  skyMat.uniforms.uInt.value = lerp(va.skyInt, vb.skyInt, t) * (FX.hdri ? 1 : 0);
+  skyMat.uniforms.uTint.value.set(
+    lerp(va.skyTint[0], vb.skyTint[0], t), lerp(va.skyTint[1], vb.skyTint[1], t), lerp(va.skyTint[2], vb.skyTint[2], t));
+
+  if (FX.hdri) {
+    const key = t < 0.5 ? ka : kb;
+    if (key !== envKey) { envKey = key; scene.environment = envMaps[key]; }
+    scene.environmentIntensity = lerp(va.env, vb.env, t);
+  } else { scene.environmentIntensity = 0; }
+
+  // snow drift opacity & haze
+  const snowAmt = lerp(va.snow, vb.snow, t);
+  state.snowAmt = snowAmt;
+  snowfall.mat.opacity = 0.75 * snowAmt;
+  snowfall.pts.visible = FX.particles && snowAmt > 0.02;
+  const daytime = (k) => (k === 'dark' || k === 'city') ? 0 : 1;
+  const hazeAmt = lerp(daytime(ka), daytime(kb), t);
+  sunHaze.visible = FX.volumetric && hazeAmt > 0.05;
+  sunHaze.children.forEach((c) => { c.material.opacity = (c.scale.x > 1000 ? 0.38 : 0.9) * hazeAmt; });
+
+  // biome index
+  state.biome = t < 0.5 ? a : b;
+
+  // tunnel amount (echo + lights)
+  const inTun = world.inTunnel(state.s) ? 1 : 0;
+  state.tunnel += (inTun - state.tunnel) * Math.min(1, dt * (inTun ? 3.2 : 2.2));
+  if (Math.abs(state.tunnel) < 0.002) state.tunnel = 0;
+}
+
+// ------------------------------------------------------------------ particles update
+const emitAcc = { spray: 0 };
+function updateParticles(dt, f, walking) {
+  if (!FX.particles) { updatePS(spray, dt, -4.2, 1.3); updatePS(sparks, dt, -14, 0.9); updatePS(flames, dt, 1.5, 2.5); return; }
+  const q = QUALITY[qualityName];
+  // falling snow around the camera
+  {
+    const { pos, seed, N } = snowfall;
+    const n = Math.max(150, Math.floor(N * q.snow));
+    const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+    for (let i = 0; i < n; i++) {
+      const k = i * 3;
+      const fall = seed[k + 1], ph = seed[k];
+      pos[k] += (1.4 + Math.sin(state.time * 0.9 + ph) * 0.9) * dt;
+      pos[k + 1] -= fall * dt;
+      pos[k + 2] += (0.6 + Math.cos(state.time * 0.7 + ph) * 0.8) * dt;
+      if (pos[k + 1] < cy - 4) pos[k + 1] += 26;
+      if (pos[k + 1] > cy + 22) pos[k + 1] -= 26;
+      if (pos[k] - cx > 32) pos[k] -= 64; else if (pos[k] - cx < -32) pos[k] += 64;
+      if (pos[k + 2] - cz > 32) pos[k + 2] -= 64; else if (pos[k + 2] - cz < -32) pos[k + 2] += 64;
+    }
+    snowfall.geo.attributes.position.needsUpdate = true;
+  }
+  // tyre snow spray (snow biomes only) + wet road mist in city/coast
+  if (!walking && state.mode === 'playing' && Math.abs(state.speed) > 10 && state.snowAmt > 0.15) {
+    const speedNorm = Math.min(1, Math.abs(state.speed) / 90);
+    const slippery = Math.min(1.3, state.slip) * state.snowAmt;
+    const rate = (70 + 420 * speedNorm + slippery * 360 + (state.braking ? 240 : 0)) * q.particles * state.snowAmt;
+    emitAcc.spray += rate * dt;
+    const follow = 0.07 + 0.20 * speedNorm;
+    const lifeBase = 0.22 + 0.42 * speedNorm;
+    const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
+    while (emitAcc.spray >= 1) {
+      emitAcc.spray -= 1;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const px = cx - f.tx * 1.18 + f.rx * side * 0.83 + (Math.random() - 0.5) * 0.34;
+      const pz = cz - f.tz * 1.18 + f.rz * side * 0.83 + (Math.random() - 0.5) * 0.34;
+      const fwd = state.speed * follow * (0.5 + Math.random() * 1.0);
+      const up = 0.6 + Math.random() * 2.5 + slippery * 1.3;
+      const latR = side * (0.25 + Math.random() * 1.9) + state.latVel * 0.24;
+      tmpV3.set(f.tx * fwd + f.rx * latR, up, f.tz * fwd + f.rz * latR);
+      const rot = Math.random() * 6.283;
+      const variant = Math.floor(Math.random() * 4);
+      if (Math.random() < 0.62) {
+        const b = 0.80 + Math.random() * 0.18;
+        emitPS(spray, { x: px, y: 0.10, z: pz }, tmpV3, (0.55 + Math.random() * 0.55) * lifeBase,
+          0.085 + Math.random() * 0.11, b, b * 0.985, b * 1.03, 3.4 + Math.random() * 1.6, 1.45, 0.92, rot, variant);
+      } else {
+        tmpV3.x *= 0.72; tmpV3.z *= 0.72; tmpV3.y *= 0.85;
+        const b = 0.86 + Math.random() * 0.12;
+        emitPS(spray, { x: px, y: 0.16, z: pz }, tmpV3, (0.9 + Math.random() * 0.7) * lifeBase,
+          0.22 + Math.random() * 0.20, b, b * 0.96, b * 1.02, 2.0 + Math.random() * 1.1, 1.7, 0.46, rot, variant);
+      }
+    }
+  }
+  updatePS(spray, dt, -4.2, 1.3);
+  updatePS(sparks, dt, -14, 0.9);
+  updatePS(flames, dt, 1.5, 2.6);
+}
+
+function updateTrails(dt, f) {
+  if (!FX.normal) return;
+  if (state.mode !== 'playing' || Math.abs(state.speed) < 4 || state.appMode !== 'drive') { trailMat.opacity = 0.30; return; }
+  const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
+  const I = state.braking ? 1.0 : 0.45 + 0.55 * Math.min(1, state.slip);
+  trailMat.opacity = 0.26 + 0.34 * I;
+  for (const [tr, side] of [[trailL, -1], [trailR, 1]]) {
+    const wx = cx - f.tx * 1.15 + f.rx * side * 0.86;
+    const wz = cz - f.tz * 1.15 + f.rz * side * 0.86;
+    const d = Math.hypot(wx - tr.lastX, wz - tr.lastZ);
+    if (d > 0.55) {
+      tr.dist += d;
+      const hw = 0.125;
+      tr.pts.push({ lx: wx - f.rx * hw, lz: wz - f.rz * hw, rx: wx + f.rx * hw, rz: wz + f.rz * hw, v: tr.dist / 1.1 });
+      if (tr.pts.length > TRAIL_MAX) tr.pts.shift();
+      tr.lastX = wx; tr.lastZ = wz;
+    }
+    writeTrail(tr);
+  }
+}
+
+// ------------------------------------------------------------------ planar reflection pass
+const reflectCam = new THREE.PerspectiveCamera();
+reflectCam.layers.set(0);
+const reflBias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+const _cp = new THREE.Vector3(), _cd = new THREE.Vector3(), _cu = new THREE.Vector3();
+function renderReflection() {
+  if (!FX.reflection) return;
+  camera.getWorldPosition(_cp);
+  camera.getWorldDirection(_cd);
+  _cu.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  reflectCam.fov = camera.fov; reflectCam.aspect = camera.aspect; reflectCam.near = camera.near; reflectCam.far = camera.far;
+  reflectCam.updateProjectionMatrix();
+  reflectCam.position.set(_cp.x, -_cp.y, _cp.z);
+  reflectCam.up.set(_cu.x, -_cu.y, _cu.z);
+  reflectCam.lookAt(_cp.x + _cd.x, -(_cp.y + _cd.y), _cp.z + _cd.z);
+  reflectCam.updateMatrixWorld();
+  shared.uReflMatrix.value.copy(reflBias).multiply(reflectCam.projectionMatrix).multiply(reflectCam.matrixWorldInverse);
+  shared.tReflect.value = post.rtReflect.texture;
+  renderer.setRenderTarget(post.rtReflect);
+  renderer.render(scene, reflectCam);
+  renderer.setRenderTarget(null);
+}
+
+// ------------------------------------------------------------------ resize
+let vw = 1, vh = 1;
+function resize() {
+  vw = window.innerWidth; vh = window.innerHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, QUALITY[qualityName].dpr);
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(vw, vh, false);
+  camera.aspect = vw / vh;
+  camera.updateProjectionMatrix();
+  post.setSize(vw, vh, dpr);
+  const scale = (vh * dpr) / (2 * Math.tan((camera.fov * Math.PI / 180) / 2));
+  spray.mat.uniforms.uPointScale.value = scale;
+  sparks.mat.uniforms.uPointScale.value = scale;
+  flames.mat.uniforms.uPointScale.value = scale;
+}
+window.addEventListener('resize', resize);
+
+// ------------------------------------------------------------------ render frame
+let frameCount = 0;
+function renderFrame() {
+  if (shadowDirty) {
+    shadowDirty = false;
+    scene.traverse((o) => {
+      if (!o.material) return;
+      const list = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of list) m.needsUpdate = true;
+    });
+  }
+  const mb = FX.motionblur ? Math.min(1, Math.max(0, (Math.abs(state.speed) - 22) / 62)) * (state.nitroActive ? 1.0 : 0.72) : 0;
+  post.mat.uniforms.uMotion.value = mb;
+  post.mat.uniforms.uTime.value = state.time;
+  skyDome.position.copy(camera.position);
+
+  renderReflection();
+  post.render(scene, camera);
+  frameCount++;
+  updateHud();
+  if (frameCount % 4 === 0) drawMinimap();
+}
+
+// ------------------------------------------------------------------ minimap
+const mmCtx = elMinimap.getContext('2d');
+let mmBase = null, mmMap = null;
+function buildMinimapBase() {
+  const W = elMinimap.width, H = elMinimap.height;
+  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+  const pts = [];
+  for (let s = 0; s < L; s += 25) {
+    const f = track.sample(s, {});
+    pts.push([f.px, f.pz, s]);
+    minX = Math.min(minX, f.px); maxX = Math.max(maxX, f.px);
+    minZ = Math.min(minZ, f.pz); maxZ = Math.max(maxZ, f.pz);
+  }
+  const pad = 26;
+  const sc = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
+  const ox = (W - (maxX - minX) * sc) / 2 - minX * sc, oz = (H - (maxZ - minZ) * sc) / 2 - minZ * sc;
+  mmMap = { sc, ox, oz };
+  mmBase = document.createElement('canvas'); mmBase.width = W; mmBase.height = H;
+  const c = mmBase.getContext('2d');
+  // per-biome colored track segments
+  const colors = ['#9fd4ff', '#7ee6a8', '#ffb35c', '#ff8a5a', '#c07bff'];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const bi = world.biomeAt(a[2]);
+    c.strokeStyle = colors[bi]; c.lineWidth = 5; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(a[0] * sc + ox, a[1] * sc + oz); c.lineTo(b[0] * sc + ox, b[1] * sc + oz); c.stroke();
+  }
+}
+function drawMinimap() {
+  if (!mmBase) buildMinimapBase();
+  const W = elMinimap.width, H = elMinimap.height, c = mmCtx;
+  c.clearRect(0, 0, W, H);
+  c.drawImage(mmBase, 0, 0);
+  const { sc, ox, oz } = mmMap;
+  // destination marker
+  const ds = destS(); const df = track.sample(ds, {});
+  const dx = df.px * sc + ox, dz = df.pz * sc + oz;
+  c.fillStyle = '#ffd23c'; c.strokeStyle = '#1a1205'; c.lineWidth = 2.5;
+  c.beginPath(); c.arc(dx, dz, 7, 0, 6.283); c.fill(); c.stroke();
+  // traffic dots
+  c.fillStyle = 'rgba(255,255,255,0.75)';
+  for (const t of trafficPool) if (t.active) {
+    const tf = track.sample(t.s, {});
+    c.beginPath(); c.arc(tf.px * sc + ox, tf.pz * sc + oz, 2.4, 0, 6.283); c.fill();
+  }
+  // player arrow
+  const pf = track.sample(state.s, {});
+  const px = pf.px * sc + ox, pz = pf.pz * sc + oz;
+  const yaw = Math.atan2(-pf.tx, -pf.tz);
+  c.save(); c.translate(px, pz); c.rotate(-yaw);
+  c.fillStyle = '#ff8a3c'; c.strokeStyle = '#160a03'; c.lineWidth = 2;
+  c.beginPath(); c.moveTo(0, -9); c.lineTo(6.5, 7); c.lineTo(0, 3.5); c.lineTo(-6.5, 7); c.closePath(); c.fill(); c.stroke();
+  c.restore();
+}
+
+// ------------------------------------------------------------------ HUD
+function updateHud() {
+  elSpd.textContent = Math.round(Math.abs(state.speed) * 3.6);
+  elGearBadge.textContent = state.gear === 'D' ? state.gearIdx : state.gear;
+  elRpmFill.style.width = (Math.min(1, state.rpm) * 100).toFixed(0) + '%';
+  const b = BIOMES[state.biome] || BIOMES[0];
+  elBiomeName.textContent = b.short;
+  elDist.textContent = fmtDist(state.dist);
+  elNitroFill.style.width = (state.nitro * 100).toFixed(1) + '%';
+  elNitroBar.classList.toggle('active', state.nitroActive);
+  // steering wheel visual
+  elWheelSpin.style.transform = `rotate(${(state.steerVis * 140).toFixed(1)}deg)`;
+  // auto nav
+  if (state.auto && state.appMode === 'drive') {
+    const rem = remainToDest();
+    elNavRemain.textContent = fmtDist(rem);
+    const dest = BIOMES[state.destIdx];
+    elNavDestName.textContent = `${dest.icon} ${dest.name}`;
+    elNavBiome.textContent = `현재 · ${b.icon} ${b.name}`;
+  }
+  // exit button availability
+  const ex = canExit();
+  if (elExitBtn.disabled === ex) elExitBtn.disabled = !ex;
+}
+
+// ------------------------------------------------------------------ input: keyboard
+window.addEventListener('keydown', (e) => {
+  const c = e.code;
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(c)) e.preventDefault();
+  if (c === 'ArrowLeft' || c === 'KeyA') keys.left = true;
+  if (c === 'ArrowRight' || c === 'KeyD') keys.right = true;
+  if (c === 'ArrowUp' || c === 'KeyW') keys.up = true;
+  if (c === 'ArrowDown' || c === 'KeyS') keys.down = true;
+  if (c === 'Space' || c === 'ShiftLeft' || c === 'ShiftRight') keys.nitro = true;
+  if (e.repeat) return;
+  audio.unlock();
+  if (c === 'KeyF') toggleAll();
+  if (c === 'KeyM') { audio.setMuted(!audio.muted); elMute.textContent = audio.muted ? '🔇' : '🔊'; }
+  if (c === 'KeyC') cycleCamera();
+  if (c === 'KeyG') elGaragePanel.classList.toggle('open');
+  if (c === 'KeyE') { if (state.appMode === 'walk') enterCar(); else exitCar(); }
+  if (c === 'KeyT') { if (state.appMode === 'drive') setAuto(!state.auto); }
+  if (c === 'KeyP') setGear('P');
+  if (c === 'KeyR') setGear('R');
+  if (c === 'KeyD' && state.mode === 'playing' && !keys.right) { /* D is also steer right; gear D via KeyN? */ }
+  if (c === 'KeyV') setGear('D');
+  if (c === 'Enter') { if (state.mode === 'ready') startGame(); }
+});
+window.addEventListener('keyup', (e) => {
+  const c = e.code;
+  if (c === 'ArrowLeft' || c === 'KeyA') keys.left = false;
+  if (c === 'ArrowRight' || c === 'KeyD') keys.right = false;
+  if (c === 'ArrowUp' || c === 'KeyW') keys.up = false;
+  if (c === 'ArrowDown' || c === 'KeyS') keys.down = false;
+  if (c === 'Space' || c === 'ShiftLeft' || c === 'ShiftRight') keys.nitro = false;
+});
+
+// conflict: D is both "steer right" and "gear D" in the brief (WASD + P/R/D). Steering right takes priority
+// while driving in D; pressing D while in P/R (not steering) selects gear D.
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyD' && !e.repeat && state.appMode === 'drive' && state.gear !== 'D' && state.mode === 'playing') setGear('D');
+});
+
+// ------------------------------------------------------------------ input: touch pedals & gear
+function bindHold(el, on, off) {
+  el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); on(); el.classList.add('on'); audio.unlock(); });
+  const up = (e) => { off(); el.classList.remove('on'); };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('pointerleave', up);
+}
+bindHold(elPedalGas, () => { touchGas = true; }, () => { touchGas = false; });
+bindHold(elPedalBrake, () => { touchBrake = true; }, () => { touchBrake = false; });
+
+// steering wheel: drag to rotate
+let wheelDragId = null, wheelPrevAng = 0;
+function wheelCenter() { const r = elWheel.getBoundingClientRect(); return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; }
+function pointerAngle(e, c) { return Math.atan2(e.clientY - c.cy, e.clientX - c.cx); }
+elWheel.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation(); audio.unlock();
+  if (wheelDragId !== null) return;
+  wheelDragId = e.pointerId; wheelAngle = state.steerVis * 1.9;
+  const c = wheelCenter(); wheelPrevAng = pointerAngle(e, c);
+  try { elWheel.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
+});
+elWheel.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== wheelDragId) return;
+  const c = wheelCenter(); const ang = pointerAngle(e, c);
+  let d = ang - wheelPrevAng;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  wheelPrevAng = ang;
+  wheelAngle = clamp(wheelAngle + d, -1.9, 1.9);
+  wheelSteer = clamp(wheelAngle / 1.9, -1, 1);
+});
+const endWheel = (e) => {
+  if (e.pointerId !== wheelDragId) return;
+  wheelDragId = null; wheelSteer = 0; wheelAngle = 0;
+};
+elWheel.addEventListener('pointerup', endWheel);
+elWheel.addEventListener('pointercancel', endWheel);
+
+// ------------------------------------------------------------------ input: look drag (walk) / joystick
+const joy = { active: false, id: null, x: 0, y: 0 };
+elJoyBase.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  joy.active = true; joy.id = e.pointerId;
+  try { elJoyBase.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
+  updateJoy(e);
+});
+function updateJoy(e) {
+  const r = elJoyBase.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2);
+  const m = Math.hypot(dx, dy);
+  if (m > 1) { dx /= m; dy /= m; }
+  joy.x = dx; joy.y = -dy;
+  elJoyKnob.style.transform = `translate(${(dx * 34).toFixed(1)}px, ${(dy * 34).toFixed(1)}px)`;
+}
+elJoyBase.addEventListener('pointermove', (e) => { if (e.pointerId !== joy.id) return; updateJoy(e); });
+const endJoy = (e) => {
+  if (e.pointerId !== joy.id) return;
+  joy.active = false; joy.id = null; joy.x = 0; joy.y = 0;
+  elJoyKnob.style.transform = 'translate(0px, 0px)';
+};
+elJoyBase.addEventListener('pointerup', endJoy);
+elJoyBase.addEventListener('pointercancel', endJoy);
+
+function isUiTarget(e) {
+  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr');
+}
+// walk look drag on the canvas
+window.addEventListener('pointerdown', (e) => {
+  if (isUiTarget(e)) return;
+  audio.unlock();
+  if (state.mode === 'ready') { startGame(); return; }
+  if (state.appMode === 'walk') { dragLookId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; }
+});
+window.addEventListener('pointermove', (e) => {
+  if (state.appMode === 'walk' && e.pointerId === dragLookId) {
+    const dx = e.clientX - lookLastX, dy = e.clientY - lookLastY;
+    lookLastX = e.clientX; lookLastY = e.clientY;
+    state.walk.yaw -= dx * 0.0042;
+    state.walk.pitch = clamp(state.walk.pitch - dy * 0.0035, -1.1, 1.1);
+  }
+});
+const endLook = (e) => { if (e.pointerId === dragLookId) dragLookId = null; };
+window.addEventListener('pointerup', endLook);
+window.addEventListener('pointercancel', endLook);
+window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ------------------------------------------------------------------ boot
+applyQuality('HIGH');
+resize();
+resetGame();
+applyAll(true);
+updateFxChip();
+state.speed = 0;
+
+const clock = new THREE.Clock();
+let lastFps = 0, lastFrameMs = 0, frameMsAvg = 16.7;
+let paused = false;
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, clock.getDelta());
+  if (paused) return;
+  frameMsAvg = frameMsAvg * 0.9 + (dt * 1000) * 0.1;
+  lastFrameMs = dt * 1000;
+  lastFps = dt > 0 ? 1 / dt : 0;
+  step(dt);
+  renderFrame();
+}
+
+// ------------------------------------------------------------------ debug / capture API
+window.__game = {
+  state, garage, FX, FX_KEYS, applyFX, applyAll, toggleAll, startGame, step, renderFrame,
+  QUALITY, applyQuality, getQuality: () => qualityName, assets, audio,
+  camera, renderer, scene, car, track, world, post, shared, sun, hemi, skyMat, skyDome, envMaps,
+  spawnTraffic, spawnSparks, resetTraffic, emitFlames,
+  clearTraffic() { for (const t of trafficPool) { t.active = false; t.mesh.visible = false; } },
+  trafficList() { return trafficPool.filter((t) => t.active).map((t) => ({ s: t.s, lat: t.lat, kind: t.kind, v: t.v, ds: wrapDelta(t.s, state.s) })); },
+  setMode(m) { state.mode = m; },
+  setPaused(v) { paused = !!v; },
+  snapCamera,
+  advance(sec) { const n = Math.max(1, Math.round(sec * 60)); for (let i = 0; i < n; i++) step(1 / 60); },
+  hideUi(v) { $('hud').style.display = v ? 'none' : ''; },
+  // V3 control hooks
+  setAuto, setAutoProfile, setCamera, cycleCamera, setGear, exitCar, enterCar, canExit, setDestIdx,
+  setGarageValue, setGarageAll, resetGarage, setPlate: (t) => setGarageValue('plate', t),
+  warp(chunkFrac) { // teleport to s = chunkFrac * L
+    state.s = ((chunkFrac % 1) + 1) % 1 * L; state.lat = 0; state.latVel = 0;
+    world.update(state.s, true);
+    snapCamera();
+  },
+  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; world.update(state.s, true); snapCamera(); },
+  info() {
+    const b = BIOMES[state.biome];
+    const w = state.walk;
+    return {
+      time: +state.time.toFixed(2), mode: state.mode, appMode: state.appMode, auto: state.auto, autoProfile: state.autoProfile,
+      autoLane: state.autoLane, cameraMode: state.cameraMode, gear: state.gear, gearIdx: state.gearIdx, gearMaxSeen: state.gearMaxSeen,
+      rpm: +state.rpm.toFixed(3), kmh: Math.round(Math.abs(state.speed) * 3.6), speed: +state.speed.toFixed(2),
+      s: Math.round(state.s), lat: +state.lat.toFixed(2), latVel: +state.latVel.toFixed(2), steerVis: +state.steerVis.toFixed(3),
+      steerPivotAngle: +(car.steerPivot.quaternion.angleTo(new THREE.Quaternion())).toFixed(4),
+      dist: Math.round(state.dist), biome: state.biome, biomeId: b.id, biomeName: b.name, tunnel: +state.tunnel.toFixed(2),
+      destIdx: state.destIdx, destRemain: Math.round(remainToDest()), snowAmt: +state.snowAmt.toFixed(2),
+      shiftCut: +state.shiftCut.toFixed(3), camKick: +state.camKick.toFixed(3), shiftsUp: state.shiftsUp, shiftsDown: state.shiftsDown,
+      lastShift: state.lastShift, flamesEmitted: state.flamesEmitted,
+      loadedChunks: [...world.chunks.keys()].sort((a, b2) => a - b2), builtChunks: world.stats.builds, disposedChunks: world.stats.disposes,
+      walk: { s: Math.round(w.s), lat: +w.lat.toFixed(2), yaw: +w.yaw.toFixed(2), pitch: +w.pitch.toFixed(2), carDist: +w.carDist.toFixed(2), eyeY: +(camera.position.y).toFixed(2) },
+      L: Math.round(L), chunkLen: +world.chunkLen.toFixed(1), parkS0: Math.round(world.parkS0), parkS1: Math.round(world.parkS1),
+      canExit: canExit(), exitBtnDisabled: elExitBtn.disabled, enterBtnDisabled: elEnterBtn.disabled,
+      navOpen: elNav.classList.contains('open'), manualHidden: elDriveManual.classList.contains('hidden'),
+      envKey, tunnelLights: tunnelLights.map((l) => +l.intensity.toFixed(1)),
+      garage: { ...garage },
+      car: { emblems: car.stats.emblems, tailLampBars: car.stats.tailLamps || car.stats.tailLampBars, steerCenter: car.stats.steerCenter, bodyY: +car.body.position.y.toFixed(3), glassOpacity: +car.M.glass.opacity.toFixed(3), paint: '#' + car.M.paint.color.getHexString(), caliper: '#' + car.M.caliper.color.getHexString(), rim: '#' + car.M.rim.color.getHexString(), tailEmissive: +car.M.tail.emissiveIntensity.toFixed(1), headEmissiveHex: '#' + car.M.head.emissive.getHexString(), wingVisible: car.wingGt3.visible, duckVisible: car.ducktailVisible ? car.ducktailVisible() : null, ambientHex: '#' + car.ambientLight.color.getHexString(), plate: garage.plate },
+    };
+  },
+  getStats() {
+    return {
+      fps: lastFps, frameMs: lastFrameMs, avgFrameMs: frameMsAvg,
+      calls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
+      programs: renderer.info.programs ? renderer.info.programs.length : 0,
+      geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
+      size: [vw, vh], dpr: renderer.getPixelRatio(),
+    };
+  },
+};
+
+if (AUTORUN) startGame();
+loop();
