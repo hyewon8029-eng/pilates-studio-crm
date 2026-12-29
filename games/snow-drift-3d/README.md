@@ -5,7 +5,7 @@ Three.js r170 기반 **오픈월드 3D 드라이빙 게임**. 10.9 km 순환 루
 끊김 없이 달립니다. 오토 드라이브(내비게이션 UI만 표시)와 수동 7단 PDK 주행, P 기어 정차 후 **하차/탑승 도보 모드**,
 4종 카메라(1인칭 운전석 포함), **풀 스펙 개러지 튜닝 13종**을 모두 실제 동작으로 구현했습니다.
 
-- 배포: **https://hyewon8029-eng.github.io/pilates-studio-crm/games/snow-drift-3d/** (GitHub Pages, `pilates-studio-crm` 레포의 `snow-drift-3d` 브랜치 루트)
+- 배포: **https://hyewon8029-eng.github.io/pilates-studio-crm/games/snow-drift-3d/** — `pilates-studio-crm` 레포 `snow-drift-3d` 브랜치(커밋 643fb0b)에 푸시 완료. GitHub Pages 활성화(POST /pages)는 연결 토큰에 `pages` 권한이 없어 403으로 막혀 **레포 Settings → Pages에서 Source `snow-drift-3d` / `/(root)` 1회 선택**이 필요합니다(`DEPLOY.md` 참조).
 - 로컬 실행: `cd games/snow-drift-3d && python3 -m http.server 8080` → `http://127.0.0.1:8080/index.html`
   (ES 모듈 + 로컬 `.glb/.gltf/.hdr/.png` 로딩이라 `file://`는 막힙니다)
 - 검증: `python3 tools/functest.py` (**134개 체크**, 콘솔 `errors: [] / warnings: []` — V3 79 + V3.1 22 + V3.2 14 + V3.3 19)
