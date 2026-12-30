@@ -309,3 +309,72 @@ export async function loadAssets() {
     streetLamp: props.streetLamp, picnicTable: props.picnicTable, bench: props.bench, barrier: props.barrier,
   };
 }
+
+// ------------------------------------------------------------------ V4.2.0 non-car Poly Haven CC0 props (lazy, cached)
+// 16 GLBs in ./assets/noncar/ (14.34 MB, Poly Haven CC0 1.0) — never part of the boot bundle: each one is
+// fetched the first time its key is requested (street / interior / circuit / nature dressing).
+// The builder already normalised them to real metres with a bottom-centre pivot, so targetHeight = measured H → scale 1.
+export const NONCAR_GLB = {
+  street_lamp: ['./assets/noncar/street_lamp.glb', 3.87],
+  fire_hydrant: ['./assets/noncar/fire_hydrant.glb', 0.80],
+  trash_can: ['./assets/noncar/trash_can.glb', 0.91],
+  park_bench: ['./assets/noncar/park_bench.glb', 0.89],
+  planter_box: ['./assets/noncar/planter_box.glb', 0.45],
+  sofa: ['./assets/noncar/sofa.glb', 0.71],
+  lounge_chair: ['./assets/noncar/lounge_chair.glb', 1.17],
+  coffee_table: ['./assets/noncar/coffee_table.glb', 0.49],
+  pendant_lamp: ['./assets/noncar/pendant_lamp.glb', 0.95],
+  industrial_pendant: ['./assets/noncar/industrial_pendant.glb', 1.35],
+  potted_plant_large: ['./assets/noncar/potted_plant_large.glb', 1.34],
+  fir_sapling: ['./assets/noncar/fir_sapling.glb', 1.30],
+  boulder: ['./assets/noncar/boulder.glb', 1.00],
+  rock_face: ['./assets/noncar/rock_face.glb', 3.56],
+  cliff: ['./assets/noncar/cliff.glb', 4.96],
+  tyre_stack: ['./assets/noncar/tyre_stack.glb', 0.61],
+};
+export const NONCAR_KEYS = Object.keys(NONCAR_GLB);
+// measured GLB sizes (KB) for the load stats
+export const NONCAR_KB = {
+  street_lamp: 562, fire_hydrant: 1111, trash_can: 1346, park_bench: 573, planter_box: 682, sofa: 310,
+  lounge_chair: 570, coffee_table: 355, pendant_lamp: 255, industrial_pendant: 910,
+  potted_plant_large: 1406, fir_sapling: 3235, boulder: 964, rock_face: 856, cliff: 865, tyre_stack: 685,
+};
+const noncarCache = {};
+const noncarPending = {};
+let noncarLoads = 0;
+let noncarBytes = 0;
+export function noncarStats() {
+  return { keys: NONCAR_KEYS.length, loaded: Object.keys(noncarCache).length, loads: noncarLoads, bytes: noncarBytes, pending: Object.keys(noncarPending).length };
+}
+export function isNoncarLoaded(key) { return !!noncarCache[key]; }
+// returns the cached normalised THREE.Group (bottom-centre pivot, castShadow on meshes, userData.shared) — CLONE before placing
+export async function loadNoncarGltf(key) {
+  if (noncarCache[key]) return noncarCache[key];
+  if (noncarPending[key]) return noncarPending[key];
+  const entry = NONCAR_GLB[key];
+  if (!entry) throw new Error('unknown noncar glb: ' + key);
+  const [url, h] = entry;
+  const p = (async () => {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const gltf = await loader.loadAsync(url);
+    markGltfShared(gltf);
+    const grp = normalizeProp(gltf.scene, h);
+    grp.name = 'noncar:' + key;
+    grp.userData.noncarKey = key;
+    grp.traverse((o) => { o.userData.shared = true; });
+    noncarLoads++; noncarBytes += (NONCAR_KB[key] || 0) * 1024; noncarCache[key] = grp;
+    if (noncarPending[key] === p) delete noncarPending[key];
+    return grp;
+  })();
+  noncarPending[key] = p;
+  try { return await p; } catch (e) { if (noncarPending[key] === p) delete noncarPending[key]; throw e; }
+}
+// clone a loaded prop for placement (geometry / material / texture stay shared)
+export function cloneNoncar(key) {
+  const src = noncarCache[key];
+  if (!src) return null;
+  const c = src.clone(true);
+  c.traverse((o) => { o.userData.shared = true; });
+  return c;
+}

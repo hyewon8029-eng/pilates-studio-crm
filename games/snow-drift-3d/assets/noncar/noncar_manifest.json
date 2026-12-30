@@ -1,0 +1,693 @@
+{
+ "title": "SNOW DRIFT 3D — 비차량 핵심 CC0 3D 에셋 16종 (noncar_staging)",
+ "created_at": "2026-12-31 (Asia/Seoul)",
+ "scope": "게임 본체 미수정. games/snow-drift-3d/assets/noncar_staging/ 전용 스테이징.",
+ "selection_basis": "games/snow-drift-3d/assets/cars_sketchfab_staging/NON_CAR_ASSETS_CATALOG.md / non_car_catalog.json 의 거리·실내·자연 카테고리를 Poly Haven 공개 API(로그인 불필요)에서 CC0 모델로 실다운로드. Sketchfab CC BY 후보는 로그인 필요·귀속 부담 때문에 채택하지 않음.",
+ "license_summary": "16종 전부 Poly Haven CC0 1.0 (Public Domain) — 출처 표기 의무 없음(권장: 매니페스트의 author 기록 유지).",
+ "normalization": "Poly Haven 원본(미터 단위 실측 스케일, glTF Y-up, +Z 정면) 유지. 루트 노드 wrapper로 피벗을 바닥면 중앙(xz 중심, y=0)에 정렬. tyre_stack은 old_tyre 1개를 X축 90° 회전(축을 Y로) 후 4단 적층(0.90 두께 간격, 층별 0.7rad yaw).",
+ "compression": "gltfpack 1.3: -cc -km -kn -tw -tq 8 -ts 1 -tl 1024 [-si R -se E -sp] → KHR_mesh_quantization + EXT_meshopt_compression + EXT_texture_webp",
+ "artifacts": [
+  "noncar_manifest.json",
+  "preview_noncar.png",
+  "preview_noncar.jpg",
+  "INTEGRATION.md",
+  "_tooling/{dl_ph.py,build.py,compose.py,gen_manifest.py}"
+ ],
+ "render_check": "전 16종 headless Chromium(three.js GLTFLoader + MeshoptDecoder) 로드·렌더 성공 → preview_noncar.png (640×440/컷, 480×330 썸네일)",
+ "totals": {
+  "files": 16,
+  "total_mb": 14.34,
+  "total_kb": 14685.1,
+  "tris_source_sum": 963304,
+  "tris_final_sum": 409470,
+  "by_category": {
+   "street": 5,
+   "interior": 6,
+   "nature": 4,
+   "job": 1
+  }
+ },
+ "not_included": [
+  "신호등(Traffic Light): Poly Haven에 CC0 모델 없음 · Kenney 다운로드 페이지 스크래핑 실패 · Sketchfab은 로그인 필요 → 제외",
+  "플로어 램프: Poly Haven에 CC0 floor lamp 없음 (빛 유형은 hanging_industrial_lamp/pendant_lamp로 대체)",
+  "활엽수(대형): jacaranda_tree 원본 208MB/312k tris, tree_small_02 4.65M tris → 용량 초과로 제외. fir_sapling(1.3m 묘목 3본)만 포함"
+ ],
+ "items": [
+  {
+   "index": 1,
+   "slot": "street_lamp",
+   "file": "street_lamp.glb",
+   "label_kr": "가로등 (대형 3.87m)",
+   "category": "street",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "street_lamp_01",
+    "page_url": "https://polyhaven.com/a/street_lamp_01",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/street_lamp_01",
+    "author": "Josh Dean",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "726388f27c840b20b8ed1f32cf46c5cb3798d78b281b053def9a5818c1845c59"
+   },
+   "dimensions_m": {
+    "w_x": 0.704,
+    "h_y": 3.871,
+    "d_z": 0.387
+   },
+   "tris_source": 30610,
+   "tris_final": 24485,
+   "size_kb": 562.0,
+   "bytes": 575464,
+   "sha256": "ef7a98d8a409e687d9626f1c209759d67275d6bbfb6fd29304054962d20b9185",
+   "materials": 3,
+   "images": 4,
+   "nodes": 3,
+   "simplify_ratio": 0.8,
+   "simplify_error": 0.01,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": ""
+  },
+  {
+   "index": 2,
+   "slot": "fire_hydrant",
+   "file": "fire_hydrant.glb",
+   "label_kr": "소화전 2종 세트 (0.8m)",
+   "category": "street",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "fire_hydrant",
+    "page_url": "https://polyhaven.com/a/fire_hydrant",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/fire_hydrant",
+    "author": "Gonçalo Felício",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "ebbf42fbaae3ae91807ec38aac37a316ae534643e229cee8e3df082d3e2fcc8c"
+   },
+   "dimensions_m": {
+    "w_x": 0.875,
+    "h_y": 0.799,
+    "d_z": 0.318
+   },
+   "tris_source": 86316,
+   "tris_final": 38828,
+   "size_kb": 1111.0,
+   "bytes": 1137684,
+   "sha256": "55d97425a6a1dfce5e1e00c7a5d918674630e9851b6e009282ea41d344758ee7",
+   "materials": 2,
+   "images": 6,
+   "nodes": 21,
+   "simplify_ratio": 0.45,
+   "simplify_error": 0.01,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": "모델 자체가 2종 세트(온전한 것+부러진/녹슨 변형)로 구성"
+  },
+  {
+   "index": 3,
+   "slot": "trash_can",
+   "file": "trash_can.glb",
+   "label_kr": "쓰레기통 2종 세트 (0.91m)",
+   "category": "street",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "metal_trash_can",
+    "page_url": "https://polyhaven.com/a/metal_trash_can",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/metal_trash_can",
+    "author": "GurJas Studios",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "6780bee3d511d11c3608a1944e7afb035a5db2a400922b0e58ec154e413cda95"
+   },
+   "dimensions_m": {
+    "w_x": 1.847,
+    "h_y": 0.906,
+    "d_z": 0.556
+   },
+   "tris_source": 13960,
+   "tris_final": 11857,
+   "size_kb": 1345.7,
+   "bytes": 1377964,
+   "sha256": "841fe90d046431241ccc18bbfa2f4b8824634d52443143f84679fabfe419b3e0",
+   "materials": 3,
+   "images": 6,
+   "nodes": 17,
+   "simplify_ratio": 0.85,
+   "simplify_error": 0.01,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": "모델 자체가 2종 세트(온전한 것+부러진/녹슨 변형)로 구성"
+  },
+  {
+   "index": 4,
+   "slot": "park_bench",
+   "file": "park_bench.glb",
+   "label_kr": "공원 벤치",
+   "category": "street",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "painted_wooden_bench",
+    "page_url": "https://polyhaven.com/a/painted_wooden_bench",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/painted_wooden_bench",
+    "author": "Kirill Sannikov",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "73fc93ef5ed5b66699db40b4dc4e32ce8e72829b243917031a112798256807b9"
+   },
+   "dimensions_m": {
+    "w_x": 1.165,
+    "h_y": 0.889,
+    "d_z": 0.497
+   },
+   "tris_source": 630,
+   "tris_final": 630,
+   "size_kb": 573.2,
+   "bytes": 586996,
+   "sha256": "9bcad0aa33ce86f888541d66577baf5416d371cdd0f77b9c448c4280471387c7",
+   "materials": 1,
+   "images": 3,
+   "nodes": 3,
+   "simplify_ratio": null,
+   "simplify_error": null,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": ""
+  },
+  {
+   "index": 5,
+   "slot": "planter_box",
+   "file": "planter_box.glb",
+   "label_kr": "가로 화분 (1.25m)",
+   "category": "street",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "planter_box_02",
+    "page_url": "https://polyhaven.com/a/planter_box_02",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/planter_box_02",
+    "author": "James Ray Cock",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "3785738a836a83ded82f0847370f69d2ae6939323e4b0c7c5951fc71d6b8215b"
+   },
+   "dimensions_m": {
+    "w_x": 1.252,
+    "h_y": 0.453,
+    "d_z": 0.467
+   },
+   "tris_source": 10944,
+   "tris_final": 9302,
+   "size_kb": 681.9,
+   "bytes": 698300,
+   "sha256": "552866d3a04673b4be544ed1219cc734b70ea142624a77f946047427bc7e712a",
+   "materials": 1,
+   "images": 3,
+   "nodes": 3,
+   "simplify_ratio": 0.85,
+   "simplify_error": 0.01,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": ""
+  },
+  {
+   "index": 6,
+   "slot": "sofa",
+   "file": "sofa.glb",
+   "label_kr": "소파 (1.8m)",
+   "category": "interior",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "sofa_02",
+    "page_url": "https://polyhaven.com/a/sofa_02",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/sofa_02",
+    "author": "Kirill Sannikov",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "7068f4fc6ee2897138eefee4b52b0127b363cf1173b6c81204921b113cb1b34d"
+   },
+   "dimensions_m": {
+    "w_x": 1.807,
+    "h_y": 0.709,
+    "d_z": 0.818
+   },
+   "tris_source": 2728,
+   "tris_final": 2728,
+   "size_kb": 310.2,
+   "bytes": 317656,
+   "sha256": "1b2d32bfaf05c8a4a5016769033c81a44939f69e70ae935474ceee280aef4a32",
+   "materials": 1,
+   "images": 3,
+   "nodes": 5,
+   "simplify_ratio": null,
+   "simplify_error": null,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": ""
+  },
+  {
+   "index": 7,
+   "slot": "lounge_chair",
+   "file": "lounge_chair.glb",
+   "label_kr": "라운지 체어",
+   "category": "interior",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "mid_century_lounge_chair",
+    "page_url": "https://polyhaven.com/a/mid_century_lounge_chair",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/mid_century_lounge_chair",
+    "author": "Kuutti Siitonen",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "ae12d2547d37c41d2aaf7025d2b84f340f8b1767d20579c31606b9167383928d"
+   },
+   "dimensions_m": {
+    "w_x": 1.009,
+    "h_y": 1.169,
+    "d_z": 1.19
+   },
+   "tris_source": 6148,
+   "tris_final": 6148,
+   "size_kb": 569.5,
+   "bytes": 583204,
+   "sha256": "25d23ce4f3eed8159b133fdd1b6064169c25e8fbb6ad9b7aecc9491fe62be0ae",
+   "materials": 1,
+   "images": 3,
+   "nodes": 3,
+   "simplify_ratio": null,
+   "simplify_error": null,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": ""
+  },
+  {
+   "index": 8,
+   "slot": "coffee_table",
+   "file": "coffee_table.glb",
+   "label_kr": "커피 테이블 (원형 1.3m)",
+   "category": "interior",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "coffee_table_round_01",
+    "page_url": "https://polyhaven.com/a/coffee_table_round_01",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/coffee_table_round_01",
+    "author": "Ulan Cabanilla",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "6b75fde0a6cdc9d74be6df4c4baed800adea972659387056a531457949b09ff3"
+   },
+   "dimensions_m": {
+    "w_x": 1.301,
+    "h_y": 0.491,
+    "d_z": 1.301
+   },
+   "tris_source": 4044,
+   "tris_final": 4044,
+   "size_kb": 355.1,
+   "bytes": 363648,
+   "sha256": "c06b592afe2f55bb6077389fbd87e02c5075862c964c626038a0746217780555",
+   "materials": 1,
+   "images": 3,
+   "nodes": 3,
+   "simplify_ratio": null,
+   "simplify_error": null,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": ""
+  },
+  {
+   "index": 9,
+   "slot": "pendant_lamp",
+   "file": "pendant_lamp.glb",
+   "label_kr": "펜던트 조명",
+   "category": "interior",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "modern_ceiling_lamp_01",
+    "page_url": "https://polyhaven.com/a/modern_ceiling_lamp_01",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/modern_ceiling_lamp_01",
+    "author": "James Ray Cock",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "96e94ed5b215f59003d8eb1088c13b408779b58ff169390de4a6f98908ad01ef"
+   },
+   "dimensions_m": {
+    "w_x": 0.432,
+    "h_y": 0.952,
+    "d_z": 0.432
+   },
+   "tris_source": 5602,
+   "tris_final": 5602,
+   "size_kb": 255.4,
+   "bytes": 261504,
+   "sha256": "4008f355889973b6454354022bf00fa9e7d499020b6af1627d0c506bf743ac47",
+   "materials": 3,
+   "images": 3,
+   "nodes": 3,
+   "simplify_ratio": null,
+   "simplify_error": null,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": ""
+  },
+  {
+   "index": 10,
+   "slot": "industrial_pendant",
+   "file": "industrial_pendant.glb",
+   "label_kr": "인더스트리얼 펜던트",
+   "category": "interior",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "hanging_industrial_lamp",
+    "page_url": "https://polyhaven.com/a/hanging_industrial_lamp",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/hanging_industrial_lamp",
+    "author": "Kuutti Siitonen",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "74d91d958b67259243a550d43ac10d52dd4bda058de2e67f8cd7e7a9ac0ea9fb"
+   },
+   "dimensions_m": {
+    "w_x": 0.55,
+    "h_y": 1.355,
+    "d_z": 0.55
+   },
+   "tris_source": 9530,
+   "tris_final": 8576,
+   "size_kb": 910.2,
+   "bytes": 932064,
+   "sha256": "5ff43a2424bb2feae12abcf46466320759749192a16d3ce13ded7a15b7a173eb",
+   "materials": 2,
+   "images": 5,
+   "nodes": 3,
+   "simplify_ratio": 0.9,
+   "simplify_error": 0.01,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": ""
+  },
+  {
+   "index": 11,
+   "slot": "potted_plant_large",
+   "file": "potted_plant_large.glb",
+   "label_kr": "대형 화분 (1.35m)",
+   "category": "interior",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "potted_plant_01",
+    "page_url": "https://polyhaven.com/a/potted_plant_01",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/potted_plant_01",
+    "author": "Rico Cilliers",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "bdbe4d1917886e9d1feb5dbe39bd79a5daee32212932edb016a6ad6aca071b90"
+   },
+   "dimensions_m": {
+    "w_x": 0.587,
+    "h_y": 1.336,
+    "d_z": 0.634
+   },
+   "tris_source": 176226,
+   "tris_final": 70488,
+   "size_kb": 1406.0,
+   "bytes": 1439760,
+   "sha256": "a52cef23840f22a93f434c9452ae60d8b52459e86157a9dd62f3042b7764e469",
+   "materials": 2,
+   "images": 6,
+   "nodes": 9,
+   "simplify_ratio": 0.4,
+   "simplify_error": 0.01,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": "잎(alpha card) 포함 — 그림자/투명 정렬 주의"
+  },
+  {
+   "index": 12,
+   "slot": "fir_sapling",
+   "file": "fir_sapling.glb",
+   "label_kr": "전나무 묘목 3본 (1.3m)",
+   "category": "nature",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "fir_sapling",
+    "page_url": "https://polyhaven.com/a/fir_sapling",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/fir_sapling",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "e8cdd2047f9ebdb9f84a8704024f7afba526fefd4fcfe9750eabd82b530914b6"
+   },
+   "dimensions_m": {
+    "w_x": 2.742,
+    "h_y": 1.3,
+    "d_z": 0.826
+   },
+   "tris_source": 433021,
+   "tris_final": 152391,
+   "size_kb": 3235.0,
+   "bytes": 3312596,
+   "sha256": "a29acb26ce9b20f00850e2ca285f7dfc93530e07e52b9c78d575c6de766cf29f",
+   "materials": 2,
+   "images": 6,
+   "nodes": 7,
+   "simplify_ratio": 0.35,
+   "simplify_error": 0.002,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": "한 파일에 묘목 3본이 함께 들어있음(약 0.9m 간격)"
+  },
+  {
+   "index": 13,
+   "slot": "boulder",
+   "file": "boulder.glb",
+   "label_kr": "바위 클러스터 (1.8m)",
+   "category": "nature",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "boulder_01",
+    "page_url": "https://polyhaven.com/a/boulder_01",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/boulder_01",
+    "author": "Rico Cilliers",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "da4587b151f18430cc2224c566e32e2fdcb5f9ed7f0301d1a05ee3cd0a840cb0"
+   },
+   "dimensions_m": {
+    "w_x": 1.27,
+    "h_y": 1.003,
+    "d_z": 1.83
+   },
+   "tris_source": 66122,
+   "tris_final": 23142,
+   "size_kb": 963.6,
+   "bytes": 986752,
+   "sha256": "c62a36da3a45303a3823536b71ba50348e965af5cf6527f1ac6ee9d9537c6254",
+   "materials": 1,
+   "images": 3,
+   "nodes": 3,
+   "simplify_ratio": 0.35,
+   "simplify_error": 0.01,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": ""
+  },
+  {
+   "index": 14,
+   "slot": "rock_face",
+   "file": "rock_face.glb",
+   "label_kr": "절벽/바위면 (5m)",
+   "category": "nature",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "rock_face_01",
+    "page_url": "https://polyhaven.com/a/rock_face_01",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/rock_face_01",
+    "author": "Dario Barresi",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "6e1b2b8eeed2b96635a7ee802547a4b854810cee446ffa742072c4140a746b85"
+   },
+   "dimensions_m": {
+    "w_x": 4.954,
+    "h_y": 3.564,
+    "d_z": 3.827
+   },
+   "tris_source": 20174,
+   "tris_final": 16138,
+   "size_kb": 856.4,
+   "bytes": 876952,
+   "sha256": "394f24b6488da5b8379b91f7d592f3c3165b011960cd8601282db7386b22ee05",
+   "materials": 1,
+   "images": 3,
+   "nodes": 3,
+   "simplify_ratio": 0.8,
+   "simplify_error": 0.01,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": ""
+  },
+  {
+   "index": 15,
+   "slot": "cliff",
+   "file": "cliff.glb",
+   "label_kr": "절벽 (8.3m)",
+   "category": "nature",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "namaqualand_cliff_01",
+    "page_url": "https://polyhaven.com/a/namaqualand_cliff_01",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/namaqualand_cliff_01",
+    "author": "Jenelle van Heerden, Rico Cilliers",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "ab4f495416dca10f973105285b5ae2051eee195713d74771e69b75facb905e7e"
+   },
+   "dimensions_m": {
+    "w_x": 8.279,
+    "h_y": 4.961,
+    "d_z": 4.39
+   },
+   "tris_source": 94369,
+   "tris_final": 23591,
+   "size_kb": 864.8,
+   "bytes": 885564,
+   "sha256": "b22eee7d3616c8673d573ea38be759cdf4f822dc2b8df548a9fe22f664fbc409",
+   "materials": 1,
+   "images": 3,
+   "nodes": 3,
+   "simplify_ratio": 0.25,
+   "simplify_error": 0.01,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": ""
+  },
+  {
+   "index": 16,
+   "slot": "tyre_stack",
+   "file": "tyre_stack.glb",
+   "label_kr": "타이어 스택 (4단 0.6m)",
+   "category": "job",
+   "source": {
+    "site": "Poly Haven",
+    "asset_id": "old_tyre",
+    "page_url": "https://polyhaven.com/a/old_tyre",
+    "download_resolution": "1k",
+    "download_api": "https://api.polyhaven.com/files/old_tyre",
+    "author": "MP",
+    "license": "CC0 1.0 (Public Domain)",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "downloaded_at": "2026-12-31 (Asia/Seoul)",
+    "source_sha256": "347a7a557c30e37aeb70a7cc859e5f9f6f395a9a80577f63b200a6e6b5fa6ed3"
+   },
+   "dimensions_m": {
+    "w_x": 0.845,
+    "h_y": 0.61,
+    "d_z": 0.863
+   },
+   "tris_source": 2880,
+   "tris_final": 11520,
+   "size_kb": 685.0,
+   "bytes": 701416,
+   "sha256": "4537435969c0e44a578ff8fbdfa60b2800ba5fe05402c1aee6a0f5cceb831fe7",
+   "materials": 1,
+   "images": 3,
+   "nodes": 9,
+   "simplify_ratio": null,
+   "simplify_error": null,
+   "extensions_required": [
+    "KHR_mesh_quantization",
+    "EXT_meshopt_compression",
+    "EXT_texture_webp"
+   ],
+   "verified_load_render": true,
+   "note": "Derived: 4 instances of old_tyre stacked (node copies share one mesh)"
+  }
+ ]
+}

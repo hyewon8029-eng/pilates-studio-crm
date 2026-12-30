@@ -428,3 +428,34 @@ V4.1.4에서 프로비넌스 경고로 **제외**했던 8개 슬롯(BlackSnow02 
 - `tools/capture_gallery_v416.py` + `tools/gallery_studio.html` — 교체 8종 스튜디오 갤러리 `shots/v416_swapped_8_gallery.png`
 - `tools/capture_v416.py` — 1인칭 컷 `shots/v416_cockpit_m3.png` · `shots/v416_cockpit_gt500.png` 등
 - `assets/cars_clean_replace_staging/` — 원본 다운로드·변환·검증 매니페스트(`clean_replace_manifest.json`)·리포트(`CLEAN_REPLACE_REPORT.md`) (배포 번들에는 미포함)
+
+---
+
+## 23. V4.2.0 Poly Haven CC0 1.0 비차량 프롭 16종 (`assets/noncar/`, 14.34 MB)
+
+V4.2.0 본체 통합: 거리(5) · 실내(6) · 서킷/자연(4) · 직업(1). 전부 **Poly Haven** 공개 API에서 받은 **CC0 1.0 (Public Domain)** 모델(출처 표기 의무 없음 — 권장으로 아래 기록 유지). gltfpack 1.3 `-cc -km -kn -tw -tq 8 -ts 1 -tl 1024`로 압축(KHR_mesh_quantization + EXT_meshopt_compression + EXT_texture_webp), 피벗은 바닥면 중앙(xz 중심 · y=0)으로 정규화. 인앱 크레딧 모달(`≡ → 라이선스 · 크레딧`)에 16행이 `noncar_<slot>` 키로 추가되어 **전체 64행 = 31 CC BY 4.0 + 33 CC0 1.0**.
+
+| # | 슬롯 | 파일 | 설명 | 분류 | 원 에셋 (Poly Haven) | 작가 | 라이선스 | 규격 (m) | tris | KB | SHA256 (앞 16) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | `street_lamp` | `street_lamp.glb` | 가로등 (대형 3.87m) | street | [street_lamp_01](https://polyhaven.com/a/street_lamp_01) | Josh Dean | CC0 1.0 | 0.70×3.87×0.39 | 24485 | 562 | `ef7a98d8a409e687…` |
+| 2 | `fire_hydrant` | `fire_hydrant.glb` | 소화전 2종 세트 (0.8m) | street | [fire_hydrant](https://polyhaven.com/a/fire_hydrant) | Gonçalo Felício | CC0 1.0 | 0.88×0.80×0.32 | 38828 | 1111 | `55d97425a6a1dfce…` |
+| 3 | `trash_can` | `trash_can.glb` | 쓰레기통 2종 세트 (0.91m) | street | [metal_trash_can](https://polyhaven.com/a/metal_trash_can) | GurJas Studios | CC0 1.0 | 1.85×0.91×0.56 | 11857 | 1346 | `841fe90d04643124…` |
+| 4 | `park_bench` | `park_bench.glb` | 공원 벤치 | street | [painted_wooden_bench](https://polyhaven.com/a/painted_wooden_bench) | Kirill Sannikov | CC0 1.0 | 1.17×0.89×0.50 | 630 | 573 | `9bcad0aa33ce86f8…` |
+| 5 | `planter_box` | `planter_box.glb` | 가로 화분 (1.25m) | street | [planter_box_02](https://polyhaven.com/a/planter_box_02) | James Ray Cock | CC0 1.0 | 1.25×0.45×0.47 | 9302 | 682 | `552866d3a04673b4…` |
+| 6 | `sofa` | `sofa.glb` | 소파 (1.8m) | interior | [sofa_02](https://polyhaven.com/a/sofa_02) | Kirill Sannikov | CC0 1.0 | 1.81×0.71×0.82 | 2728 | 310 | `1b2d32bfaf05c8a4…` |
+| 7 | `lounge_chair` | `lounge_chair.glb` | 라운지 체어 | interior | [mid_century_lounge_chair](https://polyhaven.com/a/mid_century_lounge_chair) | Kuutti Siitonen | CC0 1.0 | 1.01×1.17×1.19 | 6148 | 570 | `25d23ce4f3eed815…` |
+| 8 | `coffee_table` | `coffee_table.glb` | 커피 테이블 (원형 1.3m) | interior | [coffee_table_round_01](https://polyhaven.com/a/coffee_table_round_01) | Ulan Cabanilla | CC0 1.0 | 1.30×0.49×1.30 | 4044 | 355 | `c06b592afe2f55bb…` |
+| 9 | `pendant_lamp` | `pendant_lamp.glb` | 펜던트 조명 | interior | [modern_ceiling_lamp_01](https://polyhaven.com/a/modern_ceiling_lamp_01) | James Ray Cock | CC0 1.0 | 0.43×0.95×0.43 | 5602 | 255 | `4008f355889973b6…` |
+| 10 | `industrial_pendant` | `industrial_pendant.glb` | 인더스트리얼 펜던트 | interior | [hanging_industrial_lamp](https://polyhaven.com/a/hanging_industrial_lamp) | Kuutti Siitonen | CC0 1.0 | 0.55×1.35×0.55 | 8576 | 910 | `5ff43a2424bb2fea…` |
+| 11 | `potted_plant_large` | `potted_plant_large.glb` | 대형 화분 (1.35m) | interior | [potted_plant_01](https://polyhaven.com/a/potted_plant_01) | Rico Cilliers | CC0 1.0 | 0.59×1.34×0.63 | 70488 | 1406 | `a52cef23840f22a9…` |
+| 12 | `fir_sapling` | `fir_sapling.glb` | 전나무 묘목 3본 (1.3m) | nature | [fir_sapling](https://polyhaven.com/a/fir_sapling) | Rob Tuytel, Rico Cilliers | CC0 1.0 | 2.74×1.30×0.83 | 152391 | 3235 | `a29acb26ce9b20f0…` |
+| 13 | `boulder` | `boulder.glb` | 바위 클러스터 (1.8m) | nature | [boulder_01](https://polyhaven.com/a/boulder_01) | Rico Cilliers | CC0 1.0 | 1.27×1.00×1.83 | 23142 | 964 | `c62a36da3a45303a…` |
+| 14 | `rock_face` | `rock_face.glb` | 절벽/바위면 (5m) | nature | [rock_face_01](https://polyhaven.com/a/rock_face_01) | Dario Barresi | CC0 1.0 | 4.95×3.56×3.83 | 16138 | 856 | `394f24b6488da5b8…` |
+| 15 | `cliff` | `cliff.glb` | 절벽 (8.3m) | nature | [namaqualand_cliff_01](https://polyhaven.com/a/namaqualand_cliff_01) | Jenelle van Heerden, Rico Cilliers | CC0 1.0 | 8.28×4.96×4.39 | 23591 | 865 | `b22eee7d3616c867…` |
+| 16 | `tyre_stack` | `tyre_stack.glb` | 타이어 스택 (4단 0.6m) | job | [old_tyre](https://polyhaven.com/a/old_tyre) | MP | CC0 1.0 | 0.84×0.61×0.86 | 11520 | 685 | `4537435969c0e44a…` |
+
+**합계** — 16종 · 14.34 MB · tris 원본 963,304 → 최종 409,470.
+
+**게임 내 배치 (V4.2.0)** — ① 숲속 휴게소 데크(`world.parkS0+131~141`, y=0.13): `park_bench` · `trash_can` · `planter_box` · `street_lamp` · `fire_hydrant` — 차량이 데크 반경 450 m에 들어올 때 지연 로딩. ② 전시장(`showroom`)·카페(`cafe`) 실내: `sofa` · `coffee_table` · `lounge_chair` · `potted_plant_large`×2 · `pendant_lamp` · `industrial_pendant` — 템플릿 박스(sofa/sofaBack/table/tableLeg, booth/boothBack/boothTrim)를 숨기고 대체. ③ 인제 서킷: `tyre_stack`×8 · `fir_sapling`×6 · `boulder`×4 · `rock_face`×2 · `cliff`×4 (서킷 전용 그룹, `dispose` 보호).
+
+**정규화·도구 원본** — `assets/noncar_staging/`에 매니페스트·미리보기·`INTEGRATION.md`·`_tooling/`을 참고용으로 보존. `assets/noncar_staging` → `assets/noncar` 복사 · 원본 유지.

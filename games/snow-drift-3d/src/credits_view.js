@@ -36,6 +36,28 @@ export const SUPPLEMENTAL_CREDITS = {
   'supercar': vinishCredit('Mid-Engine Supercar', 'mid-engine-supercar'),
 };
 
+// ------------------------------------------------------------------ V4.2.0 non-car Poly Haven CC0 props (16) — assets/noncar/*.glb
+// CC0 1.0 (public domain) — attribution not required, listed for transparency. Each model was normalised to real metres
+// (bottom-centre pivot) and compressed with gltfpack (meshopt + WebP 1024).
+export const NONCAR_CREDITS = {
+  noncar_street_lamp: '"Street Lamp 01" by Josh Dean — https://polyhaven.com/a/street_lamp_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_fire_hydrant: '"Fire Hydrant" by Gonçalo Felício — https://polyhaven.com/a/fire_hydrant — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_trash_can: '"Metal Trash Can" by GurJas Studios — https://polyhaven.com/a/metal_trash_can — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_park_bench: '"Painted Wooden Bench" by Kirill Sannikov — https://polyhaven.com/a/painted_wooden_bench — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_planter_box: '"Planter Box 02" by James Ray Cock — https://polyhaven.com/a/planter_box_02 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_sofa: '"Sofa 02" by Kirill Sannikov — https://polyhaven.com/a/sofa_02 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_lounge_chair: '"Mid Century Lounge Chair" by Kuutti Siitonen — https://polyhaven.com/a/mid_century_lounge_chair — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_coffee_table: '"Coffee Table Round 01" by Ulan Cabanilla — https://polyhaven.com/a/coffee_table_round_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_pendant_lamp: '"Modern Ceiling Lamp 01" by James Ray Cock — https://polyhaven.com/a/modern_ceiling_lamp_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_industrial_pendant: '"Hanging Industrial Lamp" by Kuutti Siitonen — https://polyhaven.com/a/hanging_industrial_lamp — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_potted_plant_large: '"Potted Plant 01" by Rico Cilliers — https://polyhaven.com/a/potted_plant_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_fir_sapling: '"Fir Sapling" by Rob Tuytel, Rico Cilliers — https://polyhaven.com/a/fir_sapling — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_boulder: '"Boulder 01" by Rico Cilliers — https://polyhaven.com/a/boulder_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_rock_face: '"Rock Face 01" by Dario Barresi — https://polyhaven.com/a/rock_face_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_cliff: '"Namaqualand Cliff 01" by Jenelle van Heerden, Rico Cilliers — https://polyhaven.com/a/namaqualand_cliff_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: normalized bottom-centre pivot, gltfpack (meshopt + WebP 1024)',
+  noncar_tyre_stack: '"Old Tyre" by MP — https://polyhaven.com/a/old_tyre — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: 4-high stacked derivative (meshopt + WebP 1024)',
+};
+
 // ------------------------------------------------------------------ credit string parser
 // 지원 형식:
 //   CC0  : "\"Ambulance\" by tevy.dev (https://tevy.dev/models/ambulance), CC0 1.0"
@@ -266,7 +288,7 @@ export function createCreditsModal(options = {}) {
   titleEl.id = 'sd-credits-title';
   head.appendChild(titleEl);
   head.appendChild(el(doc, 'p', 'sd-credits-lead',
-    '이 게임의 모든 3D 차량 에셋은 원작자가 CC BY 4.0 또는 CC0 1.0 으로 공개한 모델을 사용합니다. CC BY 4.0 에셋은 원 제목 · 작가 · 출처 · 라이선스 링크와 수정 사실을 함께 표기합니다.'));
+    '이 게임의 3D 차량·비차량(가구 · 거리 · 자연) 에셋은 원작자가 CC BY 4.0 또는 CC0 1.0 으로 공개한 모델을 사용합니다. CC BY 4.0 에셋은 원 제목 · 작가 · 출처 · 라이선스 링크와 수정 사실을 함께 표기합니다.'));
   const closeBtn = el(doc, 'button', 'sd-credits-close', '×');
   closeBtn.type = 'button';
   closeBtn.setAttribute('aria-label', '라이선스 및 크레딧 닫기');
@@ -320,7 +342,7 @@ export function createCreditsModal(options = {}) {
 
   // list
   const list = el(doc, 'ul', 'sd-credits-list');
-  list.setAttribute('aria-label', '차량 에셋 크레딧 목록');
+  list.setAttribute('aria-label', '3D 에셋 크레딧 목록');
   modal.appendChild(list);
 
   // footer
@@ -328,7 +350,8 @@ export function createCreditsModal(options = {}) {
   foot.appendChild(el(doc, 'span', null, options.version || 'SNOW DRIFT 3D · V4.1.5'));
   const footLink = link(doc, CC_BY_URL, 'creativecommons.org/licenses/by/4.0');
   foot.appendChild(footLink);
-  foot.appendChild(el(doc, 'span', null, '48 VEHICLES · 3D ASSETS LICENSED CC BY 4.0 / CC0'));
+  const footCount = el(doc, 'span', null, '3D ASSETS LICENSED CC BY 4.0 / CC0');
+  foot.appendChild(footCount);
   modal.appendChild(foot);
 
   // ---- row construction
@@ -405,6 +428,7 @@ export function createCreditsModal(options = {}) {
       b.textContent = t.id === 'all' ? `전체 ${summary.total}` : t.id === 'ccby' ? `CC BY 4.0 ${summary.ccby}` : `CC0 1.0 ${summary.cc0}`;
     }
     countEl.textContent = `${shown} / ${summary.total} MODELS`;
+    footCount.textContent = `${summary.total} ASSETS (${summary.ccby} CC BY 4.0 · ${summary.cc0} CC0 1.0) · 3D ASSETS LICENSED CC BY 4.0 / CC0`;
     let empty = list.querySelector('.sd-credits-empty');
     if (shown === 0) {
       if (!empty) { empty = el(doc, 'li', 'sd-credits-empty', '해당 라이선스의 에셋이 없습니다.'); list.appendChild(empty); }

@@ -34,8 +34,23 @@ export function defaultSave() {
     ownedProperties: [],
     home: null,
     stats: { distCoins: 0, driftCoins: 0, nearMiss: 0, jobCoins: 0, stampCoins: 0, earned: 0, spent: 0, jobsDone: 0, topSpeed: 0 },
+    // ---- V4.2.0: octane fuel · tyre sets · car-wash dirt/tanks · livery · dyno & inje records
+    fuelType: {},             // carId → 'ron91' | 'ron98' | 'race102'
+    tireSets: {},             // carId → { tireId, tread:{FL,FR,RL,RR}, km, bySurface, punctures }
+    wash: {},                 // carId → { dust, mud, scratch, spots }
+    washTank: { waterL: 240, foamL: 18 },
+    livery: {},               // carId → livery spec (schema snowdrift3d.livery/1)
+    dynoBest: {},             // carId → { wheelHp, peakHp, peakTorque, zeroTo100, etSec, trapKmh, topSpeedKmh }
+    injeBest: { lapSec: null, driftScore: 0, bestCombo: 0, zones: {}, runs: 0 },
   };
 }
+
+// V4.2.0 save sanitizers (keep old saves 100% compatible — unknown keys are still dropped)
+const V420_FUELS = ['ron91', 'ron98', 'race102', 'ev_kwh'];
+const V420_TIRES = ['all', 'snow', 'slick', 'offroad'];
+const V420_CORNERS = ['FL', 'FR', 'RL', 'RR'];
+function v420Clamp01(v) { const n = Number(v); return Number.isFinite(n) ? Math.min(100, Math.max(0, Math.round(n * 100) / 100)) : 0; }
+function v420PlainObj(o) { return !!o && typeof o === 'object' && !Array.isArray(o); }
 
 function num(v, fallback = 0) {
   const n = Number(v);
@@ -92,6 +107,46 @@ export function migrateSave(raw) {
     for (const id of raw.ownedProperties) if (typeof id === 'string' && /^prop-\d{3}$/.test(id) && !out.ownedProperties.includes(id)) out.ownedProperties.push(id);
   }
   out.home = typeof raw.home === 'string' && out.ownedProperties.includes(raw.home) ? raw.home : null;
+  // V4.2.0 — octane fuel per car, tyre sets, wash dirt/tanks, livery specs, dyno & inje best records
+  out.fuelType = {};
+  if (v420PlainObj(raw.fuelType)) for (const id of Object.keys(raw.fuelType)) if (V420_FUELS.includes(raw.fuelType[id])) out.fuelType[id] = raw.fuelType[id];
+  out.tireSets = {};
+  if (v420PlainObj(raw.tireSets)) for (const id of Object.keys(raw.tireSets)) {
+    const t = raw.tireSets[id]; if (!v420PlainObj(t)) continue;
+    const set = { carId: id, tireId: V420_TIRES.includes(t.tireId) ? t.tireId : (t.tireId === 'drift' ? 'slick' : 'all'), tread: {}, km: num(t.km, 0), bySurface: {}, punctures: [] };
+    for (const c of V420_CORNERS) set.tread[c] = t.tread && Number.isFinite(Number(t.tread[c])) ? v420Clamp01(t.tread[c]) : 100;
+    if (v420PlainObj(t.bySurface)) for (const k of ['asphalt', 'snow', 'wet', 'gravel']) set.bySurface[k] = num(t.bySurface[k], 0);
+    if (Array.isArray(t.punctures)) for (const c of t.punctures) if (V420_CORNERS.includes(c) && !set.punctures.includes(c)) set.punctures.push(c);
+    out.tireSets[id] = set;
+  }
+  out.wash = {};
+  if (v420PlainObj(raw.wash)) for (const id of Object.keys(raw.wash)) {
+    const w = raw.wash[id]; if (!v420PlainObj(w)) continue;
+    out.wash[id] = { dust: v420Clamp01(w.dust), mud: v420Clamp01(w.mud), scratch: v420Clamp01(w.scratch), spots: v420Clamp01(w.spots) };
+  }
+  out.washTank = { waterL: 240, foamL: 18 };
+  if (v420PlainObj(raw.washTank)) {
+    if (Number.isFinite(Number(raw.washTank.waterL))) out.washTank.waterL = Math.min(240, Math.max(0, Math.round(Number(raw.washTank.waterL) * 10) / 10));
+    if (Number.isFinite(Number(raw.washTank.foamL))) out.washTank.foamL = Math.min(18, Math.max(0, Math.round(Number(raw.washTank.foamL) * 10) / 10));
+  }
+  out.livery = {};
+  if (v420PlainObj(raw.livery)) for (const id of Object.keys(raw.livery)) if (v420PlainObj(raw.livery[id])) out.livery[id] = raw.livery[id];
+  out.dynoBest = {};
+  if (v420PlainObj(raw.dynoBest)) for (const id of Object.keys(raw.dynoBest)) {
+    const d = raw.dynoBest[id]; if (!v420PlainObj(d)) continue;
+    const rec = {};
+    for (const k of ['wheelHp', 'peakHp', 'peakTorque', 'zeroTo100', 'etSec', 'trapKmh', 'topSpeedKmh', 'powerToWeight']) if (Number.isFinite(Number(d[k]))) rec[k] = Number(d[k]);
+    if (!rec.wheelHp) continue;
+    rec.at = num(d.at, 0); if (typeof d.fuelId === 'string') rec.fuelId = d.fuelId; if (typeof d.carName === 'string') rec.carName = d.carName;
+    out.dynoBest[id] = rec;
+  }
+  out.injeBest = { lapSec: null, driftScore: 0, bestCombo: 0, zones: {}, runs: 0 };
+  if (v420PlainObj(raw.injeBest)) {
+    const b = raw.injeBest;
+    out.injeBest.lapSec = Number.isFinite(Number(b.lapSec)) && Number(b.lapSec) > 0 ? Math.round(Number(b.lapSec) * 1000) / 1000 : null;
+    out.injeBest.driftScore = num(b.driftScore, 0); out.injeBest.bestCombo = num(b.bestCombo, 0); out.injeBest.runs = num(b.runs, 0);
+    if (v420PlainObj(b.zones)) for (const k of Object.keys(b.zones)) if (/^inje_dz_[1-6]$/.test(k)) out.injeBest.zones[k] = num(b.zones[k], 0);
+  }
   out.v = SAVE_VERSION;
   return out;
 }

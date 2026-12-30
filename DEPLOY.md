@@ -1,3 +1,18 @@
+# snow-drift-3d V4.2.0 배포 안내 (옥탄가·타이어 물리 · 리버리 에디터 · 셀프 세차·다이노 · Poly Haven CC0 프롭 16종 · 인제 감성 산악 서킷 — 배포 총 55.5 MB, 초기 첫 화면 +0 MB(비차량 GLB는 전부 지연 로딩))
+
+**V4.2.0 (2026-12-31)** — 독립 검증된 스테이징 모듈 3종을 본체에 합체(모든 기능 실제 물리·상태·코인·localStorage·3D 반영):
+- **연료·타이어** `src/fuel_tires.js` 편입: 옥탄가 RON 91 / 98 / RACE 102 + EV(`ev_kwh`), 차종별 필요 옥탄가·노킹(출력 −20 %)·출력 배수(RACE 102 ×1.066)가 `step()`의 엔진 가속력에 반영, 연소 모델 연료 소모가 HUD·주유소·NPC·가스 건물과 동기화(기본 911·RON 98 61코인 / 세단 67코인 / NPC 80코인). 타이어 4종×노면 4종 그립이 `latMax`·조향에 반영(스노우×눈 = V4.1.6 1.00 기준 재정규화), 마모·수막현상·펑크·교체(1,680/2,080/3,560/2,560코인). `save.fuelType`·`save.tireSets`.
+- **리버리** `src/livery_editor.js` 편입: 512² 캔버스 4분면(스트라이프 4종·번호 00~99·브랜드 6종·색 12·마감 3·프리셋 8) → 도장 메시에 **박스 투영 UV 생성**(차체 GLB에 UV가 없어 map만으로는 texel(0,0)만 샘플되던 문제 해결) → `CanvasTexture`가 실제 3D 차체에 입혀짐, `save.livery[차종]` 저장·새로고침 복원·제거 시 원복.
+- **세차·다이노** `src/carwash_dyno.js` 편입: 오염 누적 → 프리워시→폼→브러시→헹굼→건조 5단계(110코인·물 240 L·폼 18 L·보충 42코인·등급 S/A/B/C), 다이노는 현재 차종+튜닝+옥탄가로 48차종 엔진 DB 측정(휠마력/토크/0-100/1/4마일/최고속·스톡 점선 비교 곡선) `save.wash`·`save.dynoBest`.
+- **비차량 CC0 16종** `assets/noncar/` 14.34 MB(Poly Haven CC0 1.0 · gltfpack+meshopt): 휴게소 데크 5(450 m 접근 시 지연 로딩)·전시장/카페 실내 7 인스턴스(템플릿 박스 대체)·인제 서킷 24(타이어 스택·묘목·바위·암면·절벽). `src/assets.js` `NONCAR_GLB`+`loadNoncarGltf`+`cloneNoncar`(1회 로드 공유 지오메트리 클론). 크레딧 64행(31 CC BY 4.0 + 33 CC0 1.0), `ASSETS_LICENSE.md` §23, `src/credits_view.js` `NONCAR_CREDITS`.
+- **인제 서킷** `src/inje_circuit.js` + `src/inje_adapter.js` 편입: 3,901.71 m·고저차 90.42 m·코너 18·드리프트 존 6(`inje_dz_1`~`6`)·195 drawables/265k tris. `≡ → 인제 서킷 입장`으로 씬 전환(메인 월드 37개 오브젝트 숨김·카메라/차체 피치·뱅크·스키드 높이가 고저차 추종), 스타트 갠트리 3-2-1 그린 카운트다운·랩 타이머·베스트 랩·존 점수/콤보/베스트·HUD, 퇴장 시 `dispose()` 누수 0 · 메인 월드 위치/차량/연료/타이어/세차/리버리 복원. `save.injeBest`.
+- **UI·저장**: `≡` 메뉴 4버튼(`연료 · 타이어`·`리버리`·`세차 · 다이노`·`인제 서킷`+현재값), 패널 3종·인제 HUD(`index.html` `#fuelPanel/#liveryPanel/#bayPanel/#injeHud/#injeCount`), `src/billing.js` `defaultSave`/`migrateSave` 확장(fuelType·tireSets·wash·washTank·livery·dynoBest·injeBest), `<title>` → `SNOW DRIFT 3D — V4.2.0`. innerHTML 추가 없음(`createElement`/`textContent`).
+- **검증**: `tools/functest.py` **291 체크**(신규 8) → **290/291 통과 · errors 0** (실패 1건은 SwiftShader `CONTEXT_LOST_WEBGL` 콘솔 경고 체크 — 이번 실행에서 v35 손실 후 v412 `INVALID_OPERATION: delete` 경고 226건 동반; V3.2 KeyD 는 1회 불안정 후 재실행 통과). 스크린샷 `shots/v420_fuel_tire_ui` · `v420_livery_applied` · `v420_livery_editor` · `v420_carwash_dyno`(+carwash·dyno) · `v420_noncar_street_interior`(+street·interior) · `v420_inje_overview` · `v420_inje_start` · `v420_inje_drift_zone`. `tools/capture_v420.py`.
+- **배포 용량**: 55.5 MB(141파일) = V4.1.6 40.9 MB + `assets/noncar/` 14.36 MB(17파일) + `src` 신규 6파일. 초기 로딩 증가 없음(비차량 GLB는 데크 450 m 접근·실내 입장·서킷 입장 시에만 로드).
+- **한계(솔직)**: 세차 때(오염)는 3D 차체 텍스처가 아닌 2D 세차 캔버스·수치 의미론. 리버리 UV는 법선 기반 박스 투영(패널 경계 이음새 가능, 911 실측만 확인). 인제 서킷은 씬 전환형(서킷에서 교통·경찰·건물 상호작용 꺼짐). 비차량 프롭 16종 중 `cliff`·`rock_face` 등 서킷 대형 프롭은 스크린샷 눈 검수는 항공 뷰 수준.
+
+---
+
 # snow-drift-3d V4.1.6 배포 안내 (클린 CC BY 4.0 8종 본체 교체 · 자체 실내 4 + 공용 1p 리그 4 · 룸미러·계기판 1p 전용 · 장축 추격 카메라 · 크레딧 31/17 — 총 40.9 MB, 초기 번들 + 지연 로딩 차종 구조 동일)
 
 **V4.1.6 (2026-12-31)** — V4.1.4에서 권리 경고로 제외했던 8슬롯(BlackSnow02 6 + desirefx 2)을 클린 Sketchfab CC BY 4.0 8종으로 전면 교체:

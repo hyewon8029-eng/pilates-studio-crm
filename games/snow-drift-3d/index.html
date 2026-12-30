@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.1.6</title>
+<title>SNOW DRIFT 3D — V4.2.0</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -271,13 +271,13 @@
   body.photo-mode #hud > *:not(#photoBar):not(#toast) { display: none !important; }
 
   /* ---------------- slide-in sheets (garage / shop / jobs / stamps / properties) ---------------- */
-  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); }
+  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); }
   #charPanel { z-index: 22; }
   #shopPanel { z-index: 21; }
   #jobsPanel { z-index: 21; }
   #stampsPanel { z-index: 22; width: min(390px, 92vw); }
   #propPanel { z-index: 23; }
-  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open { transform: translateX(0); }
+  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open, #fuelPanel.open, #liveryPanel.open, #bayPanel.open { transform: translateX(0); }
 
   /* V4.1.1 character customisation panel */
   #charBody { flex: 1; overflow-y: auto; padding-bottom: 8px; }
@@ -637,6 +637,77 @@
     #jmViewfinder { width: 88vw; top: 44%; }
     .jm-chip { min-width: 48px; font-size: 10px; height: 28px; padding: 0 6px; }
   }
+
+  /* ============================================================ V4.2.0 — fuel & tires · livery · car-wash & dyno · Inje circuit */
+  #fuelPanel, #liveryPanel, #bayPanel { z-index: 24; width: min(460px, 96vw); }
+  #liveryPanel { width: min(520px, 96vw); }
+  #fuelBody, #liveryBody, #bayBody { flex: 1; overflow-y: auto; padding-bottom: 10px; }
+  .v4-sec { border-top: 1px solid var(--line-soft); padding: 10px 14px 12px; }
+  .v4-sec:first-child { border-top: 0; }
+  .v4-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 7px; }
+  .v4-h b { font-family: var(--sans); font-size: 10px; font-weight: 700; letter-spacing: 0.16em; color: var(--gold-hi); }
+  .v4-h span { font-family: var(--sans); font-size: 10px; color: rgba(241, 239, 234, 0.48); letter-spacing: 0.04em; }
+  .v4-sub { font-family: var(--sans); font-size: 11px; color: rgba(241, 239, 234, 0.62); line-height: 1.45; margin: 4px 0 2px; }
+  .v4-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .v4-chip { padding: 7px 11px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); color: rgba(241, 239, 234, 0.84); font-family: var(--sans); font-size: 11px; font-weight: 600; letter-spacing: 0.03em; cursor: pointer; border-radius: 2px; }
+  .v4-chip.on { background: var(--gold); border-color: var(--gold); color: #0B0C0F; }
+  .v4-chip:disabled { opacity: 0.36; cursor: default; }
+  .v4-btn { padding: 9px 13px; border: 1px solid var(--gold); background: rgba(200, 169, 106, 0.12); color: var(--gold-hi); font-family: var(--sans); font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; cursor: pointer; border-radius: 2px; }
+  .v4-btn:hover { background: rgba(200, 169, 106, 0.24); }
+  .v4-btn:disabled { opacity: 0.34; cursor: default; }
+  .v4-btn.dim { border-color: var(--line); color: rgba(241, 239, 234, 0.7); background: rgba(255, 255, 255, 0.03); }
+  .v4-kv { display: grid; grid-template-columns: 88px 1fr; gap: 4px 10px; font-family: var(--sans); font-size: 11px; margin: 6px 0; }
+  .v4-kv span { color: rgba(241, 239, 234, 0.5); letter-spacing: 0.03em; }
+  .v4-kv b { color: #F1EFEA; font-weight: 600; }
+  .v4-kv b.warn { color: #E0684A; }
+  .v4-kv b.ok { color: #7FC6A0; }
+  .v4-bar { position: relative; height: 7px; background: rgba(255, 255, 255, 0.07); border-radius: 4px; overflow: hidden; flex: 1; }
+  .v4-bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--gold); border-radius: 4px; }
+  .v4-bar.tread i { background: #7FC6A0; }
+  .v4-bar.tread.low i { background: #E0684A; }
+  .v4-tread { display: grid; grid-template-columns: 26px 1fr 38px; align-items: center; gap: 8px; font-family: var(--sans); font-size: 10.5px; margin: 4px 0; color: rgba(241, 239, 234, 0.75); }
+  .v4-tread b { text-align: right; font-variant-numeric: tabular-nums; }
+  .v4-matrix { width: 100%; border-collapse: collapse; font-family: var(--sans); font-size: 10.5px; margin-top: 5px; }
+  .v4-matrix th, .v4-matrix td { border-bottom: 1px solid rgba(255, 255, 255, 0.07); padding: 4px 4px; text-align: center; }
+  .v4-matrix th { color: rgba(241, 239, 234, 0.5); font-weight: 600; }
+  .v4-matrix td:first-child, .v4-matrix th:first-child { text-align: left; color: rgba(241, 239, 234, 0.72); }
+  .v4-preview { width: 100%; aspect-ratio: 1 / 1; max-width: 300px; display: block; margin: 4px auto 6px; border: 1px solid var(--line); background: #0c0e13; border-radius: 3px; }
+  .v4-numrow { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .v4-numrow input[type=number] { width: 58px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); color: #F1EFEA; font-family: var(--sans); font-size: 13px; padding: 5px 6px; }
+  .v4-numrow input[type=range] { flex: 1; accent-color: #C8A96A; }
+  .v4-swatch { width: 26px; height: 26px; border: 1px solid rgba(255, 255, 255, 0.22); cursor: pointer; padding: 0; border-radius: 2px; }
+  .v4-swatch.on { outline: 1px solid var(--gold-hi); outline-offset: 2px; }
+  .v4-canvas { width: 100%; display: block; border: 1px solid var(--line); background: #080a0f; border-radius: 3px; }
+  .v4-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--line-soft); }
+  .v4-tab { flex: 1; padding: 10px 8px; background: transparent; border: 0; border-bottom: 2px solid transparent; color: rgba(241, 239, 234, 0.55); font-family: var(--sans); font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em; cursor: pointer; }
+  .v4-tab.on { color: var(--gold-hi); border-bottom-color: var(--gold); }
+  .v4-stages { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 6px 0; }
+  .v4-stage { border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); padding: 6px 3px; text-align: center; border-radius: 2px; font-family: var(--sans); }
+  .v4-stage b { display: block; font-size: 9.5px; color: rgba(241, 239, 234, 0.78); letter-spacing: -0.01em; }
+  .v4-stage span { font-size: 9px; color: rgba(241, 239, 234, 0.42); }
+  .v4-stage.done { border-color: rgba(127, 198, 160, 0.7); background: rgba(127, 198, 160, 0.1); }
+  .v4-stage.act { border-color: var(--gold); background: rgba(200, 169, 106, 0.16); }
+  .v4-grade { font-family: var(--sans); font-size: 12px; color: var(--gold-hi); font-weight: 700; }
+  /* Inje circuit HUD */
+  #injeHud { position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(430px, 92vw); padding: 9px 14px 10px; background: rgba(10, 12, 16, 0.72); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 4px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); display: none; flex-direction: column; gap: 5px; pointer-events: none; z-index: 6; }
+  #injeHud.open { display: flex; }
+  #injeHud .ih-row { display: flex; align-items: baseline; gap: 8px; font-family: var(--sans); }
+  #injeHud .ih-k { font-size: 9px; letter-spacing: 0.16em; color: rgba(241, 239, 234, 0.5); font-weight: 700; }
+  #injeHud b { font-family: var(--sans); font-size: 15px; font-variant-numeric: tabular-nums; color: #F1EFEA; font-weight: 700; }
+  #injeHud #ihBest { font-size: 12px; color: var(--gold-hi); }
+  #injeHud #ihLaps { margin-left: auto; font-size: 10px; color: rgba(241, 239, 234, 0.55); letter-spacing: 0.06em; }
+  #injeHud .ih-zone { display: flex; justify-content: space-between; font-family: var(--sans); font-size: 10.5px; color: var(--gold-hi); letter-spacing: 0.04em; }
+  #injeHud .ih-zone.off { color: rgba(241, 239, 234, 0.35); }
+  #injeHud .ih-bar { height: 4px; background: rgba(255, 255, 255, 0.08); border-radius: 2px; overflow: hidden; }
+  #injeHud .ih-bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #C8A96A, #E0684A); }
+  #injeHud .ih-row2 { display: flex; align-items: baseline; gap: 8px; font-family: var(--sans); }
+  #injeHud #ihClip { font-size: 10px; color: #7FC6A0; letter-spacing: 0.06em; }
+  #injeHud #ihMsg { margin-left: auto; font-size: 10px; color: rgba(241, 239, 234, 0.62); }
+  #injeCount { position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%); font-family: var(--sans); font-weight: 800; font-size: 92px; color: #F1EFEA; text-shadow: 0 4px 30px rgba(0, 0, 0, 0.6); display: none; pointer-events: none; z-index: 7; letter-spacing: -0.02em; }
+  #injeCount.on { display: block; }
+  #injeCount.go { color: #30ff66; }
+  body.inje-mode #nav { display: none; }
+  body.inje-mode #biomeName { color: var(--gold-hi); }
 </style>
 </head>
 <body>
@@ -762,6 +833,34 @@
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3l4.5-3.5v12L7 14.5H4z"/><path class="snd-on" d="M15 9a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11"/><path class="snd-off" d="M15.5 9.5l5 5M20.5 9.5l-5 5" style="display:none"/></svg>
           <span class="m-txt"><b>사운드</b><span class="m-en">Audio</span></span>
           <span class="m-val" id="muteTxt">ON</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="fuelBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V5.5A1.5 1.5 0 0 1 6.5 4h5A1.5 1.5 0 0 1 13 5.5V20M4 20h10M7.5 8h3M13 9.5h2.2a1.8 1.8 0 0 1 1.8 1.8V16a1.2 1.2 0 0 0 2.4 0V9.6l-2-2.6"/></svg>
+          <span class="m-txt"><b>주유 · 타이어</b><span class="m-en">Fuel &amp; Tires</span></span>
+          <span class="m-val" id="fuelMenuVal">RON 91</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="liveryBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16.5h16M5 12.5h14M7 8.5h10"/><circle cx="15.5" cy="16.5" r="1.6"/></svg>
+          <span class="m-txt"><b>리버리 에디터</b><span class="m-en">Livery Editor</span></span>
+          <span class="m-val" id="liveryMenuVal">기본</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="bayBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9.5l8-4.5 8 4.5V19"/><path d="M8 19v-5h8v5M8 11.5h8"/></svg>
+          <span class="m-txt"><b>세차 · 다이노</b><span class="m-en">Car Wash &amp; Dyno</span></span>
+          <span class="m-val" id="bayMenuVal">광택 100%</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="injeBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18c2.5-7 5-10 8-3s5.5 2 8-6"/><path d="M4 20.5h16"/></svg>
+          <span class="m-txt"><b>인제 서킷</b><span class="m-en">Inje Mountain Circuit</span></span>
+          <span class="m-val" id="injeMenuVal">입장</span>
         </button>
       </div>
       <div class="mrow">
@@ -949,6 +1048,13 @@
       <button id="photoExit" class="pill">종료</button>
     </div>
 
+    <div id="injeHud">
+      <div class="ih-row"><span class="ih-k">LAP</span><b id="ihLap">0:00.00</b><span class="ih-k">BEST</span><b id="ihBest">--</b><span id="ihLaps">LAP 1</span></div>
+      <div class="ih-zone off" id="ihZoneRow"><span id="ihZone">DRIFT ZONE 없음</span><span id="ihCombo">x1.00</span></div>
+      <div class="ih-bar"><i id="ihBar"></i></div>
+      <div class="ih-row2"><span class="ih-k">DRIFT</span><b id="ihScore">0</b><span id="ihClip"></span><span id="ihMsg"></span></div>
+    </div>
+    <div id="injeCount">3</div>
     <div id="toast"></div>
   </div>
 
@@ -1000,6 +1106,28 @@
   </div>
 
   <!-- real-estate panel (76 homes) -->
+  <div id="fuelPanel">
+    <div class="garage-head"><span>FUEL &amp; TIRES — 주유 · 타이어</span><span id="fuelWallet">COINS 0</span><button id="fuelClose" aria-label="닫기">✕</button></div>
+    <div id="fuelBody"></div>
+    <div class="garage-foot">옥탄가 RON 91 / 98 / RACE 102 · 타이어 4종 × 노면 4종 · 자동 저장</div>
+  </div>
+
+  <div id="liveryPanel">
+    <div class="garage-head"><span>LIVERY — 리버리 에디터</span><span id="liveryHash">—</span><button id="liveryClose" aria-label="닫기">✕</button></div>
+    <div id="liveryBody"></div>
+    <div class="garage-foot">512×512 캔버스 · 스트라이프 4종 · 번호 00~99 · 가상 브랜드 6종 · 자동 저장</div>
+  </div>
+
+  <div id="bayPanel">
+    <div class="garage-head"><span>CAR WASH &amp; DYNO — 세차 · 다이노</span><span id="bayWallet">COINS 0</span><button id="bayClose" aria-label="닫기">✕</button></div>
+    <div class="v4-tabs" id="bayTabs">
+      <button class="v4-tab" id="bayTabWash" type="button">셀프 세차</button>
+      <button class="v4-tab" id="bayTabDyno" type="button">다이노</button>
+    </div>
+    <div id="bayBody"></div>
+    <div class="garage-foot">세차 5단계 110코인 · 다이노 = 현재 차량 + 장착 튜닝 + 옥탄가 · 최고 기록 자동 저장</div>
+  </div>
+
   <div id="propPanel">
     <div class="garage-head"><span>REAL ESTATE — 76 HOMES</span><span id="propWallet">COINS 0</span><button id="propClose" aria-label="닫기">✕</button></div>
     <div class="prop-tabs" id="propTabs">

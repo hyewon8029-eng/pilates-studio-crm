@@ -9,7 +9,7 @@ import {
   makeGlowTexture, makeSoftDotTexture, makePowderAtlasTexture, makeFlakeTexture, makeTreadNormalTexture, makeRainTexture, mulberry32,
 } from './textures.js';
 import { GameAudio } from './audio.js';
-import { loadAssets, loadCarGltf, dropCarGltf, carGltfStats } from './assets.js';
+import { loadAssets, loadCarGltf, dropCarGltf, carGltfStats, loadNoncarGltf, cloneNoncar, noncarStats, NONCAR_KEYS } from './assets.js';
 import {
   NCH, BIOME_CHUNKS, BIOMES, BIOME_VIS, BIOME_SKY, GARAGE_SPEC, GARAGE_DEFAULT, GEAR_GAIN, DEST_FRAC,
   PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, EXHAUSTS, ENGINES, TIRES, AMBIENTS, findOpt,
@@ -36,7 +36,14 @@ import {
   describePart as describeTuningPart, describeMultiplier as describeMultiplierTuning, validateLoadout, getAllParts as getAllTuningParts, TUNING_SLOT_NAMES, TUNING_GROUPS, GROUP_INFO,
 } from './tuning_profiles.js';
 import { getBrandInfo, createEmblemNode } from './brand_map.js';
-import { createCreditsModal } from './credits_view.js';
+import { createCreditsModal, NONCAR_CREDITS, SUPPLEMENTAL_CREDITS } from './credits_view.js';
+// V4.2.0: octane fuel & tyres · livery editor · car wash & dyno · Inje mountain circuit · non-car CC0 props
+import * as FUEL from './fuel_tires.js';
+import * as LIV from './livery_editor.js';
+import * as CW from './carwash_dyno.js';
+import * as INJE from './inje_circuit.js';
+import { createInjeTrackAdapter } from './inje_adapter.js';
+import { createV420UI } from './v420_ui.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -106,7 +113,7 @@ function setMenuOpen(on) {
 elMenuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(!elMenuTray.classList.contains('open')); });
 elMenuTray.addEventListener('pointerdown', (e) => e.stopPropagation());
 // V4.1.5: in-app CC BY 4.0 / CC0 1.0 license & credits modal (credits_view.js injects its own CSS, zero innerHTML)
-const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, version: 'SNOW DRIFT 3D · V4.1.6' });
+const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: 'SNOW DRIFT 3D · V4.2.0' });
 if (elCreditsBtn) elCreditsBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); creditsModal.open(); audio.click(520); });
 const STAR_PATH = 'M12 3.4l2.55 5.4 5.9.75-4.35 4.15 1.1 5.9L12 16.75 6.8 19.6l1.1-5.9L3.55 9.55l5.9-.75z';
 function setWantedStars(n) { if (elWantedStars) elWantedStars.innerHTML = [0, 1, 2].map((i) => `<svg class="${i < n ? 'lit' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`).join(''); }
@@ -145,8 +152,9 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.25, 3200);
 camera.layers.enable(1);
 
 // ------------------------------------------------------------------ track / world
-const track = buildTrack();
-const L = track.L;
+const mainTrack = buildTrack();
+let track = mainTrack;      // V4.2.0: swapped to the Inje circuit adapter while on the circuit
+let L = mainTrack.L;
 
 const sharedTime = { value: 0 };
 const shared = {
@@ -479,6 +487,7 @@ function selectCar(id, opts = {}) {
     car = next;
     scene.add(car.group);
     state.carId = spec.id; state.carSpec = spec;
+    v420OnCarChange();     // V4.2.0: fuel tank · tyre set · wash state · saved livery follow the mounted car
     carVisits[spec.id] = (carVisits[spec.id] || 0) + 1;
     carBuilds++;
     garage.car = spec.id; if (!opts.trial) saveGarage(); syncGarageUI();
@@ -1415,19 +1424,20 @@ let camInit = false;
 function carWorldPos(f, lat, out) { out.set(f.px + f.rx * lat, 0.015, f.pz + f.rz * lat); return out; }
 function desiredCamera(f, outPos, outLook) {
   const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
+  const ty = inje.active ? (f.y || 0) : 0;    // V4.2.0: ride the Inje elevation (90.42 m)
   if (CAM_OVERRIDE === 'closeup') {
-    outPos.set(cx - f.tx * 4.75 - f.rx * 2.85, 1.16, cz - f.tz * 4.75 - f.rz * 2.85);
-    outLook.set(cx - f.tx * 0.30 - f.rx * 0.05, 0.52, cz - f.tz * 0.30 - f.rz * 0.05);
+    outPos.set(cx - f.tx * 4.75 - f.rx * 2.85, ty + 1.16, cz - f.tz * 4.75 - f.rz * 2.85);
+    outLook.set(cx - f.tx * 0.30 - f.rx * 0.05, ty + 0.52, cz - f.tz * 0.30 - f.rz * 0.05);
     return;
   }
   if (CAM_OVERRIDE === 'front') {
-    outPos.set(cx + f.tx * 4.4 + f.rx * 1.5, 1.18, cz + f.tz * 4.4 + f.rz * 1.5);
-    outLook.set(cx, 0.55, cz);
+    outPos.set(cx + f.tx * 4.4 + f.rx * 1.5, ty + 1.18, cz + f.tz * 4.4 + f.rz * 1.5);
+    outLook.set(cx, ty + 0.55, cz);
     return;
   }
   if (CAM_OVERRIDE === 'rear') {
-    outPos.set(cx - f.tx * 4.35 - f.rx * 1.35, 1.02, cz - f.tz * 4.35 - f.rz * 1.35);
-    outLook.set(cx - f.tx * 0.1, 0.62, cz - f.tz * 0.1);
+    outPos.set(cx - f.tx * 4.35 - f.rx * 1.35, ty + 1.02, cz - f.tz * 4.35 - f.rz * 1.35);
+    outLook.set(cx - f.tx * 0.1, ty + 0.62, cz - f.tz * 0.1);
     return;
   }
   const portrait = camera.aspect < 0.82;
@@ -1438,8 +1448,8 @@ function desiredCamera(f, outPos, outLook) {
   const dist = (portrait ? 6.4 : 6.2) + longAdd * 1.15;
   const height = (portrait ? 2.75 : 2.62) + longAdd * 0.42;
   const lookAhead = (portrait ? 9.6 : 9.1) + longAdd * 1.3;
-  outPos.set(cx - f.tx * dist, height, cz - f.tz * dist);
-  outLook.set(cx + f.tx * lookAhead, (portrait ? 0.72 : 1.15) + longAdd * 0.30, cz + f.tz * lookAhead);
+  outPos.set(cx - f.tx * dist, ty + height, cz - f.tz * dist);
+  outLook.set(cx + f.tx * lookAhead, ty + (portrait ? 0.72 : 1.15) + longAdd * 0.30, cz + f.tz * lookAhead);
 }
 function snapCamera() {
   const f = track.sample(state.s, frame);
@@ -1491,8 +1501,9 @@ function updateCamera(dt, f) {
     const h = 1.25 + Math.sin(t * 0.17 + 0.7) * 0.7 + Math.sin(t * 0.41) * 0.12;
     const yaw = f.yaw;
     const ox = Math.sin(ang) * radius, oz = Math.cos(ang) * radius;
-    tmpV.set(cx + ox * Math.cos(yaw) + oz * Math.sin(yaw), h, cz - ox * Math.sin(yaw) + oz * Math.cos(yaw));
-    tmpV2.set(cx, 0.62, cz);
+    const tyC = inje.active ? (f.y || 0) : 0;
+    tmpV.set(cx + ox * Math.cos(yaw) + oz * Math.sin(yaw), tyC + h, cz - ox * Math.sin(yaw) + oz * Math.cos(yaw));
+    tmpV2.set(cx, tyC + 0.62, cz);
     const k = camInit ? 1 - Math.exp(-dt * 1.8) : 1;
     camPos.lerp(tmpV, k); camLook.lerp(tmpV2, k);
     fovT = 40 + Math.min(1, state.speed / 90) * 5;
@@ -1672,6 +1683,7 @@ function resetGame() {
   if (state.appMode === 'interior') closeInterior();
   state.wanted = 0; state.fine = 0; state.wantedEscape = 0; state.lastCrime = null; state.wrongWayT = 0; state.lastWrongWay = -99;
   state.health = 100; state.fuel = 100; state.smoke = false; state.limping = false; state.lowFuel = false; state.topSpeedKmh = 0;
+  if (state.fuelTank) v420SetFuelTankPct(100);
   state.autoTimePhase = 0; state.signalLast = null; state.tollLast = null; state.camLast = null; state.camBest = {};
   state.timeOfDay = 'day'; state.walkCam = 'third'; state.walk.moveSpeed = 0; state.walk.moveYaw = null;
   if (playerChar) { playerChar.group.visible = false; playerChar.setMode('idle'); }
@@ -1927,11 +1939,15 @@ function step(dt) {
 
   const ph = carPhysics();
   const engBase = findOpt(ENGINES, garage.engine);
-  const tireBase = findOpt(TIRES, garage.tires);
+  // V4.2.0: octane combustion (knock / high-octane map) + tyre compound × surface grip (fuel_tires.js)
+  const comb = v420Combustion();
+  const gr = v420GripNow();
+  const legacyTire = findOpt(TIRES, garage.tires);
   // V3.3 car class scaling: top speed, acceleration, lateral grip/max lateral speed
-  const eng = { ...engBase, top: engBase.top * ph.top, accel: engBase.accel * ph.accel };
-  const tire = { ...tireBase, latMax: tireBase.latMax * ph.grip };
+  const eng = { ...engBase, top: engBase.top * ph.top, accel: engBase.accel * ph.accel * comb.powerMul };
+  const tire = { ...legacyTire, latMax: legacyTire.latMax * gr.grip * ph.grip, grip: gr.grip };
   const top = eng.top;
+  v420LastPhysics = { surface: gr.surface, surfName: gr.surfName, grip: +gr.grip.toFixed(4), latMax: +tire.latMax.toFixed(3), powerMul: comb.powerMul, accelMul: +ph.accel.toFixed(4), fuelId: v420EnsureFuelTank().fuelId, knock: !!comb.knock, tireId: gr.tset.tireId, compoundGrip: gr.gi.grip, surfGrip: gr.surfGrip, mode: inje.active ? 'inje' : 'main' };
 
   if (state.mode !== 'playing') {
     // ready screen: keep the world alive around the parked car
@@ -1956,6 +1972,7 @@ function step(dt) {
     brake = !!(keys.down || touchBrake);
     nitroIn = !!(keys.nitro || touchNitro) && state.nitro > 0.02 && !brake && state.gear === 'D';
   }
+  if (inje.active && inje.countdown && inje.countdown.t < 3) { steerIn = 0; throttle = 0; brake = true; state.speed = 0; state.latVel = 0; }
 
   // ---------------- longitudinal
   state.nitroActive = nitroIn;
@@ -2010,7 +2027,7 @@ function step(dt) {
   state.latVel += (steerIn * maxLat - state.latVel) * Math.min(1, dt * 7.0 * tire.grip * ph.steer);
   state.latVel += -f.k * state.speed * state.speed * 0.13 * dt;
   state.lat += state.latVel * dt;
-  const lim = world.latLimits(state.s);
+  const lim = inje.active ? { min: -11.5, max: 11.5 } : world.latLimits(state.s);
   if (state.lat < lim.min || state.lat > lim.max) {
     const side = state.lat < lim.min ? -1 : 1;
     state.lat = side < 0 ? lim.min : lim.max;
@@ -2027,13 +2044,15 @@ function step(dt) {
 
   // ---------------- progress
   state.s += state.speed * dt;
-  if (state.s >= L) { state.s -= L; state.lap++; }
+  if (state.s >= L) { state.s -= L; state.lap++; if (inje.active) v420OnLapCross(); }
   if (state.s < 0) state.s += L;
   state.dist += Math.abs(state.speed) * dt;
+  // V4.2.0: real driven km → tyre wear (4 corners) + wash dirt accumulation
+  { const dkm = Math.abs(state.speed) * dt / 1000; if (dkm > 0 && state.mode === 'playing') v420DriveWear(dkm, gr); }
   // V3.6: forward crossings — traffic-light stop line, toll gate, speed camera
   {
     const dsFrame = state.s - state.prevS;
-    if (dsFrame >= 0 && dsFrame < 25) updateCrossings(dsFrame);
+    if (!inje.active && dsFrame >= 0 && dsFrame < 25) updateCrossings(dsFrame);
     state.prevS = state.s;
   }
   // V3.6: wrong-way detection (reversing in R gear at speed)
@@ -2047,7 +2066,7 @@ function step(dt) {
   if (!state.auto) state.autoBlink = 0;
   {
     const he = car.halfExtents;
-    const hit = world.collide(state.s, state.lat, he.collideS, he.collideLat);
+    const hit = inje.active ? null : world.collide(state.s, state.lat, he.collideS, he.collideLat);
     if (hit) {
       const lateral = hit.penLat <= hit.penS;
       const n = lateral ? (hit.dl >= 0 ? 1 : -1) : (hit.ds >= 0 ? 1 : -1);
@@ -2080,7 +2099,7 @@ function step(dt) {
   }
 
   // destination arrival (auto tour continues to the next biome)
-  const rem = remainToDest();
+  const rem = inje.active ? 1e9 : remainToDest();
   if (rem < 28 && rem > 0 && state.speed > 0) {
     const arrived = BIOMES[state.destIdx];
     if (state.auto) {
@@ -2097,20 +2116,19 @@ function step(dt) {
   state.nitroActive = nitroIn;
 
   // ---------------- traffic
-  stepTraffic(dt, true);
+  if (!inje.active) stepTraffic(dt, true);
 
   // ---------------- car visual & world
   updateCarVisual(dt, f);
   updateCamera(dt, f);
   updateBiome(dt);
-  world.update(state.s);
+  if (!inje.active) world.update(state.s);
   // V3.5: stamps, job mission, coin earning, building prompts, NPCs, wiper
   checkStamps();
   stepJob(dt);
   earnDrive(dt);
-  checkBuildingProximity();
-  npcCrew.update(dt, npcCtx());
-  updateNpcPrompt();
+  if (!inje.active) { checkBuildingProximity(); npcCrew.update(dt, npcCtx()); updateNpcPrompt(); }
+  else { nearBuilding = null; elNearbyBtn.classList.remove('open'); if (nearNpc) { nearNpc = null; elNpcBox.classList.remove('open'); } }
   updateWiper(dt);
   updateParticles(dt, f, false);
   updateTrails(dt, f);
@@ -2118,13 +2136,16 @@ function step(dt) {
   updateCameraEffectsDecay(dt);
   // V3.6: vehicle health/fuel, wanted chase, toll arms & camera flashes, property streaming, car radio env
   updateVehicle(dt);
-  updateWanted(dt);
-  updateTolls(dt);
-  props.update(state.s);
+  if (!inje.active) { updateWanted(dt); updateTolls(dt); props.update(state.s); }
   updateRadioEnv(0);
 
-  // ---------------- V4.1 FSD ribbon / perception / vector view
-  updateFsd(dt);
+  // ---------------- V4.1 FSD ribbon / perception / vector view (main world only)
+  if (!inje.active) updateFsd(dt);
+  // ---------------- V4.2.0 Inje circuit race logic + car-wash machine
+  if (inje.active) v420StepInje(dt);
+  v420WashTick(dt);
+  // V4.2.0: the 5 Poly Haven street props load lazily the first time the car comes near the rest deck (keeps boot light)
+  if (!inje.active && !v420StreetStarted && Math.abs(((state.s - (world.parkS0 + 136) + L * 1.5) % L) - L * 0.5) < 450) { v420StreetStarted = true; v420PlaceStreetProps(); }
 
   // ---------------- audio
   audio.update({
@@ -2147,8 +2168,10 @@ function updateCarVisual(dt, f) {
   const f2 = track.sample(state.s, frame);
   const tire = findOpt(TIRES, garage.tires);
   const cy = Math.atan2(state.latVel, Math.max(Math.abs(state.speed), 6)) * 0.6 * tire.drift * (state.appMode === 'drive' && state.mode === 'playing' ? 1 : 0);
-  car.group.position.set(f2.px + f2.rx * state.lat, 0.015, f2.pz + f2.rz * state.lat);
+  const yOff = inje.active ? (f2.y || 0) + 0.015 + Math.max(-7.15, Math.min(7.15, state.lat)) * (f2.bank || 0) : 0.015;
+  car.group.position.set(f2.px + f2.rx * state.lat, yOff, f2.pz + f2.rz * state.lat);
   car.group.rotation.y = f2.yaw - cy;
+  if (inje.active) { car.group.rotation.x = -(f2.grade || 0); car.group.rotation.z += (-(f2.bank || 0) - car.group.rotation.z) * Math.min(1, dt * 6); }
   car.updateWheels(state.speed * dt, -state.steerVis * 0.34);
   const leanT = state.steerVis * (0.25 + 0.5 * Math.min(1, Math.abs(state.speed) / 60)) * tire.drift;
   const phC = carPhysics();
@@ -2317,7 +2340,8 @@ function autoCycleVis(p) {
 }
 function autoTimeLabel(p) { p = ((p % 1) + 1) % 1; return p < 0.55 ? '낮' : p < 0.78 ? '노을' : p < 0.95 ? '밤' : '새벽'; }
 function updateBiome(dt) {
-  const { a, b, t } = world.smoothstepBlend(state.s);
+  const bs = inje.active ? 0 : state.s;      // V4.2.0: the circuit always uses the alpine look (biome 0)
+  const { a, b, t } = world.smoothstepBlend(bs);
   const va = BIOME_VIS[a], vb = BIOME_VIS[b];
   const T = TIME_VIS[state.timeOfDay] || null;   // V3.3 time-of-day override (null = auto → biome default)
   const W = WEATHER_VIS[state.weather] || null;   // V3.3 weather override (null = auto → biome default)
@@ -2412,7 +2436,7 @@ function updateBiome(dt) {
   state.biome = t < 0.5 ? a : b;
 
   // tunnel amount (echo + lights)
-  const inTun = world.inTunnel(state.s) ? 1 : 0;
+  const inTun = (!inje.active && world.inTunnel(state.s)) ? 1 : 0;
   state.tunnel += (inTun - state.tunnel) * Math.min(1, dt * (inTun ? 3.2 : 2.2));
   if (Math.abs(state.tunnel) < 0.002) state.tunnel = 0;
 
@@ -3850,9 +3874,7 @@ function checkBuildingProximity() {
   // V3.6: gas station now actually refuels the car (coins spent per litre missing)
   if (c.id === 'gas' && stopped && state.fuel < 99.5 && state.time - earn.fuelCd > 12) {
     earn.fuelCd = state.time;
-    const cost = refuelCost();
-    if (save.coins >= cost) { spendCoins(save, cost); persist(); refreshWalletUI(); state.fuel = 100; toast(`주유 완료! 연료 100% (-${fmtNum(cost)} 코인)`, 1.6); audio.chime(); }
-    else toast(`코인 코인이 부족해 주유할 수 없어요 (${fmtNum(cost)}코인 필요)`, 1.5);
+    v420RefuelCar();     // V4.2.0: refuels with the car's selected octane (fuel_tires.js quote)
   }
   const jd = c.job ? JOBS.find((j) => j.id === c.job) : null;
   const label = c.id === 'tuning' ? (state.health < 99.5 ? `정비소 — 수리 ${fmtNum(repairCost())}코인 · 튜닝 상점 (J)` : '정비소 — 튜닝 상점 열기 (J)')
@@ -4198,7 +4220,7 @@ function damageCar(amount, kind = 'crash') {
   if (state.health <= 50 && kind === 'crash' && !state.smoke) state.smoke = true;
 }
 const repairCost = () => Math.max(20, Math.ceil((100 - state.health) * 1.0));
-const refuelCost = () => Math.max(20, Math.ceil((100 - state.fuel) * 0.8));
+const refuelCost = () => v420RefuelCost();   // V4.2.0: octane quote (fuel_tires.js fuelQuote)
 function repairCar() {
   if (state.health >= 99.5) { toast('차량 상태 양호 — 수리 불필요', 1.3); return { ok: false, reason: 'full' }; }
   const cost = repairCost();
@@ -4208,22 +4230,18 @@ function repairCar() {
   toast(`정비 완료! 차량 체력 100% (-${fmtNum(cost)} 코인)`, 1.7); audio.chime();
   return { ok: true, cost, health: state.health };
 }
-function refuelCar() {
-  if (state.fuel >= 99.5) { toast('연료 가득 — 주유 불필요', 1.3); return { ok: false, reason: 'full' }; }
-  const cost = refuelCost();
-  if (save.coins < cost) { toast(`코인 코인이 부족해요 — 주유 ${fmtNum(cost)}코인 필요`, 1.6); return { ok: false, reason: 'coins', need: cost }; }
-  spendCoins(save, cost); persist(); refreshWalletUI();
-  state.fuel = 100;
-  toast(`주유 완료! 연료 100% (-${fmtNum(cost)} 코인)`, 1.7); audio.chime();
-  return { ok: true, cost, fuel: state.fuel };
+function refuelCar(fuelId) {
+  return v420RefuelCar(fuelId);
 }
 function updateVehicle(dt) {
   if (state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on) {
     const sp = Math.abs(state.speed);
-    if (sp > 0.5) state.fuel = Math.max(0, state.fuel - dt * (0.05 + 0.09 * Math.min(1, sp / 40) + (state.throttle > 0 ? 0.03 : 0) + (state.nitroActive ? 0.07 : 0)));
-    else state.fuel = Math.max(0, state.fuel - dt * 0.003);
-    state.lowFuel = state.fuel <= 0.01;
-    if (state.lowFuel && state.gear === 'D') state.speed = Math.min(state.speed, 12);   // empty tank → ~43 km/h crawl
+    // V4.2.0: real tank (fuel_tires.js) — litres burn from speed/throttle/RPM/octane, ×V420_FUEL_BURN_SCALE for game pace
+    const tank = v420EnsureFuelTank();
+    FUEL.updateFuelTank(tank, dt * V420_FUEL_BURN_SCALE, { speedKmh: sp * 3.6, throttle: state.throttle, rpmFrac: state.rpm, accelMul: v420TuningAccel() });
+    state.fuel = tank.pct;
+    state.lowFuel = tank.low;
+    if (tank.empty && state.gear === 'D') state.speed = Math.min(state.speed, 12);   // empty tank → ~43 km/h crawl
     state.limping = state.health <= 0.01;
     if (state.limping && state.gear === 'D') state.speed = Math.min(state.speed, 10);   // wrecked → ~36 km/h limp to the garage
     state.smoke = state.health < 50;
@@ -4271,11 +4289,11 @@ function updateSkids(dt, f) {
     if (d < 0.5) continue;
     if (d > 12) { skidTrail[key] = { x: wx, z: wz }; continue; }
     const nx = -dz / d * 0.11, nz = dx / d * 0.11;
-    const i = state.skid.cursor, base = i * 12;
-    skidPos[base] = last.x - nx; skidPos[base + 1] = 0.027; skidPos[base + 2] = last.z - nz;
-    skidPos[base + 3] = last.x + nx; skidPos[base + 4] = 0.027; skidPos[base + 5] = last.z + nz;
-    skidPos[base + 6] = wx - nx; skidPos[base + 7] = 0.027; skidPos[base + 8] = wz - nz;
-    skidPos[base + 9] = wx + nx; skidPos[base + 10] = 0.027; skidPos[base + 11] = wz + nz;
+    const i = state.skid.cursor, base = i * 12; const sy = 0.027 + (inje.active ? (f.y || 0) : 0);
+    skidPos[base] = last.x - nx; skidPos[base + 1] = sy; skidPos[base + 2] = last.z - nz;
+    skidPos[base + 3] = last.x + nx; skidPos[base + 4] = sy; skidPos[base + 5] = last.z + nz;
+    skidPos[base + 6] = wx - nx; skidPos[base + 7] = sy; skidPos[base + 8] = wz - nz;
+    skidPos[base + 9] = wx + nx; skidPos[base + 10] = sy; skidPos[base + 11] = wz + nz;
     const cb = i * 16;
     for (let k = 0; k < 4; k++) { skidCol[cb + k * 4] = 1; skidCol[cb + k * 4 + 1] = 1; skidCol[cb + k * 4 + 2] = 1; skidCol[cb + k * 4 + 3] = 0.72; }
     state.skid.cursor = (i + 1) % SKID_MAX;
@@ -4585,7 +4603,7 @@ function buildingActionFor(slot) {
   const job = slot.job ? JOBS.find((j) => j.id === slot.job) : null;
   if (slot.id === 'tuning') return { label: '튜닝 상점 열기', run: () => { exitInterior(); openShop('parts'); } };
   if (slot.id === 'dealer') return { label: '차종 상점 열기', run: () => { exitInterior(); openShop('cars'); } };
-  if (slot.id === 'gas') return { label: '주유하기', run: () => { exitInterior(); state.fuel = 100; toast('주유 완료 — 연료 100%', 1.4); audio.chime(); } };
+  if (slot.id === 'gas') return { label: '주유하기', run: () => { exitInterior(); state.fuel = 100; v420SetFuelTankPct(100); toast('주유 완료 — 연료 100%', 1.4); audio.chime(); } };
   if (slot.id === 'cafe') return { label: '직업 게시판 열기', run: () => { exitInterior(); openJobs(); } };
   if (slot.id === 'realty') return { label: '부동산 매물 보기', run: () => { exitInterior(); openProperties('near'); } };
   if (job) return { label: `업무 수락 — ${job.name}`, run: () => { exitInterior(); startJob(job.id); } };
@@ -4602,6 +4620,7 @@ function enterBuilding(slot) {
   const bi = buildBuildingInterior(slot, { displayCars: slot.tpl === 'showroom' ? makeShowroomDisplayCars() : null });
   scene.add(bi.group);
   state.buildingInterior = bi;
+  v420AttachNoncarInterior(bi, slot);   // V4.2.0: real Poly Haven CC0 lounge furniture in showroom / cafe
   Object.assign(state.interior, { kind: 'building', propId: null, bldgId: slot.id, active: true, owned: false,
     x: bi.door.x, z: bi.door.z - 0.4, yaw: 0, pitch: -0.04, bob: 0, lightPreset: 0, tvOn: true, tvCh: 0, sitting: false, showerT: 0, coffeeCd: -99, curtainOpen: false, nearAct: null });
   state.appMode = 'interior';
@@ -4808,7 +4827,7 @@ function restAtHome() {
   const id = state.interior.propId;
   if (!id || !save.ownedProperties.includes(id)) { toast('내 집에서만 휴식할 수 있어요 — 부동산에서 구매하세요', 1.5); return { ok: false, reason: 'not_owned' }; }
   const healed = 100 - state.health, fuelAdd = 100 - state.fuel;
-  state.health = 100; state.fuel = 100; state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice();
+  state.health = 100; state.fuel = 100; v420SetFuelTankPct(100); state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice();
   state.autoTimePhase = (state.autoTimePhase + 0.25) % 1;
   persist(); refreshWalletUI();
   toast('휴식 완료 — 차량 수리 · 연료 충전 · 수배 해제 · 저장 · 6시간 경과', 2.2); audio.chime();
@@ -5079,7 +5098,7 @@ function npcChoiceList(n) {
 function coffeeBoost(n) {
   if (state.time - (n.lastBonus == null ? -99 : n.lastBonus) < 20) { toast('잠시 후에 다시 이용해 주세요', 1.2); return { ok: false, reason: 'cooldown' }; }
   n.lastBonus = state.time; gainCoins(30, 'bonus');
-  state.fuel = Math.min(100, state.fuel + 15); state.health = Math.min(100, state.health + 10);
+  state.fuel = Math.min(100, state.fuel + 15); v420SetFuelTankPct(state.fuel); state.health = Math.min(100, state.health + 10);
   toast('커피 한 잔 — +30코인 · 연료 +15 · 체력 +10', 1.7); audio.chime();
   return { ok: true, coins: 30, fuel: state.fuel, health: state.health };
 }
@@ -5096,6 +5115,760 @@ function refreshNpcChoices(n) {
     elNpcChoices.appendChild(b);
   }
 }
+
+// =================================================================================== V4.2.0 — octane fuel · tyres · livery · car wash · dyno · non-car CC0 props · Inje circuit
+const V420_GRIP_REF = 0.7076;        // snow compound on snow surface (module traction) = legacy 1.00 handling baseline
+const V420_FUEL_BURN_SCALE = 45;     // module burns real L/s; ×45 brings the 911 to the legacy game pace (~0.15 %/s at 60 km/h)
+let v420LastPhysics = { surface: 'snow', surfName: 'snow', grip: 0.708, latMax: 11, powerMul: 1, accelMul: 1, fuelId: 'ron98', knock: false, tireId: 'snow', compoundGrip: 0.708, surfGrip: 1, mode: 'main' };
+let washSession = null;
+let washAuto = false;
+let washLastResult = null;
+let washSaveTick = 0;
+let ui420 = null;
+let v420LiveryTex = null;
+let v420LiveryState = { hash: null, applied: false, spec: null };
+let v420DynoLast = null;
+const noncarPlaced = { street: [], interior: [], circuit: [], errors: [] };
+let v420StreetStarted = false;
+const inje = { active: false, building: false, circuit: null, adapter: null, hidden: [], propsGroup: null, saved: null, countdown: null, lap: null, drift: null, msg: '', msgT: 0, map: null };
+const elInjeHud = $('injeHud'), ihLap = $('ihLap'), ihBest = $('ihBest'), ihLaps = $('ihLaps'), ihZone = $('ihZone'), ihZoneRow = $('ihZoneRow'),
+  ihCombo = $('ihCombo'), ihBar = $('ihBar'), ihScore = $('ihScore'), ihClip = $('ihClip'), ihMsg = $('ihMsg'), elInjeCount = $('injeCount');
+const elFuelMenuVal = $('fuelMenuVal'), elLiveryMenuVal = $('liveryMenuVal'), elBayMenuVal = $('bayMenuVal'), elInjeMenuVal = $('injeMenuVal');
+const elFuelBtn = $('fuelBtn'), elLiveryBtn = $('liveryBtn'), elBayBtn = $('bayBtn'), elInjeBtn = $('injeBtn');
+
+// ------------------------------------------------------------------ fuel tank / tyres / wash state helpers
+function v420FuelIdFor(carId) {
+  if (FUEL.isElectricCar(carId)) return FUEL.EV_FUEL.id;
+  const saved = save.fuelType && save.fuelType[carId];
+  return (saved && FUEL.FUEL_IDS.includes(saved)) ? saved : 'ron98';   // default premium: 911 needs 97.9 RON → ×1.004
+}
+function v420EnsureFuelTank() {
+  const id = state.carId;
+  let t = state.fuelTank;
+  if (!t || t.carId !== id) { t = FUEL.createFuelTank(id, v420FuelIdFor(id), state.fuel); state.fuelTank = t; }
+  return t;
+}
+function v420SetFuelTankPct(pct) {
+  const t = v420EnsureFuelTank();
+  const p = Math.max(0, Math.min(100, Number(pct) || 0));
+  t.litres = t.tankLitres * p / 100; t.pct = Math.round(p * 1000) / 1000; t.low = t.pct <= 12; t.empty = t.litres <= 0.05;
+  return t;
+}
+function v420EnsureTireSet(carId) {
+  if (!save.tireSets) save.tireSets = {};
+  let ts = save.tireSets[carId];
+  if (!ts) {
+    const legacy = (carId === state.carId) ? garage.tires : 'snow';
+    ts = FUEL.createTireSet(legacy, carId);
+    save.tireSets[carId] = ts;
+  }
+  return ts;
+}
+function v420EnsureWash(carId) {
+  if (!save.wash) save.wash = {};
+  let w = save.wash[carId || state.carId];
+  if (!w) { w = CW.createWashState({}); save.wash[carId || state.carId] = w; }
+  return w;
+}
+function v420TuningAccel() { const e = currentTuningStats().effective; return e && Number.isFinite(e.accel) ? e.accel : 1; }
+function v420Combustion() {
+  const tank = v420EnsureFuelTank();
+  return FUEL.computeCombustion(tank.fuelId, state.carId, { accelMul: v420TuningAccel() });   // tuning accel only — the car-class accel is not engine boost
+}
+function v420SurfaceNow() {
+  if (inje.active) return 'asphalt';
+  return FUEL.detectSurface({ biome: state.biome, snowAmt: state.snowAmt, rainAmt: state.rainAmt, wetVal: state.wetVal, tunnel: state.tunnel > 0.5, offRoad: false });
+}
+function v420GripNow() {
+  const tset = v420EnsureTireSet(state.carId);
+  const surface = v420SurfaceNow();
+  const gi = FUEL.computeGrip({ tireId: tset.tireId, tread: tset.tread, surface, punctures: tset.punctures });
+  let surfGrip = 1, surfName = surface;
+  if (inje.active) {
+    const f = track.sample(state.s, frameT);
+    const x = f.px + f.rx * state.lat, z = f.pz + f.rz * state.lat;
+    const inf = INJE.getSurfaceInfo(x, z);
+    surfGrip = inf.grip; surfName = inf.surface;
+  }
+  // The V4.1.6 handling was calibrated around traction 1.0. The module's snow-tyre-on-snow traction is 0.7076, so the
+  // absolute traction is re-based on that reference: snow-on-snow = 1.00 (legacy feel), slick on dry asphalt = 1.65,
+  // slick on snow = 0.25, off-road on gravel = 1.44 … the compound × surface ratios stay exactly the module's.
+  return { surface, grip: gi.grip / V420_GRIP_REF * surfGrip, gi, surfGrip, surfName, tset };
+}
+function v420DriveWear(dkm, gr) {
+  const tset = gr.tset;
+  const wearSurface = inje.active ? (gr.surfName === 'gravel' ? 'gravel' : 'asphalt') : gr.surface;
+  const ev = FUEL.updateTires(tset, { km: dkm, speedKmh: Math.abs(state.speed) * 3.6, slip: Math.min(1.2, state.slip || 0), throttle: state.throttle || 0, braking: state.braking ? 1 : 0, surface: wearSurface });
+  for (const e of ev.events) {
+    if (e.type === 'worn') toast(`타이어 마모 ${Math.round(e.tread)}% (${e.corner}) — 젖은 노면·눈 그립 저하`, 1.4);
+    else if (e.type === 'critical') toast(`타이어 위험 ${Math.round(e.tread)}% (${e.corner}) — 펑크 위험, 교체 권장`, 1.5);
+    else if (e.type === 'puncture') toast(`펑크! (${e.corner}) — 그립 45% 손실`, 1.8);
+  }
+  const w = v420EnsureWash();
+  const weather = state.weather === 'auto' ? (state.rainAmt > 0.05 ? 'rain' : state.snowAmt > 1.0 ? 'snowstorm' : 'clear') : state.weather;
+  CW.accumulateDirt(w, { km: dkm, surface: wearSurface, speedKmh: Math.abs(state.speed) * 3.6, weather });
+  washSaveTick += dkm;
+  if (washSaveTick >= 0.25) { washSaveTick = 0; persist(); }
+}
+
+// ------------------------------------------------------------------ livery on the real 3D car paint
+function v420LiverySpecFor(carId) {
+  const raw = save.livery && save.livery[carId];
+  if (!raw) return null;
+  const r = LIV.deserializeLivery(raw);
+  return r && r.ok ? r.spec : null;
+}
+// V4.2.0: the car GLBs' paint meshes carry NO uv attribute (the paint material is a flat colour), so a plain map
+// would only sample texel (0,0). This box-projects the 512 livery sheet onto every paint-mesh vertex: top-facing
+// surfaces → hood/roof quadrants (front = up), side-facing → left/right quadrants (front = left), end caps → hood
+// quadrant. The original uv attribute (if any) is stashed so the stock paint can be restored on removal.
+const V420_ZONE_RECTS = (() => { const r = {}; for (const z of LIV.LIVERY_ZONE_IDS) r[z] = LIV.zoneUVRect(z); return r; })();
+function v420PaintMeshes(mat) {
+  const out = []; if (!car || !car.group) return out;
+  car.group.traverse((o) => { if (o.isMesh && o.material === mat && o.geometry && o.geometry.attributes && o.geometry.attributes.position) out.push(o); });
+  return out;
+}
+function v420ProjectLiveryUVs(mat, on) {
+  const meshes = v420PaintMeshes(mat);
+  if (!meshes.length) return 0;
+  if (!on) {
+    for (const o of meshes) {
+      const g = o.geometry;
+      if (g.userData && g.userData.v420PrevUV !== undefined) {
+        if (g.userData.v420PrevUV) g.setAttribute('uv', g.userData.v420PrevUV); else g.deleteAttribute('uv');
+        delete g.userData.v420PrevUV; g.attributes.position.needsUpdate = true;
+      }
+    }
+    return meshes.length;
+  }
+  car.group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(car.group.matrixWorld).invert();
+  const M = new THREE.Matrix4(); const v = new THREE.Vector4(); const nx = new THREE.Vector3();
+  let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9, minZ = 1e9, maxZ = -1e9;
+  for (const o of meshes) {
+    const pos = o.geometry.attributes.position; M.multiplyMatrices(inv, o.matrixWorld);
+    const stepN = Math.max(1, Math.floor(pos.count / 600));
+    for (let i = 0; i < pos.count; i += stepN) {
+      v.set(pos.getX(i), pos.getY(i), pos.getZ(i), 1).applyMatrix4(M);
+      if (v.x < minX) minX = v.x; if (v.x > maxX) maxX = v.x; if (v.y < minY) minY = v.y; if (v.y > maxY) maxY = v.y; if (v.z < minZ) minZ = v.z; if (v.z > maxZ) maxZ = v.z;
+    }
+  }
+  const W = Math.max(0.01, maxX - minX), H = Math.max(0.01, maxY - minY), D = Math.max(0.01, maxZ - minZ);
+  const zSplit = minZ + D * 0.40;          // bonnet → roof boundary
+  const nm = new THREE.Matrix3();
+  for (const o of meshes) {
+    const g = o.geometry; if (!g.userData) g.userData = {};
+    if (g.userData.v420PrevUV === undefined) g.userData.v420PrevUV = g.attributes.uv ? g.attributes.uv : null;
+    const pos = g.attributes.position, nor = g.attributes.normal;
+    let uv = g.attributes.uv;
+    if (!uv || uv.count !== pos.count || uv.isInterleavedBufferAttribute) { uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2); g.setAttribute('uv', uv); }
+    M.multiplyMatrices(inv, o.matrixWorld); nm.getNormalMatrix(M);
+    for (let i = 0; i < pos.count; i++) {
+      v.set(pos.getX(i), pos.getY(i), pos.getZ(i), 1).applyMatrix4(M);
+      let ax = 0, ay = 1, az = 0;
+      if (nor) { nx.set(nor.getX(i), nor.getY(i), nor.getZ(i)).applyMatrix3(nm); if (nx.lengthSq() > 1e-8) { nx.normalize(); ax = Math.abs(nx.x); ay = Math.abs(nx.y); az = Math.abs(nx.z); } }
+      const fx = clamp((v.x - minX) / W, 0, 1), fy = clamp((v.y - minY) / H, 0, 1), fz = clamp((v.z - minZ) / D, 0, 1);
+      let zone, au, av;
+      if (ay >= ax && ay >= az) {                    // top / bottom facing → hood or roof quadrant (front = canvas top)
+        if (v.z < zSplit) { zone = 'hood'; au = fx; av = 1 - clamp((v.z - minZ) / (D * 0.40), 0, 1); }
+        else { zone = 'roof'; au = fx; av = 1 - clamp((v.z - zSplit) / (D * 0.60), 0, 1); }
+      } else if (ax >= az) {                          // side facing → left / right quadrant (front = canvas left)
+        zone = v.x >= (minX + maxX) / 2 ? 'right' : 'left';
+        au = fz; av = fy;
+      } else {                                        // nose / tail → hood quadrant
+        zone = 'hood'; au = fx; av = fy;
+      }
+      const r = V420_ZONE_RECTS[zone];
+      uv.setXY(i, r.u0 + au * (r.u1 - r.u0), r.v0 + av * (r.v1 - r.v0));
+    }
+    uv.needsUpdate = true;
+  }
+  return meshes.length;
+}
+function v420ApplyLivery(spec) {
+  const mat = car && car.M ? car.M.paint : null;
+  if (!mat) return null;
+  if (v420LiveryTex) {
+    LIV.restoreLiveryMaterial(mat);
+    v420ProjectLiveryUVs(mat, false);
+    try { v420LiveryTex.dispose(); } catch (e) { /* noop */ }
+    v420LiveryTex = null;
+  }
+  if (!spec) { v420LiveryState = { hash: null, applied: false, spec: null }; v420UpdateMenuVals(); return null; }
+  const s = LIV.normalizeLivery(spec);
+  const tex = LIV.createLiveryTexture(THREE, s, { size: 512, anisotropy: 8 });
+  LIV.applyLiveryToMaterial(mat, tex, s);
+  const nMeshes = v420ProjectLiveryUVs(mat, true);
+  v420LiveryTex = tex;
+  v420LiveryState = { hash: LIV.liveryHash(s), applied: true, spec: s, appliedTo: state.carId, texUuid: tex.uuid, paintMeshes: nMeshes };
+  v420UpdateMenuVals();
+  return v420LiveryState;
+}
+function v420LiveryForCar() {
+  const spec = v420LiverySpecFor(state.carId);
+  return spec ? v420ApplyLivery(spec) : v420ApplyLivery(null);
+}
+function v420SetLivery(patch) {
+  const base = (v420LiveryState.applied && v420LiveryState.spec) ? v420LiveryState.spec : (v420LiverySpecFor(state.carId) || LIV.LIVERY_DEFAULTS);
+  const next = LIV.normalizeLivery({ ...base, ...(patch || {}) });
+  if (!save.livery) save.livery = {};
+  save.livery[state.carId] = next;
+  persist();
+  v420ApplyLivery(next);
+  return v420LiveryState;
+}
+function v420RemoveLivery() { if (save.livery) delete save.livery[state.carId]; persist(); v420ApplyLivery(null); }
+
+// ------------------------------------------------------------------ car change hook (fuel tank · tyres · livery · wash)
+function v420OnCarChange() {
+  state.fuelTank = FUEL.createFuelTank(state.carId, v420FuelIdFor(state.carId), state.fuel);
+  v420EnsureTireSet(state.carId);
+  v420EnsureWash(state.carId);
+  washSession = null; washAuto = false;
+  v420LiveryForCar();
+  v420UpdateMenuVals();
+}
+
+// ------------------------------------------------------------------ fuel refuel (replaces the legacy flat 0.8 coin/%)
+function v420RefuelCost() {
+  const tank = v420EnsureFuelTank();
+  return FUEL.fuelQuote({ carId: state.carId, fuelId: tank.fuelId, pct: tank.pct }).cost;
+}
+function v420RefuelCar(fuelId) {
+  const tank = v420EnsureFuelTank();
+  const target = FUEL.isElectricCar(state.carId) ? FUEL.EV_FUEL.id : (fuelId || tank.fuelId);
+  const r = FUEL.refuelTank(tank, target, save.coins);
+  if (!r.ok) {
+    if (r.reason === 'full') toast('연료 가득 — 주유 불필요', 1.3);
+    else toast(`코인이 부족해요 — 주유 ${fmtNum(r.need || r.cost)}코인 필요`, 1.6);
+    return { ok: false, reason: r.reason, cost: r.cost || 0, need: r.need || 0 };
+  }
+  spendCoins(save, r.cost);
+  if (!FUEL.isElectricCar(state.carId)) save.fuelType[state.carId] = target;
+  state.fuel = 100; tank.pct = 100; tank.low = false; tank.empty = false;
+  persist(); refreshWalletUI();
+  toast(`${FUEL.getFuelType(target).code} 주유 완료! 연료 100% (-${fmtNum(r.cost)} 코인)`, 1.7); audio.chime();
+  if (ui420) ui420.refreshFuel();
+  v420UpdateMenuVals();
+  return { ok: true, cost: r.cost, fuel: state.fuel, fuelId: target, litresAdded: r.litresAdded };
+}
+function v420SetFuel(fuelId) {
+  if (FUEL.isElectricCar(state.carId)) return FUEL.EV_FUEL.id;
+  if (!FUEL.FUEL_IDS.includes(fuelId)) return v420FuelIdFor(state.carId);
+  const tank = v420EnsureFuelTank();
+  tank.fuelId = fuelId;
+  save.fuelType[state.carId] = fuelId;
+  persist(); v420UpdateMenuVals();
+  const c = v420Combustion();
+  toast(`${FUEL.getFuelType(fuelId).code} 선택 — 출력 ×${c.powerMul.toFixed(3)}${c.knock ? ' · 노킹!' : ''}`, 1.5);
+  return fuelId;
+}
+function v420SetTireCompound(tireId) {
+  if (!FUEL.TIRE_IDS.includes(tireId)) return { ok: false, reason: 'unknown' };
+  const ts = v420EnsureTireSet(state.carId);
+  const q = FUEL.tireQuote(tireId, FUEL.TIRE_CORNERS);
+  const r = FUEL.replaceTires(ts, FUEL.TIRE_CORNERS, save.coins, { newTireId: tireId });
+  if (!r.ok) { toast(r.reason === 'coins' ? `코인이 부족해요 — 타이어 4본 ${fmtNum(r.need || q.total)}코인 필요` : '타이어 교체 불가', 1.6); return r; }
+  spendCoins(save, r.cost); ts.tireId = r.tireId; ts.punctures = [];
+  persist(); refreshWalletUI();
+  toast(`${FUEL.getTireType(tireId).name} 4본 교체 완료 (-${fmtNum(r.cost)} 코인)`, 1.6); audio.chime();
+  if (ui420) ui420.refreshFuel();
+  v420UpdateMenuVals();
+  return { ok: true, cost: r.cost, tireId: r.tireId };
+}
+
+// ------------------------------------------------------------------ car wash session
+function v420WashDerived() {
+  if (washSession) return { dust: washSession.dust, mud: washSession.mud, scratch: washSession.scratch, spots: washSession.spots, dirt: CW.totalDirt(washSession), gloss: CW.computeGloss(washSession) };
+  const w = v420EnsureWash();
+  return { dust: w.dust, mud: w.mud, scratch: w.scratch, spots: w.spots, dirt: CW.totalDirt(w), gloss: CW.computeGloss(w) };
+}
+function v420WashNewSession() {
+  const t = save.washTank || { waterL: CW.WASH_TANKS.waterL, foamL: CW.WASH_TANKS.foamL };
+  washSession = CW.createWashSession(v420EnsureWash(), { coins: save.coins, waterL: t.waterL, foamL: t.foamL });
+  washAuto = false;
+  return washSession;
+}
+function v420WashResetIfNeeded() {
+  if (!washSession || washSession.finished) v420WashNewSession();
+  return washSession;
+}
+function v420WashStartStage() {
+  if (!washSession || washSession.finished) v420WashNewSession();
+  if (washSession.running) return { ok: false, reason: 'running' };
+  const r = CW.startWashStage(washSession, save.coins);
+  if (!r.ok) {
+    if (r.reason === 'coins') toast(`코인이 부족해요 — ${CW.WASH_STAGES[washSession.stageIndex].name} ${r.need}코인 필요`, 1.6);
+    else if (r.reason === 'water' || r.reason === 'foam') toast(`${r.reason === 'water' ? '물' : '거품'} 탱크 부족 — 재충전이 필요해요 (42코인)`, 1.6);
+    return r;
+  }
+  spendCoins(save, r.coin); washSession.wallet = save.coins;
+  refreshWalletUI(); persist();
+  return r;
+}
+function v420WashToggleAuto() {
+  if (!washSession || washSession.finished) v420WashNewSession();
+  if (washAuto) { washAuto = false; return false; }
+  washAuto = true;
+  const r = v420WashStartStage();
+  if (!r.ok) { washAuto = false; return false; }
+  return true;
+}
+function v420WashRefill() {
+  if (!washSession) v420WashNewSession();
+  const r = CW.refillWashTanks(washSession, { coins: save.coins, water: true, foam: true });
+  if (!r.ok) { toast(`코인이 부족해요 — 재충전 ${r.cost}코인 필요`, 1.5); return r; }
+  spendCoins(save, r.cost); washSession.wallet = save.coins;
+  if (!save.washTank) save.washTank = { waterL: CW.WASH_TANKS.waterL, foamL: CW.WASH_TANKS.foamL };
+  save.washTank.waterL = washSession.waterLeft; save.washTank.foamL = washSession.foamLeft;
+  persist(); refreshWalletUI();
+  toast(`물 ${CW.WASH_TANKS.waterL} L · 거품 ${CW.WASH_TANKS.foamL} L 재충전 (-${r.cost} 코인)`, 1.5); audio.chime();
+  return r;
+}
+function v420WashTick(dt) {
+  if (!washSession) return;
+  if (!washSession.running) {
+    if (!(washAuto && !washSession.finished)) return;
+    if (!v420WashStartStage().ok) { washAuto = false; return; }
+  }
+  const step = CW.advanceWash(washSession, dt, { coverage: 1 });
+  for (const e of step.events) {
+    if (e.type === 'stage_complete') audio.chime();
+    else if (e.type === 'scratch') toast('거품이 부족해 잔기스가 생겼어요', 1.4);
+  }
+  if (!save.washTank) save.washTank = { waterL: CW.WASH_TANKS.waterL, foamL: CW.WASH_TANKS.foamL };
+  save.washTank.waterL = Math.round(washSession.waterLeft * 100) / 100; save.washTank.foamL = Math.round(washSession.foamLeft * 100) / 100;
+  if (washSession.finished) {
+    washAuto = false;
+    const res = CW.finishWash(washSession);
+    CW.applySessionToWashState(v420EnsureWash(), washSession);
+    washLastResult = res;
+    persist(); refreshWalletUI();
+    toast(`세차 완료 · 등급 ${res.grade} · 광택 ${res.glossBefore.toFixed(0)}% → ${res.glossAfter.toFixed(0)}% (-${res.coins} 코인)`, 2.0);
+    audio.chime();
+  }
+  if (ui420) ui420.tickWash();
+  v420UpdateMenuVals();
+}
+
+// ------------------------------------------------------------------ dyno
+function v420DynoMeasure(carId) {
+  const id = carId || state.carId;
+  const eff = currentTuningStats().effective;
+  const fuelId = v420FuelIdFor(id);
+  const comb = FUEL.computeCombustion(fuelId, id, { accelMul: eff.accel });
+  const tuned = CW.measureDyno(id, { tuning: eff, octanePowerMul: comb.powerMul });
+  const stock = CW.measureDyno(id);
+  const spec = findCar(id);
+  const eq = equippedTuning(id);
+  return {
+    carId: id, carName: spec ? spec.name : id, fuelId, fuelCode: (fuelId === 'ev_kwh' ? 'EV' : FUEL.getFuelType(fuelId).code),
+    octanePowerMul: comb.powerMul, knock: comb.knock, effective: { ...eff }, equipped: eq,
+    tuned, stock,
+  };
+}
+function v420DynoRecord(carId) {
+  const res = v420DynoMeasure(carId);
+  const id = res.carId; const t = res.tuned;
+  if (!save.dynoBest) save.dynoBest = {};
+  const prev = save.dynoBest[id];
+  const rec = {
+    wheelHp: +t.wheelHp.toFixed(1), peakHp: +t.peakHp.toFixed(1), peakTorque: +t.peakTorque.toFixed(1), peakTorqueRpm: t.peakTorqueRpm,
+    zeroTo100: t.zeroTo100 == null ? null : t.zeroTo100, etSec: t.quarterMile ? t.quarterMile.etSec : null, trapKmh: t.quarterMile ? t.quarterMile.trapKmh : null,
+    topSpeedKmh: t.topSpeedKmh, powerToWeight: t.powerToWeight, fuelId: res.fuelId, carName: res.carName, at: Math.round(state.time * 10),
+    prevWheelHp: prev ? prev.wheelHp : null,
+  };
+  if (!prev || rec.wheelHp >= prev.wheelHp - 1e-9) save.dynoBest[id] = rec;
+  persist();
+  v420DynoLast = { res, record: save.dynoBest[id], improved: !prev || rec.wheelHp > prev.wheelHp + 1e-9 };
+  return v420DynoLast;
+}
+
+// ------------------------------------------------------------------ non-car Poly Haven CC0 props (street / interior / circuit)
+async function v420PlaceStreetProps() {
+  const S0 = world.parkS0, DY = 0.13;
+  const defs = [
+    ['park_bench', S0 + 134.0, 25.8, Math.PI, DY],
+    ['trash_can', S0 + 137.8, 25.45, 0.0, DY],
+    ['planter_box', S0 + 131.3, 26.3, 0.0, DY],
+    ['street_lamp', S0 + 140.6, 26.2, -0.3, DY],
+    ['fire_hydrant', S0 + 135.7, 26.55, 0.6, DY],
+  ];
+  for (const [key, s, lat, yawOff, y] of defs) {
+    try {
+      await loadNoncarGltf(key);
+      const obj = cloneNoncar(key); if (!obj) continue;
+      const f = mainTrack.sample(s, {});
+      obj.position.set(f.px + f.rx * lat, y, f.pz + f.rz * lat);
+      obj.rotation.y = f.yaw + yawOff;
+      obj.name = 'noncar_street_' + key;
+      obj.userData.noncar = { group: 'street', key, s: +s.toFixed(1), lat };
+      scene.add(obj);
+      obj.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(obj);
+      noncarPlaced.street.push({ key, s: +s.toFixed(1), lat, minY: +bb.min.y.toFixed(3), groundY: y, h: +(bb.max.y - bb.min.y).toFixed(2), grounded: Math.abs(bb.min.y - y) < 0.03 });
+    } catch (e) { noncarPlaced.errors.push('street:' + key + ':' + (e && e.message)); }
+  }
+}
+const V420_INTERIOR_PROPS = {
+  // [key, x, y, z, yaw] relative to the interior group origin (floor y=0); hideNames = template placeholder boxes replaced
+  showroom: {
+    hide: ['sofa', 'sofaBack', 'table', 'tableLeg'],
+    props: [
+      ['sofa', -4.25, 0.0, -3.15, 0.0],
+      ['coffee_table', -4.25, 0.0, -1.55, 0.0],
+      ['lounge_chair', -2.15, 0.0, -2.35, -2.3],
+      ['potted_plant_large', -5.55, 0.0, 3.75, 0.6],
+      ['potted_plant_large', 5.5, 0.0, -4.0, -0.7],
+      ['pendant_lamp', -4.25, 2.75, -1.55, 0.0],
+      ['industrial_pendant', -4.05, 2.35, 2.55, 0.0],
+    ],
+  },
+  cafe: {
+    hide: ['booth', 'boothBack', 'boothTrim'],
+    props: [
+      ['sofa', 3.0, 0.0, -3.05, 0.0],
+      ['coffee_table', 3.0, 0.0, -1.55, 0.0],
+      ['lounge_chair', 1.35, 0.0, -1.65, -1.0],
+      ['potted_plant_large', 5.1, 0.0, 3.7, 0.4],
+      ['pendant_lamp', 3.0, 2.55, -1.55, 0.0],
+    ],
+  },
+};
+async function v420AttachNoncarInterior(bi, slot) {
+  if (!bi || !bi.group) return;
+  const tpl = bi.template;
+  const def = V420_INTERIOR_PROPS[tpl];
+  if (!def) return;
+  const g = bi.group;
+  for (const nm of def.hide) { const m = g.getObjectByName(nm); if (m) m.visible = false; }
+  for (const [key, x, y, z, yaw] of def.props) {
+    try {
+      await loadNoncarGltf(key);
+      if (!g.parent || state.buildingInterior !== bi) return;      // player already left
+      const obj = cloneNoncar(key); if (!obj) continue;
+      obj.position.set(x, y, z); obj.rotation.y = yaw;
+      obj.name = 'noncar_int_' + key;
+      obj.userData.noncar = { group: 'interior', key, tpl, slot: slot ? slot.id : null };
+      g.add(obj);
+      g.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(obj);
+      const o = g.position;
+      noncarPlaced.interior.push({ key, tpl, slot: slot ? slot.id : null, minY: +(bb.min.y - o.y).toFixed(3), h: +(bb.max.y - bb.min.y).toFixed(2), grounded: Math.abs(bb.min.y - o.y) < 0.03 });
+    } catch (e) { noncarPlaced.errors.push('interior:' + key + ':' + (e && e.message)); }
+  }
+}
+
+// ------------------------------------------------------------------ Inje mountain circuit
+function v420EnterInje() {
+  if (inje.active || inje.building) return false;
+  inje.building = true;
+  try {
+    inje.saved = { s: state.s, lat: state.lat, biome: state.biome, destIdx: state.destIdx, weather: state.weather, speed: state.speed, latVel: state.latVel };
+    if (state.auto) setAuto(false);
+    if (state.photo.on) togglePhoto(false);
+    if (state.appMode === 'interior') exitInterior();
+    if (state.appMode === 'walk') { state.appMode = 'drive'; state.walk.moveSpeed = 0; state.walk.moveYaw = null; if (playerChar) { playerChar.group.visible = false; playerChar.setMode('idle'); } refreshModeUI(); }
+    if (jobCtx.active) endJob(false);
+    closePhone(); closeProperties(); closeShop(); closeJobs(); closeStamps();
+    if (!inje.adapter) inje.adapter = createInjeTrackAdapter();
+    if (!inje.circuit) inje.circuit = INJE.buildInjeCircuit({ scene, shadows: qualityName !== 'LOW' });
+    // hide the main world (chunks / props / npc / traffic) but keep sky, sun, hemi, car, snowfall, camera
+    inje.hidden = [];
+    for (const o of scene.children) {
+      if (o === car.group || o === inje.circuit.group || o === inje.propsGroup) continue;
+      if (o === skyDome || o === sun || o === hemi || o === sunHaze) continue;
+      if (o === snowfall.pts || o === rainfall.pts || o === skidMesh) continue;
+      if (o.isLight) continue;
+      if (o.visible) { inje.hidden.push(o); o.visible = false; }
+    }
+    track = inje.adapter; L = inje.adapter.L;
+    mmBase = null; mmMap = null;
+    state.s = ((L - 3) % L + L) % L; state.lat = 2.7; state.latVel = 0; state.speed = 0; state.prevS = state.s;
+    state.biome = 0; state.tunnel = 0; state.gear = 'D'; state.gearIdx = 1; state.rpm = 0.12;
+    state.dist = 0; state.slip = 0;
+    clearSkids(); clearTrails(); resetTraffic(); clearPolice();
+    if (fsd && fsd.ribbon) fsd.ribbon.visible = false;
+    inje.active = true;
+    inje.countdown = null;
+    inje.lap = { running: false, startTime: 0, time: 0, laps: 0, lastLap: null, best: save.injeBest && save.injeBest.lapSec ? save.injeBest.lapSec : null };
+    inje.drift = { score: 0, combo: 0, mult: 1, bestCombo: 0, zoneId: null, zoneScore: 0, comboT: 0, prog: 0, clipHit: false };
+    inje.msg = ''; inje.msgT = 0;
+    document.body.classList.add('inje-mode');
+    if (elInjeMenuVal) elInjeMenuVal.textContent = '퇴장';
+    if (inje.circuit) inje.circuit.setStartLights('red');
+    v420PlaceCircuitProps();
+    snapCamera();
+    v420UpdateInjeHud();
+    v420UpdateMenuVals();
+    inje.building = false;
+    toast('인제 마운틴 서킷 입장 — 3.90 km · 드리프트 존 6곳 · [출발]으로 스타트', 2.2);
+    return true;
+  } catch (e) {
+    inje.building = false;
+    console.warn('inje enter failed', e);
+    return false;
+  }
+}
+function v420ExitInje() {
+  if (!inje.active) return false;
+  inje.active = false;
+  if (inje.circuit) { try { inje.circuit.dispose(); } catch (e) { /* noop */ } inje.circuit = null; }
+  if (inje.propsGroup) { while (inje.propsGroup.firstChild) inje.propsGroup.removeChild(inje.propsGroup.firstChild); scene.remove(inje.propsGroup); inje.propsGroup = null; }
+  for (const o of inje.hidden) o.visible = true; inje.hidden = [];
+  track = mainTrack; L = mainTrack.L;
+  mmBase = null; mmMap = null;
+  if (inje.saved) { state.s = inje.saved.s; state.lat = inje.saved.lat; state.speed = 0; state.latVel = 0; state.prevS = state.s; state.biome = inje.saved.biome; setDestIdx(inje.saved.destIdx); }
+  state.gear = 'P'; state.speed = 0; state.latVel = 0;
+  inje.countdown = null; inje.lap = null; inje.drift = null;
+  document.body.classList.remove('inje-mode');
+  if (elInjeHud) elInjeHud.classList.remove('open');
+  if (elInjeCount) elInjeCount.classList.remove('on');
+  if (elInjeMenuVal) elInjeMenuVal.textContent = '입장';
+  world.update(state.s, true); props.update(state.s); resetTraffic();
+  snapCamera(); v420UpdateMenuVals();
+  toast('메인 월드로 복귀', 1.6);
+  return true;
+}
+function v420PlaceCircuitProps() {
+  if (!inje.propsGroup) { inje.propsGroup = new THREE.Group(); inje.propsGroup.name = 'noncarCircuitProps'; scene.add(inje.propsGroup); }
+  const pg = inje.propsGroup;
+  // [key, s, lat, yawOff, scale]
+  const defs = [
+    ['tyre_stack', 668, -9.2, 0.3, 1.0], ['tyre_stack', 700, -9.4, 1.4, 1.0], ['tyre_stack', 1010, -9.2, 0.2, 1.0], ['tyre_stack', 1024, 9.3, 0.9, 1.0],
+    ['tyre_stack', 1130, 9.4, 0.5, 1.0], ['tyre_stack', 1920, -9.3, 2.1, 1.0], ['tyre_stack', 2290, 9.3, 1.1, 1.0], ['tyre_stack', 3640, -9.3, 0.4, 1.0],
+    ['fir_sapling', 120, 15.0, 0.7, 1.0], ['fir_sapling', 135, 18.5, 2.4, 1.15], ['fir_sapling', 800, 16.0, 1.2, 1.0],
+    ['fir_sapling', 1500, -16.0, 0.2, 1.1], ['fir_sapling', 2500, 15.5, 1.9, 1.0], ['fir_sapling', 3100, -17.0, 0.5, 1.2],
+    ['boulder', 500, 15.0, 0.4, 1.0], ['boulder', 1250, -14.0, 1.7, 1.15], ['boulder', 2100, 16.0, 2.6, 1.0], ['boulder', 3350, -14.5, 0.9, 1.1],
+    ['rock_face', 300, 24.0, 1.2, 1.0], ['rock_face', 1700, -26.0, -0.8, 1.1], ['rock_face', 2800, 22.0, 2.2, 1.0],
+    ['cliff', 90, 30.0, 0.4, 1.0], ['cliff', 1950, -34.0, 2.8, 1.1], ['cliff', 3700, 26.0, 0.9, 1.0],
+  ];
+  (async () => {
+    for (const [key, s, lat, yawOff, sc] of defs) {
+      try {
+        await loadNoncarGltf(key);
+        if (!inje.active || inje.propsGroup !== pg) return;
+        const obj = cloneNoncar(key); if (!obj) continue;
+        const p = INJE.sampleTrack(s, {});
+        const x = p.x + p.rx * lat, z = p.z + p.rz * lat;
+        const far = Math.abs(lat) > 12;
+        const y = far ? Math.max(INJE.getTerrainHeightAt(x, z), p.y - 2) : p.y;
+        obj.position.set(x, y - (far ? 0.15 : 0), z);
+        obj.rotation.y = p.yaw + yawOff; obj.scale.setScalar(sc);
+        obj.name = 'noncar_circuit_' + key; obj.userData.noncar = { group: 'circuit', key, s, lat };
+        pg.add(obj); obj.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(obj);
+        noncarPlaced.circuit.push({ key, s, lat, minY: +bb.min.y.toFixed(2), y: +y.toFixed(2), h: +(bb.max.y - bb.min.y).toFixed(2) });
+      } catch (e) { noncarPlaced.errors.push('circuit:' + key + ':' + (e && e.message)); }
+    }
+  })();
+  return defs.length;
+}
+function v420InjeMsg(t) { inje.msg = t; inje.msgT = 2.4; }
+function v420InjeStartRace() {
+  if (!inje.active || !inje.circuit) return null;
+  if (inje.countdown || (inje.lap && inje.lap.running)) return v420InjeState();
+  inje.countdown = { t: 0, last: 4 };
+  inje.lap = { running: false, startTime: 0, time: 0, laps: 0, lastLap: null, best: save.injeBest && save.injeBest.lapSec ? save.injeBest.lapSec : null };
+  inje.drift = { score: 0, combo: 0, mult: 1, bestCombo: 0, zoneId: null, zoneScore: 0, comboT: 0, prog: 0, clipHit: false };
+  inje.circuit.setStartLights('countdown', { redCount: 3 });
+  return v420InjeState();
+}
+function v420InjeZoneClose() {
+  const d = inje.drift; if (!d || !d.zoneId) return;
+  if (!save.injeBest) save.injeBest = { lapSec: null, driftScore: 0, bestCombo: 0, zones: {}, runs: 0 };
+  if (!save.injeBest.zones) save.injeBest.zones = {};
+  if (d.zoneScore > (save.injeBest.zones[d.zoneId] || 0)) save.injeBest.zones[d.zoneId] = Math.round(d.zoneScore);
+  if (inje.drift.score > (save.injeBest.driftScore || 0)) save.injeBest.driftScore = Math.round(inje.drift.score);
+  if ((d.bestCombo || 0) > (save.injeBest.bestCombo || 0)) save.injeBest.bestCombo = d.bestCombo;
+  persist();
+  d.zoneId = null; d.zoneScore = 0; d.combo = 0; d.comboT = 0; d.prog = 0; d.clipHit = false;
+}
+function v420OnLapCross() {
+  if (!inje.active || !inje.lap || !inje.lap.running) return;
+  const t = state.time - inje.lap.startTime;
+  if (t < 5) { inje.lap.startTime = state.time; inje.lap.time = 0; inje.lap.laps = 0; v420InjeMsg('START · LAP 1'); return; }
+  inje.lap.laps += 1; inje.lap.lastLap = Math.round(t * 1000) / 1000;
+  if (!save.injeBest) save.injeBest = { lapSec: null, driftScore: 0, bestCombo: 0, zones: {}, runs: 0 };
+  if (!inje.lap.best || t < inje.lap.best) { inje.lap.best = inje.lap.lastLap; save.injeBest.lapSec = inje.lap.lastLap; }
+  save.injeBest.runs = (save.injeBest.runs || 0) + 1;
+  save.injeBest.driftScore = Math.max(save.injeBest.driftScore || 0, Math.round(inje.drift.score));
+  save.injeBest.bestCombo = Math.max(save.injeBest.bestCombo || 0, inje.drift.bestCombo || 0);
+  persist();
+  inje.lap.startTime = state.time; inje.lap.time = 0;
+  v420InjeMsg(`LAP ${inje.lap.laps} · ${ui420 ? ui420.fmtT(inje.lap.lastLap) : inje.lap.lastLap.toFixed(2)} s`);
+  audio.chime();
+}
+function v420StepInje(dt) {
+  if (!inje.active) return;
+  const c = inje.countdown;
+  if (c) {
+    c.t += dt;
+    const left = 3 - c.t;
+    if (left > 0) {
+      const n = Math.min(3, Math.ceil(left));
+      if (n !== c.last) { c.last = n; if (inje.circuit) inje.circuit.setStartLights('countdown', { redCount: n }); }
+    } else if (c.t < 4.0) {
+      if (c.last !== 0) {
+        c.last = 0; if (inje.circuit) inje.circuit.setStartLights('green');
+        if (inje.lap && !inje.lap.running) { inje.lap.running = true; inje.lap.startTime = state.time; inje.lap.time = 0; inje.lap.laps = 0; v420InjeMsg('GO · RACE START'); }
+      }
+    } else {
+      inje.countdown = null; if (inje.circuit) inje.circuit.setStartLights('off');
+    }
+  }
+  if (inje.lap && inje.lap.running) inje.lap.time = state.time - inje.lap.startTime;
+  // ---- drift-zone scoring (zone weight × combo)
+  const d = inje.drift;
+  if (d) {
+    const zn = INJE.getDriftZoneAt(state.s);
+    const sp = Math.abs(state.speed);
+    const drifting = sp > 9 && (Math.abs(state.latVel) > 2.4 || state.slip > 0.9);
+    if (zn) {
+      if (d.zoneId !== zn.zoneId) { if (d.zoneId) v420InjeZoneClose(); d.zoneId = zn.zoneId; d.zoneScore = 0; d.combo = 0; d.comboT = 0; d.clipHit = false; }
+      if (drifting) {
+        d.comboT += dt;
+        if (d.comboT >= 0.9) { d.comboT = 0; d.combo = Math.min(20, d.combo + 1); d.mult = 1 + Math.min(4, d.combo) * 0.25; d.bestCombo = Math.max(d.bestCombo || 0, d.combo); }
+        const gain = dt * (sp * 3.6) * 0.9 * zn.comboWeight * d.mult;
+        d.zoneScore += gain; d.score += gain;
+      } else { d.comboT = 0; d.combo = 0; d.mult = 1; }
+      if (!d.clipHit && Math.abs(state.s - zn.sClip) <= 2.0 && Math.abs(state.lat - zn.apexLat) <= 2.6) {
+        d.clipHit = true; const bonus = 500 * zn.comboWeight; d.zoneScore += bonus; d.score += bonus;
+        v420InjeMsg(`CLIP PERFECT +${Math.round(bonus)}`); audio.chime();
+      }
+      d.prog = INJE.getDriftZoneProgress(zn, state.s) || 0;
+    } else if (d.zoneId) v420InjeZoneClose();
+  }
+  if (inje.msgT > 0) { inje.msgT -= dt; if (inje.msgT <= 0) inje.msg = ''; }
+  v420UpdateInjeHud();
+}
+function v420InjeState() {
+  return {
+    active: inje.active, building: inje.building,
+    circuit: inje.circuit ? { stats: inje.circuit.getStats(), info: inje.circuit.info, lights: inje.circuit.getStartLights(), disposed: inje.circuit.isDisposed() } : null,
+    L: inje.active ? Math.round(L * 100) / 100 : null,
+    countdown: inje.countdown ? { t: +inje.countdown.t.toFixed(2), last: inje.countdown.last } : null,
+    lap: inje.lap ? { ...inje.lap } : null,
+    drift: inje.drift ? { ...inje.drift, score: Math.round(inje.drift.score), zoneScore: Math.round(inje.drift.zoneScore) } : null,
+    zone: inje.active ? (INJE.getDriftZoneAt(state.s) || null) : null,
+    hidden: inje.hidden.length, props: noncarPlaced.circuit.length,
+    best: save.injeBest || null,
+    s: inje.active ? +state.s.toFixed(1) : null, lat: +state.lat.toFixed(2), speedKmh: Math.round(Math.abs(state.speed) * 3.6),
+    msg: inje.msg,
+  };
+}
+function v420UpdateInjeHud() {
+  if (!ui420) return;
+  if (!inje.active) { ui420.setInje({ on: false }); return; }
+  const d = inje.drift || { mult: 1, score: 0, prog: 0, clipHit: false };
+  const zn = INJE.getDriftZoneAt(state.s);
+  const c = inje.countdown;
+  let countTxt = null, countGo = false;
+  if (c) { const left = 3 - c.t; if (left > 0) countTxt = String(Math.min(3, Math.ceil(left))); else if (c.t < 4.0) { countTxt = 'GO'; countGo = true; } }
+  ui420.setInje({
+    on: true, lap: inje.lap ? inje.lap.time : 0, best: inje.lap ? inje.lap.best : null, laps: inje.lap ? inje.lap.laps : 0,
+    zone: zn ? { name: zn.name } : null, zoneProg: d.prog || 0, mult: d.mult || 1, score: d.score || 0, clip: d.clipHit, msg: inje.msg,
+    zoneCount: inje.circuit ? inje.circuit.driftZones.length : 6, countTxt, countGo,
+  });
+}
+function v420UpdateMenuVals() {
+  if (elFuelMenuVal) {
+    const fid = v420FuelIdFor(state.carId);
+    elFuelMenuVal.textContent = fid === 'ev_kwh' ? 'EV 전력' : FUEL.getFuelType(fid).code;
+  }
+  if (elLiveryMenuVal) elLiveryMenuVal.textContent = v420LiveryState.applied ? '적용 중' : '기본';
+  if (elBayMenuVal) { const g = v420WashDerived().gloss; elBayMenuVal.textContent = `광택 ${g.toFixed(0)}%`; }
+}
+
+// ------------------------------------------------------------------ V4.2.0 UI wiring
+const v420 = {
+  fuel: {
+    state() {
+      const carId = state.carId; const tank = v420EnsureFuelTank(); const ts = v420EnsureTireSet(carId);
+      const comb = v420Combustion(); const req = FUEL.requiredOctane(carId, { accelMul: v420TuningAccel() });
+      const quote = FUEL.fuelQuote({ carId, fuelId: tank.fuelId, pct: tank.pct });
+      const gr = v420GripNow(); const sum = FUEL.tireSummary(ts);
+      return {
+        carId, fuelId: tank.fuelId, electric: !!tank.electric, pct: tank.pct, litres: tank.litres, tankLitres: tank.tankLitres,
+        comb, requiredRon: req.ron, quote, powerMul: comb.powerMul, knock: comb.knock,
+        tire: { tireId: ts.tireId, tread: { ...ts.tread }, avgTread: sum.avgTread, status: sum.status, km: ts.km, punctures: ts.punctures.slice(), grip: gr.gi.grip, gripNow: gr.grip, surface: gr.surface, aquaplaningKmh: gr.gi.aquaplaningKmh },
+        physics: { ...v420LastPhysics },
+        saved: (save.fuelType && save.fuelType[carId]) || null, savedTire: save.tireSets && save.tireSets[carId] ? save.tireSets[carId].tireId : null,
+      };
+    },
+    set: v420SetFuel, refuel: v420RefuelCar, cost: v420RefuelCost,
+  },
+  tires: {
+    state() { const ts = v420EnsureTireSet(state.carId); const gr = v420GripNow(); return { tireId: ts.tireId, tread: { ...ts.tread }, km: ts.km, punctures: ts.punctures.slice(), grip: gr.grip, surface: gr.surface, summary: FUEL.tireSummary(ts), latMax: v420LastPhysics.latMax }; },
+    setCompound: v420SetTireCompound,
+    quote: (tireId) => FUEL.tireQuote(tireId || v420EnsureTireSet(state.carId).tireId, FUEL.TIRE_CORNERS),
+    // test hook: wear the tyres by km at the given surface without touching the save directly
+    wear(km, surface) { const ts = v420EnsureTireSet(state.carId); const r = FUEL.updateTires(ts, { km, speedKmh: 80, slip: 0.2, throttle: 0.5, braking: 0, surface: surface || 'asphalt', rng: 0.99 }); persist(); return r; },
+  },
+  livery: {
+    current: () => v420LiveryState.applied ? v420LiveryState.spec : (v420LiverySpecFor(state.carId) || null),
+    info: () => ({ applied: v420LiveryState.applied, hash: v420LiveryState.hash, appliedTo: v420LiveryState.appliedTo || null }),
+    set: v420SetLivery, remove: v420RemoveLivery,
+    texture() { const m = car && car.M ? car.M.paint : null; const t = m && m.map; return t && t.userData && t.userData.livery ? { isCanvasTexture: !!t.isCanvasTexture, hash: t.userData.hash, uuid: t.uuid, hasMap: true, colorHex: '#' + m.color.getHexString(), finish: t.userData.livery.finish } : { hasMap: !!(t), livery: false }; },
+    savedSpec: () => v420LiverySpecFor(state.carId),
+  },
+  wash: {
+    state() { return { session: washSession ? { stageIndex: washSession.stageIndex, stageId: washSession.stageId, t: washSession.t, running: washSession.running, finished: washSession.finished, waterLeft: washSession.waterLeft, foamLeft: washSession.foamLeft, coins: washSession.coins, dust: washSession.dust, mud: washSession.mud, gloss: CW.computeGloss(washSession), dirt: CW.totalDirt(washSession), scratch: washSession.scratch, spots: washSession.spots } : null, derived: v420WashDerived(), auto: washAuto, last: washLastResult, tank: { ...save.washTank }, saved: save.wash && save.wash[state.carId] ? { ...save.wash[state.carId] } : null }; },
+    openNew: () => { v420WashNewSession(); return v420WashDerived(); },
+    toggleAuto: v420WashToggleAuto, startStage: v420WashStartStage, refill: v420WashRefill,
+    // test hooks
+    dirty(dust, mud) { const w = v420EnsureWash(); w.dust = Math.min(100, (w.dust || 0) + (dust || 0)); w.mud = Math.min(100, (w.mud || 0) + (mud || 0)); if (washSession) { washSession.dust = w.dust; washSession.mud = w.mud; } return { ...w }; },
+    runAll() { // run the whole 5-stage machine synchronously (1/60 s ticks) for tests
+      v420WashNewSession(); washAuto = true;
+      let guard = 0;
+      while (washSession && !washSession.finished && guard < 5000) { v420WashTick(1 / 60); guard++; }
+      return { steps: guard, last: washLastResult };
+    },
+  },
+  dyno: {
+    measure: v420DynoMeasure, record: v420DynoRecord, last: () => v420DynoLast, best: () => ({ ...(save.dynoBest || {}) }),
+  },
+  noncar: {
+    stats: () => noncarStats(), placed: () => ({ street: noncarPlaced.street.map((p) => ({ ...p })), interior: noncarPlaced.interior.map((p) => ({ ...p })), circuit: noncarPlaced.circuit.map((p) => ({ ...p })), errors: noncarPlaced.errors.slice() }),
+    sceneCount() { let n = 0; scene.traverse((o) => { if (o.name && o.name.indexOf('noncar_') === 0) n++; }); return n; },
+    load: (key) => loadNoncarGltf(key).then((g) => ({ name: g.name, children: g.children.length })),
+  },
+  inje: {
+    enter: () => Promise.resolve(v420EnterInje()), exit: v420ExitInje, startRace: v420InjeStartRace,
+    state: v420InjeState, zones: () => INJE.getDriftZones(), info: () => INJE.getTrackInfo(),
+    surfaceAt: (x, z) => INJE.getSurfaceInfo(x, z),
+    setLights: (mode, o) => (inje.circuit ? inje.circuit.setStartLights(mode, o) : null),
+    lights: () => (inje.circuit ? inje.circuit.getStartLights() : null),
+  },
+  physics: () => ({ ...v420LastPhysics }),
+  ui: () => (ui420 ? ui420.state() : null),
+  openFuel: () => ui420 && ui420.openFuel(), openLivery: () => ui420 && ui420.openLivery(), openBay: (t) => ui420 && ui420.openBay(t), closeUi: () => ui420 && ui420.closeAll(),
+  menuVals: () => ({ fuel: elFuelMenuVal ? elFuelMenuVal.textContent : '', livery: elLiveryMenuVal ? elLiveryMenuVal.textContent : '', bay: elBayMenuVal ? elBayMenuVal.textContent : '', inje: elInjeMenuVal ? elInjeMenuVal.textContent : '' }),
+  refreshUi() { if (ui420) { ui420.refreshFuel(); ui420.refreshWash(); } v420UpdateMenuVals(); },
+};
+
+ui420 = createV420UI({
+  getCarId: () => state.carId, getCarName: () => (state.carSpec ? state.carSpec.name : state.carId),
+  getSave: () => save, getGarage: () => garage, getCoins: () => save.coins, getState: () => state,
+  getAccelMul: () => carPhysics().accel, getSurface: () => v420SurfaceNow(), getPaintHex: () => v420LiveryState.spec ? v420LiveryState.spec.base : '#' + (car && car.M && car.M.paint ? car.M.paint.color.getHexString() : 'b00d14'),
+  audio, persist, refreshWalletUI, closeMenus: () => setMenuOpen(false), updateMenuVals: v420UpdateMenuVals,
+  fuel: { set: v420SetFuel, refuel: v420RefuelCar },
+  tires: { setCompound: v420SetTireCompound },
+  livery: { current: () => v420.livery.current(), info: () => v420.livery.info(), set: (patch) => { const r = v420SetLivery(patch); if (ui420) ui420.refreshFuel(); return r; }, remove: v420RemoveLivery },
+  wash: { session: () => washSession, derived: v420WashDerived, resetSessionIfNeeded: v420WashResetIfNeeded, toggleAuto: v420WashToggleAuto, refill: v420WashRefill, startStage: v420WashStartStage },
+  dyno: { measure: () => { const r = v420DynoRecord(); return r.res; }, record: (id) => v420DynoRecord(id) },
+});
+
+elFuelBtn.addEventListener('click', (e) => { e.stopPropagation(); ui420.openFuel(); });
+elLiveryBtn.addEventListener('click', (e) => { e.stopPropagation(); ui420.openLivery(); });
+elBayBtn.addEventListener('click', (e) => { e.stopPropagation(); ui420.openBay('wash'); });
+elInjeBtn.addEventListener('click', (e) => {
+  e.stopPropagation(); setMenuOpen(false); audio.click(520);
+  if (inje.active) { v420ExitInje(); } else { v420EnterInje(); }
+});
+// boot: fuel tank, tyre set, wash state, saved livery for the mounted car
+v420OnCarChange();
+
 
 // ------------------------------------------------------------------ boot
 buildEnvUI();
@@ -5165,10 +5938,11 @@ window.__game = {
   warp(chunkFrac) { // teleport to s = chunkFrac * L
     state.s = ((chunkFrac % 1) + 1) % 1 * L; state.lat = 0; state.latVel = 0;
     state.prevS = state.s;
-    world.update(state.s, true); props.update(state.s); clearSkids();
+    if (!inje.active) { world.update(state.s, true); props.update(state.s); }
+    clearSkids();
     snapCamera();
   },
-  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; state.prevS = state.s; world.update(state.s, true); props.update(state.s); clearSkids(); snapCamera(); },
+  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; state.prevS = state.s; if (!inje.active) { world.update(state.s, true); props.update(state.s); } clearSkids(); snapCamera(); },
   info() {
     const b = BIOMES[state.biome];
     const w = state.walk;
@@ -5332,7 +6106,7 @@ window.__game = {
   propDefs, PROP_TEMPLATES, TEMPLATE_IDS,
   addWanted, payFine, repairCar, refuelCar, damageCar, exportSaveCode, importSaveCode, summonCar, fastTravel,
   wanted: { add: addWanted, pay: payFine, clear: () => { state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice(); updateWantedUI(); return true; } },
-  veh: { damage: damageCar, set: (h, f) => { if (h != null) state.health = h; if (f != null) state.fuel = f; return { health: state.health, fuel: state.fuel }; }, repair: repairCar, refuel: refuelCar, repairCost, refuelCost },
+  veh: { damage: damageCar, set: (h, f) => { if (h != null) state.health = h; if (f != null) { state.fuel = f; v420SetFuelTankPct(f); } return { health: state.health, fuel: state.fuel }; }, repair: repairCar, refuel: refuelCar, repairCost, refuelCost },
   properties: { list: props.list, byId: props.byId, open: openProperties, close: closeProperties, rebuild: buildPropertiesBody, buy: buyProperty, enter: enterProperty, exit: exitInterior, rest: restAtHome,
     nearestDoor: (s, lat, d) => { const h = props.nearestDoor(s, lat, d); return h ? { id: h.prop.id, dist: h.dist } : null; }, info: () => props.info() },
   phone: { open: openPhone, close: closePhone, render: renderPhone, summon: summonCar, exportCode: exportSaveCode, importCode: importSaveCode, state: () => ({ open: state.phone.open, view: state.phone.view, backup: state.phone.backup }) },
@@ -5361,6 +6135,8 @@ window.__game = {
   interior: { info: interiorInfo, action: runInteriorAction, updateAction: updateInteriorAction, homeAction, applyLight: applyLightPreset, applyTv: applyTvState, applyCurtain, close: closeInterior },
   setJobFilter: (f) => { jobFilter = f; if (elJobsPanel.classList.contains('open')) buildJobsUI(); return jobFilter; },
   toggleFsdVector: () => { state.fsd.vectorOn = fsd.setVector(!state.fsd.vectorOn); return state.fsd.vectorOn; },
+  // ---- V4.2.0 hooks: octane fuel & tyres · livery · wash & dyno · noncar props · Inje circuit
+  v420,
 };
 
 if (AUTORUN) startGame();
