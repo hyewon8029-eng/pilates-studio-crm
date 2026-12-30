@@ -1,4 +1,4 @@
-# snow-drift-3d V4.1.6 배포 안내 (클린 CC BY 4.0 8종 본체 교체 · 자체 실내 4 + 공용 1p 리그 4 · 룸미러·계기판 1p 전용 · 장축 추격 카메라 · 크레딧 31/17 — 총 38 MB, 초기 번들 + 지연 로딩 차종 구조 동일)
+# snow-drift-3d V4.1.6 배포 안내 (클린 CC BY 4.0 8종 본체 교체 · 자체 실내 4 + 공용 1p 리그 4 · 룸미러·계기판 1p 전용 · 장축 추격 카메라 · 크레딧 31/17 — 총 40.9 MB, 초기 번들 + 지연 로딩 차종 구조 동일)
 
 **V4.1.6 (2026-12-31)** — V4.1.4에서 권리 경고로 제외했던 8슬롯(BlackSnow02 6 + desirefx 2)을 클린 Sketchfab CC BY 4.0 8종으로 전면 교체:
 - **모델**: `rgs_limousine`(Rolls-Royce Ghost) · `rgs_hatchback`(Honda Civic Type-R) · `k_sedan_sports`(BMW M3 Sedan · FULL 실내) · `k_suv_luxury`(Range Rover Sport 2018) · `k_sedan`(BMW 525i) · `rgs_sports`(Mazda RX-7 FD) · `rgs_muscle`(Mustang Shelby GT500 · FULL 실내) · `rgs_firetruck`(에어리얼 래더 소방차 11.00 m). 합계 5.65 MB · meshopt+WebP. Ghost 텍스처 67장 1024²→512²(VRAM 281→70 MB). 로스터 48종 유지(tevy 17 · Sketchfab 18 · mint 0).
