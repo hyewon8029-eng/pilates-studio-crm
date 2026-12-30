@@ -383,3 +383,48 @@ V4.1.4는 V4.1.3에서 미뤄 둔 **Sketchfab 무료 CC BY 4.0 차량 10종**을
 - `tools/capture_gallery_v414.py` + `tools/gallery_studio.html` — 교체 8종·여분 2종 스튜디오 렌더 + `shots/car_gallery_v414/` 시트 3장
 - `tools/capture_v414.py` — 테스트 모드·시승 합성 컷 1장 + 1인칭 운전석 컷 4장
 - `assets/cars_sketchfab_staging/` — 원본 다운로드·변환·검증 매니페스트(`sketchfab_manifest.json`)·리포트·검증 시트(`_verify/`) (배포 번들에는 미포함)
+
+## 22. V4.1.6  클린 CC BY 4.0 8종 전면 교체 (`assets/cars/`, 8 슬롯 → 48종 유지)
+
+V4.1.4에서 프로비넌스 경고로 **제외**했던 8개 슬롯(BlackSnow02 6종 + desirefx 2종)을, 스테이징 `assets/cars_clean_replace_staging/`에 별도로 모아 둔 **클린 CC BY 4.0 Sketchfab 모델 8종**으로 전면 교체했습니다(§21-4의 제외 8종은 계속 미편입). 전 파일 **glTF 2.0 + meshopt(EXT_meshopt_compression, gltfpack 1.3) + KHR_mesh_quantization(+WebP 내장 5종)**, 정면 +Z · 위 +Y · 바닥 y=0 · 단위 m 정규화(다운로드·변환·검증 기록: `assets/cars_clean_replace_staging/clean_replace_manifest.json` · `CLEAN_REPLACE_REPORT.md` · `preview_clean_8.jpg` — 출처·댓글·노드 스캔 0건 클린). 원본 파일은 손대지 않고 게임 런타임(`src/car.js` `makeRealisticPlayerCar`)에서 재질·실내를 다듬습니다.
+
+### 22-1. 라이선스 요약
+
+| 라이선스 | 수 | 표기 의무 | 소스 |
+|---|---:|---|---|
+| **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/) | 8 (교체분) | **필수** — 원제목·작성자·핸들·출처 URL·라이선스·변경 사실 | Sketchfab 공개 CC BY 4.0 8종 (원본 — 다운로드 시 라이선스 표기 확인) |
+| 제외 유지 (편입 안 함) | 8 | — | BlackSnow02 6종 · desirefx 2종 (계속 미편입 · 스테이징에만 보관) |
+
+- 비상업(NC)·변경금지(ND)·ShareAlike(SA)·출처 불명: **0건**.
+- 크레딧 원문은 `src/car_meta.js` 각 엔트리의 `credit` 필드 — 형식은 §21-1과 동일하게 `"<원제목> by <작성자> (@핸들) — <Sketchfab 페이지 URL> — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (+Z front, y=0, m), simplified & compressed with gltfpack (meshopt+WebP)"`. 인앱 `라이선스 · 크레딧` 모달(`credits_view.js`)이 이 필드를 그대로 읽어 **48행 = CC BY 4.0 31 · CC0 1.0 17**(V4.1.5: 23 · 25)로 자동 표시합니다.
+
+### 22-2. 교체 8종 목록 (전부 CC BY 4.0)
+
+| 게임 슬롯 (`assets/cars/`) | 게임 이름 | 원제목 | 작성자 | 출처 페이지 | SHA256 | 크기 | tris | 실내 → 1p 방식 |
+|---|---|---|---|---|---|---|---:|---:|---|
+| `rgs_limousine.glb` (교체) | 플래그십 세단 (구 스트레치 리무진) | Rolls Royce Ghost | kurojishi (@kurojishi) | https://sketchfab.com/3d-models/rolls-royce-ghost-1f614e803fc24946b83bdc2dd9926d62 | `0f65b3e0a760…` | 1018.3 KB | 59,836 | partial → FULL 아님(부분) → 자체 실내 1p, 우측 운전(RHD) |
+| `rgs_hatchback.glb` (교체) | 컴팩트 해치백 | Honda Civic Type-R | shindedhirendra780 (@shindedhirendra780) | https://sketchfab.com/3d-models/honda-civic-type-r-770a5c9b025449f59769d8cd27d915bb | `51e4abba032c…` | 242.7 KB | 49,928 | none → 실내 없음 → 공용 1p 리그 |
+| `k_sedan_sports.glb` (교체) | 스포츠 세단 GT | BMW M3 Sedan topaz blue car | stefrolland (@stefrolland) | https://sketchfab.com/3d-models/bmw-m3-sedan-topaz-blue-car-981462d1149b48628fc3d8d993a3f959 | `1da4b740f383…` | 860.5 KB | 99,630 | full → 실내 FULL → 자체 실내 1p (BMW 핸들 노드 Object_95) |
+| `k_suv_luxury.glb` (교체) | 시티 럭셔리 SUV | Range Rover Sport 2018 | diw3d (@diwdiw) | https://sketchfab.com/3d-models/range-rover-sport-2018-d1fe581b3baf4af89275e9aa9a1392e2 | `43807b8b35a4…` | 1306.8 KB | 64,970 | none → 실내 없음 → 공용 1p 리그 |
+| `k_sedan.glb` (교체) | 시티 세단 | BMW 525i | Xico CGI (@XicoCGI) | https://sketchfab.com/3d-models/bmw-525i-0f017b95016c40b9838d2e6924252137 | `bf0094dbf795…` | 689.8 KB | 90,419 | partial → 부분 실내 → 자체 실내 1p (interior 톤 다운) |
+| `rgs_sports.glb` (교체) | 스포츠 쿠페 90 | Mazda RX-7 | wallon (@realwallon) | https://sketchfab.com/3d-models/mazda-rx-7-45cb02e634ed477a9a04bb19813443f2 | `7223aee3235e…` | 831.3 KB | 60,525 | none → 실내 없음 → 공용 1p 리그 (JDM 우측 운전) |
+| `rgs_muscle.glb` (교체) | 머슬 쿠페 | Ford Mustang Shelby GT500 | Jiaxing (@saitoyang) | https://sketchfab.com/3d-models/ford-mustang-shelby-gt500-0eaa7a16796540f29461ddae05ecdeb3 | `8c7992ee30f9…` | 579.2 KB | 75,791 | full → 실내 FULL → 자체 실내 1p (GT500Steer) |
+| `rgs_firetruck.glb` (교체) | 에어리얼 소방차 (구 소방 밴) | FireEngine Сourse work for XYZ | Bestolkovaya (@Bestolkovaya) | https://sketchfab.com/3d-models/fireengine-ourse-work-for-xyz-6f397b3329944446a283a532beade71d | `86a3c6d5acfb…` | 567.8 KB | 52,905 | none → 실내 없음 → 공용 1p 리그 |
+
+- 합계 8종 **5785.8 KB (5.65 MB)**, 48종 로스터(911 + vinish 12 + tevy 17 + Sketchfab 18 · mint.gg 0). 교체 전 8슬롯의 구 모델(tevy 5 · mint 3)은 git 이력에 보존됩니다(§20 · V4.1.3 README 참고).
+- `rgs_firetruck`은 에어리얼 래더 소방차(11.00 m)로, 구 '소방 밴'(7.50 m)의 슬롯을 그대로 씁니다(치수·물리·서브 문구 갱신).
+
+### 22-3. 파생(수정) 내역 — 정직 표기 (CC BY 4.0 "변경 사실" 고지)
+
+1. **공통(8종)** — `gltfpack 1.3`(MIT): meshopt + KHR_mesh_quantization + WebP 재인코딩, 면 감면(`simplify_ratio` 0.048~0.383), 실차 치수로 정규화(정면 +Z · 바닥 y=0 · 단위 m, XZ 중심 0). 원본 텍스처·재질은 유지하되 필요 없는 애니메이션/노드 정리. **`rgs_limousine`(Ghost)은 텍스처 67장이 1024²(원본 2048/4096²)라 VRAM 281 MB(밀림 포함 ~375 MB)로 스마트폰에 과해, 512² 로 다시 인코딩(−ts 0.25 −tl 512) → VRAM 70 MB · 파일 1,043→708 KB**(형상·치수 동일, 텍스처 해상도만 절반).
+2. **런타임 재질 가공 (`src/car.js` `makeRealisticPlayerCar`)** — 부위별 paint·glass·rim·tire·head·tail·amber·caliper 역할만 매니페스트 기준으로 지정(애매한 공용 재질은 승격하지 않음 — 예: RX-7 `wheel`, 525i 로고 `logo`, M3 `chrome_ok`은 림 겸 크롬 트림으로 rim 지정, 소방차 `Silver` 미승격).
+3. **런타임 실내·카메라 보정** — `k_sedan_sports`(BMW M3) · `rgs_muscle`(GT500) · `k_sedan`(BMW 525i) · `rgs_limousine`(Ghost)는 모델 자체 실내를 1p로 사용(`meta.eye`·`meta.cockpitPitch`, Ghost는 우측 운전 +0.40, 525i는 `darkMats ["interior"]`로 크림 톤 다운, GT500은 작가가 순흑으로 남긴 leather/seat/roll을 다크 차콜(0.022/0.024/0.028)로 lift, 4종 모두 자체 룸미러 → 가상 룸미러 숨김). `rgs_hatchback` · `k_suv_luxury` · `rgs_sports` · `rgs_firetruck`은 공용 1p 리그(소방차는 닫힌 흰 캡 셸 `polySurface261` 계열 메시를 1p에서만 숨김, RX-7은 자체 정지 핸들 토러스 `Pure_Black`을 1p에서만 숨김).
+4. **바퀴 피벗** — 4종(k_suv_luxury `FL Wheel_24`…, k_sedan `DEF-Wheel.Ft.L_01`…, rgs_sports `front left wheel`…, rgs_muscle `GT500WheelFtL`…)은 실제 휠 그룹 4개를 회전 피벗에 연결, 나머지 OBJ 병합 4종은 기존과 동일하게 폴백 피벗. GT500은 휠 bbox를 정밀(precise) 박스로 계측해 4륜 반지름 0.348~0.354 m로 통일.
+5. **`rgs_firetruck` / `rgs_muscle` 정밀 bbox** — 소방차는 회전 서브노드 때문에 빠른 AABB가 6.35×4.1×11.47 m로 부풀어 `meta.preciseBBox`로 정밀 박스(2.37×2.82×11.00 m)를 사용.
+
+### 22-4. V4.1.6 도구·스크립트
+
+- `tools/gen_car_meta.py` — clean 매니페스트까지 병합(`CLEAN_SLOTS` 재질 역할 · `CLEAN_OVERRIDE` interior/eye/pitch/steerNode/liftMats/cockpitHide*/preciseBBox/darkMats/noVirtualMirror) → `src/car_meta.js`
+- `tools/capture_gallery_v416.py` + `tools/gallery_studio.html` — 교체 8종 스튜디오 갤러리 `shots/v416_swapped_8_gallery.png`
+- `tools/capture_v416.py` — 1인칭 컷 `shots/v416_cockpit_m3.png` · `shots/v416_cockpit_gt500.png` 등
+- `assets/cars_clean_replace_staging/` — 원본 다운로드·변환·검증 매니페스트(`clean_replace_manifest.json`)·리포트(`CLEAN_REPLACE_REPORT.md`) (배포 번들에는 미포함)

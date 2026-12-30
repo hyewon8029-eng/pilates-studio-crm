@@ -202,7 +202,7 @@ export const AUDIO_PROFILES = {
 };
 
 // ------------------------------------------------------------------ 48-car → profile mapping
-// 근거: 차명/차종 성격 + car_meta 의 원본 모델 타이틀(예: k_race = F1 V10, k_sedan_sports = ELECTRIC GRAND TOURER,
+// 근거: 차명/차종 성격 + car_meta 의 원본 모델 타이틀(예: k_race = F1 V10, k_sedan_sports = BMW M3 SEDAN(V4.1.6),
 // rgs_van = CYBER CARGO VAN → 전기 밴, k_truck_flat = 1938 VAIROGS V8 → 빈티지 V8, rgs_sports = 1970s 쿠페 → 플랫6).
 export const CAR_AUDIO_MAP = {
   // ── flat6 (플랫6) — 3
@@ -232,12 +232,13 @@ export const CAR_AUDIO_MAP = {
   'limo': 'v8_muscle',
   'rgs_limousine': 'v8_muscle',
 
-  // ── turbo_i4 (핫해치·스포츠 세단·승용 SUV) — 13
+  // ── turbo_i4 (핫해치·스포츠 세단·승용 SUV) — 14
   'sport': 'turbo_i4',
   'sedan': 'turbo_i4',
   'suv': 'turbo_i4',
   'hatch': 'turbo_i4',
   'city': 'turbo_i4',
+  'k_sedan_sports': 'turbo_i4',   // V4.1.6: BMW M3 Sedan (twin-turbo I6) — was the tevy Electric Grand Tourer (ev_whine)
   'k_sedan': 'turbo_i4',
   'k_suv_luxury': 'turbo_i4',
   'k_van': 'turbo_i4',
@@ -247,9 +248,8 @@ export const CAR_AUDIO_MAP = {
   'redcar': 'turbo_i4',
   'lyricsz_jeep': 'turbo_i4',
 
-  // ── ev_whine (전기차) — 3
+  // ── ev_whine (전기차) — 2
   'ev': 'ev_whine',
-  'k_sedan_sports': 'ev_whine',
   'rgs_van': 'ev_whine',
 
   // ── diesel_heavy (상용·긴급·특수) — 11
@@ -299,11 +299,11 @@ export const CAR_AUDIO_TWEAKS = {
   'sedan': { redline: 6500, cylinders: 6, fireFactor: 3, extras: { turbo: { spoolStart: 0.36, boostGain: 0.12, whistle: { gain: 0.03 }, blowoff: { gain: 0.14 } } }, shift: { popChance: 0.1 }, gain: { base: 0.030 } },
   'suv': { redline: 6400, cylinders: 6, fireFactor: 3, gain: { base: 0.038 }, extras: { turbo: { spoolStart: 0.34, boostGain: 0.14, whistle: { gain: 0.032 }, blowoff: { gain: 0.16 } } }, shift: { popChance: 0.08 }, downshift: { popChance: 0.1 } },
   'k_suv_luxury': { redline: 6400, extras: { turbo: { spoolStart: 0.36, boostGain: 0.12, whistle: { gain: 0.03 }, blowoff: { gain: 0.14 } } }, shift: { popChance: 0.08 } },
+  'k_sedan_sports': { redline: 7200, cylinders: 6, fireFactor: 3, extras: { turbo: { spoolStart: 0.30, boostGain: 0.22, whistle: { gain: 0.05 }, blowoff: { gain: 0.24 } } }, shift: { popChance: 0.55 } },
   'rgs_suv': { redline: 6300, cylinders: 6, fireFactor: 3, shift: { popChance: 0.08 }, downshift: { popChance: 0.1 } },
   'lyricsz_jeep': { redline: 6000, gain: { base: 0.036 }, shift: { popChance: 0.15 } },
   // ev_whine
   'ev': { extras: { ev: { toneHi: 2600 } } },
-  'k_sedan_sports': { extras: { ev: { toneLo: 150, toneHi: 3100 } }, gain: { base: 0.022 } },
   'rgs_van': { extras: { ev: { toneLo: 110, toneHi: 1700, avasGain: 0.06 } }, gain: { base: 0.024, speed: 0.044 } },
   // diesel_heavy
   'k_tractor': { redline: 2300, cylinders: 4, fireFactor: 2, gearCount: 4, filter: { rpmSpan: 850 }, gain: { base: 0.05 }, shift: { cut: 0.32 }, downshift: { blipHi: 70 }, extras: { diesel: { clatterGain: 0.30, clatterFreq: 1050 } } },

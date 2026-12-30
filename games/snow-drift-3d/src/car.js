@@ -522,7 +522,7 @@ export function makePlayerCar(gltf, assets) {
   const mirrorPivot = new THREE.Object3D();
   mirrorPivot.position.set(0.03, 1.175, -0.46);
   mirrorPivot.quaternion.setFromUnitVectors(Z_AXIS, new THREE.Vector3(0, 0.22, 0.975).normalize());
-  body.add(mirrorPivot);
+  body.add(mirrorPivot); clusterPivot.visible = false; mirrorPivot.visible = false;   // V4.1.6: 1p only (setCockpitGlass)
   const mirrorGradient = makeMirrorGradientTexture();
   const mirrorStaticMat = new THREE.MeshStandardMaterial({ map: mirrorGradient, color: 0x9fb2c8, metalness: 0.4, roughness: 0.07, envMapIntensity: 0.9 });
   const mirrorRTMat = new THREE.MeshBasicMaterial({ color: 0xb9c4d2 });
@@ -664,7 +664,13 @@ export function makePlayerCar(gltf, assets) {
   function applyGarage(g) {
     for (const k of Object.keys(garageSetters)) if (g[k] !== undefined) garageSetters[k](g[k]);
   }
-  function setCockpitGlass(on) { cabinGlassMul = on ? 0.32 : 1.0; applyTint(); }
+  function setCockpitGlass(on) {
+    cabinGlassMul = on ? 0.32 : 1.0; applyTint();
+    // V4.1.6: the virtual rear-view mirror + the floating 3D cluster belong to the 1p cockpit only — hidden in
+    // chase / hood / cinematic / studio where they hovered above the roof / showed through the rear glass.
+    if (clusterPivot) clusterPivot.visible = !!on;
+    if (mirrorPivot) mirrorPivot.visible = !!on;
+  }
 
   // ---- digital cluster canvas (V3.1: clean 3-row grid — zero text overlap)
   let clusterBoxes = [];
@@ -1040,7 +1046,7 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
   const eyeBase = new THREE.Vector3(steerCenter.x, Math.min(height - 0.12, Math.max(0.78, steerCenter.y + 0.24)), steerCenter.z + 0.46);
   mirrorPivot.position.set(0, Math.min(height - 0.08, eyeBase.y + 0.20), Math.max(-halfLen * 0.35, eyeBase.z - 0.70));
   mirrorPivot.quaternion.setFromUnitVectors(Z_AXIS, new THREE.Vector3(0, 0.22, 0.975).normalize());
-  body.add(mirrorPivot);
+  body.add(mirrorPivot); clusterPivot.visible = false; mirrorPivot.visible = false;   // V4.1.6: 1p only (setCockpitGlass)
   const mirrorStaticMat = new THREE.MeshStandardMaterial({ map: makeMirrorGradientTexture(), color: 0x9fb2c8, metalness: 0.4, roughness: 0.07, envMapIntensity: 0.9 });
   const mirrorRTMat = new THREE.MeshBasicMaterial({ color: 0xb9c4d2 });
   let mirrorMode = 'gradient';
@@ -1128,7 +1134,13 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
     },
   };
   function applyGarage(g) { for (const k of Object.keys(garageSetters)) if (g[k] !== undefined) garageSetters[k](g[k]); }
-  function setCockpitGlass(on) { cabinGlassMul = on ? 0.32 : 1.0; applyTint(); }
+  function setCockpitGlass(on) {
+    cabinGlassMul = on ? 0.32 : 1.0; applyTint();
+    // V4.1.6: the virtual rear-view mirror + the floating 3D cluster belong to the 1p cockpit only — hidden in
+    // chase / hood / cinematic / studio where they hovered above the roof / showed through the rear glass.
+    if (clusterPivot) clusterPivot.visible = !!on;
+    if (mirrorPivot) mirrorPivot.visible = !!on;
+  }
 
   // ---- digital cluster (same 3-row layout as the 911)
   let clusterBoxes = [];
@@ -1237,16 +1249,20 @@ function copyPBRMaps(dst, om) {
 const CABIN_GUESS = {
   // V4.1.4: refreshed for the 8 Sketchfab CC BY 4.0 swaps (fractions of height / length, x left-right in metres)
   k_delivery_flat: { y: 0.72, z: -0.045 },   // Ford Ranger: windscreen bbox front + ~0.95 m
-  k_truck:         { y: 0.575, z: -0.30 },   // International DuraStar cab (interior bbox y 0.81–1.93, z −1.7…−2.9)
-  rgs_ambulance:   { y: 0.60, z: -0.165 },   // Gazelle NEXT cab (windscreen z ≈ −1.8)
-  k_police:        { y: 0.70, z: -0.02 },    // Mustang coupe (seat bbox z +0.22…−1.38)
+  k_truck:         { y: 0.575, z: -0.30 },   // International DuraStar cab
+  rgs_ambulance:   { y: 0.60, z: -0.165 },   // Gazelle NEXT cab
+  k_police:        { y: 0.70, z: -0.02 },    // Mustang coupe
   k_race_future:   { y: 0.70, z: -0.05 },    // McLaren Senna (cabin shell, shared 1p rig)
   rgs_monster_truck: { y: 0.93, z: -0.02, x: 0 },   // Bootleg Bigfoot: in-cab eye just under the roof, windshield ahead
-  rgs_firetruck:   { y: 0.66, z: -0.30 },
-  rgs_limousine:   { y: 0.68, z: -0.31 },
-  rgs_hatchback:   { y: 0.68, z: -0.08 },
   k_truck_flat:    { y: 0.62, z: -0.06 },
   k_tractor:       { y: 0.60, z: -0.126 },
+  // V4.1.6: clean CC BY 4.0 replacement 8 — the 6 rig cars (driver seat, left-hand drive -> negative x)
+  rgs_limousine:   { x: -0.40, y: 0.68, z: -0.017 },   // RR Ghost: windscreen base z -1.05 -> head -0.09, eye 1.10
+  rgs_hatchback:   { x: -0.36, y: 0.68, z: -0.056 },   // Civic FK8: window shell base z -1.21 -> head -0.26, eye 0.96
+  k_suv_luxury:    { x: -0.40, y: 0.68, z: -0.072 },   // RR Sport: greenhouse z -1.06 -> head -0.35, eye 1.23
+  k_sedan:         { x: -0.36, y: 0.68, z: -0.042 },   // BMW 525i: greenhouse base z -1.06 -> head -0.20, eye 0.94
+  rgs_sports:      { x: 0.285, y: 0.835, z: 0.0256 },  // RX-7 FD (JDM RIGHT-hand drive: wheel torus at x +0.285, y 0.805, z -0.39) -> eye y 1.06, z +0.11
+  rgs_firetruck:   { x: -0.55, y: 0.67, z: -0.318 },   // aerial ladder truck: cab over front axle, windscreen z -4.3 -> head -3.5, eye 1.89
 };
 // cars whose 1p view is a clean bonnet/cockpit view with the cluster overlay (no shared cabin rig):
 //  rgs_monster_truck = open-cab monster truck, k_tractor = small cab whose model already carries its
@@ -1334,7 +1350,9 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   const body = new THREE.Group(); car.add(body);
   const src = gltf.scene;
   src.updateMatrixWorld(true);
-  const bb0 = new THREE.Box3().setFromObject(src);
+  // V4.1.6: meta.preciseBBox -> vertex-exact Box3 (rgs_firetruck's rotated ladder/cab nodes inflate the fast AABB
+  // to 6.35 m wide / 11.47 m long; precise gives the true 2.37 x 2.82 x 11.00 m). All other cars keep the fast box.
+  const bb0 = new THREE.Box3().setFromObject(src, !!meta.preciseBBox);
   const size0 = bb0.getSize(new THREE.Vector3());
   const center0 = bb0.getCenter(new THREE.Vector3());
   const s = spec.len / size0.z;
@@ -1493,6 +1511,31 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
     if (prim) M.paint = prim.mat;
     if (rimMats.length) M.rim = rimMats[0];
   }
+  // V4.1.6 per-car cabin polish (clean CC BY 4.0 set) ----------------------------------------------------------
+  //  · liftMats: interior materials the author left pure black (GT500: leather/seat/roll) → dark charcoal so the 1p
+  //    cabin reads instead of a black silhouette (0.022 linear ≈ black leather under the sunlight).
+  //  · cockpitHideMats / cockpitHideNodes: model geometry that blocks the shared rig camera in 1p (the Ghost's own
+  //    dark dash 'int_blocking_shad', the 525i's cream interior mesh, the aerial-ladder truck's closed cab shell) —
+  //    hidden ONLY in cockpit view, restored in every exterior camera.
+  if (!meta.atlas && meta.liftMats) {
+    for (const sw of swapList) {
+      const nm = (sw.pbr && sw.pbr.name) || '';
+      const c = meta.liftMats[nm];
+      if (c && sw.pbr.color) { sw.pbr.color.setRGB(c[0], c[1], c[2]); sw.pbr.needsUpdate = true; }
+    }
+  }
+  const cockpitHideMeshes = [];
+  if (Array.isArray(meta.cockpitHideMats) && meta.cockpitHideMats.length) {
+    for (const sw of swapList) if (sw.pbr && meta.cockpitHideMats.indexOf(sw.pbr.name) !== -1) cockpitHideMeshes.push(sw.mesh);
+  }
+  if (Array.isArray(meta.cockpitHideNodes) && meta.cockpitHideNodes.length) {
+    const hideRe = new RegExp(meta.cockpitHideNodes.join('|'), 'i');
+    for (const sw of swapList) {
+      let p = sw.mesh, hit = false;
+      while (p && p !== clone) { if (p.name && hideRe.test(p.name)) { hit = true; break; } p = p.parent; }
+      if (hit) cockpitHideMeshes.push(sw.mesh);
+    }
+  }
   const tintMat = new THREE.Color();
   if (!M.glass) {
     M.glass = glassMats[0] || new THREE.MeshPhysicalMaterial({ color: 0x070b10, transparent: true, opacity: 0.34 });
@@ -1509,8 +1552,38 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   // ---- wheels: lowercase tevy wheel_FL/FR/RL/RR · Khronos Wheel_FL/FR/RL/RR · mint fallback pivots
   const wheelDefs = [['fl', 'Wheel_FL', true], ['fr', 'Wheel_FR', true], ['rl', 'Wheel_RL', false], ['rr', 'Wheel_RR', false]];
   const WANT = { fl: ['frontleft', 'fl'], fr: ['frontright', 'fr'], rl: ['rearleft', 'backleft', 'rl', 'bl'], rr: ['rearright', 'backright', 'rr', 'br'] };
+  // V4.1.6: token-based corner matcher (camelCase + separator aware) so every naming convention resolves to the right
+  // corner: 'Wheel_FL' / 'FL Wheel_24' / 'DEF-Wheel.Ft.L_01' / 'GT500WheelFtL' / 'front left wheel'. The old substring
+  // rule matched 'fr' inside 'front left wheel' (front...), which mis-assigned FL/FR on the RX-7 and missed the E34 /
+  // GT500 names entirely (no 'fl'/'bl' substring). Brake/damper/support helper nodes and geometry-less armature bones
+  // are skipped. The legacy substring rule stays as a fallback for position-only wheel groups (k_race 'front_wheels_7').
+  const hasWheelGeo = (o) => { let n = 0; o.traverse((x) => { if (x.isMesh) n++; }); return n > 0; };
+  const wheelCorner = (name) => {
+    const toks = String(name || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    if (!toks.length || !toks.some((t) => /wheel|tire|tyre/.test(t))) return null;
+    let pos = '', side = '';
+    for (const t of toks) {
+      if (t === 'front' || t === 'fwd' || t === 'ft' || t === 'f') pos = pos || 'f';
+      else if (t === 'rear' || t === 'back' || t === 'bk' || t === 'r') pos = pos || 'r';
+      if (t === 'left' || t === 'lh' || t === 'l') side = side || 'l';
+      else if (t === 'right' || t === 'rh' || t === 'r') side = side || 'r';
+      if (t === 'fl' || t === 'ftl') { pos = pos || 'f'; side = side || 'l'; }
+      else if (t === 'fr' || t === 'ftr') { pos = pos || 'f'; side = side || 'r'; }
+      else if (t === 'rl' || t === 'bl' || t === 'bkl') { pos = pos || 'r'; side = side || 'l'; }
+      else if (t === 'rr' || t === 'br' || t === 'bkr') { pos = pos || 'r'; side = side || 'r'; }
+    }
+    return pos && side ? pos + side : null;
+  };
   const findWheelNode = (key) => {
     let found = null;
+    clone.traverse((o) => {
+      if (found || !o.isObject3D) return;
+      if (/brake|damper|support|rotation/i.test(o.name || '')) return;
+      if (wheelCorner(o.name) !== key) return;
+      if (!hasWheelGeo(o)) return;
+      found = o;
+    });
+    if (found) return found;
     clone.traverse((o) => {
       if (found || !o.isObject3D) return;
       const n = (o.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1525,7 +1598,11 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   for (const [key, nodeName, isFront] of wheelDefs) {
     const wn = clone.getObjectByName(nodeName) || findWheelNode(key);
     if (!wn) continue;
-    const wb = new THREE.Box3().setFromObject(wn);
+    // V4.1.6: vertex-exact wheel box (precise) — the fast AABB of the GT500 wheel groups was inflated to 0.98 m on
+    // FL/FR/RR vs the true 0.70 m (RL read 0.70) → three wheels spun 1.37× too slow; precise gives 0.70 m on all four.
+    const wbFast = new THREE.Box3().setFromObject(wn);
+    const wbP = new THREE.Box3().setFromObject(wn, true);
+    const wb = wbP.isEmpty() ? wbFast : wbP;
     const c = wb.getCenter(new THREE.Vector3());
     const rad = Math.max(0.18, Math.min(0.85, (wb.max.y - wb.min.y) * 0.5));
     wheelRadius = rad;
@@ -1770,6 +1847,7 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   mirrorPivot.quaternion.setFromUnitVectors(Z_AXIS, new THREE.Vector3(0, 0.22, 0.975).normalize());
   mirrorPivot.scale.setScalar(0.62);
   if (meta.noVirtualMirror) mirrorPivot.visible = false;   // model already carries its own centre mirror (Vairogs)
+  clusterPivot.visible = false; mirrorPivot.visible = false;   // V4.1.6: shown only when setCamera('cockpit') calls setCockpitGlass(true)
   body.add(mirrorPivot);
   const mirrorStaticMat = new THREE.MeshStandardMaterial({ map: makeMirrorGradientTexture(), color: 0x9fb2c8, metalness: 0.4, roughness: 0.07, envMapIntensity: 0.9 });
   const mirrorRTMat = new THREE.MeshBasicMaterial({ color: 0xb9c4d2 });
@@ -1868,8 +1946,13 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   function applyGarage(g) { for (const k of Object.keys(garageSetters)) if (g[k] !== undefined) garageSetters[k](g[k]); }
   function setCockpitGlass(on) {
     cabinGlassMul = on ? 0.32 : 1.0; applyTint();
+    // V4.1.6: virtual mirror + floating 3D cluster are 1p-only (hidden in chase / hood / cinematic / studio: they used
+    // to hover above the roof and show through the rear glass on the realistic cars)
+    if (clusterPivot) clusterPivot.visible = !!on && !useRealInterior;
+    if (mirrorPivot) mirrorPivot.visible = !!on && !meta.noVirtualMirror;
     if (cockpitRigBuilt) {
       for (const m of modelGlassMeshes) m.visible = !on;   // rig cars: hide model glass panes in 1p (rig has its own windshield)
+      for (const m of cockpitHideMeshes) m.visible = !on;  // V4.1.6: model parts that would block the rig camera (see meta.cockpitHide*)
       if (cockpitRigGroup) cockpitRigGroup.visible = !!on; // V4.1.4: shared 1p rig only ever shows in cockpit view (never chase/hood/cinematic/studio/showroom)
     }
   }

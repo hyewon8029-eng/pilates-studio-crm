@@ -1,3 +1,17 @@
+# snow-drift-3d V4.1.6 배포 안내 (클린 CC BY 4.0 8종 본체 교체 · 자체 실내 4 + 공용 1p 리그 4 · 룸미러·계기판 1p 전용 · 장축 추격 카메라 · 크레딧 31/17 — 총 38 MB, 초기 번들 + 지연 로딩 차종 구조 동일)
+
+**V4.1.6 (2026-12-31)** — V4.1.4에서 권리 경고로 제외했던 8슬롯(BlackSnow02 6 + desirefx 2)을 클린 Sketchfab CC BY 4.0 8종으로 전면 교체:
+- **모델**: `rgs_limousine`(Rolls-Royce Ghost) · `rgs_hatchback`(Honda Civic Type-R) · `k_sedan_sports`(BMW M3 Sedan · FULL 실내) · `k_suv_luxury`(Range Rover Sport 2018) · `k_sedan`(BMW 525i) · `rgs_sports`(Mazda RX-7 FD) · `rgs_muscle`(Mustang Shelby GT500 · FULL 실내) · `rgs_firetruck`(에어리얼 래더 소방차 11.00 m). 합계 5.65 MB · meshopt+WebP. Ghost 텍스처 67장 1024²→512²(VRAM 281→70 MB). 로스터 48종 유지(tevy 17 · Sketchfab 18 · mint 0).
+- **치수·표기**: `src/config.js` 8종 len/width 실측 갱신(5.55·4.56·4.67·4.88·4.72·4.30·4.82·11.00), 이름 '플래그십 세단'·'에어리얼 소방차', `sub` `SKETCHFAB · <원제목> (CC BY 4.0)`. 가상 브랜드·`c.id` 불변.
+- **메타**: `tools/gen_car_meta.py` clean 매니페스트 병합 → `src/car_meta.js`(재질 역할·interior/eye/pitch/steerNode/liftMats/cockpitHide*/preciseBBox/darkMats/noVirtualMirror). 크레딧은 기존 영문 포맷 → 크레딧 모달 **48행 = CC BY 4.0 31 · CC0 17**.
+- **1인칭**: 자체 실내 4종(M3·GT500·525i·Ghost — Ghost는 우측 운전) + 공용 리그 4종(Civic·RR Sport·RX-7 우측 운전·에어리얼 소방차; 소방차는 닫힌 캡 셸을 1p에서만 숨김). 리그는 cockpit에서만 표시.
+- **바퀴**: 토큰 기반 휠 매처(`FL Wheel_24`·`DEF-Wheel.Ft.L_01`·`front left wheel`·`GT500WheelFtL`) — 4종 각 4륜 연결, 정밀 bbox 반지름(GT500 0.35 m 통일).
+- **카메라**: `preciseBBox`(소방차 2.37×2.82×11.00 m) · 6 m 초과 차량 추격 카메라 자동 후퇴(소방차 9.78 m · 911 6.73 m 불변).
+- **시각 버그 수정**: 가상 룸미러·빨간 3D 계기판을 cockpit에서만 표시(chase·hood·cinematic·스튜디오 숨김 — 3 빌더 공통).
+- **기타**: `k_sedan_sports` 배기음 `ev_whine`→`turbo_i4`(turbo_i4 14 · ev_whine 2), `<title>`·크레딧 버전 V4.1.6, `ASSETS_LICENSE.md` §22, functest 실행 인자 `--disable-dev-shm-usage`.
+- **검증**: `tools/functest.py` **283 체크** → **282/283 통과 · errors 0** (실패 1건은 SwiftShader `CONTEXT_LOST_WEBGL` 경고 — V4.1.3~4.1.5와 동일, 경고 1건). 스크린샷 `shots/v416_swapped_8_gallery.png` · `v416_cockpit_m3.png` · `v416_cockpit_gt500.png` · `v416_cockpit_8_sheet.png` · `v416_chase_8_sheet.png`.
+- **한계**: 리그 4종 계기판은 리그 HUD 클러스터(모델 계기 아님) · 525i/Ghost 핸들 정지(스티어링 노드 없음) · 외관 전용 3종은 자체 실내 없음 · M3·RX-7 램프 역할 없음(원본 재질) · 소방차 후면 사다리 장치가 추격 화면 하단 차지 · 실청취 QA 미실시.
+
 # snow-drift-3d V4.1.5 배포 안내 (배기음 6프로파일 · 차급별 맞춤 튜닝 59파츠 · 가상 브랜드 8종·SVG 엠블럼 · 인앱 라이선스·크레딧 — 총 39 MB, 초기 번들 + 지연 로딩 차종 구조 동일)
 
 **V4.1.5 (2026-12-31)** — 4개 스테이징 모듈(`src/audio_profiles.js` · `tuning_profiles.js` · `brand_map.js` · `credits_view.js`)을 본체에 통합:

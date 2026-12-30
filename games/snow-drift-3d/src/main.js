@@ -106,7 +106,7 @@ function setMenuOpen(on) {
 elMenuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(!elMenuTray.classList.contains('open')); });
 elMenuTray.addEventListener('pointerdown', (e) => e.stopPropagation());
 // V4.1.5: in-app CC BY 4.0 / CC0 1.0 license & credits modal (credits_view.js injects its own CSS, zero innerHTML)
-const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, version: 'SNOW DRIFT 3D · V4.1.5' });
+const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, version: 'SNOW DRIFT 3D · V4.1.6' });
 if (elCreditsBtn) elCreditsBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); creditsModal.open(); audio.click(520); });
 const STAR_PATH = 'M12 3.4l2.55 5.4 5.9.75-4.35 4.15 1.1 5.9L12 16.75 6.8 19.6l1.1-5.9L3.55 9.55l5.9-.75z';
 function setWantedStars(n) { if (elWantedStars) elWantedStars.innerHTML = [0, 1, 2].map((i) => `<svg class="${i < n ? 'lit' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`).join(''); }
@@ -1431,9 +1431,15 @@ function desiredCamera(f, outPos, outLook) {
     return;
   }
   const portrait = camera.aspect < 0.82;
-  const dist = portrait ? 6.4 : 6.2, height = portrait ? 2.75 : 2.62, lookAhead = portrait ? 9.6 : 9.1;
+  // V4.1.6: long rigs (> 6 m: aerial-ladder fire truck 11 m, box truck 8 m, bus 12.4 m, semi 20 m) keep the chase camera
+  // behind their own tail instead of burying it inside the rear body. For every car <= 6 m (911 4.42 … sedan 5.01)
+  // longAdd is 0, so the legacy 6.2 m / 2.62 m / 9.1 m framing is byte-identical.
+  const longAdd = Math.max(0, ((car && car.spec ? car.spec.len : 4.5) * 0.5) - 3.0);
+  const dist = (portrait ? 6.4 : 6.2) + longAdd * 1.15;
+  const height = (portrait ? 2.75 : 2.62) + longAdd * 0.42;
+  const lookAhead = (portrait ? 9.6 : 9.1) + longAdd * 1.3;
   outPos.set(cx - f.tx * dist, height, cz - f.tz * dist);
-  outLook.set(cx + f.tx * lookAhead, portrait ? 0.72 : 1.15, cz + f.tz * lookAhead);
+  outLook.set(cx + f.tx * lookAhead, (portrait ? 0.72 : 1.15) + longAdd * 0.30, cz + f.tz * lookAhead);
 }
 function snapCamera() {
   const f = track.sample(state.s, frame);
