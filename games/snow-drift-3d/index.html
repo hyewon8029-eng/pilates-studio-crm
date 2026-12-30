@@ -474,6 +474,39 @@
   @media (max-width: 420px) {
     .seg-btn#camBtn .hide-m { display: none; }
   }
+
+  /* ---------------- V4.1 FSD auto HUD · vector view · ENTER / interior action · jobs filter ---------------- */
+  #fsdHud { position: absolute; left: 50%; transform: translateX(-50%); top: max(14px, env(safe-area-inset-top)); display: none; align-items: center; gap: 12px; padding: 8px 16px; z-index: 7; pointer-events: none;
+    background: rgba(10, 12, 16, 0.66); border: 1px solid rgba(88, 200, 255, 0.42); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  #fsdHud.open { display: flex; }
+  #fsdHud .fsd-tag { font-family: "Inter", sans-serif; font-size: 9px; font-weight: 600; letter-spacing: 0.26em; color: #58c8ff; }
+  #fsdHud #fsdState { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; color: var(--ink); }
+  #fsdHud #fsdState.red { color: #ff6a5a; }
+  #fsdHud #fsdState.amber { color: #ffc21a; }
+  #fsdHud #fsdState.blue { color: #58c8ff; }
+  #fsdHud #fsdLead { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: rgba(241, 239, 234, 0.72); font-variant-numeric: tabular-nums; }
+  #fsdHud .fsd-sep { width: 1px; height: 14px; background: rgba(255, 255, 255, 0.16); }
+  #fsdViewBtn { display: flex; width: 100%; margin-top: 6px; border: 1px solid rgba(88, 200, 255, 0.36); height: 28px; align-items: center; justify-content: center;
+    background: rgba(88, 200, 255, 0.06); color: #9bd8ff; font-family: "Inter", var(--sans); font-size: 10px; font-weight: 600; letter-spacing: 0.18em; cursor: pointer; }
+  #fsdViewBtn.on { background: rgba(88, 200, 255, 0.9); color: #061018; }
+  #fsdCanvas { position: absolute; right: max(20px, env(safe-area-inset-right)); top: calc(max(16px, env(safe-area-inset-top)) + 240px); width: 280px; height: 318px; display: none; z-index: 6; pointer-events: none;
+    border: 1px solid rgba(88, 200, 255, 0.36); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); }
+  #fsdCanvas.open { display: block; }
+  body.fsd-vector #radarWrap { opacity: 0.28; }
+  #bldgBtn { position: absolute; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 120px); transform: translateX(-50%); display: none; pointer-events: auto; z-index: 6; border-color: rgba(200, 169, 106, 0.7); white-space: nowrap; background: rgba(10, 12, 16, 0.8); }
+  #bldgBtn.open { display: flex; }
+  #interiorAct { position: absolute; left: 50%; bottom: calc(max(22px, env(safe-area-inset-bottom)) + 46px); transform: translateX(-50%); display: none !important; pointer-events: auto; z-index: 16; border-color: rgba(200, 169, 106, 0.75); background: rgba(10, 12, 16, 0.84); white-space: nowrap; }
+  #interiorAct.open { display: flex !important; }
+  .j-filter { display: flex; gap: 6px; flex-wrap: wrap; padding: 4px 0 10px; }
+  .j-fchip { height: 28px; padding: 0 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.02); color: rgba(241, 239, 234, 0.72); font-family: var(--sans); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; cursor: pointer; }
+  .j-fchip.on { background: rgba(241, 239, 234, 0.92); color: #0B0C0F; border-color: transparent; }
+  .j-fchip:hover { border-color: var(--gold); }
+  #walkCamBtn { position: absolute; right: max(22px, env(safe-area-inset-right)); bottom: calc(max(24px, env(safe-area-inset-bottom)) + 60px); pointer-events: auto; }
+  @media (max-width: 760px) {
+    #fsdHub, #fsdHud { top: calc(max(12px, env(safe-area-inset-top)) + 42px); padding: 6px 10px; gap: 8px; }
+    #fsdCanvas { right: 10px; top: calc(max(12px, env(safe-area-inset-top)) + 190px); width: 196px; height: 222px; }
+    #bldgBtn { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 112px); font-size: 11px; }
+  }
 </style>
 </head>
 <body>
@@ -497,6 +530,10 @@
       </div>
     </div>
 
+    <!-- V4.1 FSD status badge (auto mode) + vector view -->
+    <div id="fsdHud"><span class="fsd-tag">FSD</span><span id="fsdState">주행</span><span class="fsd-sep"></span><span id="fsdLead">앞차 없음</span></div>
+    <canvas id="fsdCanvas" width="560" height="636"></canvas>
+
     <!-- auto-drive navigation overlay -->
     <div id="nav">
       <canvas id="minimap" width="260" height="260"></canvas>
@@ -509,7 +546,8 @@
           <button class="navbtn" id="navNormal">NORMAL</button>
           <button class="navbtn sport" id="navSport">SPORT</button>
         </div>
-        <div id="navHint">AUTO-DRIVE · SCENIC TOUR</div>
+        <button id="fsdViewBtn" aria-label="FSD 벡터 뷰">FSD VIEW</button>
+        <div id="navHint">FSD AUTO · SCENIC TOUR</div>
       </div>
     </div>
 
@@ -617,6 +655,7 @@
 
     <!-- prompts -->
     <button id="homeBtn" class="pill lg">집 들어가기</button>
+    <button id="bldgBtn" class="pill lg">ENTER</button>
     <button id="nearbyBtn" class="pill lg"></button>
 
     <!-- FX / ENV popovers -->
@@ -706,6 +745,7 @@
     <div id="walkUI">
       <div id="walkBadge">도보 중 · <b>WASD / 조이스틱</b> 이동 · 드래그 시점</div>
       <button id="enterBtn" class="pill lg" disabled>탑승 <span>ENTER</span></button>
+      <button id="walkCamBtn" class="pill">시점 3인칭</button>
       <div id="joyBase"><div id="joyKnob"></div></div>
       <div id="walkHint">차량 근처로 다가가면 탑승 버튼이 활성화됩니다</div>
     </div>
@@ -749,7 +789,7 @@
 
   <!-- jobs panel -->
   <div id="jobsPanel">
-    <div class="garage-head"><span>JOBS — 직업 (12)</span><button id="jobsClose" aria-label="닫기">✕</button></div>
+    <div class="garage-head"><span>JOBS — 직업 (25)</span><button id="jobsClose" aria-label="닫기">✕</button></div>
     <div id="jobsBody"></div>
     <div class="garage-foot">미션 차량은 미보유 차종도 무료 대여 · 완료 시 코인 + 첫 완료 젬</div>
   </div>
@@ -793,11 +833,12 @@
   <!-- interior (walk inside a home) UI -->
   <div id="interiorUI">
     <div id="interiorBadge"><b id="interiorName">내 집</b> · 실내</div>
+    <button id="interiorAct" class="pill lg"></button>
     <div id="interiorBtns">
       <button id="interiorRest" class="pill lg">휴식 — 수리·수배 해제·세이브</button>
       <button id="interiorExit" class="pill lg">나가기 <span>EXIT</span></button>
     </div>
-    <div id="interiorHint">WASD / 조이스틱 이동 · 드래그 시점</div>
+    <div id="interiorHint">WASD 이동 · Shift 달리기 · 드래그 시점 · C 1인칭/3인칭 · E 상호작용</div>
   </div>
   <div id="flash"></div>
 
@@ -815,10 +856,10 @@
     <h1 class="brand">SNOW DRIFT <i>3D</i><span>ALPINE · COAST · CITY</span></h1>
     <div class="subtitle">10.9 km 멀티 바이옴 순환로 — 설산 알파인 패스 · 숲속 휴게소 · 산악 터널 · 노을 해안도로 · 도심<br>운전해 집을 찾아 구매하고 실내에 들어가 보세요 · 과속·신호 위반 시 수배 추격 · 스마트폰으로 차 소환·빠른 이동·세이브 백업</div>
     <div class="keys" id="hintDesktop">
-      <span class="key">W A S D / 방향키</span><span class="key">P · R · V(D) 기어 · 1·2·3</span><span class="key">E 하차/탑승</span><span class="key">C 시점 4종</span><span class="key">G 내 차고</span><span class="key">J 상호작용</span><span class="key">T 오토모드</span><span class="key">Z / X 방향지시등</span><span class="key">H 비상등</span><span class="key">O 포토 모드</span><span class="key">Tab 스마트폰</span><span class="key">Space 니트로</span><span class="key">N 시간대</span><span class="key">B 날씨</span><span class="key">L 라디오</span><span class="key">F FX</span>
+      <span class="key">W A S D / 방향키</span><span class="key">P · R · V(D) 기어 · 1·2·3</span><span class="key">E 하차/탑승·상호작용</span><span class="key">Shift 달리기</span><span class="key">C 시점 (운전 4종 / 도보 1·3인칭)</span><span class="key">G 내 차고</span><span class="key">J 상호작용</span><span class="key">T 오토모드</span><span class="key">Z / X 방향지시등</span><span class="key">H 비상등</span><span class="key">O 포토 모드</span><span class="key">Tab 스마트폰</span><span class="key">Space 니트로</span><span class="key">N 시간대</span><span class="key">B 날씨</span><span class="key">L 라디오</span><span class="key">F FX</span>
     </div>
     <div class="keys" id="hintMobile">
-      <span class="key">스티어링 휠 드래그</span><span class="key">GAS / BRAKE 페달</span><span class="key">P R D 기어</span><span class="key">상점 · 직업 · 내 차고</span><span class="key">스마트폰 · 부동산</span><span class="key">포토 · 환경</span>
+      <span class="key">스티어링 휠 드래그</span><span class="key">GAS / BRAKE 페달</span><span class="key">도보 3인칭 · C 시점</span><span class="key">P R D 기어</span><span class="key">상점 · 직업 · 내 차고</span><span class="key">스마트폰 · 부동산</span><span class="key">포토 · 환경</span>
     </div>
     <div class="tap" id="tapBtn">불러오는 중…</div>
   </div>

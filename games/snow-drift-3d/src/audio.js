@@ -296,6 +296,32 @@ export class GameAudio {
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.08);
   }
 
+  // V4.1 interior one-shots: espresso machine hiss+pump, shower water, light-switch tick
+  espresso() {
+    this.log.push({ e: 'espresso' }); if (this.log.length > 60) this.log.shift();
+    if (!this.ready || this.ctx.state !== 'running') return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.8;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06, t + 0.05);
+    g.gain.setValueAtTime(0.06, t + 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+    src.connect(bp); bp.connect(g); g.connect(this.master); src.start(t); src.stop(t + 0.95);
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(95, t); o.frequency.linearRampToValueAtTime(120, t + 0.5);
+    const og = ctx.createGain(); og.gain.setValueAtTime(0.025, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    o.connect(og); og.connect(this.master); o.start(t); o.stop(t + 0.62);
+  }
+  water(dur = 1.4) {
+    this.log.push({ e: 'water' }); if (this.log.length > 60) this.log.shift();
+    if (!this.ready || this.ctx.state !== 'running') return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1200;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7000;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.1);
+    g.gain.setValueAtTime(0.05, t + dur - 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(this.master); src.start(t); src.stop(t + dur + 0.05);
+  }
+
   // ================================================================ V3.3/V3.4 drive radio (OFF / Lo-Fi / 시티팝 / 신스웨이브)
   setRadio(ch) {
     if (!['off', 'lofi', 'citypop', 'synthwave'].includes(ch)) ch = 'off';

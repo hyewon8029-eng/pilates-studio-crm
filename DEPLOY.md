@@ -1,13 +1,19 @@
-# snow-drift-3d V4.0 배포 안내 (정적 빌드 18.97 MB / 초기 번들 10.31 MB + 지연 로딩 차종 8.66 MB)
+# snow-drift-3d V4.1 배포 안내 (정적 빌드 20.6 MB / 초기 번들 ~11.8 MB + 지연 로딩 차종 8.66 MB + 캐릭터 1.44 MB)
 
-이 폴더는 `games/snow-drift-3d/`의 배포용 정적 파일만 추린 **V4.0** 빌드입니다 (index.html, src/, vendor/, assets/, README.md, ASSETS_LICENSE.md, .nojekyll). git 저장소이며 `snow-drift-3d` 브랜치에 V4.0 커밋이 올라가 있습니다 (루트 아래 `games/snow-drift-3d/` 경로).
+이 폴더는 `games/snow-drift-3d/`의 배포용 정적 파일만 추린 **V4.1** 빌드입니다 (index.html, src/, vendor/, assets/, README.md, ASSETS_LICENSE.md, .nojekyll). `hyewon8029-eng/pilates-studio-crm` 레포 `snow-drift-3d` 브랜치 루트 아래 `games/snow-drift-3d/` 경로로 올라갑니다. `main` 브랜치는 건드리지 않습니다.
 
-V4.0 변경 요약: **기능은 V3.6과 100 % 동일(테스트 197/197 무회귀), 아트 디렉션 전면 리마스터** — ① 미니멀 다크 럭셔리 UI(이모지 0, `≡` 드라이브 허브 트레이, 박스 없는 속도계, 카본/알루미늄 SVG 레이싱 휠, 브러시드 페달, 다크 글래스 레이더, 오브시디언+샴페인 골드 패널, 모바일 겹침 해소) ② ACES 필름 톤 + HDR 하이라이트 블룸 + 분리톤/비네트/그레인, 딥 네이비 도심 하늘·앰버 노을 해안·로즈골드 알파인 팔레트, 가로등 라이트 풀·헤드라이트 지면 풀·컨택트 섀도 ③ PBR 도로(asphalt roughness/AO) ④ 1024px 유리 커튼월 도심 빌딩 + 옥상 설비(쿨링타워/팬/벤트/LED 크라운/파라펫) + 모던 간판(ATELIER·ROASTERY·GALLERY·BISTRO·LOUNGE·CONCIERGE…) + 커브/맨홀/배수구/가로수 그레이트 + 직업 건물 7동 통유리 쇼룸·알루미늄 캐노피·LED 소핏·루버 + 해안 콘크리트 난간 + 캡슐 인체 NPC ⑤ 부동산 76채 외관 현대 팔레트 + 호텔 스위트급 3D 실내(허링본 우드 PBR·대리석 포인트 월·플라스터 벽·시더 주방·모듈 소파·유리+브라스 테이블·소파 맞은편 벽걸이 TV·코브 LED·파노라마 창 뷰) ⑥ Poly Haven CC0 텍스처 14장(544 KB) 추가.
+V4.1 변경 요약 (V4.0 미니멀 다크 럭셔리 톤 유지 · 이모지 0):
+- **테슬라 FSD 스타일 AUTO** (`src/fsd.js`): 차 앞 52 m 아이스블루 경로 리본(32분할 3D 스트립, 추월 시 옆 차선 예측 궤적) · 1px 와이어프레임 인식 박스 22개 + 앞차 바닥 링(트래픽/경찰/보행자/신호등/카메라 색 구분) · 상단 `FSD | 상태 | 앞차 18.4 m` 배지(주행/감속 중/추월 중/신호 대기) · 우상단 `FSD VIEW` 미니멀 벡터 뷰(560×636 캔버스: 흰 차선·회색 차량·청록 경로·보행자 점·신호 링) · 빨간불 정지선 자동 정지 → 녹색 자동 출발.
+- **살아있는 PDK 가감속**: 198 km/h 고정 크루즈 폐기. `SPORT`는 곡률(kNorm)–스피드 카메라–앞차–신호를 보는 속도 플래너로 직선 풀가속(~240 km/h) ↔ 브레이크(다운시프트 레브매칭·팝콘) ↔ 카메라 제한속도 파형(실측 72→166→72 km/h, 12초), `NORMAL`은 바이옴 제한속도(도심 60/해안 80/알파인·터널 70/휴게소 50) + 커브·앞차·신호 감속 + 스로틀 브리딩.
+- **멀티룸 집 + 상호작용 6종** (`src/properties.js`): studio는 V4.0 스위트 유지, 나머지 6템플릿은 현관→거실→주방·다이닝→분리 침실→욕실→테라스 5룸 구조(가벽 3면·문틀 통과·가구·벽 blocker 14). 상호작용 6종: 침대 수면(+6 h·수리/연료 100·수배 해제·저장) / 소파 앉기·TV 3채널 / 커피머신(에스프레소 효과음 +30 코인, 45초 쿨다운) / 샤워(물소리·김 파티클·체력+10·수배 쿨다운) / 조명 스위치(전체 ON/무드등/OFF) / 커튼·테라스(3D 메시 슬라이드). V4.0 스샷 지적 2건(펜던트 지지선 연속 연결, TV 옆 화분 정리) 수정.
+- **직업 12 → 25종** (`src/shopdata.js`): 운전·물류 10 / 공공·긴급 7 / 라이프·특수 8 + 직업 패널 카테고리 필터 칩(전체/운전·물류/공공·긴급/라이프·특수), 25종 전수 미션 루프 통과.
+- **직업 건물 7 → 17동 + 전 건물 3D 실내** (`src/world.js`, `src/building_interiors.js`): 도심 신규 7동(물류 허브·공항 셔틀 터미널·VIP 라운지·렌터카 센터·포토 스튜디오·클럽·DJ 라운지·부동산 사무소) + 알파인 제설 기지 + 해안 순찰대·서킷 피트. 비도시 건물은 지형 패드+깊은 기초, 밤 파사드 업라이트·소프트 워시(구형 오브 스프라이트 제거)·캐노피 LED 보강. 17동 전부 주차→하차→`ENTER · 건물명`→공유 템플릿 6종(쇼룸/개러지/카페·클럽/오피스/공공/허브) 3D 실내(44~83 메시) → 리셉션 데스크 `E` 업무 수락 → 퇴장 시 씬 제거+dispose. 리셉션 NPC는 CC0 리깅 캐릭터 사본(지연 로드).
+- **3인칭 리깅 캐릭터** (`src/character.js`, `assets/character/character.glb`): CC0 anime-gamer-girl 1.62 m·18.9k tris·512px 텍스처(1.44 MB). Idle(`idle-a`)·Walk(`walk`)·Run(`jog`) AnimationMixer 크로스페이드, 하차 시 기본 3인칭 추적 카메라(벽/건물/프롭 자동 당김), `C`로 1인칭↔3인칭, 실내도 3인칭/자동 당김, 탑승 시 숨김. 기본 시작 시간대 = 밝은 낮(`day`), 노을/밤/자동은 `N` 토글·바이옴 유지.
+- **검증**: `python3 tools/functest.py` **209/209 통과 · errors 0 · warnings 0**. 스크린샷 `shots/v41_*.png` 18장(`tools/capture_v41.py`).
+- **알려진 한계**: 직업 건물 실내는 단순 지오메트리 템플릿, 해안/알파인 건물의 깊은 기초 노출, FSD 리본이 추격 시점에서 차체에 일부 가림, 캐릭터 512px 텍스처·meshopt 미적용, SwiftShader에서 간헐 context lost 가능.
 
 ## 배포 상태
-- **브랜치 푸시**: `hyewon8029-eng/pilates-studio-crm` `snow-drift-3d` 브랜치에 V4.0 정적 빌드(루트 `games/snow-drift-3d/`)를 올립니다. `main` 브랜치와 기존 파일은 그대로입니다.
-- **GitHub Pages**: 레포 Pages가 `snow-drift-3d` / `/(root)`로 활성화되어 있어, `snow-drift-3d` 브랜치에 푸시하면 자동으로 다시 빌드됩니다.
+- `hyewon8029-eng/pilates-studio-crm` `snow-drift-3d` 브랜치 루트 `games/snow-drift-3d/`에 V4.1 정적 빌드를 푸시하면 GitHub Pages(Source `snow-drift-3d` / `/(root)`)가 자동 재빌드됩니다.
   - URL: https://hyewon8029-eng.github.io/pilates-studio-crm/games/snow-drift-3d/
-- 차종 GLB 41종은 `assets/cars/`에서 개러지/상점/직업 선택 시점에만 로드되며, **LRU 8대**만 메모리에 유지됩니다(현재 탑승 차종은 축출하지 않음).
-- 진행 저장은 브라우저 `localStorage`의 `snowdrift3d.save.v1`(재화·보유·스탬프·직업·부동산)과 `snowdrift3d.garage`(장착 파츠)에 분리 저장됩니다.
-- 검증: `python3 tools/functest.py` **197/197 통과** (V4.0에서는 셀렉터·문구 변경분만 정합: `#menuBtn` 트레이 열기, 뮤트 `dataset.muted`+ON/OFF, 수배 별 SVG lit 개수).
+- 진행 저장: `localStorage` `snowdrift3d.save.v1`(재화·보유·스탬프·직업·부동산), `snowdrift3d.garage`(장착 파츠).
+- 로컬 검증: `cd games/snow-drift-3d && python3 tools/functest.py` (209 체크), 스크린샷 `python3 tools/capture_v41.py all`.

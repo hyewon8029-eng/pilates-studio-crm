@@ -438,6 +438,16 @@ function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -
       // V3.1 rest stop: push right-side firs well clear of the parking apron / rest deck (≥ 34 m)
       const nearPark = side > 0 && world.inParkRange(s, 18);
       if (nearPark) d = Math.max(d, 34 + rnd() * 10);
+      // V4.1: keep firs clear of job-building footprints (alpine / coast civic landmarks)
+      if (world && world.civicSlots) {
+        let blocked = false;
+        for (const c of world.civicSlots) {
+          if (c.side !== side) continue;
+          const LL = track.L; const dsc = ((s - c.s) % LL + LL * 1.5) % LL - LL * 0.5;
+          if (Math.abs(dsc) < c.len / 2 + 5 && d > 9 && d < c.depth + 18 + 15) { blocked = true; break; }
+        }
+        if (blocked && rnd() < 0.92) continue;
+      }
       const f = track.sample(s, {});
       const lat = side * d;
       const ground = terrainHeight(s, d, gentle);
@@ -1526,13 +1536,25 @@ function buildRest(group, track, s0, s1, mats, world, assets, rnd, texOn, ci, me
 // car dealership, gas station, police station, hospital, fire station. Every one has a real sign board,
 // facade, parked vehicle / pump forecourt, AABB collider and sits exactly on the sidewalk plane.
 export const CIVIC_SLOTS = [
-  { id: 'cafe', ci: 21, off: 110, side: 1, len: 18, depth: 9, h: 5.4, name: '카페 · 편의점', en: 'CAFE & MART', icon: '', role: 'barista', action: 'shop-cafe', color: 0x2a2f32, accent: 0xC8A96A },
-  { id: 'tuning', ci: 22, off: 100, side: -1, len: 20, depth: 10, h: 6.0, name: '정비소 · 튜닝샵', en: 'TUNING GARAGE', icon: '', role: 'mechanic', action: 'shop-tuning', color: 0x25292f, accent: 0xD08A3E },
-  { id: 'dealer', ci: 23, off: 110, side: 1, len: 22, depth: 12, h: 7.2, name: '자동차 전시장', en: 'CAR DEALERSHIP', icon: '', role: 'dealer', action: 'shop-cars', color: 0x1e252d, accent: 0x9FC3D6 },
-  { id: 'police', ci: 24, off: 100, side: -1, len: 16, depth: 9, h: 5.8, name: '경찰서', en: 'POLICE STATION', icon: '', role: 'police', action: 'job-police', color: 0x222c3d, accent: 0x6E8FC7 },
-  { id: 'gas', ci: 24, off: 290, side: 1, len: 16, depth: 8, h: 4.4, name: '주유소', en: 'GAS STATION', icon: '', role: 'gas', action: 'fuel', color: 0x2a2c30, accent: 0xD9B877 },
-  { id: 'hospital', ci: 25, off: 110, side: 1, len: 18, depth: 10, h: 7.4, name: '병원', en: 'HOSPITAL', icon: '', role: 'doctor', action: 'job-paramedic', color: 0xb9c0c8, accent: 0xD9503F },
-  { id: 'fire', ci: 26, off: 100, side: -1, len: 18, depth: 10, h: 6.2, name: '소방서', en: 'FIRE STATION', icon: '', role: 'firefighter', action: 'job-fire', color: 0x4a2622, accent: 0xE0A23A },
+  // ---- CITY (chunks 21-26): 7 originals + 7 new
+  { id: 'cafe', ci: 21, off: 110, side: 1, len: 18, depth: 9, h: 5.4, name: '카페 · 편의점', en: 'CAFE & MART', icon: '', role: 'barista', action: 'shop-cafe', tpl: 'cafe', job: null, color: 0x2a2f32, accent: 0xC8A96A },
+  { id: 'tuning', ci: 22, off: 100, side: -1, len: 20, depth: 10, h: 6.0, name: '정비소 · 튜닝샵', en: 'TUNING GARAGE', icon: '', role: 'mechanic', action: 'shop-tuning', tpl: 'garage', job: null, color: 0x25292f, accent: 0xD08A3E },
+  { id: 'dealer', ci: 23, off: 110, side: 1, len: 22, depth: 12, h: 7.2, name: '자동차 전시장', en: 'CAR DEALERSHIP', icon: '', role: 'dealer', action: 'shop-cars', tpl: 'showroom', job: null, color: 0x1e252d, accent: 0x9FC3D6 },
+  { id: 'police', ci: 24, off: 100, side: -1, len: 16, depth: 9, h: 5.8, name: '경찰서', en: 'POLICE STATION', icon: '', role: 'police', action: 'job-police', tpl: 'public', job: 'police', color: 0x222c3d, accent: 0x6E8FC7 },
+  { id: 'gas', ci: 24, off: 290, side: 1, len: 16, depth: 8, h: 4.4, name: '주유소', en: 'GAS STATION', icon: '', role: 'gas', action: 'fuel', tpl: 'hub', job: null, color: 0x2a2c30, accent: 0xD9B877 },
+  { id: 'hospital', ci: 25, off: 110, side: 1, len: 18, depth: 10, h: 7.4, name: '병원', en: 'HOSPITAL', icon: '', role: 'doctor', action: 'job-paramedic', tpl: 'public', job: 'paramedic', color: 0xb9c0c8, accent: 0xD9503F },
+  { id: 'fire', ci: 26, off: 100, side: -1, len: 18, depth: 10, h: 6.2, name: '소방서', en: 'FIRE STATION', icon: '', role: 'firefighter', action: 'job-fire', tpl: 'garage', job: 'fire', color: 0x4a2622, accent: 0xE0A23A },
+  { id: 'logistics', ci: 21, off: 285, side: 1, len: 22, depth: 12, h: 7.0, name: '물류 허브', en: 'LOGISTICS HUB', icon: '', role: 'dispatcher', action: 'job-logistics', tpl: 'hub', job: 'truck', color: 0x2b3138, accent: 0x8FB6D6 },
+  { id: 'airport', ci: 22, off: 290, side: 1, len: 20, depth: 10, h: 6.4, name: '공항 셔틀 터미널', en: 'AIRPORT TERMINAL', icon: '', role: 'pilot', action: 'job-airport', tpl: 'hub', job: 'airport', color: 0x232a34, accent: 0x7FC8E8 },
+  { id: 'vip', ci: 23, off: 290, side: -1, len: 18, depth: 10, h: 5.6, name: 'VIP 라운지', en: 'VIP LOUNGE', icon: '', role: 'concierge', action: 'job-limo', tpl: 'showroom', job: 'limo', color: 0x1c1e24, accent: 0xC8A96A },
+  { id: 'rental', ci: 25, off: 290, side: 1, len: 18, depth: 10, h: 5.4, name: '렌터카 센터', en: 'RENTAL CENTER', icon: '', role: 'rental', action: 'job-rental', tpl: 'showroom', job: 'rental', color: 0x22262c, accent: 0xB8A8E0 },
+  { id: 'photo', ci: 24, off: 290, side: -1, len: 16, depth: 9, h: 5.2, name: '포토 스튜디오', en: 'PHOTO STUDIO', icon: '', role: 'photographer', action: 'job-photographer', tpl: 'office', job: 'photographer', color: 0x1f2228, accent: 0xD8C8FF },
+  { id: 'club', ci: 26, off: 105, side: 1, len: 20, depth: 12, h: 6.2, name: '클럽 · DJ 라운지', en: 'CLUB LOUNGE', icon: '', role: 'dj', action: 'job-dj', tpl: 'cafe', job: 'dj', color: 0x181a20, accent: 0x9E7DFF },
+  { id: 'realty', ci: 26, off: 290, side: 1, len: 16, depth: 9, h: 5.0, name: '부동산 사무소', en: 'REALTY OFFICE', icon: '', role: 'realtor', action: 'property', tpl: 'office', job: 'realtor', color: 0x282523, accent: 0xC8A96A },
+  // ---- ALPINE (chunk 2) snow-plow base · COAST (chunks 17, 19) coast guard & circuit pit
+  { id: 'snowplow', ci: 2, off: 90, side: -1, len: 20, depth: 10, h: 6.0, name: '알파인 제설 기지', en: 'ALPINE PLOW BASE', icon: '', role: 'snowplow', action: 'job-snowplow', tpl: 'garage', job: 'snowplow', color: 0x2a3038, accent: 0xDCE8F5 },
+  { id: 'coastguard', ci: 17, off: 220, side: -1, len: 18, depth: 9, h: 5.6, name: '해안 순찰대', en: 'COAST GUARD', icon: '', role: 'coastguard', action: 'job-coastguard', tpl: 'public', job: 'coastguard', color: 0x20303a, accent: 0x4FC3D9 },
+  { id: 'circuit', ci: 19, off: 220, side: -1, len: 22, depth: 11, h: 6.6, name: '서킷 피트', en: 'CIRCUIT PIT', icon: '', role: 'pitcrew', action: 'job-racer', tpl: 'garage', job: 'racer', color: 0x22242a, accent: 0xFF4A6A },
 ];
 
 function makeCivicSignTexture(lines, fg, accent) {
@@ -1576,6 +1598,21 @@ function addServiceVehicle(add, kind, x, z) {
     add(null, 0xff2a2a, x - 0.32, 2.48, z - 0.2, 0.28, 0.14, 0.48);
     add(null, 0x2a6bff, x + 0.32, 2.48, z - 0.2, 0.28, 0.14, 0.48);
     for (const wz of [-1.5, 1.5]) for (const wx of [-0.95, 0.95]) wheel(wx, wz);
+  } else if (kind === 'limo') {
+    add(null, 0x0b0d11, x, 0.78, z, 2.0, 0.72, 6.2);
+    add(null, 0x14171d, x, 1.42, z, 1.84, 0.62, 4.6);
+    add(null, 0xc8a96a, x, 0.8, z, 2.04, 0.1, 6.24);
+    for (const wz of [-2.1, 2.1]) for (const wx of [-0.95, 0.95]) wheel(wx, wz);
+  } else if (kind === 'truck') {
+    add(null, 0x2c323a, x, 1.55, z, 2.34, 2.5, 6.6);
+    add(null, 0x8fb6d6, x, 1.45, z - 2.4, 2.36, 1.9, 1.9);
+    add(null, 0x14181f, x, 2.84, z - 2.4, 2.1, 0.5, 1.5);
+    for (const wz of [-2.2, 0.2, 2.2]) for (const wx of [-1.02, 1.02]) wheel(wx, wz);
+  } else if (kind === 'plow') {
+    add(null, 0xd08a3e, x, 1.35, z, 2.4, 1.8, 5.6);
+    add(null, 0x1e242c, x, 2.3, z - 0.6, 2.2, 0.5, 2.8);
+    add(null, 0xd8dee6, x, 0.62, z - 3.2, 3.0, 1.1, 0.32);
+    for (const wz of [-1.8, 1.8]) for (const wx of [-1.05, 1.05]) wheel(wx, wz);
   } else if (kind === 'fire') {
     add(null, 0xb51f1a, x, 1.42, z, 2.34, 2.2, 6.4);
     add(null, 0xe8edf2, x, 2.66, z, 0.9, 0.2, 5.4);
@@ -1596,14 +1633,31 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
   for (const slot of slots) {
     const f = track.sample(slot.s, {});
     const g = new THREE.Group(); g.name = 'civic_' + slot.id;
-    g.position.set(f.px, 0.15, f.pz); g.rotation.y = f.yaw;   // local X = lateral (lat), local -Z = +s
     const { side, len, depth, h } = slot;
     const front = 13.15;
     const xC = side * (front + depth / 2);
+    // V4.1: city landmarks sit on the flat sidewalk (y = 0.15); alpine / coast landmarks sit on the
+    // terrain — pad to the highest corner and drop a deep plinth so no gap ever shows under the base.
+    const isCity = slot.ci >= 21;
+    // local geometry ground plane sits at local y = 0.15; plinthBottom is LOCAL (world bottom = baseY + plinthBottom)
+    let baseY = 0.15, plinthBottom = -0.95;
+    if (!isCity) {
+      let hi = -1e9, lo = 1e9;
+      for (const ds of [-len / 2, 0, len / 2]) for (const k of [1, depth / 2, depth]) {
+        const gy = world.groundY(slot.s + ds, side * (front + k));
+        hi = Math.max(hi, gy); lo = Math.min(lo, gy);
+      }
+      baseY = hi;                                   // the building platform lands on the highest ground corner
+      plinthBottom = Math.min(-0.95, (lo - 1.4) - baseY);   // plinth reaches 1.4 m below the lowest ground corner
+    }
+    slot.baseY = baseY; slot.plinthBottom = plinthBottom;
+    g.position.set(f.px, baseY, f.pz); g.rotation.y = f.yaw;   // local X = lateral (lat), local -Z = +s
     const wall = tmpMat({ color: slot.color, roughness: 0.78, metalness: 0.08, envMapIntensity: 0.45 });
     const accent = tmpMat({ color: slot.accent, roughness: 0.42, metalness: 0.35, emissive: slot.accent, emissiveIntensity: 0.10 });
     const glass = mats.glassShowroomMat;
-    const warmPanel = tmpMat({ color: 0x3a2e20, emissive: 0xffc885, emissiveIntensity: 0.62, roughness: 0.9 });
+    const warmPanel = tmpMat({ color: 0x3a2e20, emissive: 0xffc885, emissiveIntensity: 0.86, roughness: 0.9 });
+    const uplightMat = tmpMat({ color: 0x2a2418, emissive: 0xffe2b4, emissiveIntensity: 2.1, roughness: 0.7 });
+    const brassM2 = tmpMat({ color: 0xb08d57, roughness: 0.28, metalness: 0.92 });
     const dark = mats.roofMat;
     const colorMats = new Map();
     const add = (ignore, mat, x, y, z, sx, sy, sz, name) => {
@@ -1615,8 +1669,9 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
       const m = new THREE.Mesh(box, m2); m.position.set(x, y, z); m.scale.set(sx, sy, sz);
       if (name) m.name = name; g.add(m); cs.parts++; return m;
     };
-    // plinth (V3.6: extends to local y = -1.0 → world y = -0.85, no sky gap under the shopfront) + body + roof slab
-    add(null, mats.darkStoneMat, xC, -0.35, 0, depth + 0.5, 1.3, len + 0.5, 'plinth');
+    // plinth (extends below the base so no sky gap appears under the shopfront) + body + roof slab
+    const plinthTop = 0.3, plinthH = plinthTop - plinthBottom;
+    add(null, mats.darkStoneMat, xC, (plinthTop + plinthBottom) / 2, 0, depth + 0.5, plinthH, len + 0.5, 'plinth');
     add(null, wall, xC, 0.3 + (h - 0.3) / 2, 0, depth, h - 0.3, len, 'body');
     add(null, dark, xC, h + 0.12, 0, depth + 0.7, 0.24, len + 0.7, 'roof');
     // V4.0 architectural facade: stone base band, aluminium parapet, full-height showroom glazing in a
@@ -1645,6 +1700,19 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
     board.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2; board.name = 'sign';
     g.add(board); cs.signs++;
     add(null, dark, side * (front - 0.06), signY, 0, 0.1, sH + 0.24, sW + 0.3, 'signBack');
+    // V4.1 night facade wash: soft additive light pool spilling from the canopy onto the forecourt +
+    // architectural uplight bars at the stone base and brighter soffit strips (fixes the dark v4.0 dealer shot).
+    if (world.glowTex) {
+      // one even soft wash over the whole glazed frontage (replaces the round orb sprites)
+      const washMat = new THREE.MeshBasicMaterial({ map: world.glowTex, color: 0xffd9a8, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, side: THREE.DoubleSide });
+      washMat.userData.temp = true;
+      const wash = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), washMat);
+      wash.position.set(side * (front - 0.55), 2.15, 0); wash.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+      wash.scale.set(len * 1.02, 3.5, 1); wash.name = 'facadeWash'; g.add(wash);
+    }
+    // architectural uplight bars at the base of the facade + a soffit strip under the canopy
+    for (const dz of [-len * 0.36, len * 0.36]) add(null, uplightMat, side * (front - 0.19), 0.86, dz, 0.05, 0.5, 0.26, 'uplight');
+    add(null, mats.ledStripMat, side * (front - 0.62), 3.39, 0, 1.30, 0.035, len * 0.72, 'canopyLedWide');
     // planters at both ends of the frontage
     for (const dz of [-(len / 2 + 2.4), len / 2 + 2.4]) {
       add(null, accent, side * 12.55, 0.35, dz, 0.7, 0.42, 0.7, 'planter');
@@ -1705,6 +1773,48 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
       }
       addServiceVehicle(add, 'fire', side * 11.3, len * 0.24);
       world.addCollider(ci, { s: slot.s - len * 0.24, lat: side * 11.3, halfS: 3.5, halfLat: 1.3, kind: 'parked_car', id: slot.id });
+    }
+    // ---- V4.1 forecourts for the 10 new job buildings
+    if (slot.id === 'logistics') {
+      add(null, dark, side * (front - 0.06), 2.05, -len * 0.16, 0.16, 3.4, 6.2, 'loadingDoor');
+      add(null, accent, side * (front - 0.1), 3.86, -len * 0.16, 0.1, 0.22, 6.5, 'loadingLintel');
+      for (let k = 0; k < 4; k++) add(null, k % 2 ? accent : 0x3a3f46, side * (front - 1.5 - (k % 2) * 0.7), 0.45 + Math.floor(k / 2) * 0.8, -len * 0.32, 1.0, 0.8, 1.0, 'crate');
+      addServiceVehicle(add, 'truck', side * 10.6, len * 0.26);
+      world.addCollider(ci, { s: slot.s - len * 0.26, lat: side * 10.6, halfS: 3.4, halfLat: 1.25, kind: 'parked_car', id: slot.id });
+    } else if (slot.id === 'airport') {
+      add(null, accent, side * (front - 0.05), 3.15, 0, 0.1, 0.4, len * 0.86, 'band');
+      for (const dz of [-len * 0.36, -len * 0.2, len * 0.2, len * 0.36]) { add(null, mats.lampMetal, side * (front - 0.75), 0.65, dz, 0.12, 1.0, 0.12, 'bollard'); add(null, mats.ledStripMat, side * (front - 0.75), 1.17, dz, 0.14, 0.06, 0.14, 'bollardLed'); }
+      add(null, accent, side * (front - 0.95), 0.36, len * 0.28, 0.9, 0.42, 2.4, 'shuttleSign');
+    } else if (slot.id === 'vip') {
+      add(null, 0x6a1f24, side * (front - 1.05), 0.05, len * 0.28, 1.9, 0.04, 3.0, 'redCarpet');
+      for (const dz of [len * 0.28 - 1.5, len * 0.28 + 1.5]) for (const dx of [0.95, -0.95]) { add(null, brassM2, side * (front - 1.05) + dx, 0.52, dz, 0.06, 1.0, 0.06, 'stanchion'); add(null, brassM2, side * (front - 1.05) + dx, 1.05, dz, 0.14, 0.08, 0.14, 'stanchionCap'); }
+      addServiceVehicle(add, 'limo', side * 10.7, -len * 0.26);
+      world.addCollider(ci, { s: slot.s + len * 0.26, lat: side * 10.7, halfS: 3.0, halfLat: 1.2, kind: 'parked_car', id: slot.id });
+    } else if (slot.id === 'rental') {
+      for (const dz of [-len * 0.36, -len * 0.24, len * 0.34]) { add(null, accent, side * (front - 1.2), 0.3, dz, 0.28, 0.55, 0.28, 'cone'); add(null, 0xedeae2, side * (front - 1.2), 0.42, dz, 0.3, 0.08, 0.3, 'coneBand'); }
+      add(null, mats.glassShowroomMat, side * (front - 0.06), 2.15, -len * 0.15, 0.05, 2.0, len * 0.4, 'keyWindow');
+    } else if (slot.id === 'photo') {
+      for (const dz of [-len * 0.34, len * 0.34]) { add(null, mats.lampMetal, side * (front - 1.1), 1.15, dz, 0.06, 2.3, 0.06, 'lightStand'); add(null, 0x14161a, side * (front - 1.1), 2.36, dz, 0.62, 0.5, 0.5, 'softbox'); add(null, warmPanel, side * (front - 1.1) + side * 0.24, 2.36, dz, 0.04, 0.42, 0.42, 'softboxGlow'); }
+    } else if (slot.id === 'club') {
+      add(null, 0x17131f, side * (front - 0.9), 3.1, 0, 1.8, 0.12, len * 0.84, 'velvetCanopy');
+      add(null, accent, side * (front - 1.78), 3.0, 0, 0.05, 0.06, len * 0.8, 'neonLine');
+      for (const dz of [-len * 0.3, len * 0.3]) add(null, 0x6a2a7a, side * (front - 0.95), 0.05, dz, 1.4, 0.04, 0.4, 'ropeCarpet');
+      add(null, accent, side * (front - 0.1), 2.5, len * 0.28, 0.06, 1.9, 0.16, 'neonStrip');
+    } else if (slot.id === 'realty') {
+      for (const dz of [-len * 0.3, len * 0.3]) { add(null, accent, side * (front - 0.9), 0.5, dz, 0.5, 0.9, 0.5, 'planterBox'); add(null, mats.wood, side * (front - 0.9), 0.99, dz, 0.42, 0.12, 0.42, 'planterTop'); }
+    } else if (slot.id === 'snowplow') {
+      for (const dz of [-len * 0.38, len * 0.38]) { add(null, 0xdfe8f2, side * (front - 1.2), 0.45, dz, 1.6, 0.9, 1.6, 'snowPile'); }
+      add(null, 0xd08a3e, side * (front - 1.1), 0.5, -len * 0.16, 0.22, 0.9, 2.6, 'plowBlade');
+      addServiceVehicle(add, 'plow', side * 10.8, len * 0.24);
+      world.addCollider(ci, { s: slot.s - len * 0.24, lat: side * 10.8, halfS: 3.3, halfLat: 1.25, kind: 'parked_car', id: slot.id });
+    } else if (slot.id === 'coastguard') {
+      for (const dz of [-len * 0.36, len * 0.36]) { add(null, mats.lampMetal, side * (front - 0.7), 0.5, dz, 0.08, 1.0, 0.08, 'railPost'); }
+      add(null, mats.lampMetal, side * (front - 0.7), 1.0, 0, 0.06, 0.06, len * 0.76, 'lookoutRail');
+      add(null, accent, side * (front - 0.1), 2.6, -len * 0.3, 0.08, 0.5, 0.5, 'lifeRing');
+    } else if (slot.id === 'circuit') {
+      add(null, 0x1a1c22, side * (front - 0.05), 1.85, -len * 0.14, 0.14, 3.3, 6.4, 'pitDoor');
+      add(null, accent, side * (front - 0.09), 3.55, -len * 0.14, 0.08, 0.2, 6.8, 'pitLintel');
+      for (let k = 0; k < 4; k++) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.14, 8, 14), tmpMat({ color: 0x15181d, roughness: 0.9 })); t.position.set(side * (front - 1.1), 0.15 + k * 0.29, len * 0.36); t.rotation.set(Math.PI / 2, 0, k * 0.4); t.name = 'pitTyre_' + k; g.add(t); }
     }
     // building AABB (blocks the pedestrian at the facade)
     world.addCollider(ci, { s: slot.s, lat: xC, halfS: len / 2 + 0.25, halfLat: depth / 2 + 0.25, kind: 'building', id: slot.id, main: slot.id !== 'cafe' });
@@ -2082,8 +2192,9 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
       buildCityMarkings(group, track, s0, s1, mats, world);
       buildCityTrafficLights(group, track, ci, s0, s1, mats, world);
       if (ci === 21) makeSign(track, s0 + 40, -10.2, ['네온 시티', '다운타운 2 km'], 0, mats, world, group, world.signTexCache);
-      buildCivicForChunk(group, track, ci, s0, mats, world, texOn);
     }
+    // ---- V4.1: job buildings in every biome (17 landmarks)
+    buildCivicForChunk(group, track, ci, s0, mats, world, texOn);
     // ---- V3.6 toll gates (tunnel approach / coast entry) and speed cameras
     if (ci === 9) buildTollGate(group, track, 10 * chunkLen - 14, { name: '산악 터널 톨게이트', en: 'TUNNEL TOLL · HI-PASS', fee: 120, accent: 0xffb347 }, mats, world, ci);
     if (ci === 14) buildTollGate(group, track, 14 * chunkLen + 14, { name: '해안도로 톨게이트', en: 'COAST TOLL · HI-PASS', fee: 150, accent: 0x5fd4ff }, mats, world, ci);

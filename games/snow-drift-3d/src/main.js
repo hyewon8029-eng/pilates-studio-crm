@@ -19,10 +19,13 @@ import {
   addCoins, addDiamonds, spendCoins, spendDiamonds, ownsCar as saveOwnsCar, ownCar, ownsPart as saveOwnsPart, ownPart, STARTER_COINS,
 } from './billing.js';
 import {
-  STARTER_CAR_IDS, PART_PRICES, PART_DIAMONDS, PACKS, JOBS, STAMP_REWARD, STAMP_IDS, PHOTO_FILTERS, priceOfCar, priceOfPart, COIN_PRICES, PREMIUM_CARS,
+  STARTER_CAR_IDS, PART_PRICES, PART_DIAMONDS, PACKS, JOBS, JOB_CATS, STAMP_REWARD, STAMP_IDS, PHOTO_FILTERS, priceOfCar, priceOfPart, COIN_PRICES, PREMIUM_CARS,
 } from './shopdata.js';
 import { buildNpcCrew, NPC_ROLES } from './npc.js';
 import { createProperties, buildPropertyDefs, PROP_TEMPLATES, TEMPLATE_IDS } from './properties.js';
+import { createFsd } from './fsd.js';
+import { buildBuildingInterior, BUILDING_TEMPLATES } from './building_interiors.js';
+import { loadPlayerCharacter } from './character.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -71,6 +74,11 @@ const elPropPanel = $('propPanel'), elPropBody = $('propBody'), elPropTabs = $('
 const elHomeBtn = $('homeBtn'), elInteriorUI = $('interiorUI'), elInteriorName = $('interiorName'), elInteriorRest = $('interiorRest'), elInteriorExit = $('interiorExit');
 const elFlash = $('flash'), elNpcChoices = $('npcChoices');
 const elMenuBtn = $('menuBtn'), elMenuTray = $('menuTray'), elMuteTxt = $('muteTxt');
+// V4.1
+const elFsdHud = $('fsdHud'), elFsdState = $('fsdState'), elFsdLead = $('fsdLead'), elFsdViewBtn = $('fsdViewBtn'), elFsdCanvas = $('fsdCanvas');
+const elBldgBtn = $('bldgBtn'), elInteriorAct = $('interiorAct'), elInteriorBtnRow = $('interiorBtns');
+const elWalkCamBtn = $('walkCamBtn');
+const fsdCtx = elFsdCanvas ? elFsdCanvas.getContext('2d') : null;
 
 // ------------------------------------------------------------------ V4.0: command tray (≡) · vector wanted stars · mute icon state
 function setMenuOpen(on) {
@@ -278,6 +286,26 @@ const carDisposeStats = { rigs: 0, ownGeos: 0, ownMats: 0, textures: 0, canvasTe
 const carCacheFreed = { geos: 0, mats: 0, texs: 0 };
 let car = makePlayerCar(assets.playerCar, assets);
 scene.add(car.group);
+// V4.1: rigged CC0 third-person character (Idle / Walk / Run) for on-foot play, homes and job buildings
+let playerChar = null;
+try { playerChar = await loadPlayerCharacter(scene); } catch (e) { playerChar = null; }
+// V4.1: job-building reception NPC uses a lazy second copy of the same CC0 character (loaded on first entry,
+// so boot memory stays at one character).
+let bldgNpc = null, bldgNpcLoading = false;
+function placeBldgNpc() {
+  const bi = state.buildingInterior; if (!bi || !bldgNpc) return;
+  const O = props.INTERIOR_ORIGIN;
+  bldgNpc.group.position.set(O.x + bi.npcPos.x, O.y + 0.015, O.z + bi.npcPos.z);
+  bldgNpc.group.rotation.y = 0.15; bldgNpc.group.visible = true; bldgNpc.setMode('idle'); bldgNpc.update(0.016);
+}
+function ensureBldgNpc() {
+  if (bldgNpc || bldgNpcLoading) return;
+  bldgNpcLoading = true;
+  loadPlayerCharacter(scene).then((c) => {
+    bldgNpc = c; bldgNpc.group.name = 'bldgNpc'; bldgNpc.group.visible = false; bldgNpc.setMode('idle'); bldgNpcLoading = false;
+    if (state.appMode === 'interior' && state.interior.kind === 'building') placeBldgNpc();
+  }).catch(() => { bldgNpcLoading = false; });
+}
 car.applyGarage(garage);
 
 // V4.0: contact-shadow AO decal under the player car — dense core under the body, feathered edge (GTA / Forza grounding)
@@ -474,6 +502,7 @@ const trafficPool = [];
 }
 const TRAFFIC_TARGET = 8;
 const LANES = [-3.6, 0, 3.6];
+const fsd = createFsd(scene, { track, lanes: LANES });
 
 function wrapDelta(a, b) { let d = (a - b) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; }
 
@@ -885,16 +914,21 @@ const state = {
   signalL: false, signalR: false, blinkPhase: 0, autoBlink: 0, autoBlinkT: 0, lastCollide: null,
   lightK: 0.2, trailBiome: -1,
   carId: '911', carSpec: CARS[0],
-  timeOfDay: 'auto', weather: 'auto', radio: 'off', radioVol: 0.6,
+  timeOfDay: 'day', weather: 'auto', radio: 'off', radioVol: 0.6,
   rainAmt: 0, weatherWind: 1, wetVal: 1,
   hazard: false,               // V3.5 hazard lights (H)
   photo: { on: false, yaw: 0.72, pitch: 0.26, dist: 7.2, filter: 'none' },   // V3.5 photo mode
-  walk: { s: 0, lat: 0, yaw: 0, pitch: 0, bob: 0, carDist: 99 },
+  walk: { s: 0, lat: 0, yaw: 0, pitch: -0.04, bob: 0, carDist: 99, moveSpeed: 0, moveYaw: null, eyeY: 1.65, camDist: 3.9 },
   // ---- V3.6
   wanted: 0, wantedEscape: 0, fine: 0, lastCrime: null, wrongWayT: 0, lastWrongWay: -99,
   health: 100, fuel: 100, smoke: false, limping: false, lowFuel: false, headlightsOn: false, ambientK: 1.1,
   autoTimePhase: 0,
-  interior: { active: false, propId: null, x: 0, z: 0, yaw: 0, pitch: -0.05, bob: 0, owned: false },
+  interior: { active: false, kind: null, propId: null, bldgId: null, x: 0, z: 0, yaw: 0, pitch: -0.05, bob: 0, owned: false,
+    lightPreset: 0, tvOn: true, tvCh: 0, sitting: false, showerT: 0, coffeeCd: -99, curtainOpen: false },
+  fsd: { vectorOn: false }, fsdSignalHold: false, curvK: 0, bldgNear: null,
+  buildingInterior: null, interiorAct: null,
+  // V4.1 3rd-person on-foot character
+  walkCam: 'third', character: { loaded: false, mode: 'idle', speed: 0 },
   skid: { cursor: 0, count: 0, emitted: 0, smoke: 0 },
   phone: { open: false, view: 'home', backup: '' },
   radar: { expanded: false, filter: 'all' },
@@ -902,7 +936,7 @@ const state = {
   policeActive: 0, sirenOn: false,
 };
 
-const keys = { left: false, right: false, up: false, down: false, nitro: false };
+const keys = { left: false, right: false, up: false, down: false, nitro: false, sprint: false };
 let touchGas = false, touchBrake = false, touchNitro = false;
 // V3.4 steering scale — ONE angle constant for finger drag, on-screen wheel and the 3D cockpit wheel:
 // dragging the touch wheel by MAX_WHEEL_DEG (=135°) is full lock, and the screen wheel turns by the
@@ -1107,6 +1141,35 @@ function setAutoProfile(p) {
 elNavNormal.addEventListener('click', (e) => { e.stopPropagation(); setAutoProfile('NORMAL'); toast('AUTO · NORMAL — 안전거리 유지'); });
 elNavSport.addEventListener('click', (e) => { e.stopPropagation(); setAutoProfile('SPORT'); toast('AUTO · SPORT — 추월 모드'); });
 elNav.addEventListener('pointerdown', (e) => e.stopPropagation());
+// V4.1: FSD vector view toggle
+if (elFsdViewBtn) elFsdViewBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  state.fsd.vectorOn = fsd.setVector(!state.fsd.vectorOn);
+  elFsdViewBtn.classList.toggle('on', state.fsd.vectorOn);
+  document.body.classList.toggle('fsd-vector', state.fsd.vectorOn);
+  toast(state.fsd.vectorOn ? 'FSD 벡터 뷰 ON' : 'FSD 벡터 뷰 OFF', 1.0);
+  audio.click(520);
+});
+function updateFsd(dt) {
+  const on = state.auto && state.appMode === 'drive' && state.mode === 'playing';
+  fsd.update(dt, {
+    on, profile: state.autoProfile, s: state.s, lat: state.lat, speed: state.speed, autoLane: state.autoLane,
+    blink: state.autoBlink, time: state.time, braking: state.braking, signalHold: !!state.fsdSignalHold, curveK: state.curvK || 0,
+    trafficPool, policePool: policePool.filter(Boolean), npcList: npcCrew.list, trafficLights: world.trafficLights, speedCameras: world.speedCameras,
+    walk: state.appMode !== 'drive', interior: state.appMode === 'interior',
+    canvas2d: fsdCtx, vw: elFsdCanvas ? elFsdCanvas.width : 0, vh: elFsdCanvas ? elFsdCanvas.height : 0,
+  });
+  if (elFsdHud) elFsdHud.classList.toggle('open', on);
+  if (on) {
+    const st = fsd.state;
+    if (elFsdState.textContent !== st.status) elFsdState.textContent = st.status;
+    elFsdState.className = st.status === '신호 대기' ? 'red' : st.status === '감속 중' ? 'amber' : st.status === '추월 중' ? 'blue' : '';
+    const lead = st.leadLabel || '앞차 없음';
+    if (elFsdLead.textContent !== lead) elFsdLead.textContent = lead;
+  }
+  if (elFsdCanvas) elFsdCanvas.classList.toggle('open', !!(state.fsd.vectorOn && on));
+  document.body.classList.toggle('fsd-vector', !!(state.fsd.vectorOn && on));
+}
 
 function setAuto(on) {
   if (state.appMode !== 'drive') return;
@@ -1146,6 +1209,7 @@ function refreshModeUI() {
   elGearBar.querySelectorAll('.gear-btn').forEach((b) => b.classList.toggle('on', b.dataset.g === state.gear));
   elNavNormal.classList.toggle('on', state.autoProfile === 'NORMAL');
   elNavSport.classList.toggle('on', state.autoProfile === 'SPORT');
+  if (walk || state.appMode === 'interior') { elNearbyBtn.classList.remove('open'); nearBuilding = null; }
   // V3.4: EXIT is always tappable — dimmed (not disabled) while moving / not in drive mode
   elExitBtn.disabled = false;
   elExitBtn.classList.toggle('dim', !canExit());
@@ -1270,7 +1334,16 @@ function updateCamera(dt, f) {
   camera.updateMatrixWorld();
 }
 
-// walk camera
+// walk camera — V4.1: default third-person chase behind the rigged character; C toggles first-person
+const frameWC = {};
+function toggleWalkCam() {
+  state.walkCam = state.walkCam === 'first' ? 'third' : 'first';
+  if (playerChar) playerChar.group.visible = state.walkCam !== 'first' && state.appMode !== 'drive';
+  if (elWalkCamBtn) elWalkCamBtn.textContent = state.walkCam === 'first' ? '시점 1인칭' : '시점 3인칭';
+  toast(state.walkCam === 'first' ? '도보 시점 — 1인칭' : '도보 시점 — 3인칭 캐릭터', 1.0);
+  audio.click(480);
+  return state.walkCam;
+}
 function updateWalkCamera(dt) {
   const w = state.walk;
   const lim = world.walkLimits(w.s);
@@ -1278,13 +1351,48 @@ function updateWalkCamera(dt) {
   const gy = world.groundY(w.s, w.lat);
   const f = track.sample(w.s, frameW);
   const bob = Math.sin(w.bob) * 0.035;
+  const px = f.px + f.rx * w.lat, pz = f.pz + f.rz * w.lat;
+  const cp = Math.cos(w.pitch), spch = Math.sin(w.pitch);
+  const lx = -Math.sin(w.yaw) * cp, lz = -Math.cos(w.yaw) * cp, ly = spch;
+  // ---- character placement + Idle/Walk/Run cross-fade
+  if (playerChar && dt > 0) {
+    const ms = w.moveSpeed || 0, moving = ms > 0.1;
+    playerChar.group.position.set(px, gy + 0.015, pz);
+    const faceYaw = moving && w.moveYaw != null ? w.moveYaw : w.yaw + Math.PI;
+    let dy = faceYaw - playerChar.group.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+    playerChar.group.rotation.y += dy * Math.min(1, dt * 14);
+    playerChar.setMode(moving ? (ms > 5.6 ? 'run' : 'walk') : 'idle');
+    if (playerChar.actions.walk) playerChar.actions.walk.timeScale = clamp(ms / 4.4, 0.75, 1.5);
+    playerChar.group.visible = state.walkCam !== 'first';
+    playerChar.update(dt);
+  }
   camera.near = 0.08; camera.fov = 68;
   camera.updateProjectionMatrix();
-  camera.position.set(f.px + f.rx * w.lat, gy + 1.65 + bob, f.pz + f.rz * w.lat);
-  const cp = Math.cos(w.pitch);
-  const dx = -Math.sin(w.yaw) * cp, dz = -Math.cos(w.yaw) * cp, dy = Math.sin(w.pitch);
-  camera.lookAt(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10);
+  if (state.walkCam === 'first') {
+    camera.position.set(px, gy + 1.65 + bob, pz);
+    camera.lookAt(camera.position.x + lx * 10, camera.position.y + ly * 10, camera.position.z + lz * 10);
+    camera.updateMatrixWorld();
+    w.eyeY = camera.position.y; w.camDist = 0;
+    return;
+  }
+  // third-person chase behind the character — pulled in when a wall / prop / building is in the way
+  const fwdS = lx * f.tx + lz * f.tz, fwdL = lx * f.rx + lz * f.rz;
+  let dist = 3.9;
+  for (let d = 0.5; d <= 3.9; d += 0.3) {
+    const cs = w.s - fwdS * d, clat = w.lat - fwdL * d;
+    const cl = world.walkLimits(((cs % L) + L) % L);
+    if (clat < cl.min + 0.2 || clat > cl.max - 0.2) break;
+    if (world.collide(cs, clat, 0.22, 0.22)) break;
+    dist = d;
+  }
+  const camS = w.s - fwdS * dist, camLat = w.lat - fwdL * dist;
+  const cf = track.sample(camS, frameWC);
+  const camGy = world.groundY(camS, camLat);
+  const camY = Math.max(camGy + 0.5, gy + 1.95 + spch * 1.7 + bob * 0.4);
+  camera.position.set(cf.px + cf.rx * camLat, camY, cf.pz + cf.rz * camLat);
+  camera.lookAt(px + lx * 4, gy + 1.35 + (spch > 0 ? spch * 2.2 : 0), pz + lz * 4);
   camera.updateMatrixWorld();
+  w.eyeY = camera.position.y; w.camDist = dist;
 }
 
 // ------------------------------------------------------------------ exit / enter
@@ -1308,6 +1416,8 @@ function exitCar() {
   const w = state.walk;
   w.s = state.s + 0.6;
   w.lat = clamp(state.lat - 1.9, -5.2, 5.2);
+  w.moveSpeed = 0; w.moveYaw = null;
+  if (playerChar) { playerChar.group.visible = state.walkCam !== 'first'; playerChar.setMode('idle'); playerChar.update(0.016); }
   const f = track.sample(w.s, frameW);
   const wpx = f.px + f.rx * w.lat, wpz = f.pz + f.rz * w.lat;
   const cf = track.sample(state.s, frame);
@@ -1316,12 +1426,15 @@ function exitCar() {
   w.pitch = -0.05; w.bob = 0;
   audio.click(420);
   refreshModeUI();
-  toast('도보 모드 — 차 주변을 걸어 보세요');
+  updateWalkCamera(0.016);
+  toast('도보 모드 — 3인칭 캐릭터로 걸어 보세요 (C 시점 전환)');
   return true;
 }
 function enterCar() {
   if (state.appMode !== 'walk') return false;
   if (state.walk.carDist > 5.0) { toast('차량에 더 가까이 가세요'); return false; }
+  if (playerChar) { playerChar.group.visible = false; playerChar.setMode('idle'); }
+  state.walk.moveSpeed = 0; state.walk.moveYaw = null;
   state.appMode = 'drive';
   state.cameraMode = state.cameraMode === 'cinematic' ? 'chase' : state.cameraMode;
   snapCamera();
@@ -1365,10 +1478,13 @@ function resetGame() {
   state.signalL = false; state.signalR = false; state.autoBlink = 0; state.autoBlinkT = 0; state.blinkPhase = 0; state.lastCollide = null;
   state.hazard = false; if (elHazardBtn) elHazardBtn.classList.remove('on');
   // V3.6 reset
-  if (state.appMode === 'interior') { props.exit(); document.body.classList.remove('interior-mode'); elInteriorUI.classList.remove('open'); state.interior.active = false; }
+  if (state.appMode === 'interior') closeInterior();
   state.wanted = 0; state.fine = 0; state.wantedEscape = 0; state.lastCrime = null; state.wrongWayT = 0; state.lastWrongWay = -99;
   state.health = 100; state.fuel = 100; state.smoke = false; state.limping = false; state.lowFuel = false; state.topSpeedKmh = 0;
   state.autoTimePhase = 0; state.signalLast = null; state.tollLast = null; state.camLast = null; state.camBest = {};
+  state.timeOfDay = 'day'; state.walkCam = 'third'; state.walk.moveSpeed = 0; state.walk.moveYaw = null;
+  if (playerChar) { playerChar.group.visible = false; playerChar.setMode('idle'); }
+  if (elWalkCamBtn) elWalkCamBtn.textContent = '시점 3인칭';
   state.prevS = state.s; clearPolice(); clearSkids(); radioEnvLast = { out: -1, dist: -1 }; updateWantedUI(); closePhone(); closeProperties();
   if (state.photo.on) togglePhoto(false);
   if (jobCtx.active) clearJob();
@@ -1464,11 +1580,15 @@ function updateGearbox(dt, eng, throttle, brake) {
   return { sn };
 }
 
-// ------------------------------------------------------------------ auto-drive AI
+// ------------------------------------------------------------------ auto-drive AI (V4.1 FSD-style)
+// Living speed planner: curvature-aware corner braking + lookahead, speed-camera zones (SPORT drops to the
+// limit then rockets away again), red/yellow traffic-light stop line, lead-vehicle following with overtakes.
+// NORMAL cruises the biome limit with gentle modulation; SPORT runs a 120–240 km/h wave with real braking.
+const frameAC = {};
 function autoControl(dt, f, eng, tire) {
   const sport = state.autoProfile === 'SPORT';
   if (state.autoLane === undefined) state.autoLane = 1;
-  const targetLat = LANES[state.autoLane];
+  const sp = Math.max(0, state.speed);
   // lead vehicle in our lane
   let lead = null, leadGap = 1e9;
   for (const t of trafficPool) {
@@ -1479,14 +1599,57 @@ function autoControl(dt, f, eng, tire) {
       if (gap < leadGap) { leadGap = gap; lead = t; }
     }
   }
-  const cruise = sport ? 54 : 30;
-  let speedTarget = cruise + f.k * 0; // cruise
-  const safeGap = 12 + Math.max(0, state.speed) * (sport ? 0.5 : 0.85);
+  // ---- base target: biome speed limit (NORMAL) or full attack (SPORT)
+  const kmhLimit = state.biome === 4 ? 60 : state.biome === 3 ? 80 : state.biome === 0 ? 70 : state.biome === 2 ? 70 : 50;
+  let speedTarget = sport ? eng.top * 0.94 : Math.min(eng.top * 0.92, (kmhLimit / 3.6));
+  // subtle throttle breathing so the speed never sits at one dead-flat number
+  speedTarget *= 1 + (sport ? 0.05 : 0.07) * Math.sin(state.time * (sport ? 0.5 : 0.42) + 0.6);
+  // ---- curvature: kNorm 0 (straight) → 1 (tightest bend) and a braking lookahead over 150 m
+  const aBrake = sport ? 6.4 : 3.4;
+  const kNormOf = (k) => clamp((Math.abs(k) - 0.00033) / 0.00092, 0, 1);
+  const vAt = (kn) => (sport ? lerp(1.0, 0.50, kn) : lerp(1.0, 0.56, kn)) * (sport ? eng.top * 0.94 : Math.min(eng.top * 0.92, kmhLimit / 3.6));
+  let cornerV = 1e9, kNow = 0;
+  const lookMax = sport ? 150 : 78;
+  for (let d = 0; d <= lookMax; d += 6) {
+    const fs = track.sample(state.s + d, frameAC);
+    const kn = kNormOf(fs.k);
+    if (d === 0) kNow = kn;
+    const vC = vAt(kn);
+    const allow = Math.sqrt(vC * vC + 2 * aBrake * Math.max(0, d - 6));
+    if (allow < cornerV) cornerV = allow;
+  }
+  state.fsdCurveK = kNow;
+  speedTarget = Math.min(speedTarget, cornerV);
+  // ---- speed cameras: brake down to the posted limit before the lens (the SPORT wave drops to ~60–80)
+  if (world.speedCameras) for (const cam of world.speedCameras) {
+    const ds = wrapDelta(cam.s, state.s);
+    if (ds < -8 || ds > 170) continue;
+    const lim = (cam.limit / 3.6) * (sport ? 1.03 : 0.97);
+    const allow = Math.sqrt(lim * lim + 2 * (sport ? 6.8 : 3.2) * Math.max(0, ds - 8));
+    if (allow < speedTarget) speedTarget = allow;
+  }
+  // ---- traffic lights: smooth stop at the stop line on red (and on yellow when we can still stop)
+  let signalHold = false, sigDist = 1e9;
+  state.fsdSignal = null;
+  if (world.trafficLights) for (const tl of world.trafficLights) {
+    const ds = wrapDelta(tl.crossS - 4.5, state.s);
+    if (ds < -4 || ds > 95) continue;
+    if (ds < sigDist && tl.state !== 'green') state.fsdSignal = { ds, state: tl.state };
+    if (tl.state === 'green') continue;
+    if (tl.state === 'yellow' && ds < sp * 0.85) continue;   // too close to stop — clear the junction
+    if (ds < sigDist) { sigDist = ds; signalHold = true; }
+  }
+  if (signalHold) {
+    const stopV = Math.sqrt(2 * aBrake * Math.max(0, sigDist - 1.4));
+    if (stopV < speedTarget) speedTarget = stopV;
+    if (sigDist < 1.5) { speedTarget = 0; state.fsdSignalHold = true; }
+  } else state.fsdSignalHold = false;
+  // ---- lead vehicle: follow (and overtake in SPORT)
+  const safeGap = sport ? 10 + sp * 0.42 : 8 + sp * 0.8;
   if (lead) {
     const follow = lead.v + (leadGap - safeGap) * 0.45;
     speedTarget = Math.min(speedTarget, Math.max(0, follow));
     if (sport && leadGap < 95) {
-      // overtake: change to an adjacent lane that is clear ahead & behind
       const cands = [state.autoLane - 1, state.autoLane + 1].filter((i) => i >= 0 && i <= 2);
       cands.sort(() => Math.random() - 0.5);
       for (const ci of cands) {
@@ -1501,7 +1664,7 @@ function autoControl(dt, f, eng, tire) {
           state.autoLane = ci; break;
         }
       }
-    } else if (!sport && leadGap < 5) {
+    } else if (leadGap < 5) {
       speedTarget = Math.min(speedTarget, Math.max(0, lead.v - 2));
     }
   }
@@ -1512,8 +1675,10 @@ function autoControl(dt, f, eng, tire) {
   if (Math.abs(laneErr) < 0.05) latCmd = 0;
   const ff = f.k * state.speed * 0.55;  // curvature feed-forward keeps the wheel turning gently with the road
   const steer = clamp(latCmd / Math.max(1, maxLat) + ff, -1, 1);
-  speedTarget = Math.min(speedTarget, eng.top * 0.92);
-  return { steer, speedTarget, throttle: speedTarget > state.speed + 0.3 ? 1 : 0, brake: speedTarget < state.speed - 1.5 };
+  speedTarget = Math.min(Math.max(0, speedTarget), eng.top * 0.97);
+  // living throttle breathing on top of every limit (corner / camera / lead) so the number keeps moving
+  if (speedTarget > 1.5) speedTarget *= 1 + (sport ? 0.035 : 0.05) * Math.sin(state.time * (sport ? 0.55 : 0.47) + 0.7);
+  return { steer, speedTarget, throttle: speedTarget > state.speed + 0.3 ? 1 : 0, brake: speedTarget < state.speed - 1.2, signalHold: state.fsdSignalHold };
 }
 
 // ------------------------------------------------------------------ simulation step
@@ -1522,6 +1687,7 @@ function step(dt) {
   // V3.5 photo mode: the sim freezes and a free orbit camera takes over (HUD hidden)
   if (state.photo.on) { updatePhotoCamera(); return; }
   const f = track.sample(state.s, frame);
+  state.curvK = f.k;
 
   // V3.4 self-centring spring for the touch steering wheel (only while no finger is on it).
   // Stiffness scales with speed: parked → slow lazy return; highway → quick snappy return.
@@ -1536,10 +1702,11 @@ function step(dt) {
   }
 
   if (state.appMode === 'interior') {
-    // V3.6: walk inside a home's 3D interior (sim of the car/world frozen)
+    // V3.6/V4.1: walk inside a home's or job building's 3D interior (sim of the car/world frozen)
     stepInterior(dt);
     updateParticles(dt, f, true);
     updateWiper(dt);
+    updateFsd(dt);
     return;
   }
   if (state.appMode === 'walk') {
@@ -1559,6 +1726,7 @@ function step(dt) {
     updateWanted(dt);
     props.update(state.s);
     updateRadioEnv(state.walk.carDist);
+    updateFsd(dt);
     audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: state.tunnel, walking: true, walkMoving: !!(joy.active ? Math.hypot(joy.x, joy.y) > 0.08 : (keys.left || keys.right || keys.up || keys.down)), walkSpeed: 4.6 });
     return;
   }
@@ -1758,6 +1926,9 @@ function step(dt) {
   props.update(state.s);
   updateRadioEnv(0);
 
+  // ---------------- V4.1 FSD ribbon / perception / vector view
+  updateFsd(dt);
+
   // ---------------- audio
   audio.update({
     rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
@@ -1881,14 +2052,15 @@ function stepWalk(dt) {
     const fx = -Math.sin(w.yaw), fz = -Math.cos(w.yaw);
     const rx = Math.cos(w.yaw), rz = -Math.sin(w.yaw);
     const wx = fx * jz + rx * jx, wz = fz * jz + rz * jx;
-    const speed = 4.6 * mag;
+    const speed = (keys.sprint ? 7.8 : 4.6) * mag;     // V4.1: Shift = run (character Run state)
     w.s += (wx * f.tx + wz * f.tz) * speed * dt;
     w.lat += (wx * f.rx + wz * f.rz) * speed * dt;
     if (w.s >= L) w.s -= L; if (w.s < 0) w.s += L;
     const lim = world.walkLimits(w.s);
     w.lat = clamp(w.lat, lim.min, lim.max);
     w.bob += dt * speed * 1.9;
-  }
+    w.moveSpeed = speed; w.moveYaw = Math.atan2(wx, wz);
+  } else { w.moveSpeed = 0; w.moveYaw = null; }
   // V3.1: props block the pedestrian too (tables, shelter, benches, lamps, firs, parked cars)
   {
     const wh = world.collide(w.s, w.lat, 0.3, 0.3);
@@ -2378,13 +2550,14 @@ window.addEventListener('keydown', (e) => {
   if (c === 'ArrowUp' || c === 'KeyW') keys.up = true;
   if (c === 'ArrowDown' || c === 'KeyS') keys.down = true;
   if (c === 'Space' || c === 'ShiftLeft' || c === 'ShiftRight') keys.nitro = true;
+  if (c === 'ShiftLeft' || c === 'ShiftRight') keys.sprint = true;
   if (e.repeat) return;
   audio.unlock();
   if (c === 'KeyF') toggleAll();
   if (c === 'KeyM') { audio.setMuted(!audio.muted); updateMuteUI(); }
-  if (c === 'KeyC') cycleCamera();
+  if (c === 'KeyC') { if (state.appMode === 'walk' || state.appMode === 'interior') toggleWalkCam(); else cycleCamera(); }
   if (c === 'KeyG') elGaragePanel.classList.toggle('open');
-  if (c === 'KeyE') { if (state.appMode === 'interior') exitInterior(); else if (state.appMode === 'walk') enterCar(); else exitCar(); }
+  if (c === 'KeyE') { if (state.appMode === 'interior') { if (state.interiorAct) runInteriorAction(); else exitInterior(); } else if (state.appMode === 'walk') enterCar(); else exitCar(); }
   if (c === 'Tab') { e.preventDefault(); if (state.phone.open) closePhone(); else if (state.mode === 'playing') openPhone(); }
   if (c === 'KeyT') { if (state.appMode === 'drive') setAuto(!state.auto); }
   // V3.3 env hotkeys: L cycles radio, N cycles time of day, B cycles weather
@@ -2400,7 +2573,8 @@ window.addEventListener('keydown', (e) => {
   // V3.5 hotkeys: O photo mode · H hazard lights · J interact (NPC on foot / building while driving) · Esc close
   if (c === 'KeyO') togglePhoto();
   if (c === 'KeyH') toggleHazard();
-  if (c === 'KeyJ') { if (!state.photo.on) { if (state.appMode === 'interior') { if (state.interior.owned) restAtHome(); } else if (state.appMode === 'walk') { if (nearNpc) interactNpc(nearNpc); else if (nearDoor) enterProperty(nearDoor); } else interactBuilding(); } }
+  if (c === 'KeyJ') { if (!state.photo.on) { if (state.appMode === 'interior') { if (state.interiorAct) runInteriorAction(); else if (state.interior.kind !== 'building' && state.interior.owned) restAtHome(); }
+    else if (state.appMode === 'walk') { if (nearNpc) interactNpc(nearNpc); else if (nearBldg) enterBuilding(nearBldg); else if (nearDoor) enterProperty(nearDoor); } else interactBuilding(); } }
   if (c === 'Escape') {
     if (state.photo.on) togglePhoto(false);
     else if (elPremiumModal.classList.contains('open')) closePremiumModal();
@@ -2418,6 +2592,7 @@ window.addEventListener('keyup', (e) => {
   if (c === 'ArrowUp' || c === 'KeyW') keys.up = false;
   if (c === 'ArrowDown' || c === 'KeyS') keys.down = false;
   if (c === 'Space' || c === 'ShiftLeft' || c === 'ShiftRight') keys.nitro = false;
+  if (c === 'ShiftLeft' || c === 'ShiftRight') keys.sprint = false;
 });
 
 // ------------------------------------------------------------------ input: touch pedals & gear
@@ -2526,7 +2701,7 @@ elJoyBase.addEventListener('pointerup', endJoy);
 elJoyBase.addEventListener('pointercancel', endJoy);
 
 function isUiTarget(e) {
-  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud, #radarWrap, #phonePanel, #propPanel, #homeBtn, #interiorUI, #npcChoices, #phoneBtn, #propTabs');
+  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud, #radarWrap, #phonePanel, #propPanel, #homeBtn, #bldgBtn, #interiorUI, #interiorAct, #npcChoices, #phoneBtn, #propTabs, #fsdViewBtn, #fsdHud');
 }
 // walk look drag on the canvas
 window.addEventListener('pointerdown', (e) => {
@@ -2910,6 +3085,7 @@ const jobBeacon = (() => {
   scene.add(g);
   return { group: g, beam, beamMat, core, coreMat, ring, ringMat, gem, gemMat };
 })();
+let jobFilter = 'all';
 function openJobs() {
   setMenuOpen(false);
   elJobsPanel.classList.add('open'); elShopPanel.classList.remove('open'); elGaragePanel.classList.remove('open'); elStampsPanel.classList.remove('open');
@@ -2924,7 +3100,18 @@ function buildJobsUI() {
   const note = document.createElement('div'); note.className = 'j-note';
   note.textContent = `플레이 가능 직업 ${JOBS.length}종 — 전용 차량이 없어도 미션 동안 무료 대여! 완료하면 코인과 첫 완료 젬 보상.`;
   elJobsBody.appendChild(note);
+  // V4.1 category filter (전체 / 운전·물류 / 공공·긴급 / 라이프·특수) — clean text chips, no emoji
+  const frow = document.createElement('div'); frow.className = 'j-filter'; frow.id = 'jobFilter';
+  for (const c of JOB_CATS) {
+    const b = document.createElement('button'); b.className = 'j-fchip' + (jobFilter === c.id ? ' on' : ''); b.dataset.cat = c.id;
+    const n = c.id === 'all' ? JOBS.length : JOBS.filter((j) => j.cat === c.id).length;
+    b.textContent = `${c.name} ${n}`;
+    b.addEventListener('click', (e) => { e.stopPropagation(); jobFilter = c.id; buildJobsUI(); });
+    frow.appendChild(b);
+  }
+  elJobsBody.appendChild(frow);
   for (const j of JOBS) {
+    if (jobFilter !== 'all' && j.cat !== jobFilter) continue;
     const active = jobCtx.active && jobCtx.active.id === j.id;
     const done = save.jobsDone[j.id] || 0;
     const card = document.createElement('div'); card.className = 'j-card' + (active ? ' active' : ''); card.dataset.job = j.id;
@@ -3075,12 +3262,13 @@ function checkBuildingProximity() {
     if (save.coins >= cost) { spendCoins(save, cost); persist(); refreshWalletUI(); state.fuel = 100; toast(`주유 완료! 연료 100% (-${fmtNum(cost)} 코인)`, 1.6); audio.chime(); }
     else toast(`코인 코인이 부족해 주유할 수 없어요 (${fmtNum(cost)}코인 필요)`, 1.5);
   }
+  const jd = c.job ? JOBS.find((j) => j.id === c.job) : null;
   const label = c.id === 'tuning' ? (state.health < 99.5 ? `정비소 — 수리 ${fmtNum(repairCost())}코인 · 튜닝 상점 (J)` : '정비소 — 튜닝 상점 열기 (J)')
     : c.id === 'dealer' ? '전시장 — 차종 상점 열기 (J)'
     : c.id === 'gas' ? (stopped ? `주유소 — 주유 완료 (연료 ${Math.round(state.fuel)}%)` : `주유소 — 정차하면 주유 (연료 ${Math.round(state.fuel)}%)`)
     : c.id === 'cafe' ? '카페 · 편의점 — 직업·휴식 (J)'
-    : c.id === 'police' ? '경찰서 — 순찰 미션 (J)'
-    : c.id === 'hospital' ? '병원 — 구급 미션 (J)' : '소방서 — 소방 미션 (J)';
+    : c.id === 'realty' ? '부동산 사무소 — 매물 보기 (J)'
+    : jd ? `${c.name} — ${jd.name} 미션 (J)` : `${c.name} — 실내 입장 (J)`;
   if (elNearbyBtn.textContent !== label) elNearbyBtn.textContent = label;
   elNearbyBtn.classList.add('open');
 }
@@ -3095,10 +3283,9 @@ function interactBuilding() {
     toast('정차 후 주유할 수 있어요', 1.3);
     return true;
   }
-  if (c.id === 'police') return !!startJob('police').ok;
-  if (c.id === 'hospital') return !!startJob('paramedic').ok;
-  if (c.id === 'fire') return !!startJob('fire').ok;
+  if (c.id === 'realty') { openProperties('near'); return true; }
   if (c.id === 'cafe') { openJobs(); return true; }
+  if (c.job) return !!(startJob(c.job) || {}).ok;
   return false;
 }
 elNearbyBtn.addEventListener('click', (e) => { e.stopPropagation(); interactBuilding(); });
@@ -3121,6 +3308,8 @@ function interactNpc(n) {
   if (n.role === 'doctor') return !!startJob('paramedic').ok;
   if (n.role === 'firefighter') return !!startJob('fire').ok;
   if (n.role === 'racer') return !!startJob('racer').ok;
+  // V4.1: every new job building's role NPC offers its mission
+  if (n.building) { const slot = world.civicSlots.find((c) => c.id === n.building && c.job); if (slot) { const r = startJob(slot.job); if (r && r.ok) return true; } }
   toast(n.role === 'commuter' ? '여행객: 좋은 여행 되세요!' : '시민: 안녕하세요!', 1.4);
   return true;
 }
@@ -3641,90 +3830,343 @@ function buyProperty(id) {
   return { ok: true, id, price: p.price, coins: save.coins, owned: save.ownedProperties.length };
 }
 
-// ---- interior (walk inside a home)
-let nearDoor = null;
+// ---- interior (walk inside a home or a job building) — V4.1
+// homes: multi-room layouts with 6 interactions (bed · sofa/TV · coffee machine · shower · light switch · curtains)
+// job buildings: 17 landmarks enterable with 6 shared interior templates and an in-building NPC desk action
+let nearDoor = null, nearBldg = null;
+function interiorInfo() { return state.interior.kind === 'building' ? state.buildingInterior : props.info(); }
+function disposeBuildingInterior() {
+  const bi = state.buildingInterior; if (!bi) return;
+  bi.group.traverse((o) => {
+    if (o.isMesh && o.material && o.material.userData && o.material.userData.temp) {
+      if (o.material.map && !o.material.map.userData.shared) o.material.map.dispose();
+      o.material.dispose();
+    }
+    if (o.isPointLight && o.dispose) o.dispose();
+  });
+  if (bi.group.parent) bi.group.parent.remove(bi.group);
+  state.buildingInterior = null;
+}
+function applyLightPreset() {
+  const info = interiorInfo(); if (!info) return;
+  const p = state.interior.lightPreset;          // 0 전체 ON · 1 무드등 · 2 OFF
+  const k = [1, 0.34, 0.05][p];
+  const isB = state.interior.kind === 'building';
+  if (info.lights) {
+    if (info.lights.key) info.lights.key.intensity = (isB ? 6.0 : 2.3) * k + (p === 2 ? 0.25 : 0);
+    if (info.lights.fill) info.lights.fill.intensity = (isB ? 2.6 : 0.85) * k;
+    if (info.lights.cove) info.lights.cove.intensity = 1.25 * k;
+  }
+  if (info.ledMats) {
+    const lm = info.ledMats, f = [1, 0.42, 0.10][p];
+    lm.led.emissiveIntensity = lm.ledI * f; lm.ledCool.emissiveIntensity = lm.ledCoolI * f; lm.lamp.emissiveIntensity = lm.lampI * f;
+  }
+}
+function applyTvState() {
+  const info = interiorInfo(); if (!info || !info.tv) return;
+  const tv = info.tv, it = state.interior;
+  tv.mat.emissiveMap = tv.chans[((it.tvCh % tv.chans.length) + tv.chans.length) % tv.chans.length];
+  tv.mat.emissiveIntensity = it.tvOn ? tv.base : 0.04;
+  tv.mat.needsUpdate = true;
+}
+function applyCurtain() {
+  const info = interiorInfo(); if (!info || !info.curtains) return;
+  const c = info.curtains, target = state.interior.curtainOpen ? c.open : c.closed;
+  c.meshes.forEach((m, i) => { if (target[i] != null) m.position.x = target[i]; });
+}
+function resetInteriorShared() {
+  // shared tv / led materials are reused across interiors — restore their defaults when leaving
+  const tv = TV_SHARED;
+  if (tv.mat) { tv.mat.emissiveMap = tv.chans[0]; tv.mat.emissiveIntensity = tv.base; tv.mat.needsUpdate = true; }
+  if (tv.ledMats) { const lm = tv.ledMats; lm.led.emissiveIntensity = lm.ledI; lm.ledCool.emissiveIntensity = lm.ledCoolI; lm.lamp.emissiveIntensity = lm.lampI; }
+}
+const TV_SHARED = { mat: null, chans: null, base: 0.75, ledMats: null };
+function closeInterior() {
+  if (state.appMode !== 'interior') return false;
+  disposeBuildingInterior();
+  props.exit();
+  resetInteriorShared();
+  state.interior.active = false; state.interior.kind = null; state.interior.sitting = false; state.interior.showerT = 0;
+  state.interior.propId = null; state.interior.bldgId = null; state.interiorAct = null;
+  document.body.classList.remove('interior-mode');
+  elInteriorUI.classList.remove('open');
+  if (elInteriorAct) elInteriorAct.classList.remove('open');
+  state.appMode = 'walk';
+  if (bldgNpc) bldgNpc.group.visible = false;
+  return true;
+}
 function enterProperty(prop) {
   if (!prop || state.appMode === 'interior' || state.mode !== 'playing') return false;
   if (state.photo.on) togglePhoto(false);
   if (state.auto) setAuto(false);
   if (state.appMode === 'drive' && Math.abs(state.speed) > 1.2) { toast('정차 후 집에 들어갈 수 있어요', 1.3); return false; }
   closePhone(); closeProperties(); closeShop(); closeJobs();
+  disposeBuildingInterior();
   const info = props.enter(prop.id);
   if (!info) return false;
   const owned = save.ownedProperties.includes(prop.id);
-  state.interior = { active: true, propId: prop.id, x: info.door.x, z: info.door.z - 0.3, yaw: 0, pitch: -0.04, bob: 0, owned };
+  Object.assign(state.interior, { kind: 'home', propId: prop.id, bldgId: null, active: true, owned,
+    x: info.door.x, z: info.door.z - 0.3, yaw: 0, pitch: -0.04, bob: 0, lightPreset: 0, tvOn: true, tvCh: 0, sitting: false, showerT: 0, coffeeCd: -99, curtainOpen: false, nearAct: null });
+  if (info.tv) { TV_SHARED.mat = info.tv.mat; TV_SHARED.chans = info.tv.chans; TV_SHARED.base = info.tv.base; TV_SHARED.ledMats = info.ledMats; }
   state.appMode = 'interior';
   state.speed = 0; state.latVel = 0;
   document.body.classList.add('interior-mode');
   elInteriorUI.classList.add('open');
-  elInteriorName.textContent = `${owned ? '내 집 · ' : ''}${prop.name}`;
+  elInteriorName.textContent = `${owned ? '내 집 · ' : ''}${prop.name}${info.multiroom ? ` · 멀티룸 ${info.rooms ? Object.keys(info.rooms).length : ''}룸` : ''}`;
   elInteriorRest.style.display = owned ? '' : 'none';
-  elHomeBtn.classList.remove('open');
+  elHomeBtn.classList.remove('open'); elBldgBtn.classList.remove('open'); elNearbyBtn.classList.remove('open');
+  applyLightPreset(); applyTvState(); applyCurtain();
+  if (playerChar) { playerChar.group.visible = state.walkCam !== 'first'; playerChar.setMode('idle'); }
   refreshModeUI();
   updateInteriorCamera();
   audio.click(360);
-  toast(`${prop.name} — 실내 진입${owned ? ' (내 집)' : ''}`, 1.6);
+  toast(`${prop.name} — 실내 진입${owned ? ' (내 집)' : ''}${info.multiroom ? ' · 방과 방을 걸어 다닐 수 있어요' : ''}`, 1.7);
   return true;
 }
 function exitInterior() {
   if (state.appMode !== 'interior') return false;
-  const p = props.byId[state.interior.propId];
-  props.exit();
-  state.interior.active = false;
-  document.body.classList.remove('interior-mode');
-  elInteriorUI.classList.remove('open');
-  state.appMode = 'walk';
+  const kind = state.interior.kind;
+  const p = kind === 'building' ? null : props.byId[state.interior.propId];
+  const b = kind === 'building' ? world.civicSlots.find((c) => c.id === state.interior.bldgId) : null;
+  closeInterior();
   if (p) {
     const pos = props.doorStandPos(p);
     state.walk.s = ((pos.s % L) + L) % L; state.walk.lat = pos.lat;
     const lim = world.walkLimits(state.walk.s); state.walk.lat = clamp(state.walk.lat, lim.min, lim.max);
     state.walk.yaw = Math.PI; state.walk.pitch = -0.05; state.walk.bob = 0;
   }
+  if (b) {
+    state.walk.s = ((b.s - b.len * 0.28) % L + L) % L; state.walk.lat = b.side * 11.3;
+    const lim = world.walkLimits(state.walk.s); state.walk.lat = clamp(state.walk.lat, lim.min, lim.max);
+    state.walk.yaw = b.side > 0 ? Math.PI : 0; state.walk.pitch = -0.05; state.walk.bob = 0;
+  }
+  state.walk.moveSpeed = 0; state.walk.moveYaw = null;
+  if (playerChar) playerChar.group.visible = state.walkCam !== 'first';
   refreshModeUI();
   updateWalkCamera(0.016);
-  toast('집 밖으로 나왔어요', 1.2);
+  toast(kind === 'building' ? '건물 밖으로 나왔어요' : '집 밖으로 나왔어요', 1.2);
   audio.click(420);
   return true;
 }
+// ---- job building entry (17 landmarks)
+function buildingActionFor(slot) {
+  if (!slot) return null;
+  const job = slot.job ? JOBS.find((j) => j.id === slot.job) : null;
+  if (slot.id === 'tuning') return { label: '튜닝 상점 열기', run: () => { exitInterior(); openShop('parts'); } };
+  if (slot.id === 'dealer') return { label: '차종 상점 열기', run: () => { exitInterior(); openShop('cars'); } };
+  if (slot.id === 'gas') return { label: '주유하기', run: () => { exitInterior(); state.fuel = 100; toast('주유 완료 — 연료 100%', 1.4); audio.chime(); } };
+  if (slot.id === 'cafe') return { label: '직업 게시판 열기', run: () => { exitInterior(); openJobs(); } };
+  if (slot.id === 'realty') return { label: '부동산 매물 보기', run: () => { exitInterior(); openProperties('near'); } };
+  if (job) return { label: `업무 수락 — ${job.name}`, run: () => { exitInterior(); startJob(job.id); } };
+  return { label: '안내 데스크', run: () => toast('안녕하세요!', 1.0) };
+}
+function buildingDoorPos(slot) { return { s: ((slot.s - slot.len * 0.28) % L + L) % L, lat: slot.side * 11.3 }; }
+function enterBuilding(slot) {
+  if (!slot || state.appMode === 'interior' || state.mode !== 'playing') return false;
+  if (state.photo.on) togglePhoto(false);
+  if (state.auto) setAuto(false);
+  if (state.appMode === 'drive' && Math.abs(state.speed) > 1.2) { toast('정차 후 건물에 들어갈 수 있어요', 1.3); return false; }
+  closePhone(); closeProperties(); closeShop(); closeJobs();
+  props.exit(); disposeBuildingInterior();
+  const bi = buildBuildingInterior(slot);
+  scene.add(bi.group);
+  state.buildingInterior = bi;
+  Object.assign(state.interior, { kind: 'building', propId: null, bldgId: slot.id, active: true, owned: false,
+    x: bi.door.x, z: bi.door.z - 0.4, yaw: 0, pitch: -0.04, bob: 0, lightPreset: 0, tvOn: true, tvCh: 0, sitting: false, showerT: 0, coffeeCd: -99, curtainOpen: false, nearAct: null });
+  state.appMode = 'interior';
+  state.speed = 0; state.latVel = 0;
+  document.body.classList.add('interior-mode');
+  elInteriorUI.classList.add('open');
+  elInteriorName.textContent = `${slot.name} · ${bi.templateName}`;
+  elInteriorRest.style.display = 'none';
+  elHomeBtn.classList.remove('open'); elBldgBtn.classList.remove('open'); elNearbyBtn.classList.remove('open');
+  applyLightPreset();
+  if (playerChar) { playerChar.group.visible = state.walkCam !== 'first'; playerChar.setMode('idle'); }
+  if (bldgNpc) placeBldgNpc(); else ensureBldgNpc();
+  refreshModeUI();
+  updateInteriorCamera();
+  audio.click(360);
+  toast(`${slot.name} — 실내 진입 (${bi.templateName})`, 1.6);
+  return true;
+}
+function homeInteractable(id) { const info = interiorInfo(); return info && info.interactables ? info.interactables.find((a) => a.id === id) : null; }
+function homeAction(a) {
+  const it = state.interior; const id = a.id; const info = interiorInfo();
+  if (id === 'bed') return restAtHome();
+  if (id === 'sofa') {
+    it.sitting = !it.sitting;
+    if (it.sitting) {
+      // sit on the sofa, facing the TV (TV sits on the partition at the opposite side of the rug)
+      it.sitX = a.x - 0.55; it.sitZ = a.z; const tv = homeInteractable('tv');
+      it.sitYaw = tv ? Math.atan2(-(tv.x - it.sitX), -(tv.z - it.sitZ)) : it.yaw;
+      if (playerChar) playerChar.group.visible = false;
+      toast('소파에 앉았습니다 — TV를 켜 보세요 · 이동하면 일어섭니다', 1.5);
+    } else { if (playerChar) playerChar.group.visible = state.walkCam !== 'first'; toast('소파에서 일어섰습니다', 1.0); }
+    audio.click(400);
+    return { ok: true, sitting: it.sitting };
+  }
+  if (id === 'tv') {
+    if (!it.tvOn) it.tvOn = true; else it.tvCh = (it.tvCh + 1) % 3;
+    applyTvState();
+    const names = ['드라이브 채널', '뉴스 채널', '시티 나이트 채널'];
+    toast(`TV ON — ${names[it.tvCh % 3]}`, 1.2); audio.click(480);
+    return { ok: true, on: it.tvOn, ch: it.tvCh };
+  }
+  if (id === 'coffee') {
+    if (state.time - it.coffeeCd < 45) { toast(`커피머신 예열 중… ${Math.ceil(45 - (state.time - it.coffeeCd))}초`, 1.2); return { ok: false, cooldown: true, left: +(45 - (state.time - it.coffeeCd)).toFixed(1) }; }
+    it.coffeeCd = state.time; audio.espresso();
+    gainCoins(30, 'bonus'); persist(); refreshWalletUI();
+    toast('에스프레소 추출 — 리프레시! +30 코인', 1.6);
+    return { ok: true, coins: save.coins, gained: 30 };
+  }
+  if (id === 'shower') {
+    it.showerT = 6.0; audio.water(1.6);
+    state.wantedEscape = Math.min(22, state.wantedEscape + 10);
+    state.health = Math.min(100, state.health + 10);
+    if (info && info.steam) info.steam.mat.opacity = 0.42;
+    toast('샤워 — 물소리와 함께 컨디션 회복 · 수배 쿨다운 단축', 1.8);
+    return { ok: true, showerT: it.showerT, health: state.health };
+  }
+  if (id === 'light') {
+    it.lightPreset = (it.lightPreset + 1) % 3; applyLightPreset();
+    toast(`조명 — ${['전체 ON', '무드등', 'OFF'][it.lightPreset]}`, 1.2); audio.click(540);
+    return { ok: true, preset: it.lightPreset };
+  }
+  if (id === 'curtain') {
+    it.curtainOpen = !it.curtainOpen; applyCurtain();
+    toast(it.curtainOpen ? '커튼 열기 — 테라스 파노라마 뷰' : '커튼 닫기', 1.2); audio.click(420);
+    return { ok: true, open: it.curtainOpen };
+  }
+  return { ok: false };
+}
+function updateInteriorAction() {
+  const it = state.interior, info = interiorInfo();
+  if (!info || !elInteriorAct) { state.interiorAct = null; return null; }
+  let best = null, bestD = 1e9;
+  if (it.kind === 'building') {
+    const b = world.civicSlots.find((c) => c.id === it.bldgId);
+    const act = buildingActionFor(b);
+    if (act && info.interact && !it.sitting) {
+      const d = Math.hypot(info.interact.x - it.x, info.interact.z - it.z);
+      if (d < 2.0) best = { id: 'bldg', label: act.label, x: info.interact.x, z: info.interact.z, r: 2.0 };
+    }
+  } else if (info.interactables && !it.sitting) {
+    for (const a of info.interactables) { const d = Math.hypot(a.x - it.x, a.z - it.z); if (d < a.r && d < bestD) { bestD = d; best = a; } }
+  }
+  state.interiorAct = best ? { id: best.id, label: best.label, x: best.x, z: best.z, r: best.r } : null;
+  if (best) { const txt = `${best.label}  ·  E`; if (elInteriorAct.textContent !== txt) elInteriorAct.textContent = txt; elInteriorAct.classList.add('open'); }
+  else elInteriorAct.classList.remove('open');
+  return state.interiorAct;
+}
+function runInteriorAction() {
+  const it = state.interior;
+  if (it.kind === 'building') {
+    const b = world.civicSlots.find((c) => c.id === it.bldgId); const act = buildingActionFor(b);
+    return act ? act.run() : null;
+  }
+  const a = it.sitting ? { id: 'sofa' } : (updateInteriorAction());
+  if (!a) return null;
+  return homeAction(a);
+}
 function updateInteriorCamera() {
-  const it = state.interior; const info = props.info(); if (!info) return;
+  const it = state.interior; const info = interiorInfo(); if (!info) return;
   const O = props.INTERIOR_ORIGIN;
-  const bob = Math.sin(it.bob) * 0.02;
   camera.near = 0.05; camera.fov = 66; camera.updateProjectionMatrix();
-  camera.position.set(O.x + it.x, O.y + 1.62 + bob, O.z + it.z);
+  const bob = Math.sin(it.bob) * 0.02;
+  if (it.sitting) {
+    const sx = it.sitX != null ? it.sitX : it.x, sz = it.sitZ != null ? it.sitZ : it.z;
+    const yaw = it.sitYaw != null ? it.sitYaw : it.yaw;
+    camera.position.set(O.x + sx, O.y + 1.14, O.z + sz);
+    const cp = Math.cos(it.pitch);
+    camera.lookAt(camera.position.x - Math.sin(yaw) * cp * 10, camera.position.y + Math.sin(it.pitch) * 10, camera.position.z - Math.cos(yaw) * cp * 10);
+    camera.updateMatrixWorld();
+    return;
+  }
   const cp = Math.cos(it.pitch);
-  const dx = -Math.sin(it.yaw) * cp, dz = -Math.cos(it.yaw) * cp, dy = Math.sin(it.pitch);
-  camera.lookAt(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10);
+  const dx = -Math.sin(it.yaw) * cp, dz = -Math.cos(it.yaw) * cp;
+  if (state.walkCam === 'first') {
+    camera.position.set(O.x + it.x, O.y + 1.62 + bob, O.z + it.z);
+    camera.lookAt(camera.position.x + dx * 10, camera.position.y + Math.sin(it.pitch) * 10, camera.position.z + dz * 10);
+    camera.updateMatrixWorld();
+    return;
+  }
+  // third-person inside: orbit behind the character, auto-pulled in when a wall / partition / furniture blocks
+  const R = info.bounds, margin = 0.24, maxD = it.kind === 'building' ? 3.2 : 3.4;
+  let dist = maxD;
+  for (let d = 0.55; d <= maxD; d += 0.2) {
+    const cx = it.x - dx * d, cz = it.z - dz * d;
+    if (Math.abs(cx) > R.w / 2 - margin || Math.abs(cz) > R.d / 2 - margin) break;
+    let blocked = false;
+    if (info.blockers) for (const b of info.blockers) if (cx > b.x0 - 0.1 && cx < b.x1 + 0.1 && cz > b.z0 - 0.1 && cz < b.z1 + 0.1) { blocked = true; break; }
+    if (blocked) break;
+    dist = d;
+  }
+  const camY = clamp(O.y + 2.15 - Math.sin(it.pitch) * 1.3 + bob, O.y + 0.7, O.y + R.h - 0.14);
+  camera.position.set(O.x + it.x - dx * dist, camY, O.z + it.z - dz * dist);
+  camera.lookAt(O.x + it.x, O.y + 1.18, O.z + it.z);
   camera.updateMatrixWorld();
 }
 function stepInterior(dt) {
-  const it = state.interior; const info = props.info();
+  const it = state.interior; const info = interiorInfo();
   if (!info) { exitInterior(); return; }
   const R = info.bounds;
   let mx = 0, mz = 0;
   if (joy.active) { mx = joy.x; mz = joy.y; }
   if (keys.left) mx -= 1; if (keys.right) mx += 1; if (keys.up) mz += 1; if (keys.down) mz -= 1;
   const mag = Math.min(1, Math.hypot(mx, mz));
-  if (mag > 0.08) {
+  if (mag > 0.08 && it.sitting) { it.sitting = false; if (playerChar) playerChar.group.visible = state.walkCam !== 'first'; }
+  let moved = 0;
+  if (mag > 0.08 && !it.sitting) {
     const n = Math.hypot(mx, mz) || 1; const jx = mx / n, jz = mz / n;
     const fx = -Math.sin(it.yaw), fz = -Math.cos(it.yaw);
     const rx = Math.cos(it.yaw), rz = -Math.sin(it.yaw);
     const wx = fx * jz + rx * jx, wz = fz * jz + rz * jx;
-    const sp = 2.7 * mag;
-    it.x += wx * sp * dt; it.z += wz * sp * dt;
+    const sp = (keys.sprint ? 4.2 : 2.7) * mag;
+    const nx = it.x + wx * sp * dt, nz = it.z + wz * sp * dt;
+    const hitAt = (x, z) => { if (!info.blockers) return false; for (const b of info.blockers) if (x > b.x0 - 0.26 && x < b.x1 + 0.26 && z > b.z0 - 0.26 && z < b.z1 + 0.26) return true; return false; };
+    if (!hitAt(nx, it.z)) it.x = nx;
+    if (!hitAt(it.x, nz)) it.z = nz;
     it.bob += dt * sp * 3.4;
+    moved = sp;
   }
   it.x = clamp(it.x, -R.w / 2 + 0.4, R.w / 2 - 0.4);
   it.z = clamp(it.z, -R.d / 2 + 0.4, R.d / 2 - 0.4);
   updateInteriorCamera();
-  // interior lighting V4.0: warm, neutral hotel-suite light (override the biome's blue night light)
-  sun.color.setHex(0xffe8cc); sun.intensity = 0.14;
-  hemi.color.setHex(0xfff1de); hemi.groundColor.setHex(0x8f7f6a); hemi.intensity = 0.36;
+  // character inside the room (third-person body; hidden in first-person / while seated)
+  if (playerChar) {
+    const O = props.INTERIOR_ORIGIN;
+    if (it.sitting) {
+      playerChar.group.visible = false; playerChar.setMode('idle'); playerChar.update(dt);
+    } else {
+      playerChar.group.visible = state.walkCam !== 'first';
+      playerChar.group.position.set(O.x + it.x, O.y + 0.015, O.z + it.z);
+      playerChar.group.rotation.y = it.yaw + Math.PI;
+      playerChar.setMode(moved > 3.6 ? 'run' : moved > 0.05 ? 'walk' : 'idle');
+      if (playerChar.actions.walk) playerChar.actions.walk.timeScale = moved > 0.05 ? clamp(moved / 2.6, 0.7, 1.5) : 1;
+      playerChar.update(dt);
+    }
+  }
+  // shower steam + timer
+  if (info.steam) {
+    if (it.showerT > 0) {
+      it.showerT = Math.max(0, it.showerT - dt);
+      const k = Math.min(1, it.showerT / 2.2);
+      info.steam.mat.opacity = 0.42 * k;
+      info.steam.meshes.forEach((m, i) => { m.visible = true; m.position.y = 1.35 + i * 0.14 + Math.sin(state.time * 1.7 + i) * 0.08 + (1 - k) * 0.25; m.scale.setScalar((0.36 + i * 0.08) * (1.15 - 0.18 * k)); });
+    } else if (info.steam.mat.opacity > 0) {
+      info.steam.mat.opacity = 0; info.steam.meshes.forEach((m) => { m.visible = false; });
+    }
+  }
+  if (it.kind === 'building' && bldgNpc) bldgNpc.update(dt);
+  updateInteriorAction();
+  // interior lighting V4.0/V4.1: warm hotel-suite light for homes, brighter showroom light for job buildings
+  const isB = it.kind === 'building';
+  sun.color.setHex(0xffe8cc); sun.intensity = isB ? 0.55 : 0.14;
+  hemi.color.setHex(0xfff1de); hemi.groundColor.setHex(0x8f7f6a); hemi.intensity = isB ? 1.15 : 0.36;
   fog.color.setHex(0x1a1712); fog.density = 0.0002;
-  if (FX.hdri) scene.environmentIntensity = 0.55;
-  if (info.lights) { info.lights.key.intensity = 2.3; info.lights.fill.intensity = 0.85; if (info.lights.cove) info.lights.cove.intensity = 1.25; }
-  if (FX.particles) { snowfall.pts.visible = false; rainfall.pts.visible = false; }   // no indoor weather flurries through the suite window
-  audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: 0, walking: true, walkMoving: mag > 0.08, walkSpeed: 2.7 });
+  if (FX.hdri) scene.environmentIntensity = isB ? 1.15 : 0.55;
+  if (FX.particles) { snowfall.pts.visible = false; rainfall.pts.visible = false; }   // no indoor weather flurries
+  audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: 0, walking: true, walkMoving: moved > 0.05, walkSpeed: 2.7 });
   updateRadioEnv(40);
   updateTolls(dt); updateWanted(dt);
   world.updateTrafficLights(state.time);
@@ -3740,19 +4182,39 @@ function restAtHome() {
   return { ok: true, healed, fuelAdd, wanted: 0, saved: true, phase: +state.autoTimePhase.toFixed(3) };
 }
 function updateHomePrompt() {
-  nearDoor = null;
+  nearDoor = null; nearBldg = null;
+  elBldgBtn.classList.remove('open');
   if (state.mode !== 'playing' || state.appMode !== 'walk' || state.photo.on) { elHomeBtn.classList.remove('open'); return; }
+  // job buildings (17 landmarks) — ENTER in front of the door
+  let bHit = null, bD = 1e9;
+  for (const c of world.civicSlots) {
+    const dp = buildingDoorPos(c);
+    const ds = wrapDelta(dp.s, state.walk.s), dl = state.walk.lat - dp.lat;
+    const d = Math.hypot(ds, dl);
+    if (d < 4.4 && d < bD) { bD = d; bHit = c; }
+  }
   const hit = props.nearestDoor(state.walk.s, state.walk.lat, 4.6);
-  if (!hit) { elHomeBtn.classList.remove('open'); return; }
-  nearDoor = hit.prop;
-  const owned = save.ownedProperties.includes(nearDoor.id);
-  const label = `${nearDoor.name} 들어가기${owned ? ' · 내 집' : ` · ${fmtNum(nearDoor.price)} 코인`}`;
-  if (elHomeBtn.textContent !== label) elHomeBtn.textContent = label;
-  elHomeBtn.classList.add('open');
+  if (hit && (!bHit || hit.dist <= bD)) {
+    nearDoor = hit.prop;
+    const owned = save.ownedProperties.includes(nearDoor.id);
+    const label = `${nearDoor.name} 들어가기${owned ? ' · 내 집' : ` · ${fmtNum(nearDoor.price)} 코인`}`;
+    if (elHomeBtn.textContent !== label) elHomeBtn.textContent = label;
+    elHomeBtn.classList.add('open');
+    return;
+  }
+  elHomeBtn.classList.remove('open');
+  if (bHit) {
+    nearBldg = bHit;
+    const label = `ENTER · ${bHit.name}`;
+    if (elBldgBtn.textContent !== label) elBldgBtn.textContent = label;
+    elBldgBtn.classList.add('open');
+  }
 }
 elHomeBtn.addEventListener('click', (e) => { e.stopPropagation(); if (nearDoor) enterProperty(nearDoor); });
+elBldgBtn.addEventListener('click', (e) => { e.stopPropagation(); if (nearBldg) enterBuilding(nearBldg); });
 elInteriorExit.addEventListener('click', (e) => { e.stopPropagation(); exitInterior(); });
 elInteriorRest.addEventListener('click', (e) => { e.stopPropagation(); restAtHome(); });
+elInteriorAct.addEventListener('click', (e) => { e.stopPropagation(); runInteriorAction(); });
 elPropClose.addEventListener('click', (e) => { e.stopPropagation(); closeProperties(); });
 elPropPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
 elPropTabs.addEventListener('click', (e) => { const b = e.target.closest ? e.target.closest('.p-tab') : null; if (!b) return; e.stopPropagation(); propFilter = b.dataset.f; buildPropertiesBody(); });
@@ -3782,6 +4244,7 @@ function summonCar() {
   if (state.mode !== 'playing') return { ok: false, reason: 'not_playing' };
   if (state.appMode === 'interior') exitInterior();
   if (state.appMode === 'walk') { state.s = ((state.walk.s % L) + L) % L; state.appMode = 'drive'; }
+  if (playerChar) playerChar.group.visible = false;
   state.lat = 0; state.latVel = 0; state.speed = 0; state.gear = 'P'; state.prevS = state.s; state.auto = false;
   state.steerVis = 0; state.tunnel = 0;
   world.update(state.s, true); props.update(state.s); snapCamera(); refreshModeUI();
@@ -3797,7 +4260,7 @@ function fastTravel(kind, id) {
   else if (kind === 'job') { const c = world.civicSlots.find((x) => x.id === id); if (!c) return { ok: false, reason: 'unknown' }; s = c.s; name = c.name; }
   else if (typeof kind === 'number') { s = ((kind % L) + L) % L; name = '목적지'; }
   if (s === null) return { ok: false, reason: 'unknown' };
-  if (state.appMode === 'interior') { props.exit(); state.interior.active = false; document.body.classList.remove('interior-mode'); elInteriorUI.classList.remove('open'); }
+  if (state.appMode === 'interior') closeInterior();
   state.appMode = 'drive'; if (state.auto) setAuto(false);
   state.s = s; state.prevS = s; state.lat = 0; state.latVel = 0; state.speed = 0; state.gear = 'P'; state.steerVis = 0; state.tunnel = 0;
   world.update(state.s, true); props.update(state.s); resetTraffic(); clearSkids(); clearTrails();
@@ -4073,7 +4536,10 @@ window.__game = {
       shiftCut: +state.shiftCut.toFixed(3), camKick: +state.camKick.toFixed(3), shiftsUp: state.shiftsUp, shiftsDown: state.shiftsDown,
       lastShift: state.lastShift, flamesEmitted: state.flamesEmitted,
       loadedChunks: [...world.chunks.keys()].sort((a, b2) => a - b2), builtChunks: world.stats.builds, disposedChunks: world.stats.disposes,
-      walk: { s: Math.round(w.s), lat: +w.lat.toFixed(2), yaw: +w.yaw.toFixed(2), pitch: +w.pitch.toFixed(2), carDist: +w.carDist.toFixed(2), eyeY: +(camera.position.y).toFixed(2) },
+      walk: { s: Math.round(w.s), lat: +w.lat.toFixed(2), yaw: +w.yaw.toFixed(2), pitch: +w.pitch.toFixed(2), carDist: +w.carDist.toFixed(2), eyeY: +(camera.position.y).toFixed(2),
+        moveSpeed: +(w.moveSpeed || 0).toFixed(2), camDist: +(w.camDist || 0).toFixed(2), walkCam: state.walkCam },
+      character: playerChar ? { loaded: true, visible: playerChar.group.visible, mode: playerChar.state.mode, clips: { ...playerChar.state.clips }, clipNames: playerChar.state.clipNames,
+        transitions: playerChar.state.transitions, pos: playerChar.group.position.toArray().map((x) => +x.toFixed(2)), rotY: +playerChar.group.rotation.y.toFixed(2) } : { loaded: false },
       L: Math.round(L), chunkLen: +world.chunkLen.toFixed(1), parkS0: Math.round(world.parkS0), parkS1: Math.round(world.parkS1),
       canExit: canExit(), exitBtnDisabled: elExitBtn.disabled, enterBtnDisabled: elEnterBtn.disabled,
       navOpen: elNav.classList.contains('open'), manualHidden: elDriveManual.classList.contains('hidden'),
@@ -4113,7 +4579,16 @@ window.__game = {
       hazard: !!state.hazard, hazardBtnOn: elHazardBtn.classList.contains('on'),
       npc: { total: npcCrew.list.length, visible: npcCrew.list.filter((n) => n.group.visible).length, promptOpen: elNpcBox.classList.contains('open'), near: nearNpc ? nearNpc.role : null, nearName: nearNpc ? nearNpc.name : null, boxName: elNpcName.textContent, boxAction: elNpcAction.textContent },
       nearby: nearBuilding ? nearBuilding.id : null, nearbyOpen: elNearbyBtn.classList.contains('open'), nearbyText: elNearbyBtn.textContent,
-      civic: { slots: world.civicSlots.map((c) => ({ id: c.id, ci: c.ci, s: Math.round(c.s), side: c.side, len: c.len, name: c.name, role: c.role })), stats: { ...world.civicStats }, buildingColliders: world.colliders.filter((c) => c.kind === 'building').length },
+      civic: { slots: world.civicSlots.map((c) => ({ id: c.id, ci: c.ci, s: Math.round(c.s), side: c.side, len: c.len, name: c.name, role: c.role, tpl: c.tpl, job: c.job, baseY: c.baseY != null ? +c.baseY.toFixed(2) : null, doorS: Math.round(buildingDoorPos(c).s), doorLat: +buildingDoorPos(c).lat.toFixed(1) })), stats: { ...world.civicStats }, buildingColliders: world.colliders.filter((c) => c.kind === 'building').length },
+      bldgNear: nearBldg ? nearBldg.id : null, bldgBtnOpen: elBldgBtn ? elBldgBtn.classList.contains('open') : false, bldgBtnText: elBldgBtn ? elBldgBtn.textContent : '',
+      buildingInterior: state.buildingInterior ? { slotId: state.interior.bldgId, template: state.buildingInterior.template, templateName: state.buildingInterior.templateName, items: state.buildingInterior.items, bounds: state.buildingInterior.bounds, interact: state.buildingInterior.interact, inScene: !!state.buildingInterior.group.parent } : null,
+      interiorAct: state.interiorAct ? { id: state.interiorAct.id, label: state.interiorAct.label } : null, interiorActOpen: elInteriorAct ? elInteriorAct.classList.contains('open') : false, interiorActText: elInteriorAct ? elInteriorAct.textContent : '',
+      jobFilter, jobPanelCats: document.querySelectorAll('#jobFilter .j-fchip').length, jobCards: elJobsBody.querySelectorAll('.j-card').length,
+      fsd: { on: fsd.state.on, status: fsd.state.status, leadLabel: fsd.state.leadLabel, leadGap: fsd.state.leadGap, signals: fsd.state.signals, cameras: fsd.state.cameras, vehicles: fsd.state.vehicles, pedestrians: fsd.state.pedestrians, police: fsd.state.police,
+        ribbonVisible: fsd.ribbon.visible, ribbonSegs: fsd.state.ribbonSegs, vectorOn: state.fsd.vectorOn, canvasOpen: elFsdCanvas ? elFsdCanvas.classList.contains('open') : false,
+        hudOpen: elFsdHud ? elFsdHud.classList.contains('open') : false, hudState: elFsdState ? elFsdState.textContent : '', hudLead: elFsdLead ? elFsdLead.textContent : '',
+        boxesVisible: fsd.boxes.filter((b) => b.visible).length, ringsVisible: fsd.rings.filter((r) => r.visible).length, marks: fsd.state.marks.length,
+        signalHold: !!state.fsdSignalHold, signal: state.fsdSignal, curveK: +(state.fsdCurveK || 0).toFixed(3), ribbonY: +(fsd.ribbon.position.y || 0).toFixed(2) },
       garageLocks: { lockedCarChips: document.querySelectorAll('#carChips .car-chip.locked').length, lockedPartChips: document.querySelectorAll('#garageBody .g-chip.locked').length, plateDisabled: !!(document.getElementById('plateInput') && document.getElementById('plateInput').disabled) },
       premiumModalOpen: elPremiumModal.classList.contains('open'), premiumMsg: elPremiumMsg.textContent, toastText: elToast.textContent,
       car: { emblems: car.stats.emblems, tailLampBars: car.stats.tailLamps || car.stats.tailLampBars, steerCenter: car.stats.steerCenter, bodyY: +car.body.position.y.toFixed(3), glassOpacity: +car.M.glass.opacity.toFixed(3), paint: '#' + car.M.paint.color.getHexString(), caliper: '#' + car.M.caliper.color.getHexString(), rim: '#' + car.M.rim.color.getHexString(), tailEmissive: +car.M.tail.emissiveIntensity.toFixed(1), headEmissiveHex: '#' + car.M.head.emissive.getHexString(), wingVisible: car.wingGt3.visible, duckVisible: car.ducktailVisible ? car.ducktailVisible() : null, ambientHex: '#' + car.ambientLight.color.getHexString(), plate: garage.plate },
@@ -4124,7 +4599,9 @@ window.__game = {
         police: policePool.filter((p) => p && p.active).map((p) => ({ s: Math.round(p.s), lat: +p.lat.toFixed(2), v: +p.v.toFixed(1), ds: Math.round(wrapDelta(p.s, state.s)), visible: p.group.visible })), lastCrime: state.lastCrime, uiOn: elWanted ? elWanted.classList.contains('on') : false, starsText: elWantedStars ? elWantedStars.querySelectorAll('svg.lit').length : 0, starsTotal: elWantedStars ? elWantedStars.querySelectorAll('svg').length : 0 },
       veh: { health: +state.health.toFixed(1), fuel: +state.fuel.toFixed(1), smoke: !!state.smoke, limping: !!state.limping, lowFuel: !!state.lowFuel, healthFill: elHealthFill ? elHealthFill.style.width : '', fuelFill: elFuelFill ? elFuelFill.style.width : '' },
       property: Object.assign({}, props.state(), { owned: save.ownedProperties.length, home: save.home, nearDoor: nearDoor ? nearDoor.id : null, homeBtnOpen: elHomeBtn.classList.contains('open'), homeBtnText: elHomeBtn.textContent,
-        interior: { active: state.appMode === 'interior', propId: state.interior.propId, x: +state.interior.x.toFixed(2), z: +state.interior.z.toFixed(2), yaw: +state.interior.yaw.toFixed(2), owned: !!state.interior.owned, uiOpen: elInteriorUI.classList.contains('open'), name: elInteriorName.textContent, restVisible: elInteriorRest.style.display !== 'none', camPos: camera.position.toArray().map((x) => +x.toFixed(2)), bodyClass: document.body.classList.contains('interior-mode') } }),
+        interior: (() => { const ii = interiorInfo(); return { active: state.appMode === 'interior', kind: state.interior.kind, propId: state.interior.propId, bldgId: state.interior.bldgId, x: +state.interior.x.toFixed(2), z: +state.interior.z.toFixed(2), yaw: +state.interior.yaw.toFixed(2), owned: !!state.interior.owned, uiOpen: elInteriorUI.classList.contains('open'), name: elInteriorName.textContent, restVisible: elInteriorRest.style.display !== 'none', camPos: camera.position.toArray().map((x) => +x.toFixed(2)), bodyClass: document.body.classList.contains('interior-mode'),
+          multiroom: ii ? !!ii.multiroom : false, blockers: ii && ii.blockers ? ii.blockers.length : 0, rooms: ii && ii.rooms ? Object.keys(ii.rooms).length : 0, items: ii ? ii.items : 0, interactables: ii && ii.interactables ? ii.interactables.map((a) => ({ id: a.id, x: a.x, z: a.z, r: a.r })) : [],
+          lightPreset: state.interior.lightPreset, tvOn: state.interior.tvOn, tvCh: state.interior.tvCh, sitting: state.interior.sitting, showerT: +state.interior.showerT.toFixed(2), curtainOpen: state.interior.curtainOpen, coffeeCd: +state.interior.coffeeCd.toFixed(2) }; })() }),
       phone: { open: state.phone.open, view: state.phone.view, panelOpen: elPhonePanel.classList.contains('open'), backupLen: (state.phone.backup || '').length, bodyRows: elPhoneBody ? elPhoneBody.children.length : 0, hasTextarea: !!(document.getElementById('backupCode')), apps: document.querySelectorAll('#phoneApps .p-app').length },
       propPanelOpen: elPropPanel.classList.contains('open'), propCards: elPropBody ? elPropBody.querySelectorAll('.pr-card').length : 0, propFilter, propOwnedCards: elPropBody ? elPropBody.querySelectorAll('.pr-card.owned').length : 0,
       radar: radarState(),
@@ -4183,6 +4660,12 @@ window.__game = {
   npcChoices: (n) => npcChoiceList(n || nearNpc).map((c) => ({ id: c.id, label: c.label })),
   npcChoiceRun: (id) => { const it = npcChoiceList(nearNpc).find((x) => x.id === id); return it ? it.run() : null; },
   coffeeBoost,
+  // ---- V4.1 hooks ----------------------------------------------------------------
+  fsd, walking: { toggleCam: toggleWalkCam, character: () => playerChar, setMode: (m) => playerChar && playerChar.setMode(m) },
+  buildings: { list: () => world.civicSlots, enter: enterBuilding, exit: exitInterior, doorPos: buildingDoorPos, action: buildingActionFor, templates: BUILDING_TEMPLATES },
+  interior: { info: interiorInfo, action: runInteriorAction, updateAction: updateInteriorAction, homeAction, applyLight: applyLightPreset, applyTv: applyTvState, applyCurtain, close: closeInterior },
+  setJobFilter: (f) => { jobFilter = f; if (elJobsPanel.classList.contains('open')) buildJobsUI(); return jobFilter; },
+  toggleFsdVector: () => { state.fsd.vectorOn = fsd.setVector(!state.fsd.vectorOn); return state.fsd.vectorOn; },
 };
 
 if (AUTORUN) startGame();

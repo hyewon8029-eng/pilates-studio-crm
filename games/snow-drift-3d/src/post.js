@@ -86,7 +86,7 @@ export function createPost(renderer) {
           float vig = smoothstep(0.96, 0.34, length(q));
           col *= mix(0.70, 1.0, vig);
           float g = fract(sin(dot(uv * uRes + uTime * 60.0, vec2(12.9898, 78.233))) * 43758.5453);
-          col += (g - 0.5) * 0.009;
+          col += (g - 0.5) * 0.0045;   // V4.1: grain eased (dark night facades read cleaner)
         } else {
           col = clamp(col, 0.0, 1.0);
         }

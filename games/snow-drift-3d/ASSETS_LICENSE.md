@@ -5,6 +5,19 @@ V2에서 추가된 모든 외부 에셋은 **상업 이용·수정·재배포가
 
 ---
 
+## 0. 플레이어 3인칭 캐릭터 (도보 · 실내 · 직업 건물 리셉션 NPC) — `assets/character/character.glb`
+
+| 항목 | 내용 |
+|---|---|
+| 원본 제목 | **anime-gamer-girl.glb** (Mint — free animated 3D characters) |
+| 출처 | https://github.com/mintdotgg/free-animated-3d-characters (`characters/anime-gamer-girl.glb`) |
+| 라이선스 | **CC0 1.0 Universal** (저장소의 `LICENSE` = CC0 1.0, README에 "Characters, motions and code are CC0, so you can use them in anything" 명시). 모션은 Mesh2Motion(CC0) 컬렉션에서 리타깃됨 |
+| 구성 | 스킨 메시 1개 18,872 트라이앵글 · 17본 휴머노이드 · 키 1.62 m · 20개 애니메이션 클립(`idle-a`·`walk`·`jog`·`jump-2` 등) · JPEG 텍스처 3장(diffuse/orm/normal) |
+| 수정 | `tools/prep_v41_assets.py` — 텍스처 3장을 512×512 JPEG(q86)로 축소하고 GLB 재패키징(2.13 MB → 1.44 MB). 인게임 사용 클립은 `idle-a`(Idle) · `walk`(Walk) · `jog`(Run) 3종, `AnimationMixer` 0.18 s 크로스페이드 |
+| 사용처 | `src/character.js` — 도보 3인칭 플레이어 캐릭터(집·건물 실내 포함), 직업 건물 리셉션 NPC(첫 건물 진입 시 지연 로드되는 동일 모델 사본) |
+
+---
+
 ## 1. 플레이어 차량 — `assets/player_car.glb`
 
 | 항목 | 내용 |
