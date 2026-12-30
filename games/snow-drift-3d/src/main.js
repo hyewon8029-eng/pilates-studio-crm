@@ -3961,8 +3961,9 @@ function applyLightPreset() {
   const k = [1, 0.34, 0.05][p];
   const isB = state.interior.kind === 'building';
   if (info.lights) {
-    if (info.lights.key) info.lights.key.intensity = (isB ? 6.0 : 2.3) * k + (p === 2 ? 0.25 : 0);
-    if (info.lights.fill) info.lights.fill.intensity = (isB ? 2.6 : 0.85) * k;
+    const ls = info.lightScale || 1;   // V4.1.1: the showroom runs dimmer so the dark slate shell + LED accents read
+    if (info.lights.key) info.lights.key.intensity = (isB ? 6.0 : 2.3) * k * ls + (p === 2 ? 0.25 : 0);
+    if (info.lights.fill) info.lights.fill.intensity = (isB ? 2.6 : 0.85) * k * ls;
     if (info.lights.cove) info.lights.cove.intensity = 1.25 * k;
   }
   if (info.ledMats) {
@@ -4269,10 +4270,11 @@ function stepInterior(dt) {
   updateInteriorAction();
   // interior lighting V4.0/V4.1: warm hotel-suite light for homes, brighter showroom light for job buildings
   const isB = it.kind === 'building';
-  sun.color.setHex(0xffe8cc); sun.intensity = isB ? 0.55 : 0.14;
-  hemi.color.setHex(0xfff1de); hemi.groundColor.setHex(0x8f7f6a); hemi.intensity = isB ? 1.15 : 0.36;
+  const ambS = (isB && state.buildingInterior && state.buildingInterior.ambientScale) || 1;   // V4.1.1 showroom: dimmer ambience so the slate shell reads
+  sun.color.setHex(0xffe8cc); sun.intensity = (isB ? 0.55 : 0.14) * ambS;
+  hemi.color.setHex(0xfff1de); hemi.groundColor.setHex(0x8f7f6a); hemi.intensity = (isB ? 1.15 : 0.36) * ambS;
   fog.color.setHex(0x1a1712); fog.density = 0.0002;
-  if (FX.hdri) scene.environmentIntensity = isB ? 1.15 : 0.55;
+  if (FX.hdri) scene.environmentIntensity = (isB ? 1.15 : 0.55) * ambS;
   if (FX.particles) { snowfall.pts.visible = false; rainfall.pts.visible = false; }   // no indoor weather flurries
   audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: 0, walking: true, walkMoving: moved > 0.05, walkSpeed: 2.7 });
   updateRadioEnv(40);

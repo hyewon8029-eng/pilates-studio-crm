@@ -307,8 +307,8 @@ export function buildBuildingInterior(slot, opts = {}) {
   const doorX = -hw + 1.7;
   // V4.1.1: the showroom template gets a dark slate / brushed-steel shell instead of the light plaster shell
   const isShow = tpl === 'showroom';
-  const shellWall = isShow ? mat('b:wallSlate', { color: 0x171b21, roughness: 0.84, metalness: 0.06 }) : wallM;
-  const shellFloor = isShow ? mat('b:floorSlate', { color: 0x121519, roughness: 0.3, metalness: 0.1, envMapIntensity: 0.55 }) : floorM;
+  const shellWall = isShow ? mat('b:wallSlate', { color: 0x15191e, roughness: 0.86, metalness: 0.05 }) : wallM;
+  const shellFloor = isShow ? mat('b:floorSlate', { color: 0x14171b, roughness: 0.62, metalness: 0.04, envMapIntensity: 0.4 }) : floorM;
   const shellCeil = isShow ? mat('b:ceilDark', { color: 0x14171c, roughness: 0.92 }) : ceilM;
   const res = buildTemplate(slot, tpl, g, {
     add, addGeo, cars: opts.displayCars || null, w, d, h, hw, hd, t, doorX, accentM, accentGlow, woodM, stoneM, glassM, blackM, steelM, fabricM, ledM, ledCoolM, ceilM: shellCeil, wallM: shellWall, wallDarkM, floorM: shellFloor, darkWoodM, skinM, ringM, signM, tvM,
@@ -317,5 +317,5 @@ export function buildBuildingInterior(slot, opts = {}) {
   // lights (off until stepInterior turns them on)
   const key = new THREE.PointLight(0xffe2c0, 0, 20, 1.2); key.position.set(0, h - 0.5, 0.6); g.add(key);
   const fill = new THREE.PointLight(accent, 0, 12, 1.5); fill.position.set(0, 1.9, -hd + 1.2); g.add(fill);
-  return { group: g, bounds: { w, d, h }, door: { x: doorX, z: hd - 0.6 }, lights: { key, fill }, items, template: tpl, templateName: T.name, interact: res.interact, npcPos: res.npcPos, geos: ownGeos, cars: opts.displayCars || [] };
+  return { group: g, bounds: { w, d, h }, door: { x: doorX, z: hd - 0.6 }, lights: { key, fill }, lightScale: tpl === 'showroom' ? 0.55 : 1, ambientScale: tpl === 'showroom' ? 0.42 : 1, items, template: tpl, templateName: T.name, interact: res.interact, npcPos: res.npcPos, geos: ownGeos, cars: opts.displayCars || [] };
 }
