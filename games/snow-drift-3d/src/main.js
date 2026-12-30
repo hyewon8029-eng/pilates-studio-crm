@@ -22,6 +22,7 @@ import {
   STARTER_CAR_IDS, PART_PRICES, PART_DIAMONDS, PACKS, JOBS, STAMP_REWARD, STAMP_IDS, PHOTO_FILTERS, priceOfCar, priceOfPart, COIN_PRICES, PREMIUM_CARS,
 } from './shopdata.js';
 import { buildNpcCrew, NPC_ROLES } from './npc.js';
+import { createProperties, buildPropertyDefs, PROP_TEMPLATES, TEMPLATE_IDS } from './properties.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -61,6 +62,14 @@ const elNearbyBtn = $('nearbyBtn');
 const elPremiumModal = $('premiumModal'), elPremiumMsg = $('premiumMsg'), elPremiumClose = $('premiumClose');
 const elStampsPanel = $('stampsPanel'), elStampsBody = $('stampsBody'), elStampsClose = $('stampsClose');
 const elGarageToShop = $('garageToShop');
+// V3.6 DOM
+const elRadar = $('radar'), elRadarWrap = $('radarWrap'), elRadarFilters = $('radarFilters'), elRadarRange = $('radarRange');
+const elWanted = $('wanted'), elWantedStars = $('wantedStars'), elWantedInfo = $('wantedInfo');
+const elHealthFill = $('healthFill'), elFuelFill = $('fuelFill');
+const elPhoneBtn = $('phoneBtn'), elPhonePanel = $('phonePanel'), elPhoneBody = $('phoneBody'), elPhoneClose = $('phoneClose'), elPhoneClock = $('phoneClock'), elPhoneApps = $('phoneApps');
+const elPropPanel = $('propPanel'), elPropBody = $('propBody'), elPropTabs = $('propTabs'), elPropClose = $('propClose'), elPropWallet = $('propWallet');
+const elHomeBtn = $('homeBtn'), elInteriorUI = $('interiorUI'), elInteriorName = $('interiorName'), elInteriorRest = $('interiorRest'), elInteriorExit = $('interiorExit');
+const elFlash = $('flash'), elNpcChoices = $('npcChoices');
 
 // ------------------------------------------------------------------ local assets
 const assets = await loadAssets();
@@ -100,11 +109,15 @@ const sunDir = shared.uSunDir.value;
 const mats = makeWorldMaterials(shared, assets);
 const createTraffic = makeTrafficFactory(assets);
 const glowTex = makeGlowTexture('rgba(255,214,150,1)', 'rgba(255,120,60,0.35)');
+// V3.6: 76 real-estate listings are generated first so the city tower row can reserve their footprints
+const propDefs = buildPropertyDefs(track, L / NCH, L);
 const world = buildWorld(scene, track, mats, assets, {
   glowTex, uTime: sharedTime, uSunDir: shared.uSunDir,
   tReflect: shared.tReflect, uReflMatrix: shared.uReflMatrix,
   parkedCar: (kind, i) => createTraffic(kind, i),
+  reservations: propDefs.filter((p) => p.cityFront).map((p) => ({ ci: p.ci, side: p.side, s: p.s, len: p.w })),
 });
+const props = createProperties(scene, track, world, { defs: propDefs, mats });
 
 // ------------------------------------------------------------------ sky (Poly Haven CC0 HDRIs + dark) & PMREM env maps
 function makeDarkSkyTex() {
@@ -806,6 +819,16 @@ const state = {
   hazard: false,               // V3.5 hazard lights (H)
   photo: { on: false, yaw: 0.72, pitch: 0.26, dist: 7.2, filter: 'none' },   // V3.5 photo mode
   walk: { s: 0, lat: 0, yaw: 0, pitch: 0, bob: 0, carDist: 99 },
+  // ---- V3.6
+  wanted: 0, wantedEscape: 0, fine: 0, lastCrime: null, wrongWayT: 0, lastWrongWay: -99,
+  health: 100, fuel: 100, smoke: false, limping: false, lowFuel: false, headlightsOn: false, ambientK: 1.1,
+  autoTimePhase: 0,
+  interior: { active: false, propId: null, x: 0, z: 0, yaw: 0, pitch: -0.05, bob: 0, owned: false },
+  skid: { cursor: 0, count: 0, emitted: 0, smoke: 0 },
+  phone: { open: false, view: 'home', backup: '' },
+  radar: { expanded: false, filter: 'all' },
+  prevS: 0, signalLast: null, tollLast: null, camLast: null, camBest: {}, topSpeedKmh: 0,
+  policeActive: 0, sirenOn: false,
 };
 
 const keys = { left: false, right: false, up: false, down: false, nitro: false };
@@ -1270,6 +1293,12 @@ function resetGame() {
   state.dist = 0; state.lap = 0; state.auto = false; state.appMode = 'drive'; state.hitCd = 0;
   state.signalL = false; state.signalR = false; state.autoBlink = 0; state.autoBlinkT = 0; state.blinkPhase = 0; state.lastCollide = null;
   state.hazard = false; if (elHazardBtn) elHazardBtn.classList.remove('on');
+  // V3.6 reset
+  if (state.appMode === 'interior') { props.exit(); document.body.classList.remove('interior-mode'); elInteriorUI.classList.remove('open'); state.interior.active = false; }
+  state.wanted = 0; state.fine = 0; state.wantedEscape = 0; state.lastCrime = null; state.wrongWayT = 0; state.lastWrongWay = -99;
+  state.health = 100; state.fuel = 100; state.smoke = false; state.limping = false; state.lowFuel = false; state.topSpeedKmh = 0;
+  state.autoTimePhase = 0; state.signalLast = null; state.tollLast = null; state.camLast = null; state.camBest = {};
+  state.prevS = state.s; clearPolice(); clearSkids(); radioEnvLast = { out: -1, dist: -1 }; updateWantedUI(); closePhone(); closeProperties();
   if (state.photo.on) togglePhoto(false);
   if (jobCtx.active) clearJob();
   car.setBlinkers(false, false);
@@ -1277,6 +1306,7 @@ function resetGame() {
   state.cameraMode = 'chase'; elCamTxt.textContent = CAM_NAMES.chase; car.setCockpitGlass(false);
   clearTrails(); clearParticles(); resetTraffic();
   world.update(state.s, false);
+  props.update(state.s);
   elGearBadge.textContent = state.gear;
   setDestIdx(state.destIdx);
   snapCamera();
@@ -1434,6 +1464,13 @@ function step(dt) {
     wheelSteer = wheelDeadzone(wheelAngle);
   }
 
+  if (state.appMode === 'interior') {
+    // V3.6: walk inside a home's 3D interior (sim of the car/world frozen)
+    stepInterior(dt);
+    updateParticles(dt, f, true);
+    updateWiper(dt);
+    return;
+  }
   if (state.appMode === 'walk') {
     stepWalk(dt);
     stepTraffic(dt, false);
@@ -1445,8 +1482,13 @@ function step(dt) {
     checkStamps();
     npcCrew.update(dt, npcCtx());
     updateNpcPrompt();
+    updateHomePrompt();
     updateWiper(dt);
-    audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: state.tunnel });
+    updateTolls(dt);
+    updateWanted(dt);
+    props.update(state.s);
+    updateRadioEnv(state.walk.carDist);
+    audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: state.tunnel, walking: true, walkMoving: !!(joy.active ? Math.hypot(joy.x, joy.y) > 0.08 : (keys.left || keys.right || keys.up || keys.down)), walkSpeed: 4.6 });
     return;
   }
 
@@ -1541,6 +1583,7 @@ function step(dt) {
       spawnSparks(tmpV3.x, tmpV3.y, tmpV3.z, 8, 0.7);
       state.shake = Math.max(state.shake, 0.22);
       state.speed *= 0.985;
+      damageCar(1.5, 'scrape');
     }
     state.latVel = -side * Math.abs(state.latVel) * 0.3;
   }
@@ -1551,6 +1594,17 @@ function step(dt) {
   if (state.s >= L) { state.s -= L; state.lap++; }
   if (state.s < 0) state.s += L;
   state.dist += Math.abs(state.speed) * dt;
+  // V3.6: forward crossings — traffic-light stop line, toll gate, speed camera
+  {
+    const dsFrame = state.s - state.prevS;
+    if (dsFrame >= 0 && dsFrame < 25) updateCrossings(dsFrame);
+    state.prevS = state.s;
+  }
+  // V3.6: wrong-way detection (reversing in R gear at speed)
+  if (state.gear === 'R' && state.speed < -4) {
+    state.wrongWayT += dt;
+    if (state.wrongWayT > 1.2 && state.time - state.lastWrongWay > 8) { state.lastWrongWay = state.time; toast('↩️ 역주행! ⭐ 수배', 1.5); addWanted(1, '역주행'); }
+  } else state.wrongWayT = Math.max(0, state.wrongWayT - dt * 2);
 
   // ---------------- V3.1 prop collisions (tables, shelter, benches, lamps, firs, parked cars)
   if (state.autoBlinkT > 0) { state.autoBlinkT -= dt; if (state.autoBlinkT <= 0) { state.autoBlink = 0; state.autoBlinkT = 0; } }
@@ -1583,6 +1637,8 @@ function step(dt) {
         spawnSparks(hx, 0.6, hz, 18, 0.9);
         audio.crash();
         toast(hit.col.kind === 'table' ? '피크닉 테이블 충돌!' : hit.col.kind === 'shelter' ? '쉼터 충돌!' : hit.col.kind === 'lamp' ? '가로등 충돌!' : '장애물 충돌!', 0.9);
+        damageCar(Math.min(30, impact * 1.6));
+        if (impact > 9) addWanted(1, '난폭운전');
       }
     }
   }
@@ -1622,7 +1678,14 @@ function step(dt) {
   updateWiper(dt);
   updateParticles(dt, f, false);
   updateTrails(dt, f);
+  updateSkids(dt, f);
   updateCameraEffectsDecay(dt);
+  // V3.6: vehicle health/fuel, wanted chase, toll arms & camera flashes, property streaming, car radio env
+  updateVehicle(dt);
+  updateWanted(dt);
+  updateTolls(dt);
+  props.update(state.s);
+  updateRadioEnv(0);
 
   // ---------------- audio
   audio.update({
@@ -1700,6 +1763,7 @@ function stepTraffic(dt, collide) {
     if (t.hitT > 0) t.hitT -= dt;
     if (collide && state.hitCd <= 0 && Math.abs(ds) < car.halfExtents.trafficS + t.halfLen && Math.abs(t.lat - state.lat) < car.halfExtents.trafficLat) {
       t.hitT = 2.0; state.hitCd = 1.5;
+      const preSp = Math.abs(state.speed);
       state.speed *= 0.45;
       state.latVel += Math.sign(t.lat - state.lat || (Math.random() - 0.5)) * 7.5;
       state.shake = 1.0; state.fovKick = 1;
@@ -1709,6 +1773,8 @@ function stepTraffic(dt, collide) {
       spawnSparks(cx, 0.75, cz, 42, 1.5);
       audio.crash();
       toast('CRASH!', 1.0);
+      damageCar(16);
+      if (preSp > 14) addWanted(1, '위험 운전');
     }
     t.prevDs = ds;
     if (ds < -140) { t.active = false; t.mesh.visible = false; }
@@ -1783,9 +1849,30 @@ function applyCarLighting(k) {
   if (car.headSprites) for (const sp of car.headSprites) sp.material.opacity = 0.28 + 0.57 * k;
   const spot = (FX.volumetric ? 75 : 0) * (0.14 + 0.86 * k);
   for (const s of car.spotL) s.intensity = spot;
-  // rear red floor glow (brake light point light): 14 at night → ~3.8 in bright daylight
-  if (car.brakeLight && car.brakeLight.intensity > 0.01) car.brakeLight.intensity = 14 * (0.12 + 0.88 * k);
+  // rear red floor glow (brake light point light): per-rig max (911: 14 · vinish: 3.6 so the plate stays readable) scaled to ~12 % in daylight
+  const bmax = car.brakeLightMax || 14;
+  if (car.brakeLight && car.brakeLight.intensity > 0.01) car.brakeLight.intensity = bmax * (0.12 + 0.88 * k);
+  // V3.6: night / tunnel — headlights auto-ON + cabin ambient light auto-illuminates
+  state.headlightsOn = k > 0.5;
+  state.ambientK = k > 0.5 ? 2.6 : 1.1;
+  if (car.ambientLight) car.ambientLight.intensity = state.ambientK;
 }
+// V3.6 auto time-of-day cycle — with 시간대 '자동' the biome look slowly drifts 낮 → 노을 → 밤 → 새벽 and back.
+// p < 0.55 is the untouched biome default (identity → V3.x regression screens unchanged).
+const AUTO_TIME_CYCLE = 420;      // seconds per full loop
+const autoSunDirTmp = new THREE.Vector3();
+function autoCycleVis(p) {
+  p = ((p % 1) + 1) % 1;
+  let tgt = null, w = 0;
+  if (p < 0.55) return null;
+  if (p < 0.66) { tgt = TIME_VIS.sunset; w = (p - 0.55) / 0.11; }
+  else if (p < 0.78) { tgt = TIME_VIS.sunset; w = 1; }
+  else if (p < 0.86) { tgt = TIME_VIS.night; w = (p - 0.78) / 0.08; }
+  else if (p < 0.95) { tgt = TIME_VIS.night; w = 1; }
+  else { tgt = TIME_VIS.sunset; w = 1 - (p - 0.95) / 0.05; }
+  return { tgt, w: clamp(w, 0, 1) };
+}
+function autoTimeLabel(p) { p = ((p % 1) + 1) % 1; return p < 0.55 ? '낮' : p < 0.78 ? '노을' : p < 0.95 ? '밤' : '새벽'; }
 function updateBiome(dt) {
   const { a, b, t } = world.smoothstepBlend(state.s);
   const va = BIOME_VIS[a], vb = BIOME_VIS[b];
@@ -1824,6 +1911,21 @@ function updateBiome(dt) {
     snowAmt = lerp(va.snow, vb.snow, t);
     rainAmt = 0; fogMul = 1; wind = 1;
   }
+  // V3.6: auto time-of-day drift (only when timeOfDay === 'auto'; manual day/sunset/night presets stay untouched)
+  const cyc = (!T) ? autoCycleVis(state.autoTimePhase) : null;
+  if (cyc) {
+    const tg = cyc.tgt, w = cyc.w;
+    cSunB.setHex(tg.sunColor); sun.color.lerp(cSunB, w); sun.intensity = lerp(sun.intensity, tg.sunInt, w);
+    cHemiB.setHex(tg.hemiSky); hemi.color.lerp(cHemiB, w); cGndB.setHex(tg.hemiGnd); hemi.groundColor.lerp(cGndB, w); hemi.intensity = lerp(hemi.intensity, tg.hemiInt, w);
+    cFogB.setHex(tg.fog); fog.color.lerp(cFogB, w); fog.density = lerp(fog.density, tg.fogD, w);
+    if (w > 0.5) { ka = tg.skyKey; kb = tg.skyKey; skyMix = 0; }
+    skyInt = lerp(skyInt, tg.skyInt, w);
+    skyTint = [lerp(skyTint[0], tg.skyTint[0], w), lerp(skyTint[1], tg.skyTint[1], w), lerp(skyTint[2], tg.skyTint[2], w)];
+    envI = lerp(envI, tg.env, w); lightK = lerp(lightK, tg.lightK, w); lampK = lerp(lampK, tg.lamp, w);
+    hazeAmt = lerp(hazeAmt, tg.skyKey === 'city' ? 0 : 1, w);
+    autoSunDirTmp.set(tg.sunDir[0], tg.sunDir[1], tg.sunDir[2]).normalize(); sunDir.lerp(autoSunDirTmp, w).normalize();
+    state.autoTimeW = w;
+  } else state.autoTimeW = 0;
   // weather layer
   if (W) {
     snowAmt = W.snow; rainAmt = W.rain; wetVal = W.wet; fogMul = W.fogMul; wind = W.wind;
@@ -1875,6 +1977,7 @@ function updateBiome(dt) {
   const lightK2 = Math.max(lightK, state.tunnel);
   state.lightK = lightK2;
   applyCarLighting(lightK2);
+  world.updateTrafficLights(state.time);
 }
 
 // ------------------------------------------------------------------ particles update
@@ -2004,7 +2107,7 @@ reflectCam.layers.set(0);
 const reflBias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 const _cp = new THREE.Vector3(), _cd = new THREE.Vector3(), _cu = new THREE.Vector3();
 function renderReflection() {
-  if (!FX.reflection) return;
+  if (!FX.reflection || state.appMode === 'interior') return;
   camera.getWorldPosition(_cp);
   camera.getWorldDirection(_cd);
   _cu.set(0, 1, 0).applyQuaternion(camera.quaternion);
@@ -2084,7 +2187,7 @@ function renderFrame() {
   post.render(scene, camera);
   frameCount++;
   updateHud();
-  if (frameCount % 4 === 0) drawMinimap();
+  if (frameCount % 4 === 0) { drawMinimap(); drawRadar(); }
 }
 
 // ------------------------------------------------------------------ minimap
@@ -2167,6 +2270,17 @@ function updateHud() {
   const ex = canExit();
   elExitBtn.disabled = false;
   elExitBtn.classList.toggle('dim', !ex);
+  // V3.6 HUD: vehicle condition + wanted stars
+  if (elHealthFill) elHealthFill.style.width = clamp(state.health, 0, 100).toFixed(0) + '%';
+  if (elFuelFill) elFuelFill.style.width = clamp(state.fuel, 0, 100).toFixed(0) + '%';
+  if (elWanted) {
+    const w = state.wanted;
+    elWanted.classList.toggle('on', w > 0);
+    if (w > 0) {
+      elWantedStars.textContent = '⭐'.repeat(w) + '☆'.repeat(Math.max(0, 3 - w));
+      elWantedInfo.textContent = `벌금 ${fmtNum(w * FINE_PER_STAR)}🪙 · ${Math.max(0, Math.ceil(WANTED_ESCAPE_SEC - state.wantedEscape))}s`;
+    }
+  }
 }
 
 // ------------------------------------------------------------------ input: keyboard
@@ -2190,7 +2304,8 @@ window.addEventListener('keydown', (e) => {
   if (c === 'KeyM') { audio.setMuted(!audio.muted); elMute.textContent = audio.muted ? '🔇' : '🔊'; }
   if (c === 'KeyC') cycleCamera();
   if (c === 'KeyG') elGaragePanel.classList.toggle('open');
-  if (c === 'KeyE') { if (state.appMode === 'walk') enterCar(); else exitCar(); }
+  if (c === 'KeyE') { if (state.appMode === 'interior') exitInterior(); else if (state.appMode === 'walk') enterCar(); else exitCar(); }
+  if (c === 'Tab') { e.preventDefault(); if (state.phone.open) closePhone(); else if (state.mode === 'playing') openPhone(); }
   if (c === 'KeyT') { if (state.appMode === 'drive') setAuto(!state.auto); }
   // V3.3 env hotkeys: L cycles radio, N cycles time of day, B cycles weather
   if (c === 'KeyL') { const o = RADIO_CHANNELS.map((m) => m.id); setRadio(o[(o.indexOf(state.radio) + 1) % o.length]); }
@@ -2205,10 +2320,12 @@ window.addEventListener('keydown', (e) => {
   // V3.5 hotkeys: O photo mode · H hazard lights · J interact (NPC on foot / building while driving) · Esc close
   if (c === 'KeyO') togglePhoto();
   if (c === 'KeyH') toggleHazard();
-  if (c === 'KeyJ') { if (!state.photo.on) { if (state.appMode === 'walk') interactNpc(nearNpc); else interactBuilding(); } }
+  if (c === 'KeyJ') { if (!state.photo.on) { if (state.appMode === 'interior') { if (state.interior.owned) restAtHome(); } else if (state.appMode === 'walk') { if (nearNpc) interactNpc(nearNpc); else if (nearDoor) enterProperty(nearDoor); } else interactBuilding(); } }
   if (c === 'Escape') {
     if (state.photo.on) togglePhoto(false);
     else if (elPremiumModal.classList.contains('open')) closePremiumModal();
+    else if (state.phone.open) closePhone();
+    else if (elPropPanel.classList.contains('open')) closeProperties();
     else { closeShop(); closeJobs(); elGaragePanel.classList.remove('open'); closeStamps(); }
   }
   if (c === 'Enter') { if (state.mode === 'ready') startGame(); }
@@ -2329,7 +2446,7 @@ elJoyBase.addEventListener('pointerup', endJoy);
 elJoyBase.addEventListener('pointercancel', endJoy);
 
 function isUiTarget(e) {
-  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud');
+  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud, #radarWrap, #phonePanel, #propPanel, #homeBtn, #interiorUI, #npcChoices, #phoneBtn, #propTabs');
 }
 // walk look drag on the canvas
 window.addEventListener('pointerdown', (e) => {
@@ -2337,7 +2454,7 @@ window.addEventListener('pointerdown', (e) => {
   audio.unlock();
   if (state.mode === 'ready') { startGame(); return; }
   if (state.photo.on) { photoDragId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; return; }
-  if (state.appMode === 'walk') { dragLookId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; }
+  if (state.appMode === 'walk' || state.appMode === 'interior') { dragLookId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; }
 });
 window.addEventListener('pointermove', (e) => {
   if (state.photo.on && e.pointerId === photoDragId) {
@@ -2353,6 +2470,12 @@ window.addEventListener('pointermove', (e) => {
     lookLastX = e.clientX; lookLastY = e.clientY;
     state.walk.yaw -= dx * 0.0042;
     state.walk.pitch = clamp(state.walk.pitch - dy * 0.0035, -1.1, 1.1);
+  }
+  if (state.appMode === 'interior' && e.pointerId === dragLookId) {
+    const dx = e.clientX - lookLastX, dy = e.clientY - lookLastY;
+    lookLastX = e.clientX; lookLastY = e.clientY;
+    state.interior.yaw -= dx * 0.0042;
+    state.interior.pitch = clamp(state.interior.pitch - dy * 0.0035, -1.0, 1.0);
   }
 });
 const endLook = (e) => { if (e.pointerId === dragLookId) dragLookId = null; if (e.pointerId === photoDragId) photoDragId = null; };
@@ -2851,17 +2974,27 @@ function civicAt(s, margin = 0) {
 function checkBuildingProximity() {
   nearBuilding = null;
   if (state.mode !== 'playing' || state.appMode !== 'drive' || state.photo.on) { elNearbyBtn.classList.remove('open'); return; }
+  const stopped = Math.abs(state.speed) < 1.2 && !state.auto;
+  // V3.6: wanted level → pay-fine prompt while stopped
+  if (state.wanted > 0 && stopped) {
+    const label = `⭐ 수배 ${'⭐'.repeat(state.wanted)} — 💸 벌금 ${fmtNum(state.wanted * FINE_PER_STAR)}🪙 지불 (J)`;
+    if (elNearbyBtn.textContent !== label) elNearbyBtn.textContent = label;
+    elNearbyBtn.classList.add('open');
+    return;
+  }
   const c = civicAt(state.s, 14);
   if (!c) { elNearbyBtn.classList.remove('open'); return; }
   nearBuilding = c;
-  const stopped = Math.abs(state.speed) < 1.2 && !state.auto;
-  if (c.id === 'gas' && stopped && state.time - earn.fuelCd > 25) {
-    earn.fuelCd = state.time; gainCoins(20, 'bonus');
-    toast('⛽ 주유 완료 — 보너스 +20🪙', 1.6); audio.chime();
+  // V3.6: gas station now actually refuels the car (coins spent per litre missing)
+  if (c.id === 'gas' && stopped && state.fuel < 99.5 && state.time - earn.fuelCd > 12) {
+    earn.fuelCd = state.time;
+    const cost = refuelCost();
+    if (save.coins >= cost) { spendCoins(save, cost); persist(); refreshWalletUI(); state.fuel = 100; toast(`⛽ 주유 완료! 연료 100% (-${fmtNum(cost)}🪙)`, 1.6); audio.chime(); }
+    else toast(`🪙 코인이 부족해 주유할 수 없어요 (${fmtNum(cost)}🪙 필요)`, 1.5);
   }
-  const label = c.id === 'tuning' ? '🔧 정비소 — 튜닝 상점 열기 (J)'
+  const label = c.id === 'tuning' ? (state.health < 99.5 ? `🔧 정비소 — 수리 ${fmtNum(repairCost())}🪙 · 튜닝 상점 (J)` : '🔧 정비소 — 튜닝 상점 열기 (J)')
     : c.id === 'dealer' ? '🚗 전시장 — 차종 상점 열기 (J)'
-    : c.id === 'gas' ? (stopped ? '⛽ 주유 완료 · 보너스 +20🪙' : '⛽ 주유소 — 정차하면 주유 보너스')
+    : c.id === 'gas' ? (stopped ? `⛽ 주유소 — 주유 완료 (연료 ${Math.round(state.fuel)}%)` : `⛽ 주유소 — 정차하면 주유 (연료 ${Math.round(state.fuel)}%)`)
     : c.id === 'cafe' ? '☕ 카페 · 편의점 — 직업·휴식 (J)'
     : c.id === 'police' ? '🚓 경찰서 — 순찰 미션 (J)'
     : c.id === 'hospital' ? '🏥 병원 — 구급 미션 (J)' : '🚒 소방서 — 소방 미션 (J)';
@@ -2870,13 +3003,13 @@ function checkBuildingProximity() {
 }
 function interactBuilding() {
   const c = nearBuilding || civicAt(state.s, 16);
+  if (state.wanted > 0 && Math.abs(state.speed) < 1.2) return payFine();
   if (!c) return false;
-  if (c.id === 'tuning') { openShop('parts'); return true; }
+  if (c.id === 'tuning') { if (state.health < 99.5) repairCar(); openShop('parts'); return true; }
   if (c.id === 'dealer') { openShop('cars'); return true; }
   if (c.id === 'gas') {
-    if (Math.abs(state.speed) < 1.2) {
-      if (state.time - earn.fuelCd > 3) { earn.fuelCd = state.time; gainCoins(20, 'bonus'); toast('⛽ 주유 완료 — 보너스 +20🪙', 1.6); audio.chime(); }
-    } else toast('⛽ 정차 후 주유할 수 있어요', 1.3);
+    if (Math.abs(state.speed) < 1.2) return !!refuelCar().ok;
+    toast('⛽ 정차 후 주유할 수 있어요', 1.3);
     return true;
   }
   if (c.id === 'police') return !!startJob('police').ok;
@@ -2898,8 +3031,9 @@ function interactNpc(n) {
   const bonusOk = () => { if (state.time - (n.lastBonus == null ? -99 : n.lastBonus) < 20) { toast('잠시 후에 다시 이용해 주세요', 1.2); return false; } n.lastBonus = state.time; return true; };
   if (n.role === 'mechanic') { openShop('parts'); return true; }
   if (n.role === 'dealer') { openShop('cars'); return true; }
-  if (n.role === 'gas') { if (bonusOk()) { gainCoins(20, 'bonus'); toast('⛽ 주유 보너스 +20🪙', 1.5); audio.chime(); } return true; }
-  if (n.role === 'barista') { if (bonusOk()) { gainCoins(30, 'bonus'); toast('☕ 커피 한 잔 — 보너스 +30🪙', 1.5); audio.chime(); } return true; }
+  if (n.role === 'gas') { return !!refuelCar().ok; }
+  if (n.role === 'barista') { coffeeBoost(n); return true; }
+  if (n.role === 'realtor') { openProperties('near'); return true; }
   if (n.role === 'police') return !!startJob('police').ok;
   if (n.role === 'doctor') return !!startJob('paramedic').ok;
   if (n.role === 'firefighter') return !!startJob('fire').ok;
@@ -2915,13 +3049,14 @@ function updateNpcPrompt() {
   }
   const hit = npcCrew.nearestWalker(state.walk.s, state.walk.lat, 4.2);
   const n = hit ? hit.npc : null;
-  if (!n) { if (nearNpc) { nearNpc = null; elNpcBox.classList.remove('open'); } return; }
+  if (!n) { if (nearNpc) { nearNpc = null; elNpcBox.classList.remove('open'); npcChoiceSig = ''; elNpcChoices.innerHTML = ''; } return; }
   if (nearNpc !== n) {
     nearNpc = n;
     elNpcName.textContent = `${n.emoji} ${n.name}`;
     elNpcLine.textContent = `“${n.line}”`;
     elNpcAction.textContent = n.action;
   }
+  refreshNpcChoices(n);
   elNpcBox.classList.add('open');
 }
 elNpcAction.addEventListener('click', (e) => { e.stopPropagation(); interactNpc(nearNpc); });
@@ -3011,34 +3146,39 @@ canvas.addEventListener('wheel', (e) => {
   updatePhotoCamera();
 }, { passive: false });
 
-// ---------------------------------------------------------------- cockpit wipers + hazard lights (V3.5)
+// ---------------------------------------------------------------- cockpit wipers + hazard lights (V3.5 / V3.6 layout fix)
+// V3.6: the old blades stood vertically through the steering wheel & dashboard. Now each pivot sits on the cowl at the
+// bottom corners of the windshield (view space z = -0.85, y ≈ +0.08 — just above the dash line), the blade lies flat
+// along the glass at rest (rotation.z = -1.48 rad ≈ horizontal) and fans up over the windshield (0.66 rad sweep).
 scene.add(camera);   // camera-attached wiper blades render in view space (first-person windshield)
+const WIPER_REST = -1.50, WIPER_SWEEP = 0.30, WIPER_Z = -0.85;
 const wiper = (() => {
   const g = new THREE.Group(); g.name = 'wiperRig'; g.visible = false;
-  const matW = new THREE.MeshBasicMaterial({ color: 0x07090d, transparent: true, opacity: 0.88, depthTest: false, depthWrite: false, fog: false });
-  // thin arms + rubber blades parked just outside the windshield plane (z = -0.85 m in view space)
-  const armGeo = new THREE.BoxGeometry(0.007, 0.40, 0.008); armGeo.translate(0, 0.20, 0);
-  const bladeGeo = new THREE.BoxGeometry(0.02, 0.36, 0.01); bladeGeo.translate(0, 0.26, 0);
+  const matW = new THREE.MeshBasicMaterial({ color: 0x0a0c10, transparent: true, opacity: 0.86, depthTest: true, depthWrite: false, fog: false });
+  const armGeo = new THREE.BoxGeometry(0.015, 0.22, 0.014); armGeo.translate(0, 0.11, 0);
+  const bladeGeo = new THREE.BoxGeometry(0.026, 0.34, 0.012); bladeGeo.translate(0, 0.24, 0);
+  const hubGeo = new THREE.CylinderGeometry(0.024, 0.028, 0.04, 10); hubGeo.rotateX(Math.PI / 2);
   const mk = (px, py) => {
-    const pivot = new THREE.Group(); pivot.position.set(px, py, -0.85);
+    const pivot = new THREE.Group(); pivot.position.set(px, py, WIPER_Z);
+    const hub = new THREE.Mesh(hubGeo, matW); hub.renderOrder = 59; pivot.add(hub);
     const arm = new THREE.Mesh(armGeo, matW); arm.renderOrder = 60; pivot.add(arm);
-    const blade = new THREE.Mesh(bladeGeo, matW); blade.position.x = 0.01; blade.renderOrder = 61; pivot.add(blade);
-    pivot.rotation.z = -0.62; g.add(pivot); return pivot;
+    const blade = new THREE.Mesh(bladeGeo, matW); blade.position.set(0.011, 0, 0.005); blade.rotation.z = 0.14; blade.renderOrder = 61; pivot.add(blade);
+    pivot.rotation.z = WIPER_REST; g.add(pivot); return pivot;
   };
-  const pivots = [mk(-0.24, -0.02), mk(0.16, -0.04)];
+  const pivots = [mk(-0.62, 0.155), mk(-0.04, 0.150)];
   camera.add(g);
-  return { group: g, pivots, mat: matW, t: 0, angle: -0.62, sweep: 0, active: false };
+  return { group: g, pivots, mat: matW, t: 0, angle: WIPER_REST, sweep: 0, active: false, rest: WIPER_REST, sweepRange: WIPER_SWEEP, z: WIPER_Z };
 })();
 function updateWiper(dt) {
   const raining = state.rainAmt > 0.05 || state.snowAmt > 0.4;
   const active = state.mode === 'playing' && state.appMode === 'drive' && state.cameraMode === 'cockpit' && raining && !state.photo.on;
   wiper.active = active;
   if (wiper.group.visible !== active) wiper.group.visible = active;
-  if (!active) { wiper.t = 0; wiper.sweep = 0; wiper.angle = -0.62; return; }
+  if (!active) { wiper.t = 0; wiper.sweep = 0; wiper.angle = WIPER_REST; for (const p of wiper.pivots) p.rotation.z = WIPER_REST; return; }
   wiper.t += dt * 2.6;
   const s = 0.5 - 0.5 * Math.cos(wiper.t);
-  wiper.sweep = s; wiper.angle = -0.62 + s * 1.24;
-  for (const p of wiper.pivots) p.rotation.z = -0.62 + s * 1.24;
+  wiper.sweep = s; wiper.angle = WIPER_REST + s * WIPER_SWEEP;
+  for (const p of wiper.pivots) p.rotation.z = wiper.angle;
 }
 function toggleHazard(on) {
   state.hazard = on === undefined ? !state.hazard : !!on;
@@ -3048,6 +3188,720 @@ function toggleHazard(on) {
   return state.hazard;
 }
 elHazardBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleHazard(); });
+
+// ==================================================================================================
+// V3.6 — wanted level · police chase · vehicle health/fuel · properties · smartphone · radar ·
+//         traffic-light violations · toll gates · speed cameras · skid marks · interior · save backup
+// ==================================================================================================
+const WANTED_MAX = 3, WANTED_ESCAPE_SEC = 22, FINE_PER_STAR = 300;
+const policeGlowTex = makeGlowTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0.2)');
+const policePool = [];
+let sirenState = false;
+function setSiren(on) {
+  if (sirenState === on) return;
+  sirenState = on;
+  state.sirenOn = on;
+  audio.setSiren(on, 0.09);
+}
+function ensurePolice(idx) {
+  if (policePool[idx]) return policePool[idx];
+  const g = createTraffic('sedan', idx + 1);
+  g.visible = false;
+  const bb = new THREE.Box3().setFromObject(g);
+  const topY = bb.max.y;
+  const barG = new THREE.Group(); barG.position.set(0, topY + 0.05, (bb.min.z + bb.max.z) / 2 + 0.12); barG.rotation.y = Math.PI; g.add(barG);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.07, 0.3), new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.6 }));
+  const redM = new THREE.MeshBasicMaterial({ color: 0x3a0806, toneMapped: false });
+  const blueM = new THREE.MeshBasicMaterial({ color: 0x06123a, toneMapped: false });
+  const redL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.13, 0.26), redM); redL.position.x = -0.3;
+  const blueL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.13, 0.26), blueM); blueL.position.x = 0.3;
+  barG.add(base, redL, blueL);
+  const mkS = (hex) => { const m = new THREE.SpriteMaterial({ map: policeGlowTex, color: hex, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }); const sp = new THREE.Sprite(m); sp.scale.set(1.6, 1.6, 1); return sp; };
+  const redS = mkS(0xff2a1a); redS.position.set(-0.3, 0.08, 0); barG.add(redS);
+  const blueS = mkS(0x2a5cff); blueS.position.set(0.3, 0.08, 0); blueS.material.opacity = 0.08; barG.add(blueS);
+  const light = new THREE.PointLight(0xff2a1a, 0, 20, 1.8); light.position.set(0, topY + 0.4, 0); g.add(light);
+  scene.add(g);
+  policePool[idx] = { group: g, active: false, s: 0, lat: 0, v: 0, redM, blueM, redS, blueS, light };
+  return policePool[idx];
+}
+function spawnPolice() {
+  let n = policePool.filter((p) => p && p.active).length;
+  for (let i = 0; i < 2 && n < Math.min(2, state.wanted); i++) {
+    const p = ensurePolice(i); if (p.active) continue;
+    p.active = true; p.group.visible = true;
+    p.s = (((state.s - 52 - i * 26) % L) + L) % L;
+    p.lat = i === 0 ? -1.8 : 1.8; p.v = 20; n++;
+  }
+}
+function clearPolice() {
+  for (const p of policePool) if (p) { p.active = false; p.group.visible = false; p.light.intensity = 0; }
+  state.policeActive = 0;
+  setSiren(false);
+}
+function updateWantedUI() {
+  if (!elWanted) return;
+  const w = state.wanted;
+  elWanted.classList.toggle('on', w > 0);
+  elWantedStars.textContent = '⭐'.repeat(w) + '☆'.repeat(Math.max(0, 3 - w));
+  elWantedInfo.textContent = w > 0 ? `벌금 ${fmtNum(w * FINE_PER_STAR)}🪙 · ${Math.max(0, Math.ceil(WANTED_ESCAPE_SEC - state.wantedEscape))}s` : '';
+}
+function addWanted(n = 1, reason = '') {
+  if (state.mode !== 'playing' || state.appMode === 'interior') return state.wanted;
+  const before = state.wanted;
+  state.wanted = Math.min(WANTED_MAX, state.wanted + n);
+  state.wantedEscape = 0; state.fine = state.wanted * FINE_PER_STAR;
+  state.lastCrime = { reason, stars: state.wanted, t: +state.time.toFixed(2), s: Math.round(state.s) };
+  spawnPolice();
+  toast(`⭐ 수배 레벨 ${state.wanted}${reason ? ' — ' + reason : ''}`, 1.7);
+  audio.click(240);
+  updateWantedUI();
+  return { before, wanted: state.wanted, fine: state.fine };
+}
+function payFine() {
+  if (state.wanted <= 0) return { ok: false, reason: 'clean' };
+  const fine = state.wanted * FINE_PER_STAR;
+  if (save.coins < fine) { toast(`🪙 코인이 부족해요 — 벌금 ${fmtNum(fine)}🪙 필요`, 1.6); return { ok: false, reason: 'coins', need: fine, have: save.coins }; }
+  spendCoins(save, fine); persist(); refreshWalletUI();
+  state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice();
+  toast(`💸 벌금 ${fmtNum(fine)}🪙 납부 완료 — 수배 해제!`, 1.8); audio.chime(); updateWantedUI();
+  return { ok: true, paid: fine, coins: save.coins };
+}
+function arrest() {
+  const fine = state.wanted * FINE_PER_STAR;
+  const paid = Math.min(save.coins, fine);
+  if (paid > 0) spendCoins(save, paid);
+  persist(); refreshWalletUI();
+  state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice();
+  state.speed *= 0.25;
+  toast(`🚓 검거! 벌금 ${fmtNum(paid)}🪙 납부 — 수배 해제`, 2.0); audio.click(200); updateWantedUI();
+  return { ok: true, paid };
+}
+function updateWanted(dt) {
+  if (state.wanted > 0) state.fine = state.wanted * FINE_PER_STAR;
+  let nearD = 1e9;
+  for (const p of policePool) {
+    if (!p || !p.active) continue;
+    const ds = wrapDelta(state.s, p.s);              // + = player ahead of the police car
+    const targetV = clamp(Math.abs(state.speed) + 9, 22, 46);
+    p.v += (targetV - p.v) * Math.min(1, dt * 0.9);
+    if (ds <= 0 || ds < 260) p.s += p.v * dt;
+    if (p.s >= L) p.s -= L; if (p.s < 0) p.s += L;
+    p.lat += (state.lat - p.lat) * Math.min(1, dt * 1.8);
+    p.lat = clamp(p.lat, -5.4, 5.4);
+    const f = track.sample(p.s, frameT);
+    p.group.position.set(f.px + f.rx * p.lat, 0.015, f.pz + f.rz * p.lat);
+    p.group.rotation.y = f.yaw;
+    const ph = (state.time * 6.5) % 2, onRed = ph < 1, lvl = 0.55 + 0.45 * Math.sin(state.time * 22);
+    p.redM.color.setHex(onRed ? 0xff2a1a : 0x3a0806); p.blueM.color.setHex(onRed ? 0x06123a : 0x2a5cff);
+    p.redS.material.opacity = onRed ? lvl : 0.08; p.blueS.material.opacity = onRed ? 0.08 : lvl;
+    p.light.color.setHex(onRed ? 0xff2a1a : 0x2a5cff); p.light.intensity = 7 * lvl;
+    const d = Math.hypot(wrapDelta(p.s, state.s), p.lat - state.lat);
+    nearD = Math.min(nearD, d);
+    if (state.mode === 'playing' && state.appMode !== 'interior' && Math.abs(wrapDelta(p.s, state.s)) < 6.5 && Math.abs(p.lat - state.lat) < 2.6 && Math.abs(state.speed) < 6) { arrest(); return; }
+    if (wrapDelta(p.s, state.s) < -160) { p.active = false; p.group.visible = false; p.light.intensity = 0; }
+  }
+  state.policeActive = policePool.filter((p) => p && p.active).length;
+  if (state.wanted > 0) {
+    state.wantedEscape += (nearD > 40) ? dt : 0;
+    if (state.wantedEscape >= WANTED_ESCAPE_SEC) {
+      state.wantedEscape = 0; state.wanted = Math.max(0, state.wanted - 1); state.fine = state.wanted * FINE_PER_STAR;
+      if (state.wanted === 0) { clearPolice(); toast('🚓 수배 해제 — 경찰이 추격을 포기했어요', 1.8); audio.click(520); }
+      else { toast(`⭐ 수배 레벨 ${state.wanted}(으)로 하락`, 1.3); if (state.policeActive > state.wanted) { const p = policePool.find((x) => x && x.active); if (p) { p.active = false; p.group.visible = false; } } }
+    }
+  }
+  setSiren(state.wanted > 0 && state.policeActive > 0 && state.appMode !== 'interior');
+  updateWantedUI();
+}
+
+// ---- vehicle health & fuel
+function damageCar(amount, kind = 'crash') {
+  if (state.mode !== 'playing' || state.appMode === 'interior') return;
+  state.health = clamp(state.health - amount, 0, 100);
+  if (amount >= 4) toast(`🔧 차량 손상 -${Math.round(amount)}% · 체력 ${Math.round(state.health)}%`, 1.1);
+  if (state.health <= 50 && kind === 'crash' && !state.smoke) state.smoke = true;
+}
+const repairCost = () => Math.max(20, Math.ceil((100 - state.health) * 1.0));
+const refuelCost = () => Math.max(20, Math.ceil((100 - state.fuel) * 0.8));
+function repairCar() {
+  if (state.health >= 99.5) { toast('🔧 차량 상태 양호 — 수리 불필요', 1.3); return { ok: false, reason: 'full' }; }
+  const cost = repairCost();
+  if (save.coins < cost) { toast(`🪙 코인이 부족해요 — 수리 ${fmtNum(cost)}🪙 필요`, 1.6); return { ok: false, reason: 'coins', need: cost }; }
+  spendCoins(save, cost); persist(); refreshWalletUI();
+  state.health = 100; state.limping = false;
+  toast(`🔧 정비 완료! 차량 체력 100% (-${fmtNum(cost)}🪙)`, 1.7); audio.chime();
+  return { ok: true, cost, health: state.health };
+}
+function refuelCar() {
+  if (state.fuel >= 99.5) { toast('⛽ 연료 가득 — 주유 불필요', 1.3); return { ok: false, reason: 'full' }; }
+  const cost = refuelCost();
+  if (save.coins < cost) { toast(`🪙 코인이 부족해요 — 주유 ${fmtNum(cost)}🪙 필요`, 1.6); return { ok: false, reason: 'coins', need: cost }; }
+  spendCoins(save, cost); persist(); refreshWalletUI();
+  state.fuel = 100;
+  toast(`⛽ 주유 완료! 연료 100% (-${fmtNum(cost)}🪙)`, 1.7); audio.chime();
+  return { ok: true, cost, fuel: state.fuel };
+}
+function updateVehicle(dt) {
+  if (state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on) {
+    const sp = Math.abs(state.speed);
+    if (sp > 0.5) state.fuel = Math.max(0, state.fuel - dt * (0.05 + 0.09 * Math.min(1, sp / 40) + (state.throttle > 0 ? 0.03 : 0) + (state.nitroActive ? 0.07 : 0)));
+    else state.fuel = Math.max(0, state.fuel - dt * 0.003);
+    state.lowFuel = state.fuel <= 0.01;
+    if (state.lowFuel && state.gear === 'D') state.speed = Math.min(state.speed, 12);   // empty tank → ~43 km/h crawl
+    state.limping = state.health <= 0.01;
+    if (state.limping && state.gear === 'D') state.speed = Math.min(state.speed, 10);   // wrecked → ~36 km/h limp to the garage
+    state.smoke = state.health < 50;
+  }
+  if (state.smoke && FX.particles && state.mode === 'playing' && state.appMode === 'drive') {
+    emitAcc.smoke = (emitAcc.smoke || 0) + dt * 24 * QUALITY[qualityName].particles;
+    const f = track.sample(state.s, frameT);
+    const cx = f.px + f.rx * state.lat + f.tx * 1.6, cz = f.pz + f.rz * state.lat + f.tz * 1.6;
+    while (emitAcc.smoke >= 1) {
+      emitAcc.smoke -= 1;
+      tmpV3.set(f.tx * (2 + Math.random() * 2) + (Math.random() - 0.5) * 1.2, 1.6 + Math.random() * 1.4, f.tz * (2 + Math.random() * 2) + (Math.random() - 0.5) * 1.2);
+      const g = 0.34 + Math.random() * 0.12;
+      emitPS(spray, { x: cx + (Math.random() - 0.5) * 0.3, y: 0.95, z: cz + (Math.random() - 0.5) * 0.3 }, tmpV3, 0.9 + Math.random() * 0.7, 0.26 + Math.random() * 0.16, g, g, g * 1.04, 2.4, 1.5, 0.55, Math.random() * 6.28, 0);
+    }
+  }
+}
+
+// ---- skid marks ring buffer + tyre smoke
+const SKID_MAX = 420;
+const skidGeo = new THREE.BufferGeometry();
+const skidPos = new Float32Array(SKID_MAX * 4 * 3);
+const skidCol = new Float32Array(SKID_MAX * 4 * 4);
+{
+  const idx = []; for (let i = 0; i < SKID_MAX; i++) { const a = i * 4; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  skidGeo.setIndex(idx);
+}
+skidGeo.setAttribute('position', new THREE.BufferAttribute(skidPos, 3));
+skidGeo.setAttribute('color', new THREE.BufferAttribute(skidCol, 4));
+skidGeo.setDrawRange(0, 0);
+const skidMat = new THREE.MeshBasicMaterial({ color: 0x0d0e11, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 });
+const skidMesh = new THREE.Mesh(skidGeo, skidMat); skidMesh.frustumCulled = false; skidMesh.layers.set(1); skidMesh.renderOrder = 1; scene.add(skidMesh);
+const skidTrail = { L: null, R: null };
+function clearSkids() { state.skid.cursor = 0; state.skid.count = 0; skidGeo.setDrawRange(0, 0); skidTrail.L = null; skidTrail.R = null; }
+function updateSkids(dt, f) {
+  const sp = Math.abs(state.speed);
+  const on = state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on && sp > 6 && ((state.braking && sp > 8) || state.slip > 0.9 || Math.abs(state.latVel) > 4.5);
+  if (!on) { skidTrail.L = null; skidTrail.R = null; return; }
+  const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
+  for (const side of [-1, 1]) {
+    const key = side < 0 ? 'L' : 'R';
+    const wx = cx - f.tx * 1.2 + f.rx * side * 0.86, wz = cz - f.tz * 1.2 + f.rz * side * 0.86;
+    const last = skidTrail[key];
+    if (!last) { skidTrail[key] = { x: wx, z: wz }; continue; }
+    const dx = wx - last.x, dz = wz - last.z; const d = Math.hypot(dx, dz);
+    if (d < 0.5) continue;
+    if (d > 12) { skidTrail[key] = { x: wx, z: wz }; continue; }
+    const nx = -dz / d * 0.11, nz = dx / d * 0.11;
+    const i = state.skid.cursor, base = i * 12;
+    skidPos[base] = last.x - nx; skidPos[base + 1] = 0.027; skidPos[base + 2] = last.z - nz;
+    skidPos[base + 3] = last.x + nx; skidPos[base + 4] = 0.027; skidPos[base + 5] = last.z + nz;
+    skidPos[base + 6] = wx - nx; skidPos[base + 7] = 0.027; skidPos[base + 8] = wz - nz;
+    skidPos[base + 9] = wx + nx; skidPos[base + 10] = 0.027; skidPos[base + 11] = wz + nz;
+    const cb = i * 16;
+    for (let k = 0; k < 4; k++) { skidCol[cb + k * 4] = 1; skidCol[cb + k * 4 + 1] = 1; skidCol[cb + k * 4 + 2] = 1; skidCol[cb + k * 4 + 3] = 0.72; }
+    state.skid.cursor = (i + 1) % SKID_MAX;
+    state.skid.count = Math.min(SKID_MAX, state.skid.count + 1);
+    state.skid.emitted++;
+    skidGeo.setDrawRange(0, state.skid.count * 6);
+    skidGeo.attributes.position.needsUpdate = true; skidGeo.attributes.color.needsUpdate = true;
+    skidTrail[key] = { x: wx, z: wz };
+  }
+  if (FX.particles) {
+    emitAcc.smoke = (emitAcc.smoke || 0) + dt * (state.slip > 0.9 ? 70 : 36) * QUALITY[qualityName].particles;
+    while (emitAcc.smoke >= 1) {
+      emitAcc.smoke -= 1;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const px = cx - f.tx * 1.2 + f.rx * side * 0.86, pz = cz - f.tz * 1.2 + f.rz * side * 0.86;
+      tmpV3.set(f.tx * (1 + Math.random() * 2) + f.rx * side * (0.6 + Math.random()), 0.5 + Math.random() * 1.0, f.tz * (1 + Math.random() * 2) + f.rz * side * (0.6 + Math.random()));
+      const g = 0.58 + Math.random() * 0.12;
+      emitPS(spray, { x: px, y: 0.12, z: pz }, tmpV3, 0.5 + Math.random() * 0.5, 0.16 + Math.random() * 0.14, g, g, g * 1.03, 2.8, 1.5, 0.5, Math.random() * 6.28, 0);
+      state.skid.smoke++;
+    }
+  }
+}
+
+// ---- toll gates / speed cameras / traffic-light violation detection (forward crossings)
+function triggerFlash() {
+  if (!elFlash) return;
+  elFlash.classList.remove('on'); void elFlash.offsetWidth; elFlash.classList.add('on');
+}
+function passToll(g) {
+  const fee = g.fee;
+  let paid = 0;
+  if (save.coins >= fee) { spendCoins(save, fee); paid = fee; persist(); refreshWalletUI(); audio.hiPass(); toast(`🛣 하이패스 자동 결제 -${fmtNum(fee)}🪙 (${g.name})`, 1.7); }
+  else { toast(`🛣 통행료 미납 — 이번엔 무료 통과 (코인 부족 · ${fmtNum(fee)}🪙)`, 1.8); }
+  g.lastPaid = state.time; g.open = 1;
+  state.tollLast = { s: Math.round(g.s), fee, paid, t: +state.time.toFixed(2), name: g.name };
+  return { paid, fee };
+}
+function checkSpeedCamera(cam) {
+  const kmh = Math.abs(state.speed) * 3.6;
+  const key = Math.round(cam.s);
+  cam.flashT = state.time;
+  if (kmh > cam.limit) {
+    const fine = 200;
+    const paid = Math.min(save.coins, fine);
+    if (paid > 0) { spendCoins(save, paid); persist(); refreshWalletUI(); }
+    triggerFlash(); audio.shutter();
+    state.camLast = { s: key, kmh: Math.round(kmh), limit: cam.limit, fine: paid, violation: true, t: +state.time.toFixed(2) };
+    addWanted(1, `과속 ${Math.round(kmh)} km/h (제한 ${cam.limit})`);
+    toast(`📸 과속 단속! ${Math.round(kmh)} km/h (제한 ${cam.limit}) — 벌금 ${fmtNum(paid)}🪙 · ⭐`, 2.0);
+    return state.camLast;
+  }
+  const prevBest = state.camBest[key] || 0;
+  if (kmh > state.topSpeedKmh) state.topSpeedKmh = kmh;
+  if (kmh > prevBest && kmh > 8) {
+    state.camBest[key] = kmh;
+    state.camLast = { s: key, kmh: Math.round(kmh), limit: cam.limit, fine: 0, violation: false, record: true, t: +state.time.toFixed(2) };
+    triggerFlash(); audio.shutter();
+    toast(`📸 구간 최고속 ${Math.round(kmh)} km/h — 기록 갱신! (제한 ${cam.limit})`, 1.7);
+    return state.camLast;
+  }
+  state.camLast = { s: key, kmh: Math.round(kmh), limit: cam.limit, fine: 0, violation: false, t: +state.time.toFixed(2) };
+  return state.camLast;
+}
+function updateCrossings(d) {
+  if (state.mode !== 'playing' || state.appMode !== 'drive' || state.photo.on) return;
+  if (!(d > 0 && d < 25)) return;
+  const prev = state.prevS;
+  const crossed = (target) => { const dd = wrapDelta(target, prev); return dd >= 0 && dd <= d; };
+  const seenCross = new Set();
+  for (const tl of world.trafficLights) {
+    if (seenCross.has(tl.crossS)) continue;   // both kerb-side heads of one intersection share the same stop line — count the crossing once
+    seenCross.add(tl.crossS);
+    if (!crossed(tl.s)) continue;
+    if (tl.state === 'red' && state.speed > 3) {
+      state.signalLast = { s: Math.round(tl.s), state: tl.state, t: +state.time.toFixed(2), kmh: Math.round(state.speed * 3.6) };
+      toast('🚦 신호 위반! ⭐ 수배', 1.6);
+      addWanted(1, '신호 위반');
+    }
+  }
+  for (const g of world.tollGates) if (crossed(g.s)) passToll(g);
+  for (const cam of world.speedCameras) if (crossed(cam.s)) checkSpeedCamera(cam);
+}
+function updateTolls(dt) {
+  for (const g of world.tollGates) {
+    const ds = wrapDelta(g.s, state.s);
+    const near = state.appMode === 'drive' && ds > -3 && ds < 14;
+    g.open += ((near ? 1 : 0) - g.open) * Math.min(1, dt * 6);
+    g.arm.rotation.z = -g.armSide * g.open * 1.25;
+  }
+  for (const cam of world.speedCameras) {
+    const lit = state.time - cam.flashT < 0.4;
+    cam.flashMat.color.setHex(lit ? 0xffffff : 0x221a12);
+  }
+}
+
+// ---- radio outside filter (muffled + distance falloff)
+let radioEnvLast = { out: -1, dist: -1 };
+function updateRadioEnv(carDist) {
+  let out = 0, dist = 1;
+  if (state.appMode === 'walk') { out = clamp(carDist / 6, 0, 1); dist = clamp(1 - (carDist - 2) / 48, 0.06, 1); }
+  else if (state.appMode === 'interior') { out = 1; dist = 0.05; }
+  if (Math.abs(out - radioEnvLast.out) > 0.03 || Math.abs(dist - radioEnvLast.dist) > 0.03) { radioEnvLast = { out, dist }; audio.setRadioOutside(out, dist); }
+}
+
+// ---- properties: buy · panel · fast travel
+const wrapPropDs = (p) => Math.abs(wrapDelta(p.s, state.s));
+let propFilter = 'all';
+function openProperties(filter) {
+  if (filter) propFilter = filter;
+  elPropPanel.classList.add('open');
+  elShopPanel.classList.remove('open'); elGaragePanel.classList.remove('open'); elJobsPanel.classList.remove('open'); elStampsPanel.classList.remove('open'); closePhone();
+  buildPropertiesBody(); audio.click(520);
+}
+function closeProperties() { if (elPropPanel) elPropPanel.classList.remove('open'); }
+function buildPropertiesBody() {
+  if (!elPropBody) return;
+  elPropBody.innerHTML = '';
+  if (elPropWallet) elPropWallet.textContent = `🪙 ${fmtNum(save.coins)} · 🏠 ${save.ownedProperties.length}/${props.list.length}`;
+  elPropTabs.querySelectorAll('.p-tab').forEach((b) => b.classList.toggle('on', b.dataset.f === propFilter));
+  let list = props.list.slice();
+  if (propFilter === 'sale') list = list.filter((p) => !save.ownedProperties.includes(p.id));
+  else if (propFilter === 'owned') list = list.filter((p) => save.ownedProperties.includes(p.id));
+  if (propFilter === 'near') list.sort((a, b) => wrapPropDs(a) - wrapPropDs(b));
+  if (!list.length) { elPropBody.innerHTML = '<div class="j-note">표시할 매물이 없어요.</div>'; return; }
+  for (const p of list) {
+    const owned = save.ownedProperties.includes(p.id);
+    const card = document.createElement('div'); card.className = 'pr-card' + (owned ? ' owned' : ''); card.dataset.prop = p.id;
+    const main = document.createElement('div'); main.className = 'pr-main';
+    const b = document.createElement('b'); b.textContent = `${owned ? '🏠 ' : ''}${p.name}`;
+    const s1 = document.createElement('span'); s1.textContent = p.address;
+    const s2 = document.createElement('span'); s2.textContent = `${p.templateName} · ${p.floors}층 · 차고 ${p.garage}대 · ${p.biomeName} · ${fmtDist(wrapPropDs(p))}`;
+    main.append(b, s1, s2);
+    const side = document.createElement('div'); side.className = 'pr-side';
+    if (owned) {
+      const tag = document.createElement('span'); tag.className = 's-tag owned'; tag.textContent = save.home === p.id ? '내 집 ✓' : '보유';
+      const bt = document.createElement('button'); bt.className = 's-btn'; bt.textContent = '🚀 이동';
+      bt.addEventListener('click', (e) => { e.stopPropagation(); fastTravel('home', p.id); });
+      side.append(tag, bt);
+    } else {
+      const pr = document.createElement('span'); pr.className = 'pr-price'; pr.textContent = `🪙 ${fmtNum(p.price)}`;
+      const bb = document.createElement('button'); bb.className = 's-btn coin'; bb.textContent = '구매';
+      bb.addEventListener('click', (e) => { e.stopPropagation(); buyProperty(p.id); });
+      side.append(pr, bb);
+    }
+    card.append(main, side); elPropBody.appendChild(card);
+  }
+}
+function buyProperty(id) {
+  const p = props.byId[id]; if (!p) return { ok: false, reason: 'unknown' };
+  if (save.ownedProperties.includes(id)) return { ok: false, reason: 'owned' };
+  if (save.coins < p.price) { toast(`🪙 코인이 부족해요 — ${p.name} (${fmtNum(p.price)}🪙 필요)`, 1.8); audio.click(200); return { ok: false, reason: 'coins', need: p.price, have: save.coins }; }
+  spendCoins(save, p.price); save.ownedProperties.push(id); if (!save.home) save.home = id;
+  persist(); refreshWalletUI(); buildPropertiesBody();
+  toast(`🏠 구매 완료! ${p.name} — 내 집 등록 · 미니맵 하이라이트`, 2.0); audio.chime();
+  return { ok: true, id, price: p.price, coins: save.coins, owned: save.ownedProperties.length };
+}
+
+// ---- interior (walk inside a home)
+let nearDoor = null;
+function enterProperty(prop) {
+  if (!prop || state.appMode === 'interior' || state.mode !== 'playing') return false;
+  if (state.photo.on) togglePhoto(false);
+  if (state.auto) setAuto(false);
+  if (state.appMode === 'drive' && Math.abs(state.speed) > 1.2) { toast('정차 후 집에 들어갈 수 있어요', 1.3); return false; }
+  closePhone(); closeProperties(); closeShop(); closeJobs();
+  const info = props.enter(prop.id);
+  if (!info) return false;
+  const owned = save.ownedProperties.includes(prop.id);
+  state.interior = { active: true, propId: prop.id, x: info.door.x, z: info.door.z - 0.3, yaw: 0, pitch: -0.04, bob: 0, owned };
+  state.appMode = 'interior';
+  state.speed = 0; state.latVel = 0;
+  document.body.classList.add('interior-mode');
+  elInteriorUI.classList.add('open');
+  elInteriorName.textContent = `${owned ? '내 집 · ' : ''}${prop.name}`;
+  elInteriorRest.style.display = owned ? '' : 'none';
+  elHomeBtn.classList.remove('open');
+  refreshModeUI();
+  updateInteriorCamera();
+  audio.click(360);
+  toast(`🏠 ${prop.name} — 실내 진입${owned ? ' (내 집)' : ''}`, 1.6);
+  return true;
+}
+function exitInterior() {
+  if (state.appMode !== 'interior') return false;
+  const p = props.byId[state.interior.propId];
+  props.exit();
+  state.interior.active = false;
+  document.body.classList.remove('interior-mode');
+  elInteriorUI.classList.remove('open');
+  state.appMode = 'walk';
+  if (p) {
+    const pos = props.doorStandPos(p);
+    state.walk.s = ((pos.s % L) + L) % L; state.walk.lat = pos.lat;
+    const lim = world.walkLimits(state.walk.s); state.walk.lat = clamp(state.walk.lat, lim.min, lim.max);
+    state.walk.yaw = Math.PI; state.walk.pitch = -0.05; state.walk.bob = 0;
+  }
+  refreshModeUI();
+  updateWalkCamera(0.016);
+  toast('🚪 집 밖으로 나왔어요', 1.2);
+  audio.click(420);
+  return true;
+}
+function updateInteriorCamera() {
+  const it = state.interior; const info = props.info(); if (!info) return;
+  const O = props.INTERIOR_ORIGIN;
+  const bob = Math.sin(it.bob) * 0.02;
+  camera.near = 0.05; camera.fov = 66; camera.updateProjectionMatrix();
+  camera.position.set(O.x + it.x, O.y + 1.62 + bob, O.z + it.z);
+  const cp = Math.cos(it.pitch);
+  const dx = -Math.sin(it.yaw) * cp, dz = -Math.cos(it.yaw) * cp, dy = Math.sin(it.pitch);
+  camera.lookAt(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10);
+  camera.updateMatrixWorld();
+}
+function stepInterior(dt) {
+  const it = state.interior; const info = props.info();
+  if (!info) { exitInterior(); return; }
+  const R = info.bounds;
+  let mx = 0, mz = 0;
+  if (joy.active) { mx = joy.x; mz = joy.y; }
+  if (keys.left) mx -= 1; if (keys.right) mx += 1; if (keys.up) mz += 1; if (keys.down) mz -= 1;
+  const mag = Math.min(1, Math.hypot(mx, mz));
+  if (mag > 0.08) {
+    const n = Math.hypot(mx, mz) || 1; const jx = mx / n, jz = mz / n;
+    const fx = -Math.sin(it.yaw), fz = -Math.cos(it.yaw);
+    const rx = Math.cos(it.yaw), rz = -Math.sin(it.yaw);
+    const wx = fx * jz + rx * jx, wz = fz * jz + rz * jx;
+    const sp = 2.7 * mag;
+    it.x += wx * sp * dt; it.z += wz * sp * dt;
+    it.bob += dt * sp * 3.4;
+  }
+  it.x = clamp(it.x, -R.w / 2 + 0.4, R.w / 2 - 0.4);
+  it.z = clamp(it.z, -R.d / 2 + 0.4, R.d / 2 - 0.4);
+  updateInteriorCamera();
+  // interior lighting: dim the sun, switch on the room lamps
+  sun.intensity = 0.5; hemi.intensity = 0.4; fog.density = 0.0002;
+  if (FX.hdri) scene.environmentIntensity = 0.4;
+  if (info.lights) { info.lights.key.intensity = 3.0; info.lights.fill.intensity = 1.4; }
+  audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: 0, walking: true, walkMoving: mag > 0.08, walkSpeed: 2.7 });
+  updateRadioEnv(40);
+  updateTolls(dt); updateWanted(dt);
+  world.updateTrafficLights(state.time);
+}
+function restAtHome() {
+  const id = state.interior.propId;
+  if (!id || !save.ownedProperties.includes(id)) { toast('내 집에서만 휴식할 수 있어요 — 부동산에서 구매하세요', 1.5); return { ok: false, reason: 'not_owned' }; }
+  const healed = 100 - state.health, fuelAdd = 100 - state.fuel;
+  state.health = 100; state.fuel = 100; state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice();
+  state.autoTimePhase = (state.autoTimePhase + 0.25) % 1;
+  persist(); refreshWalletUI();
+  toast('🛋 휴식 완료 — 차량 수리 · 연료 충전 · 수배 해제 · 저장 · 6시간 경과', 2.2); audio.chime();
+  return { ok: true, healed, fuelAdd, wanted: 0, saved: true, phase: +state.autoTimePhase.toFixed(3) };
+}
+function updateHomePrompt() {
+  nearDoor = null;
+  if (state.mode !== 'playing' || state.appMode !== 'walk' || state.photo.on) { elHomeBtn.classList.remove('open'); return; }
+  const hit = props.nearestDoor(state.walk.s, state.walk.lat, 4.6);
+  if (!hit) { elHomeBtn.classList.remove('open'); return; }
+  nearDoor = hit.prop;
+  const owned = save.ownedProperties.includes(nearDoor.id);
+  const label = `🏠 ${nearDoor.name} 들어가기${owned ? ' · 내 집' : ` · ${fmtNum(nearDoor.price)}🪙`}`;
+  if (elHomeBtn.textContent !== label) elHomeBtn.textContent = label;
+  elHomeBtn.classList.add('open');
+}
+elHomeBtn.addEventListener('click', (e) => { e.stopPropagation(); if (nearDoor) enterProperty(nearDoor); });
+elInteriorExit.addEventListener('click', (e) => { e.stopPropagation(); exitInterior(); });
+elInteriorRest.addEventListener('click', (e) => { e.stopPropagation(); restAtHome(); });
+elPropClose.addEventListener('click', (e) => { e.stopPropagation(); closeProperties(); });
+elPropPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+elPropTabs.addEventListener('click', (e) => { const b = e.target.closest ? e.target.closest('.p-tab') : null; if (!b) return; e.stopPropagation(); propFilter = b.dataset.f; buildPropertiesBody(); });
+
+// ---- smartphone
+function b64enc(str) { const bytes = new TextEncoder().encode(str); let bin = ''; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]); return btoa(bin); }
+function b64dec(b64) { const bin = atob(b64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return new TextDecoder().decode(bytes); }
+function exportSaveCode() { state.phone.backup = b64enc(JSON.stringify({ v: 1, save, garage })); return state.phone.backup; }
+function importSaveCode(code) {
+  try {
+    const txt = b64dec(String(code || '').trim()); const obj = JSON.parse(txt);
+    if (!obj || typeof obj !== 'object' || !obj.save) return { ok: false, reason: 'format' };
+    const merged = migrateSave(obj.save);
+    for (const k of Object.keys(save)) delete save[k];
+    Object.assign(save, merged);
+    persist();
+    if (obj.garage && typeof obj.garage === 'object') { for (const k of Object.keys(GARAGE_DEFAULT)) if (obj.garage[k] !== undefined) garage[k] = obj.garage[k]; }
+    if (!ownsCar(garage.car)) garage.car = save.ownedCars[0] || STARTER_CAR_IDS[0];
+    for (const k of Object.keys(FREE_DEFAULT)) { if (k === 'car') continue; if (k === 'plate') { if (!ownsPart('plate', 'custom')) garage.plate = FREE_DEFAULT.plate; continue; } if (!ownsPart(k, garage[k])) garage[k] = FREE_DEFAULT[k]; }
+    saveGarage();
+    if (state.carId !== garage.car) selectCar(garage.car, { silent: true }); else car.applyGarage(garage);
+    syncGarageLocks(); refreshWalletUI(); refreshStampsUI(); buildShopBody(); buildJobsUI(); buildPropertiesBody();
+    return { ok: true, coins: save.coins, ownedCars: save.ownedCars.length, ownedProperties: save.ownedProperties.length };
+  } catch (e) { return { ok: false, reason: 'parse' }; }
+}
+function summonCar() {
+  if (state.mode !== 'playing') return { ok: false, reason: 'not_playing' };
+  if (state.appMode === 'interior') exitInterior();
+  if (state.appMode === 'walk') { state.s = ((state.walk.s % L) + L) % L; state.appMode = 'drive'; }
+  state.lat = 0; state.latVel = 0; state.speed = 0; state.gear = 'P'; state.prevS = state.s; state.auto = false;
+  state.steerVis = 0; state.tunnel = 0;
+  world.update(state.s, true); props.update(state.s); snapCamera(); refreshModeUI();
+  elGearBadge.textContent = 'P';
+  toast('🚗 내 차 소환(견인) 완료 — 바로 옆 차선에 정차했어요', 1.8); audio.click(420);
+  return { ok: true, s: Math.round(state.s), lat: state.lat, appMode: state.appMode };
+}
+function fastTravel(kind, id) {
+  if (state.mode !== 'playing') return { ok: false, reason: 'not_playing' };
+  if (state.photo.on) togglePhoto(false);
+  let s = null, name = '';
+  if (kind === 'home') { const p = props.byId[id]; if (!p || !save.ownedProperties.includes(id)) return { ok: false, reason: 'not_owned' }; s = ((p.s - 8) % L + L) % L; name = p.name; save.home = id; persist(); }
+  else if (kind === 'job') { const c = world.civicSlots.find((x) => x.id === id); if (!c) return { ok: false, reason: 'unknown' }; s = c.s; name = c.name; }
+  else if (typeof kind === 'number') { s = ((kind % L) + L) % L; name = '목적지'; }
+  if (s === null) return { ok: false, reason: 'unknown' };
+  if (state.appMode === 'interior') { props.exit(); state.interior.active = false; document.body.classList.remove('interior-mode'); elInteriorUI.classList.remove('open'); }
+  state.appMode = 'drive'; if (state.auto) setAuto(false);
+  state.s = s; state.prevS = s; state.lat = 0; state.latVel = 0; state.speed = 0; state.gear = 'P'; state.steerVis = 0; state.tunnel = 0;
+  world.update(state.s, true); props.update(state.s); resetTraffic(); clearSkids(); clearTrails();
+  snapCamera(); refreshModeUI(); closePhone(); closeProperties();
+  elGearBadge.textContent = 'P';
+  toast(`🚀 빠른 이동 — ${name}`, 1.6); audio.click(600);
+  return { ok: true, s: Math.round(state.s), name };
+}
+function openPhone() { state.phone.open = true; elPhonePanel.classList.add('open'); renderPhone('home'); audio.click(520); }
+function closePhone() { state.phone.open = false; if (elPhonePanel) elPhonePanel.classList.remove('open'); }
+function renderPhone(view) {
+  if (view) state.phone.view = view;
+  if (!elPhoneBody) return;
+  elPhoneClock.textContent = `${autoTimeLabel(state.autoTimePhase)} · 🪙 ${fmtNum(save.coins)}`;
+  elPhoneBody.innerHTML = '';
+  const v = state.phone.view;
+  if (v === 'home') {
+    const note = document.createElement('div'); note.className = 'phone-note';
+    note.textContent = `🪙 ${fmtNum(save.coins)} · 💎 ${save.diamonds} · 🔧 ${Math.round(state.health)}% · ⛽ ${Math.round(state.fuel)}% · 🏠 ${save.ownedProperties.length}채 · ⭐ ${state.wanted}`;
+    elPhoneBody.appendChild(note);
+  } else if (v === 'travel') {
+    const note = document.createElement('div'); note.className = 'phone-note'; note.textContent = '🚀 빠른 이동 — 내 집 · 직업 건물 7동';
+    elPhoneBody.appendChild(note);
+    for (const id of save.ownedProperties) {
+      const p = props.byId[id]; if (!p) continue;
+      const row = document.createElement('div'); row.className = 'phone-row';
+      const nm = document.createElement('span'); nm.textContent = `🏠 ${p.name}`;
+      const b = document.createElement('button'); b.className = 's-btn'; b.textContent = '이동'; b.addEventListener('click', (e) => { e.stopPropagation(); fastTravel('home', id); });
+      row.append(nm, b); elPhoneBody.appendChild(row);
+    }
+    for (const c of world.civicSlots) {
+      const row = document.createElement('div'); row.className = 'phone-row';
+      const nm = document.createElement('span'); nm.textContent = `${c.icon} ${c.name}`;
+      const b = document.createElement('button'); b.className = 's-btn'; b.textContent = '이동'; b.addEventListener('click', (e) => { e.stopPropagation(); fastTravel('job', c.id); });
+      row.append(nm, b); elPhoneBody.appendChild(row);
+    }
+  } else if (v === 'backup') {
+    const note = document.createElement('div'); note.className = 'phone-note'; note.textContent = '💾 세이브 백업 — 지갑·보유 차량/파츠·스탬프·부동산·차고 설정을 JSON→Base64 코드로 내보내고 불러옵니다.';
+    const ta = document.createElement('textarea'); ta.id = 'backupCode'; ta.placeholder = '여기에 백업 코드를 붙여넣고 [불러오기]'; ta.value = state.phone.backup || ''; ta.spellcheck = false;
+    ta.addEventListener('pointerdown', (e) => e.stopPropagation());
+    const btns = document.createElement('div'); btns.className = 'phone-btns';
+    const bExp = document.createElement('button'); bExp.className = 's-btn coin'; bExp.id = 'backupExport'; bExp.textContent = '📤 내보내기';
+    bExp.addEventListener('click', (e) => { e.stopPropagation(); ta.value = exportSaveCode(); toast('💾 백업 코드 생성 완료', 1.2); });
+    const bImp = document.createElement('button'); bImp.className = 's-btn gem'; bImp.id = 'backupImport'; bImp.textContent = '📥 불러오기';
+    bImp.addEventListener('click', (e) => { e.stopPropagation(); const r = importSaveCode(ta.value); toast(r.ok ? `📥 세이브 복원 완료 — 🪙 ${fmtNum(r.coins)} · 🏠 ${r.ownedProperties}채` : '⚠ 백업 코드를 읽을 수 없어요', 1.6); if (r.ok) renderPhone('backup'); });
+    btns.append(bExp, bImp);
+    elPhoneBody.append(note, ta, btns);
+  } else if (v === 'summon') {
+    const note = document.createElement('div'); note.className = 'phone-note'; note.textContent = '🚗 차량이 차선에 없거나 멀리 떨어졌을 때 바로 옆으로 소환(견인)합니다.';
+    const btns = document.createElement('div'); btns.className = 'phone-btns';
+    const b = document.createElement('button'); b.className = 's-btn coin'; b.id = 'summonBtn'; b.textContent = '🚗 내 차 소환 (견인)';
+    b.addEventListener('click', (e) => { e.stopPropagation(); const r = summonCar(); closePhone(); return r; });
+    btns.append(b); elPhoneBody.append(note, btns);
+  }
+}
+elPhoneApps.addEventListener('click', (e) => {
+  const b = e.target.closest ? e.target.closest('.p-app') : null; if (!b) return; e.stopPropagation();
+  const app = b.dataset.app;
+  if (app === 'summon') { renderPhone('summon'); return; }
+  if (app === 'property') { openProperties('all'); return; }
+  if (app === 'jobs') { closePhone(); openJobs(); return; }
+  if (app === 'shop') { closePhone(); openShop('cars'); return; }
+  if (app === 'travel') { renderPhone('travel'); return; }
+  if (app === 'backup') { renderPhone('backup'); return; }
+});
+elPhoneClose.addEventListener('click', (e) => { e.stopPropagation(); closePhone(); });
+elPhonePanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+if (elPhoneBtn) elPhoneBtn.addEventListener('click', (e) => { e.stopPropagation(); if (state.phone.open) closePhone(); else openPhone(); });
+
+// ---- circular GPS radar
+const radarCtx = elRadar.getContext('2d');
+const RADAR_BIOME_COLORS = ['#9fd4ff', '#7ee6a8', '#ffb35c', '#ff8a5a', '#c07bff'];
+const radarStats = { rangeM: 200, markers: {}, drawn: 0 };
+function drawRadar() {
+  const W = elRadar.width, H = elRadar.height, c = radarCtx;
+  const cx0 = W / 2, cy0 = H / 2, R = W / 2 - 4;
+  c.clearRect(0, 0, W, H);
+  const f = track.sample(state.s, frame);
+  const px = f.px + f.rx * state.lat, pz = f.pz + f.rz * state.lat;
+  const expanded = state.radar.expanded;
+  const rangeM = expanded ? 420 : 200;
+  const sc = (R - 10) / rangeM;
+  const proj = (wx, wz) => { const dx = wx - px, dz = wz - pz; const lat = dx * f.rx + dz * f.rz; const fwd = dx * f.tx + dz * f.tz; return [cx0 + lat * sc, cy0 - fwd * sc]; };
+  c.save(); c.beginPath(); c.arc(cx0, cy0, R, 0, 6.283); c.clip();
+  const gr = c.createRadialGradient(cx0, cy0, 10, cx0, cy0, R); gr.addColorStop(0, 'rgba(18,30,48,0.92)'); gr.addColorStop(1, 'rgba(6,10,20,0.95)');
+  c.fillStyle = gr; c.fillRect(0, 0, W, H);
+  c.strokeStyle = 'rgba(120,170,220,0.16)'; c.lineWidth = 2;
+  for (const rr of [0.33, 0.66]) { c.beginPath(); c.arc(cx0, cy0, R * rr, 0, 6.283); c.stroke(); }
+  const span = rangeM * 1.3, stepM = 10;
+  let prev = null;
+  for (let d = -span; d <= span; d += stepM) {
+    const s = ((state.s + d) % L + L) % L;
+    const ff = track.sample(s, frameT); const q = proj(ff.px, ff.pz);
+    if (prev) { const bi = world.biomeAt(s); c.strokeStyle = RADAR_BIOME_COLORS[bi] || '#9fd4ff'; c.globalAlpha = 0.85; c.lineWidth = 10; c.lineCap = 'round'; c.beginPath(); c.moveTo(prev[0], prev[1]); c.lineTo(q[0], q[1]); c.stroke(); }
+    prev = q;
+  }
+  c.globalAlpha = 1;
+  const inRange = (q) => Math.hypot(q[0] - cx0, q[1] - cy0) < R - 8;
+  const dot = (q, color, r, stroke = '#08101a') => { if (!inRange(q)) return false; c.beginPath(); c.arc(q[0], q[1], r, 0, 6.283); c.fillStyle = color; c.fill(); if (stroke !== 'rgba(0,0,0,0)') { c.lineWidth = 2; c.strokeStyle = stroke; c.stroke(); } return true; };
+  const counts = { properties: 0, owned: 0, jobs: 0, mission: 0, traffic: 0, police: 0, tolls: 0, cameras: 0, signals: 0 };
+  const flt = state.radar.filter, showAll = flt === 'all';
+  if (showAll || flt === 'property' || flt === 'home') {
+    for (const p of props.list) {
+      const owned = save.ownedProperties.includes(p.id);
+      if (flt === 'home' && !owned) continue;
+      if (Math.abs(wrapDelta(p.s, state.s)) > span) continue;
+      const ff = track.sample(p.s, frameT); const lat = p.tunnelWall ? p.side * 7.6 : p.latFront;
+      const q = proj(ff.px + ff.rx * lat, ff.pz + ff.rz * lat);
+      if (inRange(q)) { counts.properties++; if (owned) counts.owned++; }
+      if (owned) { dot(q, '#7dff8a', expanded ? 7 : 5.5, '#06380f'); if (inRange(q)) { c.beginPath(); c.arc(q[0], q[1], expanded ? 12 : 9.5, 0, 6.283); c.strokeStyle = 'rgba(125,255,138,0.55)'; c.lineWidth = 2; c.stroke(); } }
+      else dot(q, 'rgba(255,210,120,0.92)', expanded ? 4 : 3, '#2a1c06');
+    }
+  }
+  if (showAll || flt === 'job') {
+    for (const cv of world.civicSlots) {
+      if (Math.abs(wrapDelta(cv.s, state.s)) > span) continue;
+      const ff = track.sample(cv.s, frameT); const q = proj(ff.px + ff.rx * cv.side * 12, ff.pz + ff.rz * cv.side * 12);
+      if (dot(q, '#5fd4ff', expanded ? 6.5 : 5, '#04212e')) counts.jobs++;
+    }
+  }
+  const ja = jobCtx.active;
+  if ((showAll || flt === 'mission') && ja) {
+    const t = ja.targets[ja.leg];
+    if (t) {
+      const ff = track.sample(t.s, frameT); const q = proj(ff.px + ff.rx * t.lat, ff.pz + ff.rz * t.lat);
+      let qq = q; const dq = Math.hypot(q[0] - cx0, q[1] - cy0);
+      if (dq > R - 14) { const k = (R - 14) / dq; qq = [cx0 + (q[0] - cx0) * k, cy0 + (q[1] - cy0) * k]; }
+      c.fillStyle = '#ffd23c'; c.strokeStyle = '#1a1205'; c.lineWidth = 3; c.beginPath(); c.arc(qq[0], qq[1], expanded ? 9 : 7.5, 0, 6.283); c.fill(); c.stroke(); counts.mission++;
+    }
+  }
+  if (showAll) {
+    for (const t of trafficPool) if (t.active) { const ff = track.sample(t.s, frameT); const q = proj(ff.px + ff.rx * t.lat, ff.pz + ff.rz * t.lat); if (dot(q, 'rgba(240,245,255,0.85)', 2.6, 'rgba(0,0,0,0)')) counts.traffic++; }
+    for (const p of policePool) if (p && p.active) { const ff = track.sample(p.s, frameT); const q = proj(ff.px + ff.rx * p.lat, ff.pz + ff.rz * p.lat); if (dot(q, (Math.floor(state.time * 5) % 2) ? '#ff3a2a' : '#3a7bff', expanded ? 7 : 5.5, '#ffffff')) counts.police++; }
+    for (const g of world.tollGates) { const ff = track.sample(g.s, frameT); const q = proj(ff.px, ff.pz); if (dot(q, '#ffffff', 3.5, '#0a3050')) counts.tolls++; }
+    for (const cam of world.speedCameras) { const ff = track.sample(cam.s, frameT); const q = proj(ff.px, ff.pz); if (dot(q, '#ff5a3a', 3.5, '#2a0a06')) counts.cameras++; }
+    for (const tl of world.trafficLights) { const ff = track.sample(tl.crossS, frameT); const q = proj(ff.px, ff.pz); if (dot(q, tl.state === 'red' ? '#ff3a2a' : tl.state === 'yellow' ? '#ffc21a' : '#2aff6a', 2.4, 'rgba(0,0,0,0)')) counts.signals++; }
+  }
+  c.restore();
+  c.save(); c.translate(cx0, cy0);
+  c.fillStyle = '#ff8a3c'; c.strokeStyle = '#160a03'; c.lineWidth = 3;
+  c.beginPath(); c.moveTo(0, -13); c.lineTo(9, 10); c.lineTo(0, 5); c.lineTo(-9, 10); c.closePath(); c.fill(); c.stroke();
+  c.restore();
+  c.beginPath(); c.arc(cx0, cy0, R, 0, 6.283); c.strokeStyle = 'rgba(160,200,240,0.55)'; c.lineWidth = 5; c.stroke();
+  radarStats.rangeM = rangeM; radarStats.markers = counts; radarStats.drawn++;
+  if (elRadarRange) elRadarRange.textContent = expanded ? `${rangeM} m · 탭하여 축소` : `${rangeM} m · 탭하여 확대`;
+}
+elRadarWrap.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('.r-chip')) return; e.stopPropagation(); state.radar.expanded = !state.radar.expanded; elRadarWrap.classList.toggle('expanded', state.radar.expanded); drawRadar(); audio.click(state.radar.expanded ? 560 : 380); });
+elRadarFilters.addEventListener('click', (e) => { const b = e.target.closest ? e.target.closest('.r-chip') : null; if (!b) return; e.stopPropagation(); state.radar.filter = b.dataset.f; elRadarFilters.querySelectorAll('.r-chip').forEach((x) => x.classList.toggle('on', x.dataset.f === state.radar.filter)); drawRadar(); audio.click(480); });
+function radarState() { return { expanded: state.radar.expanded, expandedClass: elRadarWrap.classList.contains('expanded'), filter: state.radar.filter, rangeM: radarStats.rangeM, markers: { ...radarStats.markers }, drawn: radarStats.drawn, canvas: [elRadar.width, elRadar.height], css: [elRadarWrap.clientWidth, elRadarWrap.clientHeight] }; }
+
+// ---- NPC choice menus (V3.6): police fine · mechanic repair · realtor nearby listings · barista coffee boost
+function npcChoiceList(n) {
+  if (!n) return [];
+  const list = [];
+  if (n.role === 'mechanic') {
+    if (state.health < 99.5) list.push({ id: 'repair', label: `🔧 차량 수리 — ${fmtNum(repairCost())}🪙`, run: () => repairCar() });
+    list.push({ id: 'tune', label: '🛠 튜닝 상점 열기', run: () => { openShop('parts'); return true; } });
+  } else if (n.role === 'gas') {
+    if (state.fuel < 99.5) list.push({ id: 'refuel', label: `⛽ 주유 — ${fmtNum(refuelCost())}🪙`, run: () => refuelCar() });
+  } else if (n.role === 'police') {
+    if (state.wanted > 0) list.push({ id: 'fine', label: `💸 벌금 ${fmtNum(state.wanted * FINE_PER_STAR)}🪙 지불 — 수배 해제`, run: () => payFine() });
+    list.push({ id: 'patrol', label: '🚓 순찰 미션 시작', run: () => ({ ok: !!startJob('police').ok }) });
+  } else if (n.role === 'realtor') {
+    list.push({ id: 'near', label: '🏠 인근 매물 보기', run: () => { openProperties('near'); return true; } });
+    list.push({ id: 'all', label: '🏘 전체 매물 보기', run: () => { openProperties('all'); return true; } });
+  } else if (n.role === 'barista') {
+    list.push({ id: 'coffee', label: '☕ 커피 — 연료·체력 보충 +30🪙', run: () => coffeeBoost(n) });
+  } else if (n.role === 'dealer') {
+    list.push({ id: 'cars', label: '🚗 차종 상점 열기', run: () => { openShop('cars'); return true; } });
+  }
+  return list;
+}
+function coffeeBoost(n) {
+  if (state.time - (n.lastBonus == null ? -99 : n.lastBonus) < 20) { toast('잠시 후에 다시 이용해 주세요', 1.2); return { ok: false, reason: 'cooldown' }; }
+  n.lastBonus = state.time; gainCoins(30, 'bonus');
+  state.fuel = Math.min(100, state.fuel + 15); state.health = Math.min(100, state.health + 10);
+  toast('☕ 커피 한 잔 — +30🪙 · 연료 +15 · 체력 +10', 1.7); audio.chime();
+  return { ok: true, coins: 30, fuel: state.fuel, health: state.health };
+}
+let npcChoiceSig = '';
+function refreshNpcChoices(n) {
+  const list = npcChoiceList(n);
+  const sig = (n ? n.id : -1) + '|' + list.map((x) => x.label).join(',');
+  if (sig === npcChoiceSig) return;
+  npcChoiceSig = sig;
+  elNpcChoices.innerHTML = '';
+  for (const item of list) {
+    const b = document.createElement('button'); b.className = 'pill'; b.dataset.choice = item.id; b.textContent = item.label;
+    b.addEventListener('click', (e) => { e.stopPropagation(); item.run(); npcChoiceSig = ''; refreshNpcChoices(nearNpc); });
+    elNpcChoices.appendChild(b);
+  }
+}
 
 // ------------------------------------------------------------------ boot
 buildEnvUI();
@@ -3067,6 +3921,8 @@ function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, clock.getDelta());
   if (paused) return;
+  // V3.6: auto time-of-day cycle advances with real play time
+  if (state.mode === 'playing' && state.timeOfDay === 'auto') state.autoTimePhase = (state.autoTimePhase + dt / AUTO_TIME_CYCLE) % 1;
   frameMsAvg = frameMsAvg * 0.9 + (dt * 1000) * 0.1;
   lastFrameMs = dt * 1000;
   lastFps = dt > 0 ? 1 / dt : 0;
@@ -3099,10 +3955,11 @@ window.__game = {
   trailMat, trailL, trailR, clearTrails, isTextEntry, applyCarLighting, LIGHT_ENV,
   warp(chunkFrac) { // teleport to s = chunkFrac * L
     state.s = ((chunkFrac % 1) + 1) % 1 * L; state.lat = 0; state.latVel = 0;
-    world.update(state.s, true);
+    state.prevS = state.s;
+    world.update(state.s, true); props.update(state.s); clearSkids();
     snapCamera();
   },
-  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; world.update(state.s, true); snapCamera(); },
+  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; state.prevS = state.s; world.update(state.s, true); props.update(state.s); clearSkids(); snapCamera(); },
   info() {
     const b = BIOMES[state.biome];
     const w = state.walk;
@@ -3161,6 +4018,24 @@ window.__game = {
       garageLocks: { lockedCarChips: document.querySelectorAll('#carChips .car-chip.locked').length, lockedPartChips: document.querySelectorAll('#garageBody .g-chip.locked').length, plateDisabled: !!(document.getElementById('plateInput') && document.getElementById('plateInput').disabled) },
       premiumModalOpen: elPremiumModal.classList.contains('open'), premiumMsg: elPremiumMsg.textContent, toastText: elToast.textContent,
       car: { emblems: car.stats.emblems, tailLampBars: car.stats.tailLamps || car.stats.tailLampBars, steerCenter: car.stats.steerCenter, bodyY: +car.body.position.y.toFixed(3), glassOpacity: +car.M.glass.opacity.toFixed(3), paint: '#' + car.M.paint.color.getHexString(), caliper: '#' + car.M.caliper.color.getHexString(), rim: '#' + car.M.rim.color.getHexString(), tailEmissive: +car.M.tail.emissiveIntensity.toFixed(1), headEmissiveHex: '#' + car.M.head.emissive.getHexString(), wingVisible: car.wingGt3.visible, duckVisible: car.ducktailVisible ? car.ducktailVisible() : null, ambientHex: '#' + car.ambientLight.color.getHexString(), plate: garage.plate },
+      // ---- V3.6
+      starterCars: STARTER_CAR_IDS.slice(),
+      wiperLayout: { rest: +wiper.rest.toFixed(2), sweepRange: +wiper.sweepRange.toFixed(2), z: wiper.z, pivots: wiper.pivots.map((p) => ({ x: +p.position.x.toFixed(3), y: +p.position.y.toFixed(3), z: +p.position.z.toFixed(3), rotZ: +p.rotation.z.toFixed(3) })), bladeCount: wiper.pivots.length },
+      wanted: { stars: state.wanted, fine: state.wanted ? state.wanted * FINE_PER_STAR : 0, escape: +state.wantedEscape.toFixed(1), siren: !!state.sirenOn,
+        police: policePool.filter((p) => p && p.active).map((p) => ({ s: Math.round(p.s), lat: +p.lat.toFixed(2), v: +p.v.toFixed(1), ds: Math.round(wrapDelta(p.s, state.s)), visible: p.group.visible })), lastCrime: state.lastCrime, uiOn: elWanted ? elWanted.classList.contains('on') : false, starsText: elWantedStars ? elWantedStars.textContent : '' },
+      veh: { health: +state.health.toFixed(1), fuel: +state.fuel.toFixed(1), smoke: !!state.smoke, limping: !!state.limping, lowFuel: !!state.lowFuel, healthFill: elHealthFill ? elHealthFill.style.width : '', fuelFill: elFuelFill ? elFuelFill.style.width : '' },
+      property: Object.assign({}, props.state(), { owned: save.ownedProperties.length, home: save.home, nearDoor: nearDoor ? nearDoor.id : null, homeBtnOpen: elHomeBtn.classList.contains('open'), homeBtnText: elHomeBtn.textContent,
+        interior: { active: state.appMode === 'interior', propId: state.interior.propId, x: +state.interior.x.toFixed(2), z: +state.interior.z.toFixed(2), yaw: +state.interior.yaw.toFixed(2), owned: !!state.interior.owned, uiOpen: elInteriorUI.classList.contains('open'), name: elInteriorName.textContent, restVisible: elInteriorRest.style.display !== 'none', camPos: camera.position.toArray().map((x) => +x.toFixed(2)), bodyClass: document.body.classList.contains('interior-mode') } }),
+      phone: { open: state.phone.open, view: state.phone.view, panelOpen: elPhonePanel.classList.contains('open'), backupLen: (state.phone.backup || '').length, bodyRows: elPhoneBody ? elPhoneBody.children.length : 0, hasTextarea: !!(document.getElementById('backupCode')), apps: document.querySelectorAll('#phoneApps .p-app').length },
+      propPanelOpen: elPropPanel.classList.contains('open'), propCards: elPropBody ? elPropBody.querySelectorAll('.pr-card').length : 0, propFilter, propOwnedCards: elPropBody ? elPropBody.querySelectorAll('.pr-card.owned').length : 0,
+      radar: radarState(),
+      signals: { count: world.trafficLights.length, states: world.trafficLights.slice(0, 8).map((t) => ({ s: Math.round(t.crossS), state: t.state })), lastViol: state.signalLast },
+      tolls: { gates: world.tollGates.map((g) => ({ s: Math.round(g.s), fee: g.fee, name: g.name, open: +g.open.toFixed(2), armZ: +g.arm.rotation.z.toFixed(2) })), last: state.tollLast },
+      cams: { list: world.speedCameras.map((c) => ({ s: Math.round(c.s), limit: c.limit, side: c.side })), last: state.camLast, best: { ...state.camBest }, topSpeed: +state.topSpeedKmh.toFixed(1) },
+      lights: { headlightsOn: !!state.headlightsOn, ambient: +(car.ambientLight ? car.ambientLight.intensity : 0).toFixed(2), ambientK: +state.ambientK.toFixed(2), tunnel: +state.tunnel.toFixed(2), lightK: +state.lightK.toFixed(2) },
+      skid: { emitted: state.skid.emitted, count: state.skid.count, cursor: state.skid.cursor, max: SKID_MAX, smoke: state.skid.smoke, drawCount: skidGeo.drawRange.count, sameGeo: skidMesh.geometry === skidGeo },
+      autoTime: { phase: +state.autoTimePhase.toFixed(3), label: autoTimeLabel(state.autoTimePhase), weight: +(state.autoTimeW || 0).toFixed(2), mode: state.timeOfDay },
+      radioOut: { outside: +audio.radio.outside.toFixed(2), distFactor: +audio.radio.distFactor.toFixed(2), lpFreq: audio.radioLP ? Math.round(audio.radioLP.frequency.value) : null, lpTarget: audio.radioLPFreqTarget != null ? Math.round(audio.radioLPFreqTarget) : null, steps: audio.walk.steps, wind: +audio.walk.wind.toFixed(3) },
     };
   },
   getStats() {
@@ -3192,6 +4067,23 @@ window.__game = {
   hazardToggle: toggleHazard,
   interactBuilding, interactNpc: (n) => interactNpc(n || nearNpc), nearNpc: () => nearNpc, nearBuilding: () => nearBuilding,
   npcCrew, wiper, jobBeacon,
+  // ---- V3.6 hooks ----------------------------------------------------------------
+  refreshModeUI,
+  propDefs, PROP_TEMPLATES, TEMPLATE_IDS,
+  addWanted, payFine, repairCar, refuelCar, damageCar, exportSaveCode, importSaveCode, summonCar, fastTravel,
+  wanted: { add: addWanted, pay: payFine, clear: () => { state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice(); updateWantedUI(); return true; } },
+  veh: { damage: damageCar, set: (h, f) => { if (h != null) state.health = h; if (f != null) state.fuel = f; return { health: state.health, fuel: state.fuel }; }, repair: repairCar, refuel: refuelCar, repairCost, refuelCost },
+  properties: { list: props.list, byId: props.byId, open: openProperties, close: closeProperties, rebuild: buildPropertiesBody, buy: buyProperty, enter: enterProperty, exit: exitInterior, rest: restAtHome,
+    nearestDoor: (s, lat, d) => { const h = props.nearestDoor(s, lat, d); return h ? { id: h.prop.id, dist: h.dist } : null; }, info: () => props.info() },
+  phone: { open: openPhone, close: closePhone, render: renderPhone, summon: summonCar, exportCode: exportSaveCode, importCode: importSaveCode, state: () => ({ open: state.phone.open, view: state.phone.view, backup: state.phone.backup }) },
+  radar: { state: radarState, draw: drawRadar, toggle: () => { state.radar.expanded = !state.radar.expanded; elRadarWrap.classList.toggle('expanded', state.radar.expanded); drawRadar(); return state.radar.expanded; },
+    setFilter: (f) => { state.radar.filter = f; elRadarFilters.querySelectorAll('.r-chip').forEach((x) => x.classList.toggle('on', x.dataset.f === f)); drawRadar(); return f; } },
+  signals: { force: (st) => world.forceSignal(st, state.time), update: () => world.updateTrafficLights(state.time), list: () => world.trafficLights },
+  setAutoTimePhase: (p) => { state.autoTimePhase = ((p % 1) + 1) % 1; return state.autoTimePhase; }, autoTimeLabel, AUTO_TIME_CYCLE, autoCycleVis,
+  skidGeo, skidMesh, clearSkids, props, policePool: () => policePool,
+  npcChoices: (n) => npcChoiceList(n || nearNpc).map((c) => ({ id: c.id, label: c.label })),
+  npcChoiceRun: (id) => { const it = npcChoiceList(nearNpc).find((x) => x.id === id); return it ? it.run() : null; },
+  coffeeBoost,
 };
 
 if (AUTORUN) startGame();

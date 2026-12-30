@@ -6,7 +6,9 @@
 export const SAVE_KEY = 'snowdrift3d.save.v1';
 export const SAVE_VERSION = 1;
 export const STARTER_COINS = 1500;
-export const STARTER_CARS = ['k_sedan', 'rgs_hatchback'];
+// V3.6: starter pair upgraded from the boxy Kenney k_sedan to realistic vinish models
+// (executive sedan + hot hatchback — both already bundled for traffic, instant load)
+export const STARTER_CARS = ['sedan', 'hatch'];
 
 // parts the player already owns on a fresh save (the free / stock option of every tuning category)
 export function starterParts() {
@@ -26,7 +28,9 @@ export function defaultSave() {
     stamps: { alpine: false, rest: false, tunnel: false, coast: false, city: false },
     jobsDone: {},
     packs: { ad_remove: false, starter_pack: false, supercar_pack: false },
-    stats: { distCoins: 0, driftCoins: 0, nearMiss: 0, jobCoins: 0, stampCoins: 0, earned: 0, spent: 0, jobsDone: 0 },
+    ownedProperties: [],
+    home: null,
+    stats: { distCoins: 0, driftCoins: 0, nearMiss: 0, jobCoins: 0, stampCoins: 0, earned: 0, spent: 0, jobsDone: 0, topSpeed: 0 },
   };
 }
 
@@ -65,6 +69,12 @@ export function migrateSave(raw) {
   if (raw.stats && typeof raw.stats === 'object') {
     for (const k of Object.keys(base.stats)) out.stats[k] = num(raw.stats[k], 0);
   }
+  // V3.6: owned real estate + selected home
+  out.ownedProperties = [];
+  if (Array.isArray(raw.ownedProperties)) {
+    for (const id of raw.ownedProperties) if (typeof id === 'string' && /^prop-\d{3}$/.test(id) && !out.ownedProperties.includes(id)) out.ownedProperties.push(id);
+  }
+  out.home = typeof raw.home === 'string' && out.ownedProperties.includes(raw.home) ? raw.home : null;
   out.v = SAVE_VERSION;
   return out;
 }

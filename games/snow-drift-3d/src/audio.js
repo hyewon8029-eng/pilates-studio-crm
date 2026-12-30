@@ -31,8 +31,11 @@ export class GameAudio {
     this.tunnelAmt = 0;
     this.log = [];
     // V3.3 radio state (channel/volume survive before unlock; scheduler starts once the context is running)
-    this.radio = { channel: 'off', volume: 0.6, step: 0, bar: 0, nextTime: 0, notes: 0, bars: 0, timer: null, log: [] };
-    this.radioBus = null; this.radioComp = null; this.radioAnalyser = null; this.radioDelayIn = null;
+    this.radio = { channel: 'off', volume: 0.6, step: 0, bar: 0, nextTime: 0, notes: 0, bars: 0, timer: null, log: [], outside: 0, distFactor: 1 };
+    this.radioBus = null; this.radioComp = null; this.radioAnalyser = null; this.radioDelayIn = null; this.radioLP = null;
+    // V3.6: siren synth + on-foot ambience (footsteps / wind)
+    this.sirenNodes = null; this.sirenLevel = 0; this.sirenLog = [];
+    this.walk = { steps: 0, acc: 0, wind: 0, moving: false };
     // V3.4: when the app goes to background the radio scheduler timer is stopped; on return it resumes
     // only if a channel is still active.
     this.onVisibility = () => {
@@ -60,7 +63,10 @@ export class GameAudio {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.knee.value = 10; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.16;
     const analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
-    bus.connect(comp); comp.connect(this.master); comp.connect(analyser);
+    // V3.6: low-pass in the radio chain — muffled when the player walks away from the car
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000; lp.Q.value = 0.7;
+    bus.connect(comp); comp.connect(lp); lp.connect(this.master); comp.connect(analyser);
+    this.radioLP = lp;
     const dIn = ctx.createGain(); dIn.gain.value = 1.0;
     const delay = ctx.createDelay(1.0); delay.delayTime.value = 0.29;
     const fb = ctx.createGain(); fb.gain.value = 0.28;
@@ -133,6 +139,7 @@ export class GameAudio {
       this.nodes.hiss = mkLoop('highpass', 2400, 0.6);
       this.nodes.wind = mkLoop('bandpass', 900, 0.5);
       engGain.connect(wetIn);
+      this.nodes.walkWind = mkLoop('bandpass', 620, 0.55);   // V3.6 on-foot air / wind bed
       this.buildRadio(ctx);
       this.ready = true;
       if (this.radio.channel !== 'off' && !(typeof document !== 'undefined' && document.hidden)) this.startRadio();
@@ -153,9 +160,19 @@ export class GameAudio {
     w.wetGain.gain.setTargetAtTime(this.tunnelAmt * 0.62, t, 0.12);
     w.delayGain.gain.setTargetAtTime(this.tunnelAmt * 0.30, t, 0.12);
   }
-  update({ rpm, speedNorm, throttle, nitro, slip, braking, gear = 3, exhaust = 'sport', tunnel = 0 }) {
+  update({ rpm, speedNorm, throttle, nitro, slip, braking, gear = 3, exhaust = 'sport', tunnel = 0, walking = false, walkMoving = false, walkSpeed = 0 }) {
     if (!this.ready || this.ctx.state !== 'running') return;
     if (this.radio.channel !== 'off') this.radioTick();
+    // V3.6: on-foot footsteps + wind bed (engine noise fades out when walking)
+    this.updateWalk(walking, walkMoving, walkSpeed);
+    if (walking) {
+      const t0 = this.ctx.currentTime;
+      this.nodes.engine.gain.gain.setTargetAtTime(0, t0, 0.1);
+      this.nodes.rumble.gain.gain.setTargetAtTime(0, t0, 0.1);
+      this.nodes.hiss.gain.gain.setTargetAtTime(0, t0, 0.1);
+      this.nodes.wind.gain.gain.setTargetAtTime(0, t0, 0.1);
+      return;
+    }
     const t = this.ctx.currentTime;
     const e = this.nodes.engine;
     const loud = exhaust === 'track' ? 1.25 : exhaust === 'sport' ? 1.05 : 0.82;
@@ -299,10 +316,90 @@ export class GameAudio {
     if (!this.radio.timer) this.radio.timer = setInterval(() => this.radioTick(), 90);
     if (this.ctx) this.radio.nextTime = Math.max(this.radio.nextTime, this.ctx.currentTime + 0.06);
   }
+  // V3.6: radio gets muffled & quieter with distance from the parked car
+  setRadioOutside(outside, distFactor = 1) {
+    this.radio.outside = Math.max(0, Math.min(1, outside));
+    this.radio.distFactor = Math.max(0, Math.min(1, distFactor));
+    this.applyRadioGain(0.06);
+  }
+  updateWalk(walking, moving, speed) {
+    if (!this.ready || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime;
+    const wind = walking ? (moving ? 0.030 : 0.010) : 0;
+    this.walk.wind = wind; this.walk.moving = !!moving;
+    if (this.nodes.walkWind) {
+      this.nodes.walkWind.gain.gain.setTargetAtTime(wind, t, 0.12);
+      this.nodes.walkWind.filter.frequency.setTargetAtTime(520 + (moving ? 180 : 0), t, 0.1);
+    }
+    if (walking && moving) {
+      this.walk.acc += Math.max(0.5, speed || 4.2) * 0.26 * 0.016;
+      if (this.walk.acc > 0.5) {
+        this.walk.acc = 0; this.walk.steps++; this.footstep();
+      }
+    } else this.walk.acc = Math.min(this.walk.acc, 0.4);
+  }
+  footstep() {
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380 + Math.random() * 160; f.Q.value = 0.6;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.055 + Math.random() * 0.02, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+    src.connect(f); f.connect(g); g.connect(this.master); src.start(t, Math.random()); src.stop(t + 0.11);
+  }
+  // police siren: two-tone wail (oscillator frequency swept by a slow LFO) — switched with wanted level
+  setSiren(on, level = 0.10) {
+    if (!this.ready || !this.ctx) return;
+    if (this.ctx.state !== 'running') return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    if (on && !this.sirenNodes) {
+      const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 820;
+      const lfo = ctx.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 1.1;
+      const lfoGain = ctx.createGain(); lfoGain.gain.value = 240;
+      lfo.connect(lfoGain); lfoGain.connect(osc.frequency);
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 1.1;
+      const g = ctx.createGain(); g.gain.value = 0;
+      osc.connect(f); f.connect(g); g.connect(this.master);
+      osc.start(); lfo.start();
+      this.sirenNodes = { osc, lfo, g }; this.sirenLog.push({ e: 'siren', on: true }); if (this.sirenLog.length > 30) this.sirenLog.shift();
+    }
+    if (this.sirenNodes) {
+      this.sirenLevel = on ? level : 0;
+      this.sirenNodes.g.gain.setTargetAtTime(on ? level : 0, t, 0.12);
+      if (!on) { this.sirenLog.push({ e: 'siren', on: false }); const sn = this.sirenNodes; this.sirenNodes = null; setTimeout(() => { try { sn.osc.stop(); sn.lfo.stop(); } catch (e) { /* already stopped */ } }, 450); }
+    }
+  }
+  // hi-pass automatic toll payment blip (two rising beeps)
+  hiPass() {
+    if (!this.ready || this.ctx.state !== 'running') return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    [1568, 2093].forEach((fr, i) => {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = fr;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t + i * 0.09); g.gain.exponentialRampToValueAtTime(0.12, t + i * 0.09 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.09 + 0.16);
+      o.connect(g); g.connect(this.master); o.start(t + i * 0.09); o.stop(t + i * 0.09 + 0.2);
+    });
+    this.log.push({ e: 'hipass' }); if (this.log.length > 60) this.log.shift();
+  }
+  // speed-camera flash shutter
+  shutter() {
+    if (!this.ready || this.ctx.state !== 'running') return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1800;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    src.connect(f); f.connect(g); g.connect(this.master); src.start(t, Math.random()); src.stop(t + 0.12);
+    const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 2400;
+    const og = ctx.createGain(); og.gain.setValueAtTime(0.05, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+    o.connect(og); og.connect(this.master); o.start(t); o.stop(t + 0.05);
+    this.log.push({ e: 'shutter' }); if (this.log.length > 60) this.log.shift();
+  }
   applyRadioGain(tc = 0.06) {
     if (!this.radioBus || !this.ctx) return;
-    const v = this.radio.channel === 'off' ? 0 : this.radio.volume * 0.5;
+    const v = this.radio.channel === 'off' ? 0 : this.radio.volume * 0.5 * this.radio.distFactor;
     this.radioBus.gain.setTargetAtTime(v, this.ctx.currentTime, tc);
+    if (this.radioLP) {
+      const fr = this.radio.outside > 0.02 ? 18000 * Math.pow(480 / 18000, this.radio.outside) : 18000;
+      this.radioLPFreqTarget = fr;
+      this.radioLP.frequency.setTargetAtTime(fr, this.ctx.currentTime, 0.08);
+    }
   }
   setRadioVolume(v) {
     this.radio.volume = Math.max(0, Math.min(1, Number(v) || 0));
@@ -435,6 +532,11 @@ export class GameAudio {
   radioState() {
     return { channel: this.radio.channel, volume: this.radio.volume, step: this.radio.step, notes: this.radio.notes, bars: this.radio.bars,
       busGain: this.radioBus ? +this.radioBus.gain.value.toFixed(4) : null, hasBus: !!this.radioBus, hasTimer: !!this.radio.timer,
-      ctxState: this.ctx ? this.ctx.state : 'none', log: this.radio.log.slice(-8) };
+      ctxState: this.ctx ? this.ctx.state : 'none', log: this.radio.log.slice(-8),
+      // V3.6: outdoor / distance-from-car filter state
+      outside: +this.radio.outside.toFixed(3), distFactor: +this.radio.distFactor.toFixed(3),
+      lpFreq: this.radioLP ? Math.round(this.radioLP.frequency.value) : null, hasLP: !!this.radioLP, lpTarget: this.radioLPFreqTarget != null ? Math.round(this.radioLPFreqTarget) : null,
+      sirenOn: !!this.sirenNodes, sirenLevel: +this.sirenLevel.toFixed(3),
+      steps: this.walk.steps, wind: +this.walk.wind.toFixed(3), sirenLog: this.sirenLog.slice(-4) };
   }
 }

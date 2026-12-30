@@ -104,7 +104,7 @@ export function makeWorldMaterials(shared, assets) {
   const road = makeRoadTextures();
   const guardTex = makeGuardrailTexture();
 
-  function inject(mat, { road: isRoad = false, flat = [0.8, 0.82, 0.86] } = {}) {
+  function inject(mat, { road: isRoad = false, flat = [0.8, 0.82, 0.86], reflK = 1, wetLift = 0 } = {}) {
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uUseNormal = shared.uUseNormal;
       shader.uniforms.uNoise = shared.uNoise;
@@ -138,7 +138,7 @@ export function makeWorldMaterials(shared, assets) {
     float w = sin(vWPos.x * 0.021 + sin(vWPos.z * 0.013) * 1.7) * 0.5 + 0.5;
     w = w * 0.75 + 0.25 * (sin(vWPos.z * 0.043 + vWPos.x * 0.019) * 0.5 + 0.5);
     // V3.1 balance: sparse puddles (~25-35 % cover) so the wet-asphalt grain stays visible between them
-    float wet = smoothstep(0.66 - 0.16 * uWet, 0.96 - 0.10 * uWet, w) * uRefl;
+    float wet = smoothstep(${(0.66 + wetLift).toFixed(2)} - 0.16 * uWet, ${(0.96 + wetLift).toFixed(2)} - 0.10 * uWet, w) * uRefl;
     vec4 rc = uReflMatrix * vec4(vWPos, 1.0);
     vec2 ruv = rc.xy / max(rc.w, 1e-4);
     // micro-ripple along the asphalt normal — puddles are glossy, not perfect mirrors
@@ -149,24 +149,24 @@ export function makeWorldMaterials(shared, assets) {
     refl /= 3.2;
     float fres = pow(1.0 - ndv, 4.0);
     gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.66, wet * 0.8);
-    gl_FragColor.rgb += refl * (0.13 + 0.78 * fres) * wet * (0.5 + 0.5 * uWet);
+    gl_FragColor.rgb += refl * (0.13 + 0.78 * fres) * wet * (0.5 + 0.5 * uWet) * ${reflK.toFixed(3)};
   }` : ''}
 }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${isRoad ? `{
   float w2 = sin(vWPos.x * 0.021 + sin(vWPos.z * 0.013) * 1.7) * 0.5 + 0.5;
   w2 = w2 * 0.75 + 0.25 * (sin(vWPos.z * 0.043 + vWPos.x * 0.019) * 0.5 + 0.5);
-  float wet2 = smoothstep(0.66 - 0.16 * uWet, 0.96 - 0.10 * uWet, w2) * uRefl;
+  float wet2 = smoothstep(${(0.66 + wetLift).toFixed(2)} - 0.16 * uWet, ${(0.96 + wetLift).toFixed(2)} - 0.10 * uWet, w2) * uRefl;
   roughnessFactor = mix(roughnessFactor, 0.11, wet2 * (0.55 + 0.45 * uWet));
 }` : ''}`);
     };
-    mat.customProgramCacheKey = () => (isRoad ? 'snowroad' : 'snowterr');
+    mat.customProgramCacheKey = () => (isRoad ? 'snowroad' + reflK.toFixed(2) + '_' + wetLift.toFixed(2) : 'snowterr');
     return mat;
   }
 
   const roadSnowMat = inject(new THREE.MeshStandardMaterial({
     map: road.map, normalMap: road.normalMap, normalScale: new THREE.Vector2(0.62, 0.62),
     roughness: 0.62, metalness: 0.04, envMapIntensity: 0.55,
-  }), { road: true, flat: [0.55, 0.56, 0.60] });
+  }), { road: true, flat: [0.55, 0.56, 0.60], reflK: 0.42, wetLift: 0.10 });   // V3.6: snow-road reflection softened so the yellow centre line stays readable at sunset
 
   const terrainSnowMat = inject(new THREE.MeshStandardMaterial({
     map: snow.map, normalMap: snow.normalMap, normalScale: new THREE.Vector2(0.55, 0.55),
@@ -258,6 +258,7 @@ export function makeWorldMaterials(shared, assets) {
   const exitSignMat = new THREE.MeshBasicMaterial({ map: makeExitSignTexture(), side: THREE.DoubleSide, toneMapped: false });
 
   return {
+    snowRoadReflK: 0.42, snowRoadWetLift: 0.10,
     road: roadSnowMat, roadAsphalt: roadAsphaltMat, terrain: terrainSnowMat, apron: apronMat, sidewalk: sidewalkMat,
     concrete: concreteMat, barrier: barrierMat, rock: rockMat, wood: woodMat, rail: railMat, railToy, post: postMat, postToy,
     tunnelLamp: tunnelLampMat, lampPole: lampPoleMat, lampHead: lampHeadMat, whiteLine: whiteLineMat,
@@ -985,6 +986,10 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
     const lats = side > 0 ? [7.2, 8.0, 13.2] : [-13.2, -8.0, -7.2];
     const g = ribbonGeo(track, s0, s1, lats, () => 0.15, (s, lat) => [lat / 3, s / 3], 3);
     group.add(new THREE.Mesh(g, mats.sidewalk));
+    // V3.6: plaza ground behind the sidewalk (lat 13.0 → 74) so nothing shows the sky under the podium line
+    const lats2 = side > 0 ? [13.0, 30, 74] : [-74, -30, -13.0];
+    const g2 = ribbonGeo(track, s0, s1, lats2, () => 0.10, (s, lat) => [lat / 4, s / 4], 4);
+    group.add(new THREE.Mesh(g2, mats.sidewalk));
     const rows = Math.round((s1 - s0) / 4) + 1;
     const pos = new Float32Array(rows * 2 * 3), uv = new Float32Array(rows * 2 * 2), idx = [];
     const f = {};
@@ -1011,9 +1016,10 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
   const placeBuilding = (s, side, front, len, depth, h, matIdx, isFar) => {
     const f = track.sample(s, {});
     const yaw = f.yaw;
-    // ---- retail podium (ground floor shops + sign band)
+    // ---- retail podium (ground floor shops + sign band) — V3.6: foundation extends to y = -1.0 (no sky gap)
     {
       const pD = depth + 0.6, pFront = front - 0.3;
+      const pBot = -1.0, pTop = 0.15 + PG_H, pH = pTop - pBot;
       const geo = box.clone();
       const uv = geo.attributes.uv;
       const rep = Math.max(1, Math.round(len / 16));
@@ -1021,8 +1027,8 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
       // V3.2: pick among all 4 retail strips (never the same as the neighbouring tower index) → varied signs
       const pm = new THREE.Mesh(geo, mats.retailMats[(matIdx + 1 + Math.floor(rnd() * (mats.retailMats.length - 1))) % mats.retailMats.length]);
       const latC = side * (pFront + pD / 2);
-      pm.position.set(f.px + f.rx * latC, 0.15 + PG_H / 2, f.pz + f.rz * latC);
-      pm.rotation.y = yaw; pm.scale.set(pD, PG_H, len);
+      pm.position.set(f.px + f.rx * latC, pBot + pH / 2, f.pz + f.rz * latC);
+      pm.rotation.y = yaw; pm.scale.set(pD, pH, len);
       group.add(pm); cs.podiums++;
     }
     // ---- tower shaft with floor slab bands + curtain-wall glass
@@ -1080,7 +1086,7 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
 
   const near = [];
   // V3.5: job buildings (civic landmarks) reserve a gap in the random tower row on their side
-  const resList = (world.civicSlots || []).filter((c) => c.ci === world._buildingCi);
+  const resList = [...(world.civicSlots || []).filter((c) => c.ci === world._buildingCi), ...(world.propertyReservations || []).filter((r) => r.ci === world._buildingCi)];
   for (const side of [-1, 1]) {
     let s = s0 + 12 + rnd() * 8;
     while (s < s1 - 16) {
@@ -1445,8 +1451,8 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
       const m = new THREE.Mesh(box, m2); m.position.set(x, y, z); m.scale.set(sx, sy, sz);
       if (name) m.name = name; g.add(m); cs.parts++; return m;
     };
-    // plinth (bottom at local y = 0 → world 0.15 = city sidewalk) + body + roof slab
-    add(null, mats.concrete, xC, 0.15, 0, depth + 0.5, 0.3, len + 0.5, 'plinth');
+    // plinth (V3.6: extends to local y = -1.0 → world y = -0.85, no sky gap under the shopfront) + body + roof slab
+    add(null, mats.concrete, xC, -0.35, 0, depth + 0.5, 1.3, len + 0.5, 'plinth');
     add(null, wall, xC, 0.3 + (h - 0.3) / 2, 0, depth, h - 0.3, len, 'body');
     add(null, dark, xC, h + 0.12, 0, depth + 0.7, 0.24, len + 0.7, 'roof');
     // facade: showroom / shop window, door, door lintel
@@ -1480,8 +1486,14 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
       add(null, dark, side * (front - 0.06), 1.55, -len * 0.16, 0.14, 2.9, 5.4, 'garageDoor');
       add(null, accent, side * (front - 0.09), 3.12, -len * 0.16, 0.08, 0.2, 5.6, 'garageLintel');
       const tireMat = tmpMat({ color: 0x15181d, roughness: 0.9, metalness: 0.0 });
-      const tg = new THREE.TorusGeometry(0.4, 0.15, 6, 12);
-      for (let k = 0; k < 3; k++) { const t = new THREE.Mesh(tg, tireMat); t.position.set(side * (front - 0.55), 0.55 + k * 0.3, len * 0.36); t.rotation.y = Math.PI / 2; g.add(t); cs.parts++; }
+      // V3.6: tyres laid FLAT in a grounded stack beside the garage door (were upright, tilted and floating)
+      const tg = new THREE.TorusGeometry(0.40, 0.15, 8, 16);
+      for (let k = 0; k < 3; k++) {
+        const t = new THREE.Mesh(tg, tireMat);
+        t.position.set(side * (front - 1.05), 0.15 + k * 0.302, len * 0.36);
+        t.rotation.set(Math.PI / 2, 0, k * 0.45);
+        t.name = 'tyreStack_' + k; g.add(t); cs.parts++;
+      }
     } else if (slot.id === 'dealer') {
       add(null, glass, side * (front - 0.05), 2.15, 0, 0.1, 1.8, len * 0.72, 'showroom');
       add(null, accent, side * (front - 0.09), 3.22, 0, 0.08, 0.18, len * 0.8, 'showroomLintel');
@@ -1526,6 +1538,91 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
   }
 }
 
+// ------------------------------------------------------------------ V3.6 road furniture: traffic lights · toll gates · speed cameras
+const SIGNAL_CYCLE = 24;   // green 10 s → yellow 2.5 s → red 11.5 s
+export function signalStateAt(time, phase) { const ph = (((time + phase) % SIGNAL_CYCLE) + SIGNAL_CYCLE) % SIGNAL_CYCLE; return ph < 10 ? 'green' : ph < 12.5 ? 'yellow' : 'red'; }
+function makeSpeedSignTexture(limit) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = '#f4f4f0'; x.beginPath(); x.arc(128, 128, 122, 0, 6.283); x.fill();
+  x.strokeStyle = '#d61f1f'; x.lineWidth = 34; x.beginPath(); x.arc(128, 128, 104, 0, 6.283); x.stroke();
+  x.fillStyle = '#14161a'; x.font = '900 112px "Inter", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(limit), 128, 136);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function buildTrafficLight(group, track, sc, side, mats, world, ci, phase) {
+  const f = track.sample(sc - 3.2, {});
+  const poleLat = side * 7.75, headLat = side * 3.3;
+  const poleGeo = new THREE.CylinderGeometry(0.09, 0.13, 5.5, 8);
+  const armGeo = new THREE.BoxGeometry(4.4, 0.1, 0.1);
+  const headGeo = new THREE.BoxGeometry(0.44, 1.2, 0.26);
+  const lampGeo = new THREE.CircleGeometry(0.135, 14);
+  const metal = mats.lampMetal;
+  const px = f.px + f.rx * poleLat, pz = f.pz + f.rz * poleLat;
+  const pole = new THREE.Mesh(poleGeo, metal); pole.position.set(px, 2.75, pz); group.add(pole);
+  const arm = new THREE.Mesh(armGeo, metal); arm.position.set(f.px + f.rx * (poleLat + headLat) / 2, 5.42, f.pz + f.rz * (poleLat + headLat) / 2); arm.rotation.y = f.yaw; group.add(arm);
+  const g2 = new THREE.Group(); g2.position.set(f.px + f.rx * headLat, 4.78, f.pz + f.rz * headLat); g2.rotation.y = f.yaw; group.add(g2);
+  const head = new THREE.Mesh(headGeo, mats.roofMat); g2.add(head);
+  const mk = (y, hex) => { const m = new THREE.MeshBasicMaterial({ color: hex, toneMapped: false }); m.userData.temp = true; const l = new THREE.Mesh(lampGeo, m); l.position.set(0, y, 0.135); g2.add(l); return m; };
+  const red = mk(0.38, 0x3a0a08), yellow = mk(0, 0x3a2c06), green = mk(-0.38, 0x2aff6a);
+  const tl = { s: sc - 3.2, crossS: sc, ci, side, phase, state: 'green', red, yellow, green };
+  (world.trafficLights || (world.trafficLights = [])).push(tl);
+  return tl;
+}
+function buildCityTrafficLights(group, track, ci, s0, s1, mats, world) {
+  const list = [];
+  for (let sc = s0 + 58; sc < s1 - 18; sc += 128) list.push(sc);
+  list.forEach((sc, i) => {
+    if (i % 2 === 1) return;                      // major intersections: 1st and 3rd crosswalk of each city chunk
+    const phase = ((ci * 5) + i * 7) % SIGNAL_CYCLE;
+    for (const side of [-1, 1]) buildTrafficLight(group, track, sc, side, mats, world, ci, phase);
+  });
+}
+function buildTollGate(group, track, s, spec, mats, world, ci) {
+  const f = track.sample(s, {});
+  const postGeo = new THREE.BoxGeometry(0.56, 6.6, 0.56);
+  const metal = mats.lampMetal;
+  for (const side of [-1, 1]) { const p = new THREE.Mesh(postGeo, metal); p.position.set(f.px + f.rx * side * 8.0, 3.3, f.pz + f.rz * side * 8.0); p.rotation.y = f.yaw; group.add(p); }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(17.0, 0.72, 0.72), metal); beam.position.set(f.px, 6.45, f.pz); beam.rotation.y = f.yaw; group.add(beam);
+  const key = 'toll:' + spec.name;
+  if (!world.signTexCache[key]) { world.signTexCache[key] = makeCivicSignTexture([spec.name, spec.en], 0xf6f9fd, spec.accent || 0x5fd4ff); SHARED_TEX.add(world.signTexCache[key]); }
+  const sMat = new THREE.MeshStandardMaterial({ map: world.signTexCache[key], emissive: 0xffffff, emissiveMap: world.signTexCache[key], emissiveIntensity: 0.7, roughness: 0.5 });
+  sMat.userData.temp = true;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.3), sMat); sign.position.set(f.px - f.tx * 0.14, 5.5, f.pz - f.tz * 0.14); sign.rotation.y = f.yaw; group.add(sign);
+  const signB = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.3), sMat); signB.position.set(f.px + f.tx * 0.14, 5.5, f.pz + f.tz * 0.14); signB.rotation.y = f.yaw + Math.PI; group.add(signB);
+  // booth on the kerb
+  const booth = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.7, 2.3), mats.concrete); booth.position.set(f.px + f.rx * 9.5, 1.35, f.pz + f.rz * 9.5); booth.rotation.y = f.yaw; group.add(booth);
+  const boothGlass = new THREE.Mesh(new THREE.BoxGeometry(1.76, 1.0, 1.6), mats.retailMats[0]); boothGlass.position.set(f.px + f.rx * 9.5, 1.8, f.pz + f.rz * 9.5); boothGlass.rotation.y = f.yaw; group.add(boothGlass);
+  // barrier arm: red/white striped beam pivoting from the right kerb across the forward lanes
+  const side = 1;
+  const pivot = new THREE.Group(); pivot.position.set(f.px + f.rx * side * 7.0, 1.15, f.pz + f.rz * side * 7.0); pivot.rotation.y = f.yaw; group.add(pivot);
+  const armMat = new THREE.MeshStandardMaterial({ color: 0xd93a2a, roughness: 0.5, metalness: 0.1, emissive: 0x501008, emissiveIntensity: 0.5 }); armMat.userData.temp = true;
+  const armWMat = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.5 }); armWMat.userData.temp = true;
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.16, 0.12), armMat); arm.position.set(-side * 3.2, 0, 0); pivot.add(arm);
+  for (let k = 0; k < 4; k++) { const w = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.175, 0.135), armWMat); w.position.set(-2.25 + k * 1.5, 0, 0); arm.add(w); }
+  const gate = { s, ci, fee: spec.fee, name: spec.name, arm, armSide: side, open: 0, pivot, x: f.px, z: f.pz };
+  (world.tollGates || (world.tollGates = [])).push(gate);
+  return gate;
+}
+function buildSpeedCamera(group, track, s, side, limit, mats, world, ci) {
+  const f = track.sample(s, {});
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 5.0, 8), mats.lampMetal); pole.position.set(f.px + f.rx * side * 7.55, 2.65, f.pz + f.rz * side * 7.55); group.add(pole);
+  const cam = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.36, 0.68), mats.roofMat); cam.position.set(f.px + f.rx * side * 7.15, 4.62, f.pz + f.rz * side * 7.15); cam.rotation.y = f.yaw + (side > 0 ? 0.38 : -0.38); group.add(cam);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.12, 12), mats.delineatorMat); lens.position.copy(cam.position); lens.rotation.y = cam.rotation.y; lens.translateZ(0.35); group.add(lens);
+  const flashMat = new THREE.MeshBasicMaterial({ color: 0x221a12, toneMapped: false }); flashMat.userData.temp = true;
+  const flash = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.12), flashMat); flash.position.copy(cam.position); flash.rotation.y = cam.rotation.y; flash.translateX(0.42); group.add(flash);
+  const key = 'limit:' + limit;
+  if (!world.signTexCache[key]) { world.signTexCache[key] = makeSpeedSignTexture(limit); SHARED_TEX.add(world.signTexCache[key]); }
+  const sMat = new THREE.MeshStandardMaterial({ map: world.signTexCache[key], roughness: 0.55, emissive: 0xffffff, emissiveMap: world.signTexCache[key], emissiveIntensity: 0.35 }); sMat.userData.temp = true;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), sMat); sign.position.set(f.px + f.rx * side * 7.55 - f.tx * 0.12, 2.85, f.pz + f.rz * side * 7.55 - f.tz * 0.12); sign.rotation.y = f.yaw; group.add(sign);
+  const camRec = { s, ci, side, limit, flashMat, flashT: -99, x: f.px, z: f.pz };
+  (world.speedCameras || (world.speedCameras = [])).push(camRec);
+  return camRec;
+}
+const SPEED_CAMERA_SPOTS = {
+  2: [{ off: 150, side: 1, limit: 70 }], 4: [{ off: 262, side: -1, limit: 70 }],
+  15: [{ off: 188, side: -1, limit: 80 }], 18: [{ off: 124, side: 1, limit: 80 }],
+  21: [{ off: 252, side: 1, limit: 60 }], 23: [{ off: 186, side: -1, limit: 60 }], 25: [{ off: 236, side: 1, limit: 60 }],
+};
+
 // ------------------------------------------------------------------ world
 export function buildWorld(scene, track, mats, assets, opts = {}) {
   const { L, M, ds, sample, curve } = track;
@@ -1538,6 +1635,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     chunks: new Map(), swaps: [], signTexCache: {}, flags: { texture: true },
     glowTex: opts.glowTex || null, stats: { builds: 0, disposes: 0 },
     colliders: [], lampCount: 0, firMinParkDist: null, cityStats: null, tunnelStats: null, firAudit: [],
+    trafficLights: [], tollGates: [], speedCameras: [], propertyReservations: opts.reservations || [],
     // V3.5 job buildings (7 landmarks, 6 kinds) — placed in the city chunks along both sidewalks
     civicSlots: CIVIC_SLOTS.map((c) => ({ ...c, s: c.ci * chunkLen + c.off, lat: c.side * 11.0 })),
     civicStats: { buildings: 0, signs: 0, parts: 0, colliders: 0 }, mkParked: opts.parkedCar || null,
@@ -1807,9 +1905,14 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
       // ---- CITY
       buildCity(group, track, s0, s1, chunkSeed(ci), mats, world, assets, rnd, texOn);
       buildCityMarkings(group, track, s0, s1, mats, world);
+      buildCityTrafficLights(group, track, ci, s0, s1, mats, world);
       if (ci === 21) makeSign(track, s0 + 40, -10.2, ['네온 시티', '다운타운 2 km'], 0, mats, world, group, world.signTexCache);
       buildCivicForChunk(group, track, ci, s0, mats, world, texOn);
     }
+    // ---- V3.6 toll gates (tunnel approach / coast entry) and speed cameras
+    if (ci === 9) buildTollGate(group, track, 10 * chunkLen - 14, { name: '산악 터널 톨게이트', en: 'TUNNEL TOLL · HI-PASS', fee: 120, accent: 0xffb347 }, mats, world, ci);
+    if (ci === 14) buildTollGate(group, track, 14 * chunkLen + 14, { name: '해안도로 톨게이트', en: 'COAST TOLL · HI-PASS', fee: 150, accent: 0x5fd4ff }, mats, world, ci);
+    for (const sp of (SPEED_CAMERA_SPOTS[ci] || [])) buildSpeedCamera(group, track, ci * chunkLen + sp.off, sp.side, sp.limit, mats, world, ci);
 
     world.chunks.set(ci, { group, biome: b, s0, s1 });
     world.stats.builds++;
@@ -1834,6 +1937,9 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     // drop swaps + colliders belonging to this chunk
     world.swaps = world.swaps.filter((sw) => !isDescendant(sw.mesh, c.group));
     world.colliders = world.colliders.filter((col) => col.ci !== ci);
+    world.trafficLights = world.trafficLights.filter((tl) => tl.ci !== ci);
+    world.tollGates = world.tollGates.filter((g2) => g2.ci !== ci);
+    world.speedCameras = world.speedCameras.filter((sc2) => sc2.ci !== ci);
     scene.remove(c.group);
     world.chunks.delete(ci);
     world.stats.disposes++;
@@ -1891,7 +1997,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   world.walkLimits = function (s) {
     const b = world.biomeAt(s);
     if (b === 2) return { min: -6.9, max: 6.9 };
-    if (b === 3) return { min: -12.5, max: 8.3 };
+    if (b === 3) return { min: -21.0, max: 8.3 };   // V3.6: cliff-side villas reachable on foot
     if (b === 4) return { min: -13.0, max: 13.0 };
     if (b === 1 && world.inPark(s)) return { min: -26, max: 26.3 };
     return { min: -26, max: 26 };
@@ -1920,6 +2026,25 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   world.destS = (biomeIdx) => {
     const r = BIOME_CHUNKS[biomeIdx];
     return ((r[0] + r[1]) / 2) * chunkLen;
+  };
+  // V3.6 traffic-light phase (shared cycle, per-intersection offset) — pure function of game time
+  world.SIGNAL_CYCLE = SIGNAL_CYCLE;
+  world.updateTrafficLights = function (time) {
+    for (const tl of world.trafficLights) {
+      const st = signalStateAt(time, tl.phase);
+      if (st === tl.state) continue;
+      tl.state = st;
+      tl.red.color.setHex(st === 'red' ? 0xff2a1a : 0x3a0a08);
+      tl.yellow.color.setHex(st === 'yellow' ? 0xffc21a : 0x3a2c06);
+      tl.green.color.setHex(st === 'green' ? 0x2aff6a : 0x063a14);
+    }
+    return world.trafficLights.length;
+  };
+  world.forceSignal = function (st, time) {
+    const target = st === 'red' ? 14 : st === 'yellow' ? 11.0 : 2.0;
+    for (const tl of world.trafficLights) tl.phase = (((target - time) % SIGNAL_CYCLE) + SIGNAL_CYCLE) % SIGNAL_CYCLE;
+    world.updateTrafficLights(time);
+    return world.trafficLights.map((tl) => tl.state);
   };
 
   world.setTextureFX = function (on) {

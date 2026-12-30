@@ -1,7 +1,8 @@
 // SNOW DRIFT 3D V3.5 — shop catalog, job definitions (12) and biome stamp rewards.
 // Everything here is plain data; billing.js owns the wallet/save and main.js renders the UI.
 
-export const STARTER_CAR_IDS = ['k_sedan', 'rgs_hatchback'];
+// V3.6: starter pair = realistic vinish executive sedan + hot hatchback (were k_sedan / rgs_hatchback)
+export const STARTER_CAR_IDS = ['sedan', 'hatch'];
 
 // Tuning part prices in coins (🪙). The stock option of every category is 0 = free (already owned).
 // `plate` is a special key: the custom license plate text unlocks with the 'custom' part.
@@ -37,6 +38,7 @@ export const PART_EXTRA = {
 // the remaining 39 are coin-priced so early driving/jobs unlock cars quickly.
 export const COIN_PRICES = {
   sport: 2800, sedan: 1700, suv: 2100, hatch: 1500, limo: 3200, offroader: 2600, city: 1400, ev: 2200,
+  k_sedan: 900, rgs_hatchback: 1100,
   k_ambulance: 2400, k_delivery: 1700, k_delivery_flat: 1900, k_firetruck: 3000, k_garbage_truck: 2500,
   k_hatchback_sports: 1600, k_race_future: 3800, k_race: 3400, k_sedan_sports: 2000, k_suv_luxury: 2300,
   k_suv: 2000, k_tractor: 1500, k_truck: 2500, k_truck_flat: 2400, k_van: 1800, k_taxi: 900, k_police: 2600,

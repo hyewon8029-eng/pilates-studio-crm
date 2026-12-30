@@ -13,6 +13,7 @@ export const NPC_ROLES = {
   doctor: { name: '의사', emoji: '🏥', body: 0xf2f5f8, hat: 0x6fb7ff, line: '긴급 이송이 필요해요! 구급차는 대여해 드립니다.', action: '🚑 구급 미션 시작' },
   firefighter: { name: '소방관', emoji: '🚒', body: 0x9e2a22, hat: 0xffc23c, line: '출동 대기 중입니다. 소방차 한 번 몰아 보실래요?', action: '🚒 소방 미션 시작' },
   racer: { name: '테스트 드라이버', emoji: '🏁', body: 0xc81e1e, hat: 0x151515, line: '타임어택 한 판 어때요? 레이스카 대여해 드릴게요.', action: '🏁 타임어택 시작' },
+  realtor: { name: '부동산 중개인', emoji: '🏠', body: 0x6a4a2a, hat: 0x2f6b4e, line: '이 근처 매물 다 있어요. 마음에 드는 집 보여 드릴게요!', action: '🏠 인근 매물 보기' },
   citizen: { name: '시민', emoji: '🚶', body: 0x6c7a89, hat: 0x2e3a46, line: '안녕하세요! 오늘 길 어때요?', action: '💬 인사하기' },
   commuter: { name: '여행객', emoji: '🧳', body: 0x7a6c5c, hat: 0x3a2e24, line: '여기 경치 정말 좋네요!', action: '💬 인사하기' },
 };
@@ -27,8 +28,8 @@ export function buildNpcCrew(scene, track, world) {
     body: new THREE.BoxGeometry(0.44, 0.62, 0.27),
     arm: new THREE.BoxGeometry(0.11, 0.5, 0.13),
     head: new THREE.SphereGeometry(0.155, 8, 6),
-    hat: new THREE.CylinderGeometry(0.175, 0.185, 0.13, 8),
-    brim: new THREE.BoxGeometry(0.34, 0.035, 0.3),
+    hat: new THREE.CylinderGeometry(0.158, 0.176, 0.11, 10),   // V3.6: snug cap that sits on the head sphere
+    brim: new THREE.BoxGeometry(0.27, 0.022, 0.17),           // V3.6: thin 22 mm brim, shorter reach
   };
   const matCache = new Map();
   const mat = (color) => {
@@ -54,8 +55,8 @@ export function buildNpcCrew(scene, track, world) {
     const armL = new THREE.Mesh(GEO.arm, mat(bodyC)); armL.position.set(-0.28, 0.82, 0); g.add(armL);
     const armR = new THREE.Mesh(GEO.arm, mat(bodyC)); armR.position.set(0.28, 0.82, 0); g.add(armR);
     const head = new THREE.Mesh(GEO.head, skin); head.position.set(0, 1.31, 0); g.add(head);
-    const hat = new THREE.Mesh(GEO.hat, mat(hatC)); hat.position.set(0, 1.45, 0); g.add(hat);
-    const brim = new THREE.Mesh(GEO.brim, mat(hatC)); brim.position.set(0, 1.41, 0.17); g.add(brim);
+    const hat = new THREE.Mesh(GEO.hat, mat(hatC)); hat.position.set(0, 1.435, 0); g.add(hat);
+    const brim = new THREE.Mesh(GEO.brim, mat(hatC)); brim.position.set(0, 1.392, 0.152); g.add(brim);
     g.visible = false;
     scene.add(g);
     const npc = {
@@ -76,6 +77,12 @@ export function buildNpcCrew(scene, track, world) {
   // a test driver hangs around the dealership forecourt
   const dealer = (world.civicSlots || []).find((c) => c.id === 'dealer');
   if (dealer) makeNpc({ role: 'racer', s: dealer.s + 5.6, lat: dealer.side * 11.9 });
+  // V3.6: real-estate agents — one at the dealership forecourt + one in each property cluster
+  if (dealer) makeNpc({ role: 'realtor', s: dealer.s - 6.4, lat: dealer.side * 11.4 });
+  const chunkLenReal = world.chunkLen;
+  for (const [ci, off, side] of [[1, 66, 1], [8, 209, -1], [16, 186, -1], [22, 144, 1]]) {
+    makeNpc({ role: 'realtor', s: ci * chunkLenReal + off + 4, lat: side * 10.6 });
+  }
 
   // ---- 2) walking citizens on the city sidewalks (both sides, 2 per city chunk)
   const chunkLen = world.chunkLen;

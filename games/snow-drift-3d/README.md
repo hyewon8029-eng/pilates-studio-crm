@@ -1,4 +1,4 @@
-# SNOW DRIFT 3D — V3.5 오픈월드 드라이브 (10.9 km · 5 바이옴 · 수익화 상점 · 직업 12종 · 포토 모드)
+# SNOW DRIFT 3D — V3.6 GTA 라이트 도시 드라이브 (10.9 km · 5 바이옴 · 부동산 76채 + 3D 실내 · 수배 추격 · 스마트폰 · 레이더)
 
 Three.js r170 기반 **오픈월드 3D 드라이빙 게임**. 10.9 km 순환 루프를 27개 청크(≈403 m)로 스트리밍하며
 **설산 알파인 패스 → 숲속 휴게소·전망대 → 장대 산악 터널 → 노을 해안도로 → 네온 도심 외곽** 5개 바이옴을
@@ -6,12 +6,92 @@ Three.js r170 기반 **오픈월드 3D 드라이빙 게임**. 10.9 km 순환 루
 4종 카메라(1인칭 운전석 포함), **내 차고 튜닝 + 🛒 상점(차종 46 · 튜닝 파츠 · 프리미엄 팩) + 직업 12종 + 포토 모드 + 바이옴 스탬프 + 와이퍼/비상등**을
 모두 실제 동작으로 구현했습니다.
 
+### V3.6 요약 (GTA-Lite 핵심 시스템 + 부동산 76채)
+- **원형 GPS 레이더**(우상단 176px 캔버스, 탭 → 420 m 확대 + 필터: 전체/매물/내 집/직업/미션) — 바이옴 색 도로 리본, 부동산 76채(내 집 초록 링), 직업 건물 7동, 미션 비컨(화면 밖이면 림에 고정), 경찰(적/청 점멸), 트래픽, 톨게이트, 스피드 카메라, 신호등 상태 점.
+- **⭐1~3 수배 + 경찰 추격**: 신호 위반 · 스피드 카메라 과속 · 역주행(R 기어) · 강한 충돌(트래픽 14 m/s↑ / 장애물 impact 9↑) → ⭐ 상승(최대 3). 경찰차 최대 2대가 루프를 따라 추격(사이렌 Web Audio + 적/청 경광등·PointLight·스프라이트), 6.5 m 내로 붙어 정차하면 검거(벌금 = ⭐×300🪙 차감), 22초 도망 시 1⭐씩 하락, 정차 후 `J`/벌금 버튼 또는 경찰 NPC 선택지로 즉시 납부 해제.
+- **차량 체력 · 연료**: 주행 시 연료 감소(속도·스로틀·니트로 비례), 0 % → 43 km/h 제한 + `lowFuel`, 체력 50 %↓ 보닛 연기(스프레이 파티클 재사용), 0 % → 36 km/h 림프 + 정비 안내. 🔧 정비소: 수리 1🪙/% (+ 튜닝 상점), ⛽ 주유소: 주유 0.8🪙/L — 정차만 하면 자동 주유. HUD 좌상단에 🔧/⛽ 바.
+- **부동산 76채 (5 바이옴 + 터널 벽면)**: 알파인 18 · 휴게소 12 · 터널 6 · 해안 22 · 도심 18. 전부 고유 ID(`prop-001`~`prop-076`)·주소·가격(1,000~6,000🪙대, 최저 1,000🪙 = 시작 1,500🪙으로 바로 구매 가능)·차고 1~4대·외관/실내 테마. 템플릿 7종(원룸/오피스텔 studio · 타운하우스 · 단독주택 house · 산장 샬레 chalet · 해안 빌라 villa · 도심 아파트 apartment · 펜트하우스 penthouse)을 공유 지오메트리/캐시 + 청크 스트리밍(`props_ci_N`, cur-1~cur+3)으로 배치. 운전해 찾아가 **주차 → 하차 → `🏠 집 들어가기` → 3D 실내**(침대·소파·TV·테이블·주방·조명·창밖 뷰, 45메시, room 별 크기)에서 WASD/드래그로 보행 → `🚪 나가기`. 내 집은 레이더 초록 하이라이트 + `🛋 휴식`(차량·연료 100 %, 수배 해제, 세이브, 시간 +0.25).
+- **인게임 스마트폰** (`📱` / `Tab`): ① 내 차 소환(견인) ② 부동산 패널 ③ 직업 호출 ④ 지갑·상점 ⑤ 빠른 이동(내 집 + 직업 건물 7동) ⑥ 세이브 백업 — 지갑·차량/파츠·스탬프·부동산·차고 설정을 JSON→Base64 코드로 내보내기/불러오기.
+- **신호등 · 톨게이트 · 스피드 카메라**: 도심 주요 교차로 12개소(헤드 24개, 양쪽 kerb) 24초 주기(녹 10 s → 황 2.5 s → 적 11.5 s), 빨간불 정지선 통과 시 `🚦 신호 위반!` + ⭐1. 톨게이트 2곳(산악 터널 120🪙 · 해안도로 150🪙, 하이패스 간판·차단기 리프트·부스) 통과 시 자동 결제(사운드+토스트), 코인 부족 시 무료 통과 안내. 스피드 카메라 7대(알파인 70 · 해안 80 · 도심 60 km/h 표지) 과속 시 화면 플래시 + 렌즈 발광 + 벌금 200🪙 + ⭐1, 미만이면 구간 최고속 기록.
+- **기타**: 밤/터널 자동 전조등 + 실내 앰비언트 1.1→2.6, 스키드마크 420-quad 링버퍼(재할당 0) + 타이어 연기, NPC 선택지(부동산 중개인 신규 · 정비사 수리 · 경찰 벌금 · 바리스타 커피 +30🪙/연료+15/체력+10 · 주유원), 시간대 `자동` 420초 순환(낮→노을→밤→새벽, 초반 55 %는 기존 룩 그대로), 차 밖 라디오 로우패스(18 kHz→거리 따라 감쇠) + 발소리/바람 앰비언스.
+- **V3.5 시각 결함 5곳 수정**: ① 1인칭 와이퍼를 앞유리 하단 코울 피벗(y 0.155 · z −0.85)에 눕혀(-1.50 rad) 0.30 rad 부채꼴 스윕 ② 무료 스타터를 실사형 vinish `sedan`(executive sedan) + `hatch`(hot hatch)로 교체(k_sedan 900🪙 · rgs_hatchback 1,100🪙 상점 이동, 46대/44잠금 유지), vinish 브레이크 글로우 14→3.6·테일 9.0→4.6 ③ 정비소 옆 타이어 3개 눕힌 접지 스택 + NPC 모자 챙 22 mm·캡 0.11 m ④ 도심 podium/civic 기초 y=−1.0 + plaza 지면 리본 ⑤ 알파인 도로 반사 reflK 0.42 / wetLift 0.10.
+
 - 배포: **https://hyewon8029-eng.github.io/pilates-studio-crm/games/snow-drift-3d/** — `pilates-studio-crm` 레포 `snow-drift-3d` 브랜치에 푸시하면 GitHub Pages(Source `snow-drift-3d` / `/(root)`, 상태 `built`)가 자동 빌드됩니다. `main` 브랜치는 건드리지 않습니다.
 - 로컬 실행: `cd games/snow-drift-3d && python3 -m http.server 8080` → `http://127.0.0.1:8080/index.html`
   (ES 모듈 + 로컬 `.glb/.gltf/.hdr/.png` 로딩이라 `file://`는 막힙니다)
-- 검증: `python3 tools/functest.py` (**169개 체크**, 콘솔 `errors: [] / warnings: []` — V3 79 + V3.1 22 + V3.2 14 + V3.3 19 + V3.4 14 + V3.5 21)
-- 스크린샷 재캡처: `python3 tools/capture_v35.py` (V3.5, 15장: 상점 3 · 내 차고 · 직업 패널 · 직업 건물 3 · NPC 도보 · 미션 · 스탬프 · 포토 · 와이퍼 · 모바일 2) / `capture_v34.py` (V3.4, 2장) / `capture_v33.py` (V3.3, 6장) / `capture_v32.py` (V3.2, 10장) / `capture_v31.py` (V3.1) / `capture.py` (V3 원본)
-- 배포 용량: **18.52 MB** (19.42 MB decimal; V3.5는 새 GLB/텍스처/외부 에셋 0 — 건물·NPC·차량·비콘 전부 엔진 박스/캔버스 지오메트리, 기존 트래픽 GLB 전시차만 재사용). 초기 번들 9.72 MB + 개러지/직업 선택 시 지연 로딩되는 차종 GLB 41종 8.66 MB. 트래픽 GLB 4종 + 트럭 + Poly Haven 소품 + 차종 41종 모두 `EXT_meshopt_compression`(gltfpack 1.3) 압축, HDRI 512×256, 전나무 카드·엠블럼 WebP, three.module.min.js(vendor).
+- 검증: `python3 tools/functest.py` (**197개 체크**, 콘솔 `errors: [] / warnings: []` — V3 79 + V3.1 22 + V3.2 14 + V3.3 19 + V3.4 14 + V3.5 21 + **V3.6 28**)
+- 스크린샷 재캡처: `python3 tools/capture_v36.py` (V3.6, 11장: 와이퍼 1인칭 · 스타터 차 · 도심 레이더/신호등 · 수배 경찰 추격 · 부동산 외관 · **집 3D 실내** · 스마트폰 · 톨게이트 · 스피드카메라 플래시 · 부동산 패널 · 모바일 HUD) / `capture_v35.py` (V3.5, 15장) / `capture_v34.py` · `capture_v33.py` · `capture_v32.py` / `capture_v31.py` (V3.1) / `capture.py` (V3 원본)
+- 배포 용량: **18.66 MB** (19.57 MB decimal; V3.6도 새 GLB/텍스처/외부 에셋 0 — 부동산 76채·실내·레이더·스마트폰·톨게이트·신호등·카메라 전부 공유 지오메트리/캔버스). V3.5는 새 GLB/텍스처/외부 에셋 0 — 건물·NPC·차량·비콘 전부 엔진 박스/캔버스 지오메트리, 기존 트래픽 GLB 전시차만 재사용). 초기 번들 9.72 MB + 개러지/직업 선택 시 지연 로딩되는 차종 GLB 41종 8.66 MB. 트래픽 GLB 4종 + 트럭 + Poly Haven 소품 + 차종 41종 모두 `EXT_meshopt_compression`(gltfpack 1.3) 압축, HDRI 512×256, 전나무 카드·엠블럼 WebP, three.module.min.js(vendor).
+
+## V3.6 업데이트 (GTA-Lite 핵심 시스템 13종 + 부동산 76채 + V3.5 시각 결함 5곳)
+
+### 0) V3.5 스크린샷 검수에서 잡은 시각 결함 5곳
+1. **1인칭 와이퍼** (`src/main.js` wiper rig): 대시보드·핸들·유리를 세로로 뚫던 검은 막대 2개 → 앞유리 하단 코울(카메라 뷰 y = 0.155 · z = −0.85, 대시보드 상단 바로 위) 피벗에 허브·암(0.22 m)·블레이드(0.34 m)를 눕혀(rest −1.50 rad, |sin| 0.997 = 수평) 두고 0.30 rad 부채꼴로 위로 스윕. 비/눈 + 1인칭에서만 표시, 맑음·다른 카메라에서는 `visible=false`.
+2. **무료 스타터 차량** (`src/billing.js`, `src/shopdata.js`): 무료 스타터 `k_sedan`(Kenney 로우폴리) · `rgs_hatchback` → 이미 번들된 실사형 vinish **`sedan`(executive sedan) · `hatch`(hot hatch)** 로 교체. `k_sedan`(900🪙) · `rgs_hatchback`(1,100🪙)은 상점 잠금으로 이동(46대 · 44잠금 구조 유지). vinish 리그 `brakeLightMax = 3.6` (기존 14 → 번호판을 하얗게 덮던 블룸 제거), 테일 emissive 9.0→4.6(off 2.2→1.6), 911은 14 유지.
+3. **정비소 옆 타이어 · NPC 모자** (`src/world.js`, `src/npc.js`): 타이어 3개를 눕혀(rotation.x = 90°) 인도(y = 0.15)에 0.302 m 간격으로 차곡 스택(`tyreStack_k`), 모자 챙 35→22 mm(0.34→0.27 m), 캡 높이 0.13→0.11 m 로 머리 구체(반지름 0.155)에 밀착.
+4. **도심 상가 1층 아래 하늘 틈** (`src/world.js buildCity`): podium 기초를 y = −1.0까지 내리고(pBot −1.0), 인도 뒤 광장 지면 리본(lat 13→30→74)을 추가. civic plinth도 y −0.35 → −1.0(로컬 −0.85)으로 확장.
+5. **설산 도로 반사 과다** (`src/world.js` inject/roadSnowMat): `reflK 0.42`·`wetLift 0.10`으로 반사·웻리프트를 낮추고 `customProgramCacheKey`에 reflK를 포함해 아스팔트(1.0)와 셰이더 프로그램을 분리(노란 중앙선이 살아남).
+
+### 1) 원형 GPS 레이더 (`index.html #radarWrap/#radar` · `main.js drawRadar`)
+- 우상단 176px(모바일 108px) 원형 캔버스(360×360), 배경 라디얼 그라데이션·거리 링(1/3·2/3)·바이옴 색 도로 리본(±1.3×range, 10 m 간격).
+- 마커: 부동산(호박색 점, 내 집은 초록 점 + 링), 직업 건물 7동(시안), 미션 비컨(노랑, 범위 밖이면 림에 고정), 경찰(적/청 점멸), 트래픽(흰 점), 톨게이트(흰 점), 스피드 카메라(빨강 점), 신호등(현재 상태 색: 녹/황/적). 중앙에 주황 화살표(헤딩 업).
+- **탭 → 확대**: 200 m → 420 m, 하단 필터 칩(전체/매물/내 집/직업/미션) 표시. 다시 탭 → 축소.
+- `radarState()`: expanded/filter/rangeM/markers(properties·owned·jobs·mission·traffic·police·tolls·cameras·signals)/drawn/canvas/css.
+
+### 2) ⭐1~3 수배 & 경찰 추격 (`main.js addWanted / updateWanted / payFine / arrest`)
+- 범죄: 신호 위반(적색 정지선 통과), 스피드 카메라 과속, 역주행(R 기어 −4 m/s 1.2 s↑, 8 s 쿨다운), 강한 충돌(트래픽 14 m/s↑, 장애물 impact 9↑). `addWanted(n)` → 최대 3⭐, 벌금 = ⭐×300🪙, HUD 우상단 레이더 아래 `⭐☆☆ 벌금 N🪙 · Ns` 필.
+- 경찰차 최대 2대(`ensurePolice`, `createTraffic('sedan')` + 지붕 라이트바·적/청 스프라이트·PointLight 7): 루프를 따라 목표 속도 `|player|+9 (22~46 m/s)`로 추격, 래터럴은 플레이어 차선으로 수렴(±5.4). **사이렌**은 `audio.setSiren(true)`(sawtooth 820 Hz + triangle LFO ±240 Hz 1.1 Hz, bandpass 900, gain 0.09).
+- **검거**: 경찰과 s거리 6.5 m·lat 2.6 m 이내 + 내 속도 < 6 m/s → 보유 코인 한도에서 벌금 차감 + 즉시 수배 해제·경찰 소환 해제(토스트 `🚓 검거!`).
+- **해방**: 마지막 범죄 후 경찰이 40 m 밖이면 `wantedEscape += dt`, 22 s 도달 시 1⭐ 하락(0이 되면 `🚓 수배 해제`), 경찰이 160 m 이상 뒤처지면 스폰 해제.
+- **벌금 즉시 지불**: 정차 시 근접 프롬프트가 `💸 벌금 N🪙 지불 (J)`로 바뀌고 `J` 또는 경찰 NPC 선택지로 납부(코인 부족 시 거부·유지).
+
+### 3) 차량 체력 · 연료 (`main.js updateVehicle / repairCar / refuelCar`)
+- 연료: 주행 중 `dt×(0.05 + 0.09×speedNorm + throttle 0.03 + nitro 0.07)`/s, 정차 시 0.003/s. **0 % → 43 km/h(12 m/s) 제한** + `lowFuel`. `⛽ 주유소`: `ceil((100−fuel)×0.8)`🪙 (최소 20) — 정차 시 자동 주유 + 프롬프트/주유원 NPC.
+- 체력: 트래픽 충돌 −16 %, 장애물 `min(30, impact×1.6)` %, 벽 스크레이프 −1.5 %/접촉. **< 50 % 보닛 연기**(`spray` 파티클 재사용, 24 puffs/s), **0 % → 36 km/h(10 m/s) 림프**. `🔧 정비소`: `ceil((100−health)×1.0)`🪙 (최소 20) — 정차 프롬프트/정비사 NPC 선택지, `J` 상호작용 시 자동 수리 후 튜닝 상점.
+- HUD: 속도 박스 하단에 🔧 체력 바 · ⛽ 연료 바.
+
+### 4) 부동산 76채 + 실내 진입 (`src/properties.js` 신규 모듈, `main.js buyProperty / enterProperty / exitInterior / restAtHome`)
+- **76채**: 알파인 18 · 휴게소 12 · 터널 6(터널 벽면 부착 스튜디오) · 해안 22 · 도심 18. 필드: `id(prop-001~076) · num · biome/biomeName · ci · s · side · latFront · template/templateName · floors · garage(1~4) · w/d/h · theme · name · address · priceBase · price`. 가격 = `round((priceBase×(0.82+0.42×i/n)+garage×240+floors×180)/10)×10`, 바이옴 배수(알파인 1.00 · 휴게소 1.08 · 터널 0.86 · 해안 1.28 · 도심 1.42), 중복 시 +10. **최저 1,000🪙(터널 스튜디오) — 새 세이브 1,500🪙으로 구매 가능**.
+- **7 템플릿**: `studio · townhouse · house · chalet · villa · apartment · penthouse` — 외관(기초 −2.5 m, 슬라브, 벽, 악센트 코너 포스트(주택), 문+포치+현관등+창, 템플릿별 지붕/발코니/굴뚝/빌라 윙/아파트 로비밴드/펜트하우스 타워)과 실내(방 크기·가구 배치)를 공유 지오메트리·재질 캐시·`facadeGeo(w,h,variant)`·`viewTexture(kind)` 로 공유. 청크 스트리밍 `props_ci_N` (cur−1~cur+3, 밖은 `scene.remove`).
+- **콜라이더**: 터널 벽면 6채 제외 70개 — `ci: -1` 영구 콜라이더(`kind:'property'`).
+- **실내**: `buildInterior` — 벽/바닥/천장, 창+바깥 뷰(바이옴별 그라데이션+실루엣)+유리+커튼, 출입문, 러그, 침대(프레임·매트리스·베개·이불), 소파, 커피 테이블, TV+스탠드, 주방 카운터+싱크+냉장고, 식탁+의자 2, 스탠드 램프, 화분, 천장등, key/fill PointLight(들어가기 전 0). 원점 (0, 420, 0), 방 크기 `info.bounds`.
+- **흐름**: 운전 → 집 앞 주차 → `E` 하차 → 정문 4.6 m 내 `🏠 <집 이름> 들어가기 · <가격>🪙` 버튼 → 실내(WASD·조이스틱 이동, 드래그 시점, 방 경계 클램프, 화면 일몰 0.5·램프 점등) → `🚪 나가기` → 문 앞 도보 복귀(실내 그룹 dispose). HUD는 `body.interior-mode` 로 숨김, 상단 `🏠 내 집 · 이름 · 실내` 배지, 우하단 `🛋 휴식`(내 집만) · `🚪 나가기`.
+- **휴식(내 집)**: 체력·연료 100, 수배 해제, 저장, 시간 +0.25(=6시간 상당). 미소유 집은 휴식 버튼 숨김·거부.
+- **구매 패널** (`🏠 부동산` / 스마트폰): 탭 전체·매물·내 집·근처(가까운 순), 카드에 이름/주소/템플릿·층·차고·바이옴·거리, 구매(코인 부족 거부)/보유 시 `내 집 ✓` + `🚀 이동`.
+
+### 5) 인게임 스마트폰 (`📱` 필 / `Tab` · `main.js openPhone / renderPhone / summonCar / fastTravel / exportSaveCode / importSaveCode`)
+- 6개 앱: 🚗 내 차 소환(견인: 도보 중이거나 차선 이탈 시 현재 s·차선 0으로 순간 정차) · 🏠 부동산 · 💼 직업 · 🛒 지갑·상점 · 🚀 빠른 이동(내 집 + 직업 건물 7동) · 💾 세이브 백업(지갑·차량/파츠·스탬프·부동산·차고 설정 → JSON → Base64 코드 textarea 내보내기/불러오기, 깨진 코드 거부, `save` 객체 제자리 교체 + 차고 재검증 + UI 전체 갱신).
+- `Tab`/Esc로 열고 닫기, 텍스트 입력 중(`isTextEntry`)에는 가로채지 않음.
+
+### 6) 신호등 · 톨게이트 · 스피드 카메라 (`world.js buildCityTrafficLights / buildTollGate / buildSpeedCamera`)
+- **신호등**: 도심 각 청크의 1·3번째 횡단보도(청크당 2개소 × 6 = 12개소), 양쪽 kerb 에 폴(5.5 m)+암+헤드(0.44×1.2×0.26)+3색 원형 램프(임시 MeshBasicMaterial, `destroyChunk`에서 dispose). 24 s 주기(녹 10 → 황 2.5 → 적 11.5), 청크별 위상 오프셋. `world.forceSignal(state)`·`updateTrafficLights(time)`.
+- **톨게이트 2곳**: 산악 터널 입구(10×chunkLen−14, 120🪙) · 해안도로 입구(14×chunkLen+14, 150🪙). 포스트 2개+빔(6.45 m)+하이패스 간판(양면, `makeCivicSignTexture` 캐시)+부스+차단기 암(적/백 스트라이프, 접근 시 −1.25 rad 상승, `arm.rotation.z`). 앞으로 통과 시 하이패스 자동 결제(코인 차감 + `audio.hiPass()` + 토스트), 코인 부족 시 무료 통과 + `통행료 미납` 안내.
+- **스피드 카메라 7대**: 알파인 ci2·ci4(70), 해안 ci15·ci18(80), 도심 ci21·ci23·ci25(60) — 폴+카메라 박스+렌즈+플래시 박스+제한속도 원형 표지(`limit:70/80/60` 캔버스 텍스처). 과속(km/h > limit) 통과 → 화면 화이트 플래시(`#flash` 0.42 s) + 카메라 발광(`flashMat`) + `audio.shutter()` + 벌금 200🪙 + ⭐1, 미만이면 `camBest[s]` 최고속 기록 갱신 + 토스트.
+
+### 7) 야간/터널 오토라이트 · 스키드마크 · NPC 선택지 · 자동 시간 · 차 밖 라디오
+- **오토라이트**: `applyCarLighting(k)`에서 `k > 0.5` → `headlightsOn=true`(전조등 스포트·빔·스프라이트 그대로) + `ambientK 1.1→2.6`(실내 앰비언트 PointLight). 터널은 `lightK = max(lightK, tunnel)` 로 항상 밤 처리, 출구에서 자동 복귀.
+- **스키드마크**: 420 quad 링버퍼 `BufferGeometry`(위치 420×4×3, RGBA 색 420×4×4, 인덱스 420×6) 1개 메시(공유 지오 재할당 0, `drawRange = count×6`). 급제동(브레이크+8 m/s↑)·슬립(>0.9)·큰 옆속도(4.5 m/s↑)에서 뒷바퀴 자국 quad 기록 + 회색 연기 파티클(반경 0.5 m 이동마다 1 quad).
+- **NPC 대화 선택지** (`npcChoiceList`): 부동산 중개인(신규 5명: 전시장 1 + 알파인/휴게소/해안/도심 단지 각 1) → `🏠 인근 매물 보기`(근처 정렬 패널)·`🏘 전체 매물`; 정비사 → `🔧 차량 수리 N🪙`·`🛠 튜닝 상점`; 경찰 → `💸 벌금 N🪙 지불`·`🚓 순찰 미션`; 바리스타 → `☕ 커피`(+30🪙 · 연료 +15 · 체력 +10, 20 s 쿨다운); 주유원 → `⛽ 주유`; 딜러 → 차종 상점. 주 버튼(`#npcAction`) 동작은 유지(중개인만 매물 패널).
+- **자동 시간 흐름**: `자동`일 때 `autoTimePhase`(420 s 주기)로 낮(0~0.55, 기존 바이옴 룩 그대로) → 노을(0.55~0.78) → 밤(0.78~0.95) → 새벽(0.95~1.0, 노을로 블렌드) 후 복귀. `TIME_VIS` 프리셋(태양·하늘·안개·환경·라이트·램프)을 `w`로 보간. 수동 `낮/노을/밤` 토글은 종전 그대로(보간 없음).
+- **차 밖 라디오**: 라디오 버스 → 컴프레서 → **로우패스 BiquadFilter(18 kHz)** → 마스터. 하차 시 거리(`walk.carDist`)에 따라 `outside = clamp(dist/6, 0, 1)` → 컷오프 `18000·(480/18000)^outside`, 볼륨은 `clamp(1−(dist−2)/48, 0.06, 1)` 배율. 실내에서는 outside 1·볼륨 0.05. 걷는 동안 발소리(`audio.walk.steps`, 0.5 s 간격 노이즈 버스트) + 바람 bed(`walkWind`, 0.030/0.010 gain) 재생, 엔진·노면 루프는 0으로 감쇠.
+
+### 8) V3.6 검증 (`tools/functest.py` 16-1 ~ 16-16, 28개 체크)
+- 16-1..3 P0: 와이퍼 레이아웃/스윕/맑음 숨김, 스타터 sedan+hatch(소스 traffic:sedan/hatch, k_sedan은 car:k_sedan), 브레이크 글로우 3.6/911=14, 타이어 눕힘·접지·스택, 모자 챙·캡 치수, 도심 기초 ≤ −0.9, 설산 도로 reflK 0.42·셰이더 캐시키 분리.
+- 16-4..5 레이더(원형·확대 420 m·필터·마커) · 신호등(20헤드/24 s/색) · 적색 위반 ⭐1 정확히 1회 · 녹색 통과 무위반 · 톨게이트 2곳 결제/차단기 상승/무료 통과 · 스피드 카메라 7대(제한 70/70/80/80/60/60/60) 과속 플래시·벌금 200·⭐1 / 서행 기록.
+- 16-6 수배 1~3⭐ 상한·경찰 2대 추격 이동·벌금 납부 해제·코인 부족 거부·검거(300🪙 차감)·22 s 도망 해제·풀 상한.
+- 16-7 연료 소모/0 % 제한/주유 비용/체력·연기·림프/수리 비용/트래픽 충돌 −16 %+⭐1 · NPC 선택지(중개인·정비사·경찰·바리스타·주유원) · 자동 시간 4단계·수동 프리셋 · 터널/야간 오토라이트 · 스키드마크 링버퍼·연기 · 라디오 로우패스·거리 감쇠·발소리/바람.
+- 16-8 부동산 76채(고유 ID/주소/가격, 바이옴 분포, 템플릿 7, 차고 1~4, 콜라이더 70) · 구매/저장/중복 거부 · 패널 4탭 · 빠른 이동 · 도보 진입(프롬프트→실내 45메시→이동/클램프/시점→휴식→퇴장 dispose) · 미소유 휴식 거부 · 터널 벽면 매물 · 스마트폰 6앱·소환·이동·백업 내보내기/복원/불량 코드 거부.
+- 통과: **CHECKS 197/197**, 콘솔 `errors: [] / warnings: []` (실측 약 114초, SwiftShader).
+- 스크린샷: `shots/v36_wiper_cockpit.png` · `v36_starter_road.png` · `v36_city_radar_signals.png` · `v36_wanted_police.png` · `v36_property_exterior.png` · `v36_property_interior.png` · `v36_smartphone.png` · `v36_toll_gate.png` · `v36_speed_camera_flash.png` · `v36_property_panel.png` · `v36_mobile_hud.png`.
+
+### 9) 알려진 한계 (V3.6)
+- 경찰 추격 AI는 루프 좌표(s·lat) 기반이라 U턴·교차로 선회 없이 같은 차선으로 따라붙습니다(랩 순환 추격). 2대 이상 동시 추격·헬기·바리케이드 없음.
+- 스피드 카메라 벌금은 200🪙 고정(단속 횟수별 누적 아님), 어긋난 속도 기준은 표지에 표시된 제한속도뿐입니다.
+- 실내는 템플릿 7종 × 방 크기·바이옴 뷰 조합으로, 가구 배치는 템플릿 단위(채 별 개별 인테리어는 아님). 실내 가구와의 충돌 판정은 방 경계 클램프만(가구 통과 가능).
+- 터널 부동산 6채는 터널 벽면에 박힌 파사드(문 앞 lat ±7.6, 도보 한계 ±6.9)로만 접근 가능합니다.
+- 자동 시간 흐름은 실제 재생 시간 420 s 주기(초반 0~55 %는 기존 바이옴 룩 유지)이며, 테스트에서는 `__game.setAutoTimePhase(p)`로 즉시 확인합니다.
+- 차 밖 라디오 로우패스·볼륨 감쇠는 차량 거리 2~50 m 기준, 실내에서는 완전 먹먹(0.05배)입니다.
+- SwiftShader 소프트웨어 렌더링 기준 197 체크 약 114 s이며, 실기기(모바일 GPU) 프레임은 별도 실측하지 않았습니다.
 
 ## V3.5 업데이트 (수익화 상점 · 직업 도시 · 플레이 가능 직업 12종 · 포토 모드 · 바이옴 스탬프 · 와이퍼/비상등)
 ### 1) 재화·저장 `src/billing.js` (localStorage `snowdrift3d.save.v1`)
@@ -103,7 +183,11 @@ games/snow-drift-3d/
 │  ├─ car.js             플레이어 911 GTS GLB(로고 제거) · 골드 알파인 엠블럼 3곳 · 곡면 LED 테일램프 · 엔진 커버 슬랫 · 방향지시등 ·
 │  │                     3D 스티어링 휠 피벗 · 디지털 클러스터 · 실내 앰비언트 · 번호판 · 윙 3종 · 개러지 반영 ·
 │  │                     vinish.dev 실사형 트래픽 GLB · Cesium 트럭 · 룸미러 RT 소재
-│  ├─ audio.js           Web Audio 합성(엔진·빙판·바람·슬립) + PDK 변속음/다운시프트 레브매칭/팝콘 + 터널 컨볼버·딜레이 리버브
+│  ├─ billing.js         지갑·저장(snowdrift3d.save.v1: 코인·다이아·보유 차량/파츠·스탬프·직업·부동산 ownedProperties/home)·mock Play Billing 어댑터
+│  ├─ properties.js      V3.6 부동산 76채 정의(7 템플릿×바이옴/층수/차고/가격)·외관 빌더·청크 스트리밍·콜라이더·3D 실내 빌더
+│  ├─ npc.js             역할 NPC 28명(기존 23 + 부동산 중개인 5) — 공유 지오메트리, 말풍선, 선택지
+│  ├─ shopdata.js        46 차종·튜닝 파츠·프리미엄 팩·직업 12종·스타터 차량 표
+│  ├─ audio.js           Web Audio 합성(엔진·빙판·바람·슬립) + 라디오 로우패스(차 밖 먹먹) + 사이렌 + 하이패스/셔터 + 발소리·바람 + PDK 변속음/다운시프트 레브매칭/팝콘 + 터널 컨볼버·딜레이 리버브
 │  ├─ assets.js          로컬 에셋 로더(플레이어 GLB, vinish 실사 차량 4종·Cesium 트럭, Poly Haven gltf 소품·랜턴 헤드·텍스처·HDRI, 엠블럼)
 │  ├─ textures.js        절차 캔버스 텍스처(눈/노면/가드레일/표지판/창문/네온/야자/번호판/파우더 아틀라스/하늘)
 │  └─ post.js            HDR 씬 타깃 → 모션블러 + ACES + 그레이딩 + 비네트
@@ -118,7 +202,7 @@ games/snow-drift-3d/
 ├─ vendor/               three.module.js r170(공식 min 빌드), GLTFLoader, BufferGeometryUtils, meshopt_decoder, RGBELoader (전부 MIT)
 ├─ emblems/              원본 엠블럼 시안 3종(선택: emblem_1_gold_alpine.png)
 ├─ shots/                검수 스크린샷 (V1/V2 + V3 + V3.1)
-└─ tools/                functest.py · capture_v34.py · capture_v33.py · capture_v32.py · capture_v31.py · capture.py · optimize_assets_v32.py · prep_emblem.py · prep_v3_assets.py · prep_player_car.py · prep_tree_textures.py · optimize_assets.py
+└─ tools/                functest.py(197 체크) · capture_v36.py · capture_v35.py · capture_v34.py · capture_v33.py · capture_v32.py · capture_v31.py · capture.py · optimize_assets_v32.py · prep_emblem.py · prep_v3_assets.py · prep_player_car.py · prep_tree_textures.py · optimize_assets.py
 ```
 
 ## V3.2 패치 (코드버그 5 · 육안 티 5 · 용량 압축)

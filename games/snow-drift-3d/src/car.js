@@ -746,6 +746,7 @@ export function makePlayerCar(gltf, assets) {
     cameraRig: { cockpit: new THREE.Vector3(-0.326, 1.035, 0.25), hood: new THREE.Vector3(0.0, 1.045, -1.16), cockpitPitch: -0.115, hoodPitch: -0.095,
       mirrorPos: new THREE.Vector3(0, 1.27, 1.52), mirrorLook: new THREE.Vector3(0, 0.72, 26) },
     halfExtents: { collideS: 2.15, collideLat: 0.92, trafficS: 2.25, trafficLat: 1.95 },
+    brakeLightMax: 14,
     spec: { id: '911', name: '911 Carrera GTS', len: CAR_LENGTH, width: 1.85, is911: true },
     stats: {
       tris: Math.round(tris), meshes: swapList.length, glb: true, wheelRadius, debrandedTris: strippedTris,
@@ -959,8 +960,10 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
     }
   }
   car.add(beams);
+  // V3.6: brake glow tuned down for the realistic vinish cars so the rear bloom no longer washes out the plate
+  const BRAKE_GLOW = 3.6, BRAKE_EMISSIVE = { on: 4.6, off: 1.6 };
   const brakeLight = new THREE.PointLight(0xff2418, 0, 16, 2);
-  brakeLight.position.set(0, height * 0.52, halfLen + 0.15); car.add(brakeLight);
+  brakeLight.position.set(0, height * 0.34, halfLen + 0.62); car.add(brakeLight);
 
   // ---- amber blinkers (rear corners, same material contract as the 911: opacity + emissiveIntensity)
   const blinkerMats = {
@@ -1057,17 +1060,17 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
   function setBrake(on, pbr = true) {
     brakeState = on ? 1 : 0;
     if (pbr) {
-      for (const m of tailMats) { const lam = m.isMeshLambertMaterial; m.emissiveIntensity = on ? (lam ? 3.5 : 9.0) : (lam ? 1.2 : 2.2); }
-      brakeLight.intensity = on ? 14 : 0;
-    } else { for (const m of tailMats) m.emissiveIntensity = on ? 3.5 : 1.2; brakeLight.intensity = 0; }
+      for (const m of tailMats) { const lam = m.isMeshLambertMaterial; m.emissiveIntensity = on ? (lam ? 2.4 : BRAKE_EMISSIVE.on) : (lam ? 1.0 : BRAKE_EMISSIVE.off); }
+      brakeLight.intensity = on ? BRAKE_GLOW : 0;
+    } else { for (const m of tailMats) m.emissiveIntensity = on ? 2.4 : 1.0; brakeLight.intensity = 0; }
   }
   function setPBRAll(on) {
     for (const sw of swapList) {
       if (on) { sw.mesh.material = sw.pbr; }
       else { if (!sw.lam) sw.lam = lambertOf(sw.pbr); sw.mesh.material = sw.lam; }
     }
-    for (const m of tailMats) m.emissiveIntensity = on ? (brakeState ? 9.0 : 2.2) : (brakeState ? 3.5 : 1.2);
-    brakeLight.intensity = on && brakeState ? 14 : 0;
+    for (const m of tailMats) m.emissiveIntensity = on ? (brakeState ? BRAKE_EMISSIVE.on : BRAKE_EMISSIVE.off) : (brakeState ? 2.4 : 1.0);
+    brakeLight.intensity = on && brakeState ? BRAKE_GLOW : 0;
   }
 
   function updateWheels(dv, steerAngle) {
@@ -1180,7 +1183,7 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
     plateMesh, plateCanvas, setPlate, exhaustTips,
     setBrake, setPBRAll, updateWheels, applyGarage, garageSetters, setCockpitGlass, updateCluster,
     getBodyMaterialType() { const sw = swapList.find((x) => x.mesh.userData.paintMain); return sw ? sw.mesh.material.type : ''; },
-    cameraRig, halfExtents, spec,
+    cameraRig, halfExtents, spec, brakeLightMax: BRAKE_GLOW,
     stats: {
       tris: Math.round(tris), meshes: meshCount, glb: true, wheelRadius, debrandedTris: 0,
       emblems: 0, tailLampBars: tailMats.length, steeringWheelMeshes: swNode ? 1 : 0,

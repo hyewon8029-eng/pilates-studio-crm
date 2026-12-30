@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
-<title>SNOW DRIFT 3D V3.5 — 오픈월드 드라이브</title>
+<title>SNOW DRIFT 3D V3.6 — 오픈월드 드라이브 · 부동산 76채 · 수배 · 스마트폰</title>
 <style>
   :root {
     --glass: rgba(10, 14, 24, 0.42);
@@ -309,6 +309,83 @@
     #npcBox { flex-direction: column; gap: 6px; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 70px); }
     #photoZoom { width: 70px; }
   }
+  /* ================= V3.6: 안전·레이터·스마트폰·부동산·실내 ================= */
+  .veh-row { display: flex; gap: 8px; margin-top: 6px; }
+  .vb { flex: 1; display: flex; align-items: center; gap: 4px; }
+  .vb-ic { font-size: 10px; opacity: 0.85; }
+  .vb-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.14); overflow: hidden; border: 1px solid var(--line); }
+  .vb-bar i { display: block; height: 100%; width: 100%; transition: width .15s; }
+  #healthFill { background: linear-gradient(90deg, #ff5a3a 0%, #ffc24a 50%, #7dff8a 100%); background-size: 200% 100%; background-position: 100% 0; }
+  #fuelFill { background: linear-gradient(90deg, #ff8a3c, #5fd4ff); }
+  #wallet { top: calc(max(12px, env(safe-area-inset-top)) + 170px); }
+  #missionHud { top: calc(max(12px, env(safe-area-inset-top)) + 214px); }
+  #fxPanel, #envPanel { top: calc(max(12px, env(safe-area-inset-top)) + 64px); }
+  #wanted { position: absolute; right: max(12px, env(safe-area-inset-right)); top: calc(max(12px, env(safe-area-inset-top)) + 246px); display: none; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 14px; z-index: 6; pointer-events: none; font-size: 11px; font-weight: 800; white-space: nowrap; }
+  #wanted.on { display: flex; }
+  #wanted b { font-size: 15px; letter-spacing: 2px; color: #ffd23c; }
+  #radarWrap { position: absolute; right: max(12px, env(safe-area-inset-right)); top: calc(max(12px, env(safe-area-inset-top)) + 64px); width: 176px; height: 176px; z-index: 5; pointer-events: auto; cursor: pointer; transition: width .22s, height .22s; }
+  #radar { width: 100%; height: 100%; display: block; border-radius: 50%; background: radial-gradient(circle at 50% 45%, rgba(10,18,30,0.80), rgba(4,8,16,0.70)); border: 1px solid var(--line); box-shadow: 0 6px 22px rgba(0,0,0,0.4); }
+  #radarWrap.expanded { width: 344px; height: 344px; z-index: 12; }
+  #radarFilters { display: none; position: absolute; left: 0; right: 0; bottom: -36px; justify-content: center; gap: 4px; }
+  #radarWrap.expanded #radarFilters { display: flex; }
+  .r-chip { padding: 5px 9px; border-radius: 10px; border: 1px solid var(--line); background: rgba(8,12,20,0.88); color: var(--ink); font-size: 11px; font-weight: 800; cursor: pointer; }
+  .r-chip.on { background: rgba(95,212,255,0.9); color: #04141c; border-color: transparent; }
+  #radarRange { position: absolute; left: 50%; transform: translateX(-50%); bottom: 8px; font-size: 9px; font-weight: 800; letter-spacing: 0.05em; color: rgba(230,240,255,0.78); text-shadow: 0 1px 4px #000; pointer-events: none; white-space: nowrap; }
+  #homeBtn { position: absolute; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 118px); transform: translateX(-50%); display: none; pointer-events: auto; z-index: 6; background: rgba(8,12,20,0.84); border-color: rgba(125,220,138,0.85); white-space: nowrap; }
+  #homeBtn.open { display: flex; }
+  #interiorUI { position: absolute; inset: 0; display: none; pointer-events: none; z-index: 15; }
+  #interiorUI.open { display: block; }
+  #interiorBadge { position: absolute; left: 50%; transform: translateX(-50%); top: max(14px, env(safe-area-inset-top)); padding: 7px 14px; border-radius: 14px; font-size: 12px; font-weight: 800; }
+  #interiorBadge b { color: #9dff8a; }
+  #interiorBtns { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: auto; }
+  #interiorHint { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(18px, env(safe-area-inset-bottom)); font-size: 11px; font-weight: 700; color: rgba(240,246,255,0.82); text-shadow: 0 1px 6px #000; }
+  body.interior-mode #hud { display: none; }
+  #phonePanel { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; z-index: 26; pointer-events: auto; background: rgba(3,5,10,0.42); }
+  #phonePanel.open { display: flex; }
+  .phone-frame { width: min(344px, 92vw); max-height: 84vh; overflow: hidden; border-radius: 34px; border: 1px solid rgba(255,255,255,0.22); background: linear-gradient(160deg, #111722, #070a12); box-shadow: 0 20px 60px rgba(0,0,0,0.65); display: flex; flex-direction: column; padding: 14px 14px 18px; }
+  .phone-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; color: #cfe2ff; padding: 2px 6px 10px; }
+  #phoneClose { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255,255,255,0.08); color: var(--ink); cursor: pointer; }
+  #phoneApps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .p-app { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border-radius: 18px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: var(--ink); font-size: 10.5px; font-weight: 800; cursor: pointer; }
+  .p-app b { font-size: 22px; }
+  .p-app:active { transform: scale(0.96); }
+  #phoneBody { margin-top: 10px; flex: 1; overflow-y: auto; max-height: 42vh; scrollbar-width: thin; }
+  .phone-note { font-size: 10.5px; color: var(--muted); line-height: 1.5; padding: 4px 2px 6px; }
+  .phone-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 4px; border-bottom: 1px dashed rgba(255,255,255,0.08); font-size: 11.5px; font-weight: 700; }
+  .phone-row .s-btn { flex: none; }
+  #backupCode { width: 100%; height: 78px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: #dbe7ff; font-size: 10px; font-family: ui-monospace, Menlo, monospace; padding: 8px; resize: none; word-break: break-all; user-select: text; -webkit-user-select: text; }
+  .phone-btns { display: flex; gap: 6px; margin-top: 8px; }
+  .phone-btns .s-btn { flex: 1; height: 30px; }
+  #propPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(430px, 94vw); background: rgba(8,11,19,0.93); backdrop-filter: blur(22px) saturate(1.2); -webkit-backdrop-filter: blur(22px) saturate(1.2); border-left: 1px solid var(--line); z-index: 23; transform: translateX(105%); transition: transform .28s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; pointer-events: auto; }
+  #propPanel.open { transform: translateX(0); }
+  #propWallet { font-size: 11px; font-weight: 800; color: #ffd27a; margin-left: auto; margin-right: 10px; font-variant-numeric: tabular-nums; }
+  .prop-tabs { display: flex; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .p-tab { flex: 1; height: 32px; border-radius: 11px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: var(--ink); font-size: 12px; font-weight: 800; cursor: pointer; }
+  .p-tab.on { background: rgba(125,220,138,0.9); color: #06210c; border-color: transparent; }
+  #propBody { flex: 1; overflow-y: auto; padding: 8px 12px 14px; scrollbar-width: thin; }
+  .pr-card { border: 1px solid var(--line); border-radius: 14px; padding: 9px 11px; margin: 7px 0; background: rgba(255,255,255,0.04); display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+  .pr-card.owned { border-color: rgba(125,220,138,0.6); background: rgba(125,220,138,0.10); }
+  .pr-main { min-width: 0; }
+  .pr-main b { font-size: 12.5px; display: block; }
+  .pr-main span { font-size: 10px; color: var(--muted); display: block; line-height: 1.45; }
+  .pr-side { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; flex: none; }
+  .pr-price { font-size: 11px; font-weight: 800; color: #ffd27a; white-space: nowrap; }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 18; }
+  #flash.on { animation: camFlash .42s ease-out forwards; }
+  @keyframes camFlash { 0% { opacity: 0; } 8% { opacity: 0.86; } 100% { opacity: 0; } }
+  .npc-act { display: flex; flex-direction: column; gap: 5px; align-items: stretch; }
+  #npcChoices { display: flex; flex-direction: column; gap: 5px; }
+  #npcChoices .pill { height: 30px; font-size: 11px; justify-content: center; }
+  @media (max-width: 760px) {
+    #wallet { top: calc(max(12px, env(safe-area-inset-top)) + 140px); }
+    #missionHud { top: calc(max(12px, env(safe-area-inset-top)) + 184px); }
+    #fxPanel, #envPanel { top: calc(max(12px, env(safe-area-inset-top)) + 148px); }
+    #radarWrap { width: 108px; height: 108px; top: calc(max(12px, env(safe-area-inset-top)) + 150px); }
+    #radarWrap.expanded { width: 250px; height: 250px; }
+    #wanted { top: calc(max(12px, env(safe-area-inset-top)) + 264px); font-size: 10px; padding: 4px 9px; }
+    #radarRange { font-size: 8px; bottom: 4px; }
+    #homeBtn { bottom: calc(max(16px, env(safe-area-inset-bottom)) + 100px); font-size: 11px; height: 34px; }
+  }
 </style>
 </head>
 <body>
@@ -324,6 +401,11 @@
         <div class="sub-row">
           <div class="stat"><span class="k">구간</span><span class="v" id="biomeName">알파인</span></div>
           <div class="stat"><span class="k">주행</span><span class="v" id="dist">0 m</span></div>
+        </div>
+        <!-- V3.6 vehicle condition: health + fuel -->
+        <div class="veh-row">
+          <div class="vb"><span class="vb-ic" title="차량 체력">🔧</span><div class="vb-bar"><i id="healthFill"></i></div></div>
+          <div class="vb"><span class="vb-ic" title="연료">⛽</span><div class="vb-bar"><i id="fuelFill"></i></div></div>
         </div>
       </div>
     </div>
@@ -351,6 +433,7 @@
       <button id="shopBtn" class="pill lg" title="상점">🛒 <span class="hide-m">상점</span></button>
       <button id="jobsBtn" class="pill lg" title="직업 12종">💼 <span class="hide-m">직업</span></button>
       <button id="photoBtn" class="pill" title="포토 모드 (O)">📸 <span class="hide-m">포토</span></button>
+      <button id="phoneBtn" class="pill" title="스마트폰 (Tab)">📱 <span class="hide-m">폰</span></button>
       <button id="envBtn" class="pill" title="환경 · 라디오 (N 시간대 · B 날씨 · L 라디오)"><span class="dot"></span><span id="envSummary">🔄 자동 · 자동</span></button>
       <button id="fxMain" class="pill"><span class="dot"></span><span id="fxMainTxt">FX 12/12</span></button>
       <button id="fxChevron" class="pill sm" aria-label="FX 목록">▾</button>
@@ -365,6 +448,21 @@
       <div class="m-row"><span id="mDist">0 m</span><span id="mTime">⏱ 0:00</span></div>
       <div class="m-bar"><i id="mTimeFill"></i></div>
     </div>
+    <!-- V3.6 wanted stars + circular GPS radar -->
+    <div id="wanted" class="glass"><b id="wantedStars">☆☆☆</b><span id="wantedInfo">수배</span></div>
+    <div id="radarWrap" aria-label="GPS 레이더">
+      <canvas id="radar" width="360" height="360"></canvas>
+      <div id="radarFilters">
+        <button class="r-chip on" data-f="all">전체</button>
+        <button class="r-chip" data-f="property">매물</button>
+        <button class="r-chip" data-f="home">내 집</button>
+        <button class="r-chip" data-f="job">직업</button>
+        <button class="r-chip" data-f="mission">미션</button>
+      </div>
+      <div id="radarRange">200 m · 탭하여 확대</div>
+    </div>
+    <!-- V3.6 enter-home prompt (on foot) -->
+    <button id="homeBtn" class="pill lg">🏠 집 들어가기</button>
     <!-- V3.5 nearby building prompt (while driving) -->
     <button id="nearbyBtn" class="pill lg"></button>
     <div id="fxPanel">
@@ -425,7 +523,7 @@
     <!-- V3.5 NPC speech bubble + action (walk mode, near an NPC) -->
     <div id="npcBox" class="glass">
       <div class="npc-text"><span id="npcName"></span><span id="npcLine"></span></div>
-      <button id="npcAction" class="pill lg"></button>
+      <div class="npc-act"><button id="npcAction" class="pill lg"></button><div id="npcChoices"></div></div>
     </div>
 
     <!-- V3.5 photo mode bar -->
@@ -473,6 +571,46 @@
     <div class="garage-foot">5개 바이옴 첫 방문마다 +300🪙 +1💎</div>
   </div>
 
+  <!-- V3.6 real-estate panel (76 homes) -->
+  <div id="propPanel">
+    <div class="garage-head"><span>🏠 부동산 — 76 HOMES</span><span id="propWallet">🪙 0</span><button id="propClose" aria-label="닫기">✕</button></div>
+    <div class="prop-tabs" id="propTabs">
+      <button class="p-tab on" data-f="all">전체</button>
+      <button class="p-tab" data-f="sale">매물</button>
+      <button class="p-tab" data-f="owned">내 집</button>
+      <button class="p-tab" data-f="near">근처</button>
+    </div>
+    <div id="propBody"></div>
+    <div class="garage-foot">운전해 찾아가 주차 → 하차 → 🏠 집 들어가기 · 내 집에서는 휴식(수리·수배 해제·세이브) 가능</div>
+  </div>
+
+  <!-- V3.6 in-game smartphone -->
+  <div id="phonePanel">
+    <div class="phone-frame">
+      <div class="phone-top"><span>📱 스마트폰</span><span id="phoneClock">시간대 자동</span><button id="phoneClose" aria-label="닫기">✕</button></div>
+      <div id="phoneApps">
+        <button class="p-app" data-app="summon"><b>🚗</b><span>내 차 소환</span></button>
+        <button class="p-app" data-app="property"><b>🏠</b><span>부동산</span></button>
+        <button class="p-app" data-app="jobs"><b>💼</b><span>직업 호출</span></button>
+        <button class="p-app" data-app="shop"><b>🛒</b><span>지갑·상점</span></button>
+        <button class="p-app" data-app="travel"><b>🚀</b><span>빠른 이동</span></button>
+        <button class="p-app" data-app="backup"><b>💾</b><span>세이브 백업</span></button>
+      </div>
+      <div id="phoneBody"></div>
+    </div>
+  </div>
+
+  <!-- V3.6 interior (walk inside a home) UI -->
+  <div id="interiorUI">
+    <div id="interiorBadge" class="glass">🏠 <b id="interiorName">내 집</b> · 실내</div>
+    <div id="interiorBtns">
+      <button id="interiorRest" class="pill lg">🛋 휴식 — 수리·수배 해제·세이브</button>
+      <button id="interiorExit" class="pill lg">🚪 나가기 <span>EXIT</span></button>
+    </div>
+    <div id="interiorHint">WASD / 조이스틱 이동 · 드래그 시점</div>
+  </div>
+  <div id="flash"></div>
+
   <!-- V3.5 premium billing modal (mock Play Billing slot) -->
   <div id="premiumModal">
     <div class="pm-card glass">
@@ -484,13 +622,13 @@
   </div>
 
   <div class="overlay" id="startOverlay">
-    <h1 class="brand">SNOW DRIFT 3D<span>V3.5 · 상점 · 직업 12종 · 오픈월드</span></h1>
-    <div class="subtitle">10.9 km 멀티 바이옴 순환로 — 설산 알파인 패스 · 숲속 휴게소 · 산악 터널 · 노을 해안도로 · 네온 도심<br>주행으로 코인을 모아 상점에서 차와 튜닝을 사고, 직업 12종 미션에 도전하세요</div>
+    <h1 class="brand">SNOW DRIFT 3D<span>V3.6 · 부동산 76채 · 수배 추격 · 스마트폰 · 톨게이트</span></h1>
+    <div class="subtitle">10.9 km 멀티 바이옴 순환로 — 설산 알파인 패스 · 숲속 휴게소 · 산악 터널 · 노을 해안도로 · 네온 도심<br>운전해 집을 찾아 구매하고 실내에 들어가 보세요 · 과속·신호 위반 시 ⭐ 수배 추격 · 📱 스마트폰으로 차 소환·빠른 이동·세이브 백업</div>
     <div class="keys" id="hintDesktop">
-      <span class="key">W A S D / 방향키</span><span class="key">P · R · V(D) 기어 · 1·2·3</span><span class="key">E 하차/탑승</span><span class="key">C 시점 4종</span><span class="key">G 내 차고</span><span class="key">J 상호작용</span><span class="key">T 오토모드</span><span class="key">Z / X 방향지시등</span><span class="key">H 비상등</span><span class="key">O 포토 모드</span><span class="key">Space 니트로</span><span class="key">N 시간대</span><span class="key">B 날씨</span><span class="key">L 라디오</span><span class="key">F FX</span>
+      <span class="key">W A S D / 방향키</span><span class="key">P · R · V(D) 기어 · 1·2·3</span><span class="key">E 하차/탑승</span><span class="key">C 시점 4종</span><span class="key">G 내 차고</span><span class="key">J 상호작용</span><span class="key">T 오토모드</span><span class="key">Z / X 방향지시등</span><span class="key">H 비상등</span><span class="key">O 포토 모드</span><span class="key">Tab 스마트폰</span><span class="key">Space 니트로</span><span class="key">N 시간대</span><span class="key">B 날씨</span><span class="key">L 라디오</span><span class="key">F FX</span>
     </div>
     <div class="keys" id="hintMobile">
-      <span class="key">스티어링 휠 드래그</span><span class="key">GAS / BRAKE 페달</span><span class="key">P R D 기어</span><span class="key">🛒 상점 · 💼 직업 · 🔧 내 차고</span><span class="key">📸 포토 · 🌤 환경</span>
+      <span class="key">스티어링 휠 드래그</span><span class="key">GAS / BRAKE 페달</span><span class="key">P R D 기어</span><span class="key">🛒 상점 · 💼 직업 · 🔧 내 차고</span><span class="key">📱 스마트폰 · 🏠 부동산</span><span class="key">📸 포토 · 🌤 환경</span>
     </div>
     <div class="tap" id="tapBtn">불러오는 중…</div>
   </div>
