@@ -1,14 +1,11 @@
-# snow-drift-3d V3.3 배포 안내 (정적 빌드, 18.38 MB / 초기 번들 9.72 MB + 지연 로딩 차종 8.66 MB)
+# snow-drift-3d V3.4 배포 안내 (정적 빌드, 18.38 MB / 초기 번들 9.72 MB + 지연 로딩 차종 8.66 MB)
 
-이 폴더는 `games/snow-drift-3d/`의 배포용 정적 파일만 추린 **V3.3** 빌드입니다 (index.html, src/, vendor/, assets/, README.md, ASSETS_LICENSE.md, .nojekyll). git 저장소이며 `snow-drift-3d` 브랜치에 V3.3 커밋이 준비되어 있습니다 (루트 아래 `games/snow-drift-3d/` 경로).
+이 폴더는 `games/snow-drift-3d/`의 배포용 정적 파일만 추린 **V3.4** 빌드입니다 (index.html, src/, vendor/, assets/, README.md, ASSETS_LICENSE.md, .nojekyll). git 저장소이며 `snow-drift-3d` 브랜치에 V3.4 커밋이 올라가 있습니다 (루트 아래 `games/snow-drift-3d/` 경로).
 
-V3.3 변경 요약: 가로등 랜턴 X/Y/Z 중심 재정렬, 911 후면 그릴 곡면 메시 데크 밀착(내부 노출 0), 가로등 공유 지오메트리 9종, 시간대(자동/낮/노을/밤) · 날씨(자동/맑음/눈보라/비) 토글 + 컴팩트 패널, 내장 신스 드라이브 라디오 3채널(OFF/Lo-Fi/시티팝/신스웨이브)+볼륨+M 음소거 연동, 개러지 차종 46종(911 + vinish.dev 실사 12 + CC0 저폴리 33, 카테고리 필터 6종, 선택 시 지연 로딩, 차종별 물리·카메라·localStorage 저장), functest **134/134**, 콘솔 errors 0 / warnings 0.
+V3.4 변경 요약: `selectCar()` 비동기 레이스 가드(`carReqId` 요청 토큰), `disposeCarRig()` 자체 Geometry/Material/Texture 전량 dispose + 공유 자산 보호, `loadedGlb` LRU 캐시 상한 8대(장착 중 차종 보호·축출 시 GPU 해제), 라디오 첫 탭 `init()` + `visibilitychange` 백그라운드 타이머 정지/복귀, GT3 윙 엔드플레이트 슬림(30 mm 박스 → 14 mm 베벨 스위프드 플레이트), 터치 핸들 1:1 각도(135° 풀락)·중앙 atan2 가드·속도 비례 셀프 센터링 스프링, 원터치 하차 EXIT(D 정차 → 자동 P + 하차, 주행 중 토스트), functest **148/148**, 콘솔 errors 0 / warnings 0.
 
 ## 배포 상태
-- **브랜치 푸시 완료**: `hyewon8029-eng/pilates-studio-crm` `snow-drift-3d` 브랜치(커밋 `643fb0b`)에 V3.3 정적 빌드(루트 `games/snow-drift-3d/`)를 올렸습니다. `main` 브랜치(sha `2811e9b`)와 기존 파일은 그대로입니다. (raw 확인: `.../snow-drift-3d/games/snow-drift-3d/index.html` HTTP 200)
-- **GitHub Pages 활성화는 권한 차단됨(403)**:
-  - `gh api -X POST repos/hyewon8029-eng/pilates-studio-crm/pages -f "source[branch]=snow-drift-3d" -f "source[path]=/"` → `403 Resource not accessible by integration` (Pickle GitHub 연결 토큰에 `pages` 권한 없음).
-  - 대안으로 Actions 워크플로(`configure-pages` enablement) 푸시 시도 → `refusing to allow a GitHub App to create or update workflow without workflows permission`로 거부(되돌림).
-- **남은 1단계(사람 1회 설정)**: GitHub `hyewon8029-eng/pilates-studio-crm` → Settings → Pages → Build and deployment → Source **Deploy from a branch** → Branch **snow-drift-3d** / **/(root)** → Save. 1~3분 뒤 아래 URL이 열립니다.
+- **브랜치 푸시**: `hyewon8029-eng/pilates-studio-crm` `snow-drift-3d` 브랜치에 V3.4 정적 빌드(루트 `games/snow-drift-3d/`)를 올립니다. `main` 브랜치(sha `2811e9b`)와 기존 파일은 그대로입니다.
+- **GitHub Pages**: 레포 Pages가 `snow-drift-3d` / `/(root)`(build_type legacy, 상태 built)로 이미 활성화되어 있어, `snow-drift-3d` 브랜치에 푸시하면 자동으로 다시 빌드됩니다.
   - URL: https://hyewon8029-eng.github.io/pilates-studio-crm/games/snow-drift-3d/
-- 차종 GLB 41종은 `assets/cars/`에서 개러지 선택 시점에만 로드됩니다(초기 로드에는 포함되지 않음).
+- 차종 GLB 41종은 `assets/cars/`에서 개러지 선택 시점에만 로드되며, **LRU 8대**만 메모리에 유지됩니다(현재 탑승 차종은 축출하지 않음).

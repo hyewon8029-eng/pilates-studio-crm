@@ -33,6 +33,26 @@ export class GameAudio {
     // V3.3 radio state (channel/volume survive before unlock; scheduler starts once the context is running)
     this.radio = { channel: 'off', volume: 0.6, step: 0, bar: 0, nextTime: 0, notes: 0, bars: 0, timer: null, log: [] };
     this.radioBus = null; this.radioComp = null; this.radioAnalyser = null; this.radioDelayIn = null;
+    // V3.4: when the app goes to background the radio scheduler timer is stopped; on return it resumes
+    // only if a channel is still active.
+    this.onVisibility = () => {
+      if (typeof document === 'undefined') return;
+      if (document.hidden) this.stopRadio();
+      else if (this.radio.channel !== 'off' && this.ready) { this.startRadio(); this.radioTick(); }
+    };
+    if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', this.onVisibility);
+  }
+  // V3.4: resume the AudioContext without ever letting a rejected resume surface as an error
+  resumeCtx() {
+    try {
+      if (this.ctx && this.ctx.state === 'suspended' && this.ctx.resume) {
+        const p = this.ctx.resume();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+    } catch (e) { /* gesture-less resume rejection — stay silent */ }
+  }
+  stopRadio() {
+    if (this.radio.timer) { clearInterval(this.radio.timer); this.radio.timer = null; }
   }
   buildRadio(ctx) {
     if (this.radioBus) return;
@@ -49,10 +69,12 @@ export class GameAudio {
     this.radioBus = bus; this.radioComp = comp; this.radioAnalyser = analyser; this.radioDelayIn = dIn;
     this.radioPeakBuf = new Float32Array(analyser.fftSize);
   }
-  unlock() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+  // V3.4: full audio boot (also called from setRadio when the very first tap is a radio chip).
+  // Returns true when the context exists; any failure is swallowed (0 console errors/warnings).
+  init() {
+    if (this.ctx) { this.resumeCtx(); return this.ready; }
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
+    if (!AC) return false;
     try {
       const ctx = new AC();
       this.ctx = ctx;
@@ -113,9 +135,12 @@ export class GameAudio {
       engGain.connect(wetIn);
       this.buildRadio(ctx);
       this.ready = true;
-      if (this.radio.channel !== 'off') this.startRadio();
-    } catch (e) { console.warn('audio init failed', e); }
+      if (this.radio.channel !== 'off' && !(typeof document !== 'undefined' && document.hidden)) this.startRadio();
+    } catch (e) { console.warn('audio init failed', e); return false; }
+    this.resumeCtx();
+    return this.ready;
   }
+  unlock() { this.init(); }
   setMuted(m) {
     this.muted = m;
     if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.55, this.ctx.currentTime, 0.03);
@@ -254,18 +279,20 @@ export class GameAudio {
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.08);
   }
 
-  // ================================================================ V3.3 drive radio (OFF / Lo-Fi / 시티팝 / 신스웨이브)
+  // ================================================================ V3.3/V3.4 drive radio (OFF / Lo-Fi / 시티팝 / 신스웨이브)
   setRadio(ch) {
     if (!['off', 'lofi', 'citypop', 'synthwave'].includes(ch)) ch = 'off';
     this.radio.channel = ch; this.radio.step = 0; this.radio.bar = 0;
     this.radio.log.push({ e: 'radio', ch }); if (this.radio.log.length > 60) this.radio.log.shift();
+    // V3.4: a radio chip tap is itself a user gesture — boot the AudioContext here so the very first
+    // tap makes sound (previously only the start overlay / key handlers unlocked it → first tap was mute).
+    if (!this.ready && ch !== 'off') this.init();
     if (!this.ready || !this.ctx) return;
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    this.resumeCtx();
     this.applyRadioGain();
     this.radio.nextTime = this.ctx.currentTime + 0.06;
-    if (ch === 'off') {
-      if (this.radio.timer) { clearInterval(this.radio.timer); this.radio.timer = null; }
-    } else this.startRadio();
+    if (ch === 'off') this.stopRadio();
+    else if (!(typeof document !== 'undefined' && document.hidden)) this.startRadio();
     this.radioTick();
   }
   startRadio() {

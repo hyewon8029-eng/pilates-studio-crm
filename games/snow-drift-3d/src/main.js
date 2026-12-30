@@ -8,7 +8,7 @@ import {
   makeGlowTexture, makeSoftDotTexture, makePowderAtlasTexture, makeFlakeTexture, makeTreadNormalTexture, makeRainTexture, mulberry32,
 } from './textures.js';
 import { GameAudio } from './audio.js';
-import { loadAssets, loadCarGltf } from './assets.js';
+import { loadAssets, loadCarGltf, dropCarGltf, carGltfStats } from './assets.js';
 import {
   NCH, BIOME_CHUNKS, BIOMES, BIOME_VIS, BIOME_SKY, GARAGE_SPEC, GARAGE_DEFAULT, GEAR_GAIN, DEST_FRAC,
   PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, EXHAUSTS, ENGINES, TIRES, AMBIENTS, findOpt,
@@ -160,6 +160,7 @@ const post = createPost(renderer);
 
 // V3.1 rear-view mirror camera (renders the actual road behind + following traffic into a low-res target)
 const mirrorRT = new THREE.WebGLRenderTarget(320, 96, { depthBuffer: true, stencilBuffer: false });
+mirrorRT.texture.userData.shared = true;   // V3.4: one RT texture shared by every car's rear-view mirror material
 const mirrorCam = new THREE.PerspectiveCamera(30, 320 / 96, 0.15, 700);
 mirrorCam.layers.enable(1);   // road ribbon, glow points & beams live on layer 1
 const mirrorRTState = { rendered: 0 };
@@ -178,9 +179,16 @@ function saveGarage() { try { localStorage.setItem('snowdrift3d.garage', JSON.st
 // 911 = bespoke rig (makePlayerCar). The other 12 are vinish.dev CC BY 4.0 realistic cars built with the
 // generic rig (makeVinishPlayerCar): 4 reuse the traffic GLBs already in the bundle, 8 lazy-load from
 // assets/cars/ on first selection so the initial bundle stays the same size.
-const loadedGlb = {};          // lazy GLB cache key -> gltf
+const loadedGlb = {};          // lazy GLB cache key -> gltf (V3.4: LRU capped at CAR_CACHE_LIMIT)
+const loadedGlbOrder = [];     // LRU order — oldest first, most recently selected last
+const CAR_CACHE_LIMIT = 8;     // V3.4: at most 8 lazy car GLBs stay in RAM (low-RAM phones)
+let carReqId = 0;              // V3.4: request token — only the newest selectCar() may mount its rig
+const carPending = {};         // key -> in-flight selectCar() count (guards stale-request cleanup)
 const carVisits = {};          // id -> times built (test/diagnostic)
 let carBuilds = 0;
+let carCacheEvictions = 0;
+const carDisposeStats = { rigs: 0, ownGeos: 0, ownMats: 0, textures: 0, canvasTexs: 0, sharedGeos: 0, sharedMats: 0, sharedTexs: 0 };
+const carCacheFreed = { geos: 0, mats: 0, texs: 0 };
 let car = makePlayerCar(assets.playerCar, assets);
 scene.add(car.group);
 car.applyGarage(garage);
@@ -189,20 +197,91 @@ function buildCarRig(spec, raw) {
   if (spec.source === '911') return makePlayerCar(assets.playerCar, assets);
   return makeVinishPlayerCar(raw, spec, assets);
 }
-// free the per-build canvas textures (plate / cluster / grille / carbon) when a car rig is swapped out
+// V3.4: free everything a car rig created for itself when it is swapped out — not only the canvas textures
+// (plate / cluster / grille / carbon) but also every own Geometry / Material (!userData.shared).
+// Shared source-asset resources (cached GLTF geometry/materials/textures, boot textures, mirror RT) are kept.
 function disposeCarRig(rig) {
   if (!rig || !rig.group) return;
+  const mats = new Set(), geos = new Set(), texs = new Set();
   rig.group.traverse((o) => {
-    const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
-    for (const m of mats) {
-      if (!m) continue;
-      for (const k of ['map', 'emissiveMap', 'normalMap']) { const t = m[k]; if (t && t.isCanvasTexture) t.dispose(); }
-    }
+    if (o.geometry) geos.add(o.geometry);
+    const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of ms) if (m) mats.add(m);
   });
+  // explicit material tables (M.*, T.* — e.g. Lambert variants that may be detached while PBR is on)
+  for (const tbl of [rig.M, rig.T]) if (tbl) for (const m of Object.values(tbl)) if (m && m.isMaterial) mats.add(m);
+  for (const m of mats) {
+    if (m.userData && m.userData.shared) { carDisposeStats.sharedMats++; continue; }
+    for (const k in m) { const t = m[k]; if (t && t.isTexture) texs.add(t); }
+  }
+  for (const t of texs) {
+    if (t.userData && t.userData.shared) { carDisposeStats.sharedTexs++; continue; }
+    if (t.isCanvasTexture) carDisposeStats.canvasTexs++;
+    t.dispose(); carDisposeStats.textures++;
+  }
+  for (const m of mats) {
+    if (m.userData && m.userData.shared) continue;
+    m.dispose(); carDisposeStats.ownMats++;
+  }
+  for (const g of geos) {
+    if (g.userData && g.userData.shared) { carDisposeStats.sharedGeos++; continue; }
+    g.dispose(); carDisposeStats.ownGeos++;
+  }
+  carDisposeStats.rigs++;
+}
+// key of the lazy GLB currently mounted (911 / bundled traffic cars are not in the lazy cache)
+function currentCarGlbKey() {
+  const sp = state.carSpec;
+  return (sp && sp.source && sp.source.startsWith('car:')) ? sp.source.slice(4) : null;
+}
+function touchLoadedGlb(key) {
+  const i = loadedGlbOrder.indexOf(key);
+  if (i >= 0) loadedGlbOrder.splice(i, 1);
+  loadedGlbOrder.push(key);
+}
+// dispose all GPU resources of a source GLTF that just left the LRU cache
+function disposeGltf(gltf) {
+  if (!gltf || !gltf.scene) return { geos: 0, mats: 0, texs: 0 };
+  const geos = new Set(), mats = new Set(), texs = new Set();
+  gltf.scene.traverse((o) => {
+    if (o.geometry) geos.add(o.geometry);
+    const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of ms) if (m) mats.add(m);
+  });
+  for (const m of mats) for (const k in m) { const t = m[k]; if (t && t.isTexture) texs.add(t); }
+  for (const t of texs) t.dispose();
+  for (const m of mats) m.dispose();
+  for (const g of geos) g.dispose();
+  return { geos: geos.size, mats: mats.size, texs: texs.size };
+}
+// V3.4 LRU eviction: keep at most CAR_CACHE_LIMIT lazy GLBs; never evict the mounted car
+function evictLoadedGlb() {
+  while (loadedGlbOrder.length > CAR_CACHE_LIMIT) {
+    const cur = currentCarGlbKey();
+    const idx = loadedGlbOrder.findIndex((k) => k !== cur && loadedGlb[k]);
+    if (idx < 0) break;                    // only the mounted car is left — protected
+    const key = loadedGlbOrder.splice(idx, 1)[0];
+    const gltf = loadedGlb[key];
+    delete loadedGlb[key];
+    dropCarGltf(key);                      // keep assets.js cache in lock-step
+    const f = disposeGltf(gltf);
+    carCacheFreed.geos += f.geos; carCacheFreed.mats += f.mats; carCacheFreed.texs += f.texs;
+    carCacheEvictions++;
+  }
+}
+function carCacheState() {
+  return {
+    limit: CAR_CACHE_LIMIT, size: Object.keys(loadedGlb).length, order: loadedGlbOrder.slice(),
+    currentKey: currentCarGlbKey(), evictions: carCacheEvictions, pending: Object.keys(carPending).length,
+    loads: carGltfStats(), freed: { ...carCacheFreed }, disposed: { ...carDisposeStats },
+    reqId: carReqId,
+  };
 }
 function selectCar(id, opts = {}) {
   const spec = findCar(id);
+  const reqId = ++carReqId;                 // V3.4: every call invalidates older in-flight loads
   const finish = (raw) => {
+    if (reqId !== carReqId) return false;   // a newer selection won the race — drop this late response
     let next;
     try { next = buildCarRig(spec, raw); } catch (e) { console.warn('car build failed', e); toast('차량 생성 실패 — ' + spec.name, 1.5); return false; }
     next.applyGarage(garage);
@@ -222,17 +301,36 @@ function selectCar(id, opts = {}) {
   if (spec.source === '911') return Promise.resolve(finish(null));
   if (spec.source.startsWith('traffic:')) return Promise.resolve(finish(assets.traffic[spec.source.slice(8)]));
   const key = spec.source.slice(4);
-  if (loadedGlb[key]) return Promise.resolve(finish(loadedGlb[key]));
+  if (loadedGlb[key]) {
+    touchLoadedGlb(key);
+    const ok = finish(loadedGlb[key]);
+    evictLoadedGlb();
+    return Promise.resolve(ok);
+  }
   return (async () => {
+    carPending[key] = (carPending[key] || 0) + 1;
     try {
       toast('차량 불러오는 중… ' + spec.name, 1.4);
-      loadedGlb[key] = await loadCarGltf(key);
-      return finish(loadedGlb[key]);
+      const raw = await loadCarGltf(key);
+      if (reqId !== carReqId) return false; // V3.4: stale response — the last selection wins
+      loadedGlb[key] = raw; touchLoadedGlb(key);
+      const ok = finish(raw);
+      evictLoadedGlb();                     // after state.carSpec moved to this car, so it is protected
+      return ok;
     } catch (e) {
+      if (reqId !== carReqId) return false;
       console.warn('car lazy load failed', e);
       toast('차량 로드 실패 — ' + spec.name, 1.5);
       garage.car = state.carId; saveGarage(); syncGarageUI();
       return false;
+    } finally {
+      carPending[key]--;
+      if (!carPending[key]) delete carPending[key];
+      // superseded request finished late: drop its orphaned GLTF so it never lingers in RAM/caches
+      if (!loadedGlb[key] && !carPending[key]) {
+        const orphan = dropCarGltf(key);
+        if (orphan) { const f = disposeGltf(orphan); carCacheFreed.geos += f.geos; carCacheFreed.mats += f.mats; carCacheFreed.texs += f.texs; }
+      }
     }
   })();
 }
@@ -670,8 +768,17 @@ const state = {
 
 const keys = { left: false, right: false, up: false, down: false, nitro: false };
 let touchGas = false, touchBrake = false, touchNitro = false;
+// V3.4 steering scale — ONE angle constant for finger drag, on-screen wheel and the 3D cockpit wheel:
+// dragging the touch wheel by MAX_WHEEL_DEG (=135°) is full lock, and the screen wheel turns by the
+// exact same angle as the finger (1:1).
+const MAX_WHEEL_DEG = 135;
+const MAX_WHEEL_RAD = MAX_WHEEL_DEG * Math.PI / 180;
+const WHEEL_DEAD_DEG = 2;            // centre dead zone (no steering twitch around 0°)
+const WHEEL_CENTER_PX = 18;          // pointer inside this radius must never feed atan2 (hub singularity)
+const WHEEL_MAX_STEP_RAD = 0.45;     // max rotation accepted from one pointermove event (~25.8°)
 let wheelSteer = 0;        // -1..1 from the on-screen steering wheel
-let wheelAngle = 0;        // radians accumulated while dragging the wheel
+let wheelAngle = 0;        // radians accumulated while dragging the wheel (springs back to 0 on release)
+let wheelAngleVel = 0;     // spring velocity for the speed-proportional self-centring
 let dragLookId = null, lookLastX = 0, lookLastY = 0;
 
 const frame = {}, frameT = {}, frameW = {};
@@ -848,7 +955,9 @@ function refreshModeUI() {
   elGearBar.querySelectorAll('.gear-btn').forEach((b) => b.classList.toggle('on', b.dataset.g === state.gear));
   elNavNormal.classList.toggle('on', state.autoProfile === 'NORMAL');
   elNavSport.classList.toggle('on', state.autoProfile === 'SPORT');
-  elExitBtn.disabled = !(walk === false && state.gear === 'P' && Math.abs(state.speed) < 0.25 && state.mode === 'playing');
+  // V3.4: EXIT is always tappable — dimmed (not disabled) while moving / not in drive mode
+  elExitBtn.disabled = false;
+  elExitBtn.classList.toggle('dim', !canExit());
 }
 
 // ------------------------------------------------------------------ cameras
@@ -988,9 +1097,22 @@ function updateWalkCamera(dt) {
 }
 
 // ------------------------------------------------------------------ exit / enter
-function canExit() { return state.appMode === 'drive' && state.mode === 'playing' && state.gear === 'P' && Math.abs(state.speed) < 0.25; }
+// V3.4 one-tap exit: stopped or crawling (< 1.2 m/s) → the tap itself engages P and gets you out;
+// moving faster → a clear toast explains what to do (the button is never disabled/hidden from taps).
+const EXIT_MAX_SPEED = 1.2;
+function canExit() { return state.appMode === 'drive' && state.mode === 'playing' && Math.abs(state.speed) < EXIT_MAX_SPEED; }
 function exitCar() {
-  if (!canExit()) { toast('P 기어 정차 후 하차 가능'); return false; }
+  if (state.appMode !== 'drive' || state.mode !== 'playing') return false;
+  if (Math.abs(state.speed) >= EXIT_MAX_SPEED) {
+    toast('정차 후 하차할 수 있어요 (브레이크로 멈춘 뒤 눌러 주세요)');
+    return false;
+  }
+  if (state.gear !== 'P') {
+    state.gear = 'P'; state.auto = false;
+    elGearBadge.textContent = 'P';
+    elGearBar.querySelectorAll('.gear-btn').forEach((b) => b.classList.toggle('on', b.dataset.g === 'P'));
+  }
+  state.speed = 0; state.latVel = 0;
   state.appMode = 'walk';
   const w = state.walk;
   w.s = state.s + 0.6;
@@ -1035,7 +1157,8 @@ function setGear(g) {
   }
   elGearBar.querySelectorAll('.gear-btn').forEach((b) => b.classList.toggle('on', b.dataset.g === state.gear));
   elGearBadge.textContent = state.gear;
-  elExitBtn.disabled = !canExit();
+  elExitBtn.disabled = false;
+  elExitBtn.classList.toggle('dim', !canExit());
 }
 elGearBar.querySelectorAll('.gear-btn').forEach((b) => {
   b.addEventListener('click', (e) => { e.stopPropagation(); setGear(b.dataset.g); });
@@ -1044,6 +1167,7 @@ elGearBar.querySelectorAll('.gear-btn').forEach((b) => {
 // ------------------------------------------------------------------ game reset / start
 function resetGame() {
   state.s = 0; state.lat = 0; state.latVel = 0; state.speed = 0; state.steer = 0; state.steerVis = 0;
+  wheelAngle = 0; wheelAngleVel = 0; wheelSteer = 0; wheelDragId = null;
   state.nitro = 1; state.nitroActive = false; state.shake = 0; state.fovKick = 0; state.camKick = 0;
   state.gear = 'P'; state.gearIdx = 1; state.rpm = 0.12; state.shiftCut = 0;
   state.dist = 0; state.lap = 0; state.auto = false; state.appMode = 'drive'; state.hitCd = 0;
@@ -1195,6 +1319,18 @@ function autoControl(dt, f, eng, tire) {
 function step(dt) {
   state.time += dt; sharedTime.value = state.time;
   const f = track.sample(state.s, frame);
+
+  // V3.4 self-centring spring for the touch steering wheel (only while no finger is on it).
+  // Stiffness scales with speed: parked → slow lazy return; highway → quick snappy return.
+  if (wheelDragId === null && (wheelAngle !== 0 || wheelAngleVel !== 0)) {
+    const spdN = Math.min(1, Math.abs(state.speed) / 50);
+    const k = lerp(2.4, 38, spdN);
+    const c = 2 * Math.sqrt(k) * 0.85;
+    wheelAngleVel += (-k * wheelAngle - c * wheelAngleVel) * dt;
+    wheelAngle += wheelAngleVel * dt;
+    if (Math.abs(wheelAngle) < 0.0006 && Math.abs(wheelAngleVel) < 0.01) { wheelAngle = 0; wheelAngleVel = 0; }
+    wheelSteer = wheelDeadzone(wheelAngle);
+  }
 
   if (state.appMode === 'walk') {
     stepWalk(dt);
@@ -1400,8 +1536,8 @@ function updateCarVisual(dt, f) {
   const accelT = state.nitroActive ? 0.022 : state.throttle ? 0.014 : state.braking ? -0.045 : -0.004;
   car.body.rotation.z += (leanT * 0.065 * phC.roll - car.body.rotation.z) * Math.min(1, dt * 6);
   car.body.rotation.x += (accelT * (0.7 + 0.3 * phC.roll) - car.body.rotation.x) * Math.min(1, dt * 5);
-  // steering wheel 3D rotation (manual + auto overtake / lane change)
-  const steerAngle = -state.steerVis * 1.85;
+  // steering wheel 3D rotation (manual + auto overtake / lane change) — same 135° full-lock scale as the HUD wheel
+  const steerAngle = -state.steerVis * MAX_WHEEL_RAD;
   car.steerPivot.quaternion.setFromAxisAngle(car.steerAxis, steerAngle);
   car.setBrake(state.braking || state.gear === 'P' || state.appMode === 'walk', FX.pbr);
   car.group.updateMatrixWorld(true);
@@ -1901,8 +2037,9 @@ function updateHud() {
   elDist.textContent = fmtDist(state.dist);
   elNitroFill.style.width = (state.nitro * 100).toFixed(1) + '%';
   elNitroBar.classList.toggle('active', state.nitroActive);
-  // steering wheel visual
-  elWheelSpin.style.transform = `rotate(${(state.steerVis * 140).toFixed(1)}deg)`;
+  // steering wheel visual — identical 135° scale: 1:1 with the finger while dragging, then follows steerVis
+  const wheelDeg = wheelDragId !== null ? (wheelAngle * 180 / Math.PI) : (state.steerVis * MAX_WHEEL_DEG);
+  elWheelSpin.style.transform = `rotate(${wheelDeg.toFixed(1)}deg)`;
   // auto nav
   if (state.auto && state.appMode === 'drive') {
     const rem = remainToDest();
@@ -1911,9 +2048,10 @@ function updateHud() {
     elNavDestName.textContent = `${dest.icon} ${dest.name}`;
     elNavBiome.textContent = `현재 · ${b.icon} ${b.name}`;
   }
-  // exit button availability
+  // exit button — always tappable: dimmed only while moving (tap shows an explanation toast)
   const ex = canExit();
-  if (elExitBtn.disabled === ex) elExitBtn.disabled = !ex;
+  elExitBtn.disabled = false;
+  elExitBtn.classList.toggle('dim', !ex);
 }
 
 // ------------------------------------------------------------------ input: keyboard
@@ -1985,30 +2123,57 @@ function bindHold(el, on, off) {
 bindHold(elPedalGas, () => { touchGas = true; }, () => { touchGas = false; });
 bindHold(elPedalBrake, () => { touchBrake = true; }, () => { touchBrake = false; });
 
-// steering wheel: drag to rotate
-let wheelDragId = null, wheelPrevAng = 0;
+// steering wheel: drag to rotate (V3.4)
+let wheelDragId = null, wheelPrevAng = 0, wheelPrevX = 0, wheelPrevValid = false;
 function wheelCenter() { const r = elWheel.getBoundingClientRect(); return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; }
 function pointerAngle(e, c) { return Math.atan2(e.clientY - c.cy, e.clientX - c.cx); }
+// 2° centre dead zone, linear up to ±MAX_WHEEL_DEG at full lock (wheelSteer ∈ [-1, 1])
+function wheelDeadzone(rad) {
+  const dead = WHEEL_DEAD_DEG * Math.PI / 180;
+  const a = Math.abs(rad);
+  if (a <= dead) return 0;
+  return Math.sign(rad) * Math.min(1, (a - dead) / (MAX_WHEEL_RAD - dead));
+}
 elWheel.addEventListener('pointerdown', (e) => {
   e.preventDefault(); e.stopPropagation(); audio.unlock();
   if (wheelDragId !== null) return;
-  wheelDragId = e.pointerId; wheelAngle = state.steerVis * 1.9;
-  const c = wheelCenter(); wheelPrevAng = pointerAngle(e, c);
+  wheelDragId = e.pointerId;
+  wheelAngle = clamp(state.steerVis * MAX_WHEEL_RAD, -MAX_WHEEL_RAD, MAX_WHEEL_RAD);
+  wheelAngleVel = 0; wheelSteer = wheelDeadzone(wheelAngle);
+  const c = wheelCenter();
+  wheelPrevAng = pointerAngle(e, c); wheelPrevX = e.clientX;
+  wheelPrevValid = Math.hypot(e.clientX - c.cx, e.clientY - c.cy) >= WHEEL_CENTER_PX;
   try { elWheel.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
 });
 elWheel.addEventListener('pointermove', (e) => {
   if (e.pointerId !== wheelDragId) return;
-  const c = wheelCenter(); const ang = pointerAngle(e, c);
-  let d = ang - wheelPrevAng;
-  while (d > Math.PI) d -= Math.PI * 2;
-  while (d < -Math.PI) d += Math.PI * 2;
-  wheelPrevAng = ang;
-  wheelAngle = clamp(wheelAngle + d, -1.9, 1.9);
-  wheelSteer = clamp(wheelAngle / 1.9, -1, 1);
+  const c = wheelCenter();
+  const dx = e.clientX - c.cx, dy = e.clientY - c.cy;
+  const r = Math.hypot(dx, dy);
+  let d;
+  if (r < WHEEL_CENTER_PX) {
+    // V3.4: atan2 flips through ±180° at the hub — never accumulate an angle inside the centre circle;
+    // a tiny horizontal nudge keeps the motion alive without snapping the wheel.
+    d = clamp((e.clientX - wheelPrevX) / WHEEL_CENTER_PX * 0.06, -0.12, 0.12);
+    wheelPrevValid = false;
+  } else {
+    const ang = Math.atan2(dy, dx);
+    if (wheelPrevValid) {
+      d = ang - wheelPrevAng;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+    } else d = 0;                          // re-entering the ring resumes from the real angle — no jump
+    wheelPrevAng = ang; wheelPrevValid = true;
+  }
+  wheelPrevX = e.clientX;
+  d = clamp(d, -WHEEL_MAX_STEP_RAD, WHEEL_MAX_STEP_RAD);   // per-event spike guard
+  wheelAngleVel = 0;
+  wheelAngle = clamp(wheelAngle + d, -MAX_WHEEL_RAD, MAX_WHEEL_RAD);
+  wheelSteer = wheelDeadzone(wheelAngle);
 });
 const endWheel = (e) => {
   if (e.pointerId !== wheelDragId) return;
-  wheelDragId = null; wheelSteer = 0; wheelAngle = 0;
+  wheelDragId = null; wheelAngleVel = 0;   // V3.4: no snap to 0 — the speed-proportional spring centres it
 };
 elWheel.addEventListener('pointerup', endWheel);
 elWheel.addEventListener('pointercancel', endWheel);
@@ -2093,7 +2258,8 @@ window.__game = {
   camera, renderer, scene, track, world, post, shared, sun, hemi, skyMat, skyDome, envMaps, mats, mirrorRT, mirrorCam,
   get car() { return car; },
   selectCar, setTimeOfDay, setWeather, setRadio, setRadioVolume, carPhysics, CARS, CAR_CATS, findCar, TIME_VIS, WEATHER_VIS, RADIO_CHANNELS,
-  loadedGlb, carVisits: () => ({ ...carVisits }), getCarBuilds: () => carBuilds,
+  loadedGlb, carVisits: () => ({ ...carVisits }), getCarBuilds: () => carBuilds, carCache: carCacheState,
+  CAR_CACHE_LIMIT, MAX_WHEEL_DEG, MAX_WHEEL_RAD, WHEEL_DEAD_DEG,
   buildCarRig(id, raw) { return buildCarRig(findCar(id), raw); },
   rainfall, snowfall,
   spawnTraffic, spawnSparks, resetTraffic, emitFlames,
@@ -2137,6 +2303,11 @@ window.__game = {
       carId: state.carId, carName: state.carSpec ? state.carSpec.name : null, carCat: state.carSpec ? state.carSpec.cat : null,
       carPhysics: { ...carPhysics() }, carLen: state.carSpec ? state.carSpec.len : null,
       loadedCars: Object.keys(loadedGlb), carBuilds, carVisits: { ...carVisits },
+      carCache: { limit: CAR_CACHE_LIMIT, size: Object.keys(loadedGlb).length, order: loadedGlbOrder.slice(), evictions: carCacheEvictions },
+      steer: { wheelDeg: +(wheelAngle * 180 / Math.PI).toFixed(2), wheelSteer: +wheelSteer.toFixed(4), wheelVel: +wheelAngleVel.toFixed(3), dragging: wheelDragId !== null,
+        maxWheelDeg: MAX_WHEEL_DEG, screenDeg: +((wheelDragId !== null ? wheelAngle * 180 / Math.PI : state.steerVis * MAX_WHEEL_DEG)).toFixed(2),
+        cockpitDeg: +(state.steerVis * MAX_WHEEL_DEG).toFixed(2) },
+      exit: { canExit: canExit(), disabled: elExitBtn.disabled, dim: elExitBtn.classList.contains('dim'), toast: elToast.textContent },
       timeOfDay: state.timeOfDay, weather: state.weather, wet: +shared.uWet.value.toFixed(2), rainAmt: +state.rainAmt.toFixed(2), weatherWind: +state.weatherWind.toFixed(2),
       rainVisible: rainfall.pts.visible, snowVisible: snowfall.pts.visible, radio: audio.radioState(),
       envSummary: elEnvSummary ? elEnvSummary.textContent : '', envPanelOpen: elEnvPanel ? elEnvPanel.classList.contains('open') : false,

@@ -68,6 +68,32 @@ function stripRearBadges(mesh, body) {
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
+// V3.4 GT3 wing endplates: a slim 14 mm carbon plate (10 mm extrusion + 2 mm bevels on both faces) with
+// beveled edges and a swept/taped profile — the tall vertical rear edge tapers down toward a sharp, low
+// front leading edge, instead of the V3.3 30 mm box slab that read as chunky in the rear close-up.
+const WING_ENDPLATE_THICK = 0.010;
+const WING_ENDPLATE_BEVEL = 0.002;
+function makeWingEndplateGeo() {
+  const z0 = -0.225, z1 = 0.230;      // front → rear along the car
+  const y0 = -0.095, y1 = 0.100;       // lower / upper edge (20 cm tall plate)
+  const s = new THREE.Shape();
+  s.moveTo(z0 + 0.055, y0);            // front-bottom chamfer
+  s.lineTo(z1, y0);                    // straight bottom edge → rear-bottom corner
+  s.lineTo(z1, y1);                    // tall vertical rear edge
+  s.lineTo(z1 - 0.065, y1);            // short flat rear top
+  s.lineTo(z0 + 0.012, y1 - 0.072);    // swept top → leading edge (aerofoil drop, ~4.1° slope)
+  s.lineTo(z0, y0 + 0.052);            // sharp front leading edge
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth: WING_ENDPLATE_THICK, bevelEnabled: true, bevelThickness: WING_ENDPLATE_BEVEL,
+    bevelSize: 0.0022, bevelSegments: 1, curveSegments: 1,
+  });
+  g.rotateY(-Math.PI / 2);             // shape X → car Z (depth), extrusion → car X (thickness)
+  g.translate(WING_ENDPLATE_THICK / 2, 0, 0);  // centre the 14 mm plate on x = 0
+  g.computeBoundingBox(); g.computeBoundingSphere();
+  return g;
+}
+
 export function makePlayerCar(gltf, assets) {
   const car = new THREE.Group();
   const body = new THREE.Group();     // suspension lean / pitch + height
@@ -160,8 +186,11 @@ export function makePlayerCar(gltf, assets) {
     for (const sx of [-1, 1]) {
       const strut = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.30, 0.16), wMat);
       strut.position.set(sx * 0.52, 0.99, 1.66); strut.rotation.x = 0.18; strut.castShadow = true; wingGt3.add(strut);
-      const endp = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.20, 0.48), wMat);
-      endp.position.set(sx * 0.86, 1.17, 1.70); endp.rotation.x = -0.14; endp.castShadow = true; wingGt3.add(endp);
+      const endp = new THREE.Mesh(makeWingEndplateGeo(), wMat);
+      endp.name = sx < 0 ? 'gt3_endplate_L' : 'gt3_endplate_R';
+      endp.position.set(sx * 0.86, 1.17, 1.70); endp.rotation.x = -0.14; endp.castShadow = true;
+      endp.userData.wingEndplate = { thickness: WING_ENDPLATE_THICK + 2 * WING_ENDPLATE_BEVEL, bevel: WING_ENDPLATE_BEVEL };
+      wingGt3.add(endp);
     }
     const plane = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.045, 0.36), wMat);
     plane.position.set(0, 1.16, 1.71); plane.rotation.x = -0.14; plane.castShadow = true; wingGt3.add(plane);

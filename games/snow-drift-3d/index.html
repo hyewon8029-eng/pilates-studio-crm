@@ -91,9 +91,9 @@
   /* V3.1: EXIT button readability — stronger contrast/dark backing, clear enabled accent */
   #exitBtn { background: rgba(8, 12, 20, 0.78); border: 1px solid rgba(255,255,255,0.32); color: #ffffff; font-weight: 900; text-shadow: 0 1px 4px rgba(0,0,0,0.85); }
   #exitBtn span { opacity: 0.92; letter-spacing: 0.08em; }
-  #exitBtn:not([disabled]) { background: rgba(255, 138, 60, 0.42); border-color: rgba(255, 178, 122, 0.85); }
-  #exitBtn[disabled] { opacity: 0.62; }
-  #exitBtn[disabled] span { opacity: 0.8; }
+  #exitBtn:not(.dim) { background: rgba(255, 138, 60, 0.42); border-color: rgba(255, 178, 122, 0.85); }
+  #exitBtn.dim { opacity: 0.55; }
+  #exitBtn.dim span { opacity: 0.8; }
   #fxPanel { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 48px); right: max(12px, env(safe-area-inset-right)); width: 262px; max-height: min(64vh, 540px); overflow-y: auto; border-radius: 18px; background: var(--glass-strong); border: 1px solid var(--line); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); padding: 8px 8px 10px; display: none; pointer-events: auto; z-index: 7; scrollbar-width: thin; }
   #fxPanel.open { display: block; }
   .fx-title { font-size: 10px; letter-spacing: 0.18em; color: var(--muted); font-weight: 700; padding: 6px 8px 8px; }
@@ -113,7 +113,7 @@
   /* ---------------- manual touch controls ---------------- */
   #driveManual { position: absolute; inset: 0; pointer-events: none; transition: opacity .25s; }
   #driveManual.hidden { opacity: 0; visibility: hidden; }
-  #steerWheel { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); width: clamp(112px, 21vmin, 168px); height: clamp(112px, 21vmin, 168px); border-radius: 50%; pointer-events: auto; touch-action: none; cursor: grab; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 24px rgba(0,0,0,0.35); }
+  #steerWheel { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); width: clamp(112px, 21vmin, 168px); height: clamp(112px, 21vmin, 168px); border-radius: 50%; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 24px rgba(0,0,0,0.35); }
   #wheelSpin { width: 92%; height: 92%; will-change: transform; }
   #pedals { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: flex-end; pointer-events: none; }
   .pedal { width: clamp(58px, 10vmin, 76px); height: clamp(84px, 16vmin, 112px); border-radius: 20px; border: 1px solid var(--line); background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; letter-spacing: 0.08em; color: var(--ink); pointer-events: auto; touch-action: none; cursor: pointer; transition: transform .06s, background .12s; }
@@ -289,7 +289,7 @@
         <button class="gear-btn" data-g="R">R</button>
         <button class="gear-btn on" data-g="D">D</button>
       </div>
-      <button id="exitBtn" class="pill lg" disabled>🚪 하차 <span>EXIT</span></button>
+      <button id="exitBtn" class="pill lg">🚪 하차 <span>EXIT</span></button>
       <div id="pedals">
         <div class="pedal" id="pedalBrake">BRAKE</div>
         <div class="pedal gas" id="pedalGas">GAS</div>
@@ -315,7 +315,7 @@
   </div>
 
   <div class="overlay" id="startOverlay">
-    <h1 class="brand">SNOW DRIFT 3D<span>V3.3 · 오픈월드 드라이브</span></h1>
+    <h1 class="brand">SNOW DRIFT 3D<span>V3.4 · 오픈월드 드라이브</span></h1>
     <div class="subtitle">10.9 km 멀티 바이옴 순환로 — 설산 알파인 패스 · 숲속 휴게소 · 산악 터널 · 노을 해안도로 · 네온 도심<br>오토모드로 풍경을 감상하거나, 수동 7단 PDK로 직접 몰고, P 기어로 정차해 차에서 내려 걸어 보세요</div>
     <div class="keys" id="hintDesktop">
       <span class="key">W A S D / 방향키</span><span class="key">P · R · V(D) 기어 · 1·2·3</span><span class="key">E 하차/탑승</span><span class="key">C 시점 4종</span><span class="key">G 개러지</span><span class="key">T 오토모드</span><span class="key">Z / X 방향지시등</span><span class="key">Space 니트로</span><span class="key">N 시간대</span><span class="key">B 날씨</span><span class="key">L 라디오</span><span class="key">F FX</span>

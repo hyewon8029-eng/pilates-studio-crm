@@ -92,17 +92,55 @@ export const CAR_GLB = {
   rgs_truck: './assets/cars/rgs_truck.glb',
   rgs_van: './assets/cars/rgs_van.glb',
 };
+// V3.4: mark every GPU resource that belongs to a shared source GLTF (geometry / material / textures).
+// Car rigs clone meshes by reference, so disposeCarRig() must never free these — the cached source GLTF is
+// reused for rebuilds, traffic and LRU-evicted reloads.
+export function markGltfShared(gltf) {
+  if (!gltf || !gltf.scene) return gltf;
+  const seen = new Set();
+  gltf.scene.traverse((o) => {
+    if (o.geometry && !seen.has(o.geometry)) { seen.add(o.geometry); o.geometry.userData.shared = true; }
+    const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of mats) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m); m.userData.shared = true;
+      for (const k in m) { const t = m[k]; if (t && t.isTexture && !seen.has(t)) { seen.add(t); t.userData.shared = true; } }
+    }
+  });
+  return gltf;
+}
+
+// V3.4: lazy car GLB cache — main.js keeps an LRU of at most 8 and calls dropCarGltf(key) on eviction,
+// so this cache stays in lock-step with the mounted LRU (no hidden references to disposed GLTFs).
 const carGltfCache = {};
+const carGltfPending = {};
+let carGltfLoads = 0;
 export function isCarGltfLoaded(key) { return !!carGltfCache[key]; }
+export function dropCarGltf(key) {
+  const g = carGltfCache[key] || null;
+  delete carGltfCache[key];
+  return g;
+}
+export function carGltfStats() {
+  return { loads: carGltfLoads, cached: Object.keys(carGltfCache).length, pending: Object.keys(carGltfPending).length, cachedKeys: Object.keys(carGltfCache) };
+}
 export async function loadCarGltf(key) {
   if (carGltfCache[key]) return carGltfCache[key];
+  if (carGltfPending[key]) return carGltfPending[key];
   const url = CAR_GLB[key];
   if (!url) throw new Error('unknown car glb: ' + key);
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(url);
-  carGltfCache[key] = gltf;
-  return gltf;
+  const p = (async () => {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const gltf = await loader.loadAsync(url);
+    markGltfShared(gltf);
+    carGltfLoads++;
+    carGltfCache[key] = gltf;
+    if (carGltfPending[key] === p) delete carGltfPending[key];
+    return gltf;
+  })();
+  carGltfPending[key] = p;
+  try { return await p; } catch (e) { if (carGltfPending[key] === p) delete carGltfPending[key]; throw e; }
 }
 
 function normalizeProp(scene, targetHeight) {
@@ -240,6 +278,12 @@ export async function loadAssets() {
   for (const [k, [, h]] of Object.entries(PH_PROPS)) props[k] = normalizeProp(res['ph_' + k].scene, h);
 
   const lantern = buildLanternFromPH(res.ph_streetLamp);
+
+  // V3.4: everything loaded once at boot is shared across every car rig / world chunk → protect from disposal
+  for (const k of ['playerCar', 'truck', 'car_sedan', 'car_sport', 'car_suv', 'car_hatch']) markGltfShared(res[k]);
+  for (const k of ['sprigA', 'sprigASnow', 'sprigB', 'sprigBSnow', 'bark', 'emblem', 'emblemMetal']) res[k].userData.shared = true;
+  for (const t of Object.values(texOut)) t.userData.shared = true;
+  for (const t of Object.values(hdri)) t.userData.shared = true;
 
   const traffic = {
     sedan: res.car_sedan, sport: res.car_sport, suv: res.car_suv, hatch: res.car_hatch,

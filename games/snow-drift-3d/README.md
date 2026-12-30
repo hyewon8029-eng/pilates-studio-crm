@@ -1,16 +1,42 @@
-# SNOW DRIFT 3D — V3.3 오픈월드 드라이브 (10.9 km · 5 바이옴 · 오토/수동 · 차종 46종 · 시간대/날씨 · 라디오)
+# SNOW DRIFT 3D — V3.4 오픈월드 드라이브 (10.9 km · 5 바이옴 · 오토/수동 · 차종 46종 · 시간대/날씨 · 라디오)
 
 Three.js r170 기반 **오픈월드 3D 드라이빙 게임**. 10.9 km 순환 루프를 27개 청크(≈403 m)로 스트리밍하며
 **설산 알파인 패스 → 숲속 휴게소·전망대 → 장대 산악 터널 → 노을 해안도로 → 네온 도심 외곽** 5개 바이옴을
 끊김 없이 달립니다. 오토 드라이브(내비게이션 UI만 표시)와 수동 7단 PDK 주행, P 기어 정차 후 **하차/탑승 도보 모드**,
 4종 카메라(1인칭 운전석 포함), **풀 스펙 개러지 튜닝 13종**을 모두 실제 동작으로 구현했습니다.
 
-- 배포: **https://hyewon8029-eng.github.io/pilates-studio-crm/games/snow-drift-3d/** — `pilates-studio-crm` 레포 `snow-drift-3d` 브랜치(커밋 643fb0b)에 푸시 완료. GitHub Pages 활성화(POST /pages)는 연결 토큰에 `pages` 권한이 없어 403으로 막혀 **레포 Settings → Pages에서 Source `snow-drift-3d` / `/(root)` 1회 선택**이 필요합니다(`DEPLOY.md` 참조).
+- 배포: **https://hyewon8029-eng.github.io/pilates-studio-crm/games/snow-drift-3d/** — `pilates-studio-crm` 레포 `snow-drift-3d` 브랜치에 푸시하면 GitHub Pages(Source `snow-drift-3d` / `/(root)`, 상태 `built`)가 자동 빌드됩니다. `main` 브랜치는 건드리지 않습니다.
 - 로컬 실행: `cd games/snow-drift-3d && python3 -m http.server 8080` → `http://127.0.0.1:8080/index.html`
   (ES 모듈 + 로컬 `.glb/.gltf/.hdr/.png` 로딩이라 `file://`는 막힙니다)
-- 검증: `python3 tools/functest.py` (**134개 체크**, 콘솔 `errors: [] / warnings: []` — V3 79 + V3.1 22 + V3.2 14 + V3.3 19)
-- 스크린샷 재캡처: `python3 tools/capture_v33.py` (V3.3, 6장) / `capture_v32.py` (V3.2, 10장) / `capture_v31.py` (V3.1) / `capture.py` (V3 원본)
+- 검증: `python3 tools/functest.py` (**148개 체크**, 콘솔 `errors: [] / warnings: []` — V3 79 + V3.1 22 + V3.2 14 + V3.3 19 + V3.4 14)
+- 스크린샷 재캡처: `python3 tools/capture_v34.py` (V3.4, 2장) / `capture_v33.py` (V3.3, 6장) / `capture_v32.py` (V3.2, 10장) / `capture_v31.py` (V3.1) / `capture.py` (V3 원본)
 - 배포 용량: **18.38 MB** (초기 번들 9.72 MB + 개러지 선택 시 지연 로딩되는 차종 GLB 41종 8.66 MB). 트래픽 GLB 4종 + 트럭 + Poly Haven 소품 + 신규 차종 41종 모두 `EXT_meshopt_compression`(gltfpack 1.3) 압축, HDRI 512×256, 전나무 카드·엠블럼 WebP, three.module.min.js(vendor).
+
+## V3.4 업데이트 (코드 결함 3건 + GT3 윙 마감 + 실기기 피드백: 터치 핸들 감성 · 원터치 하차)
+### 1) `selectCar()` 비동기 레이스 가드 (`src/main.js`)
+- `carReqId++` 요청 토큰을 도입: 모든 `selectCar()` 호출이 이전 대기를 무효화하고, `finish()`와 지연 로딩 `await loadCarGltf()` 반환 직후 `reqId !== carReqId`면 그 응답을 버린다. 늦게 도착한 GLTF는 캐시에 남기지 않고 `dropCarGltf` + `disposeGltf`로 즉시 정리(고아 0).
+- `src/assets.js loadCarGltf()`도 키별 in-flight Promise를 공유해 같은 GLB를 중복 fetch하지 않는다.
+- 실측: `limo`→`offroader` 연속 호출 시 `[false, true]` · `carId=offroader` · 빌드 1회 · `limo` 방문 0 · 고아 GLB 캐시 0. `coupe`→`911` 즉시 전환 시 `911` 유지·`grand_tourer` 잔존 0. 3연속(`muscle`→`gt`→`ev`) → `ev`만 장착.
+### 2) `disposeCarRig()` + `loadedGlb` LRU 캐시 8대 (`src/main.js`, `src/assets.js`)
+- `disposeCarRig(rig)`가 차량 리그 자체가 만든 Geometry/Material/Texture(CanvasTexture 포함)를 전부 `.dispose()`. 공유 자산(`userData.shared`: 부팅 GLTF 지오메트리·재질·텍스처, 부팅 텍스처·HDRI, 룸미러 RT)은 절대 건드리지 않는다. `markGltfShared()`가 GLTF 원본의 지오메트리/재질/전 텍스처 슬롯을 공유 표시.
+- `loadedGlb`는 **LRU 상한 8대**(`CAR_CACHE_LIMIT=8`, `loadedGlbOrder`). 초과 시 가장 오래 안 쓴 키를 축출하되 **현재 탑승 중인 차종은 절대 축출 제외**, 911/`traffic:*` 원본 공유 자산은 애초에 이 캐시에 들어가지 않는다. 축출 시 `dropCarGltf` + `disposeGltf`로 GPU 자원 해제(재선택 시 재로딩).
+- 실측: 911 리그 전환 시 자체 지오 49/49·재질 26/26·캔버스 텍스처 6/6 dispose, 공유 지오 50개·공유 텍스처 5개 dispose 0. 지연 GLB 리그는 자체 지오 10/10·재질 14/14·캔버스 4/4 dispose, 공유 지오 71·공유 재질 64 dispose 0. 41종 지연 차종 순환 시 캐시 크기 최대 8 유지·축출 38회·재사용 시 최근으로 갱신·장착 중 차종 보호·축출 차종 재로딩 정상.
+### 3) 라디오 첫 탭 무음 수정 + 백그라운드 타이머 정리 (`src/audio.js`)
+- `GameAudio.init()`(기존 `unlock` 본문 승격, `unlock()`은 위임) + `resumeCtx()`(실패 시 조용히 무시). `setRadio(ch)`는 `!this.ready && ch !== 'off'`이면 직접 `init()` 후 `ctx.resume()`을 시도해 **라디오 칩을 처음 누른 순간에도 즉시 소리**가 난다.
+- `document.addEventListener('visibilitychange', …)`: 백그라운드(`document.hidden`)에서 `stopRadio()`로 `setInterval` 타이머를 멈추고, 복귀 시 활성 채널이 있으면 `startRadio()` + 즉시 틱.
+- 실측: 미해금 `GameAudio`에서 `setRadio('lofi')` 클릭 → `ready=true`, ctx `running`, 버스·타이머 생성, 0.95초 뒤 notes 12·peak 0.1047(클리핑 0). `hidden=true`에서 타이머 해제·notes 12 고정, 복귀 시 타이머 재가동·notes 25까지 증가, OFF 시 타이머 해제.
+### 4) GT3 윙 엔드플레이트 마감 (`src/car.js`)
+- 30 mm 박스 슬랩(`BoxGeometry(0.03, 0.20, 0.48)`)을 **14 mm(10 mm 압출 + 양면 2 mm 베벨) 탄소 플레이트**로 교체. `ExtrudeGeometry` 프로파일로 앞쪽 상단이 약 4.1°로 내려가는 스위프드 형상(후면 높이 0.102 m vs 전면 0.030 m), 앞·뒤 모서리 베벨, 높이 0.199 m·길이 0.46 m. 좌우 이름 `gt3_endplate_L/R`.
+- 실측: 두께 0.014 m(월드 X 0.014 m), 높이 0.199 m, 길이 0.46 m, 스위프 0.072 m, 44 tris/장. `v34_rear_closeup.png` 육안 확인.
+### 5) 터치 핸들 감성 개선 — 실기기 피드백 "핸들을 돌려봤는데 부자연스러워" (`src/main.js`, `index.html`)
+- **손가락 각도 ↔ 화면 핸들 1:1**: 단일 상수 `MAX_WHEEL_DEG=135` / `MAX_WHEEL_RAD`로 통일. 드래그 누적 라디안을 그대로 `rotate(${deg}deg)`에 적용(V3.3의 ±108.9° vs 140° 1.29배 불일치 제거). 1인칭 3D 핸들도 `-steerVis * MAX_WHEEL_RAD`(135° 풀락)로 같은 비율·방향.
+- **중앙 `atan2` 특이점 차단**: 중심 반경 `r < 18px`에서는 `atan2` 누적 대신 수평 이동 `dx` 기반 미세 보정(`±0.12 rad`), 링 재진입 시 각도 점프 없이 재개, 이벤트당 `d = clamp(d, -0.45, 0.45 rad)` 스파이크 가드. 중앙 2° 데드존(`wheelDeadzone`).
+- **속도 비례 셀프 센터링 스프링**: 손을 떼면 `wheelAngle`이 스프링-댐퍼(정지 `k=2.4` → 40 m/s `k=38`, 감쇠비 0.85)로 0° 복원. 정지 시 느리게, 고속 시 탄력 있게. `#steerWheel`에 `user-select:none`·`touch-action:none` 확인.
+- 실측: 손가락 +90° → 화면 `rotate(90deg)`·`screenDeg 90`(오차 0°), -30° → `rotate(-30deg)`. 3D 운전석 핸들 89.3°(같은 135° 스케일). 중앙 통과(r 1.4~16 px) 최대 스텝 4.77°(스파이크 없음). 손 뗀 뒤 1프레임 89.94°(급단절 없음), 정지 0.25초 후 84.16° vs 40 m/s 47.57° → 고속이 빠르게 복원, 최종 0°.
+### 6) 원터치 하차 EXIT — 실기기 피드백 "안내려지던데?" (`src/main.js`, `index.html`)
+- **원인**: `elExitBtn.disabled = !canExit()`가 `P` 기어 + 0.25 m/s 미만일 때만 클릭을 허용해, `D` 기어 정차·저속에서 탭 자체가 막혀 아무 반응이 없었다.
+- **수정**: 버튼은 **항상 탭 가능**(`disabled` 제거, 주행 중엔 `.dim` 시각 표시만). 정차·저속(`|speed| < 1.2 m/s`)에서 탭하면 **자동으로 `P` 전환(기어바·배지 갱신) 후 즉시 하차**. 주행 중(`>= 1.2 m/s`) 탭 시 `"정차 후 하차할 수 있어요 (브레이크로 멈춘 뒤 눌러 주세요)"` 토스트.
+- 실측: `D` 정차 → EXIT 탭 → `appMode=walk`·`gear=P`·기어바 `["P"]`·배지 `P`. `D` 5 m/s 탭 → `drive` 유지·토스트 정확히 일치(disabled false). `D` 0.6 m/s 탭 → 자동 P + 하차.
 
 ## V3.3 업데이트 (마감 3건 + 시간대·날씨 + 드라이브 라디오 + 개러지 차종 46종)
 ### 1) 코드·시각 마감 3건
@@ -61,7 +87,7 @@ games/snow-drift-3d/
 ├─ vendor/               three.module.js r170(공식 min 빌드), GLTFLoader, BufferGeometryUtils, meshopt_decoder, RGBELoader (전부 MIT)
 ├─ emblems/              원본 엠블럼 시안 3종(선택: emblem_1_gold_alpine.png)
 ├─ shots/                검수 스크린샷 (V1/V2 + V3 + V3.1)
-└─ tools/                functest.py · capture_v32.py · capture_v31.py · capture.py · optimize_assets_v32.py · prep_emblem.py · prep_v3_assets.py · prep_player_car.py · prep_tree_textures.py · optimize_assets.py
+└─ tools/                functest.py · capture_v34.py · capture_v33.py · capture_v32.py · capture_v31.py · capture.py · optimize_assets_v32.py · prep_emblem.py · prep_v3_assets.py · prep_player_car.py · prep_tree_textures.py · optimize_assets.py
 ```
 
 ## V3.2 패치 (코드버그 5 · 육안 티 5 · 용량 압축)
@@ -156,8 +182,9 @@ games/snow-drift-3d/
 ### 9) 비주얼 FX 12종 & 품질 프리셋 (V2 계승)
 - `FX 12/12` 토글(noise·normal·texture·pbr·hdri·shadow·reflection·sss·particles·volumetric·motionblur·grade), `HIGH/MED/LOW`(DPR·반사 해상도·그림자 맵·파티클/강설 수).
 
-## 검수 결과 (최종 `tools/functest.py` — V3.3)
-- **CHECKS 134/134 통과** (V3 79 + V3.1 22 + V3.2 14 + V3.3 19), 콘솔 `errors: []`, `warnings: []`.
+## 검수 결과 (최종 `tools/functest.py` — V3.4)
+- **CHECKS 148/148 통과** (V3 79 + V3.1 22 + V3.2 14 + V3.3 19 + V3.4 14), 콘솔 `errors: []`, `warnings: []`.
+- V3.4 신규 검증(14): `selectCar` 레이스 가드 2건(2중첩·지연 vs 911·3연속), `disposeCarRig` 2건(911 리그·지연 GLB 리그: 자체 자원 전량 dispose·공유 자산 dispose 0·911 재빌드 유효), LRU 2건(상한 8·축출 38회 / 재사용 갱신·장착 차종 보호·축출 차종 재로딩), GT3 윙 엔드플레이트 두께 14 mm·스위프 0.072 m, 라디오 첫 탭 init 1건 + `visibilitychange` 타이머 정지/복귀 1건, 핸들 1:1·중앙 가드·속도 비례 스프링 3건, EXIT 원터치·주행 중 토스트 2건.
 - V3.3 신규 검증(19): 랜턴 X/Z/Y 정렬(전 램프)·가로등 공유 지오메트리 9종, 후면 그릴 곡면 밀착(편차 0·단차 0.015 m·꼬리 돌출 0·4각도 내부 노출 0), 시간대(낮/노을/밤→태양·안개·환경맵·라디오 UI), 날씨(비/눈보라/맑음→파티클·uWet·안개·풍속), env 칩 UI 4+4+4+볼륨·오토모드 숨김, 라디오 3채널 노트 스케줄·피크 클리핑 0·볼륨·M 음소거 연동, 차종 46종 고유성·지연 로딩(초기 0→41)·전 46종 전환 무오류·카테고리 필터·911 복원, 가속/최고속/롤/조향 물리 차이·차종별 카메라 리그, localStorage 리로드 유지.
 - V3.2 검증(14): 번호판 인풋 가드, 전나무 지면 밀착, KeyD 우회전 전용·기어키, disposeChunk 텍스처 정리, 스트리밍 메모리 평탄, 페달 pointer 캡처, 해안/도심 차선·횡단보도, 상가 4종·야자, 타이어 자국 분기, 후면 그릴 노출 0, 조명 곡선, 트래픽 GLB meshopt, 초기 번들 ≤10.5 MB(실측 9.72 MB)·dist ≤25 MB(실측 18.38 MB).
 - V3.2 신규 검증(14): 번호판 인풋 가드(합성 14키 + 실제 타자) 및 blur 후 단축키 복귀, 전나무 4,923그루 지면 밀착(뜬 나무 0·gentle 일치), KeyD 우회전 전용·기어키 P/R/V/1/2/3·힌트, disposeChunk 임시 텍스처 6/6+공유 보존+재질·지오메트리 dispose, 3바퀴 스트리밍 지오메트리 누수 0·메모리 평탄, 페달 pointerId 캡처(leave 무시·타이핑 중 유지·pointercancel 해제), 해안/도심 차선·횡단보도 2343바·보도블럭, 상가 4종·야자 12잎(커버리지 0.621), 바이옴 타이어 자국 분기, 911 후면 그릴 4각도 노출 0, 낮/노을/밤·터널 조명 곡선, 트래픽 GLB meshopt(4대 4.12 MB·EXT_meshopt_compression), dist ≤10.5 MB(실측 9.63 MB).
@@ -167,6 +194,12 @@ games/snow-drift-3d/
 ## V3 검수 당시 기록 (`tools/functest.py` V3)
 - **CHECKS 79/79 통과**, 콘솔 `errors: []`, `warnings: []`.
 - 주요 검증: 10,887 m·27청크 스트리밍/디스포즈, 차량 GLB/휠 4개, 엠블럼 3곳 좌표(후드·테일게이트·핸들 피벗), 곡면 테일램프 밀착(최대 |x| 0.74·갭 0.033 m·모서리 감김 z 1.78), 수동 가속·7단 도달·변속 컷 0.085 s·캠 킥·브레이크등, 스티어링 휠 드래그·3D 핸들 회전, AUTO UI 숨김/내비 5칩, NORMAL ACC(차선 중앙·감속), SPORT 추월(차선 변경·핸들 회전·194 km/h·SPORT 프로파일 변속), 다운시프트 레브매칭 로그, 4종 카메라 거리·근평면·유리 투과, 5개 바이옴 판정·터널 반향·터널등, 청크 콘텐츠(전나무 인스턴싱·터널 셸·바다 셰이더·야자·네온·휴게소), 주차장 진입(lat>8), 개러지 13종 반영+localStorage, Stage2 컷 0.13 s·최고 284 km/h·트랙 백파이어 114파티클·드리프트 타이어 횡슬립 증가, P 정차 하차→1.65 m 보행→WASD/드래그→근접 탑승→E 키 토글, FX 12↔0, 품질 3단, 모바일 390px 내비 레이아웃.
+
+## V3.4 검수 스크린샷 (`shots/`, `tools/capture_v34.py`)
+| 파일 | 내용 |
+|---|---|
+| `v34_rear_closeup.png` | 911 후면 클로즈업 — GT3 윙 엔드플레이트 슬림(14 mm)·베벨·스위프드 실루엣 |
+| `v34_car_switch_check.png` | `limo`→`offroader`→`supercar` 3중첩 전환 결과 마지막 선택(미드엔진 슈퍼카)만 장착 + 개러지 칩 하이라이트 |
 
 ## V3.3 검수 스크린샷 (`shots/`, `tools/capture_v33.py`)
 | 파일 | 내용 |
