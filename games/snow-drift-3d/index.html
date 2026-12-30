@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
-<title>SNOW DRIFT 3D V3.3 — 오픈월드 드라이브</title>
+<title>SNOW DRIFT 3D V3.5 — 오픈월드 드라이브</title>
 <style>
   :root {
     --glass: rgba(10, 14, 24, 0.42);
@@ -206,6 +206,109 @@
     #walkBadge { font-size: 10px; padding: 6px 10px; }
     #walkHint { font-size: 9.5px; }
   }
+  /* ================= V3.5: wallet · shop · jobs · photo · wipers · NPC ================= */
+  body.walk-mode #walkBadge { top: calc(max(14px, env(safe-area-inset-top)) + 44px); }
+  body.walk-mode #wallet { top: calc(max(12px, env(safe-area-inset-top)) + 104px); }
+  #wallet { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 140px); left: max(12px, env(safe-area-inset-left)); display: flex; align-items: center; gap: 5px; height: 34px; padding: 0 14px; border-radius: 17px; font-size: 12px; font-weight: 800; color: var(--ink); pointer-events: auto; z-index: 6; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  body.auto-mode #wallet { top: calc(max(12px, env(safe-area-inset-top)) + 206px); }
+  body.auto-mode #missionHud { top: calc(max(12px, env(safe-area-inset-top)) + 248px); }
+  #wallet b { color: #ffd27a; font-weight: 900; }
+  .w-sep { opacity: 0.4; margin: 0 1px; }
+  #missionHud { position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 184px); left: max(12px, env(safe-area-inset-left)); width: min(300px, 74vw); padding: 8px 10px; border-radius: 14px; display: none; pointer-events: auto; z-index: 6; background: var(--glass-strong); }
+  #missionHud.open { display: block; }
+  .m-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #mTitle { font-size: 12.5px; font-weight: 900; }
+  #mAbort { padding: 4px 8px; border-radius: 8px; border: 1px solid rgba(255,90,90,0.5); background: rgba(255,90,90,0.22); color: #fff; font-size: 10.5px; font-weight: 800; cursor: pointer; }
+  #mObj { font-size: 11.5px; font-weight: 700; color: #ffd27a; margin-top: 3px; }
+  .m-row { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 800; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .m-bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,0.14); margin-top: 5px; overflow: hidden; }
+  #mTimeFill { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #5fd4ff, #9dff8a); }
+  #mTimeFill.low { background: #ff5a3a; }
+  #nearbyBtn { position: absolute; left: 50%; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 60px); transform: translateX(-50%); display: none; pointer-events: auto; z-index: 6; background: rgba(8,12,20,0.78); border-color: rgba(255,178,122,0.8); white-space: nowrap; }
+  #nearbyBtn.open { display: flex; }
+  #npcBox { position: absolute; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 64px); transform: translateX(-50%); display: none; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 16px; pointer-events: auto; z-index: 6; max-width: 92vw; background: var(--glass-strong); }
+  #npcBox.open { display: flex; }
+  .npc-text { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+  #npcName { font-size: 12px; font-weight: 900; color: #ffd27a; }
+  #npcLine { font-size: 11.5px; color: var(--ink); font-weight: 600; }
+  #hazardBtn { width: 40px; height: 34px; border-radius: 11px; border: 1px solid var(--line); background: var(--glass); color: var(--ink); font-weight: 900; font-size: 15px; cursor: pointer; }
+  #hazardBtn.on { background: #ffb020; color: #1a0d05; border-color: transparent; animation: hazPulse 0.5s steps(2) infinite; }
+  @keyframes hazPulse { 50% { opacity: 0.5; } }
+  /* photo mode */
+  #photoBar { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: none; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 18px; pointer-events: auto; z-index: 9; background: var(--glass-strong); flex-wrap: wrap; justify-content: center; max-width: 94vw; }
+  #photoBar.open { display: flex; }
+  .p-title { font-size: 11.5px; font-weight: 900; letter-spacing: 0.04em; }
+  #photoFilters { display: flex; gap: 5px; }
+  #photoBar .p-filter { padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: var(--ink); font-size: 11px; font-weight: 800; cursor: pointer; }
+  #photoBar .p-filter.on { background: rgba(95,212,255,0.88); color: #04141c; border-color: transparent; }
+  #photoZoom { width: 90px; accent-color: var(--accent); }
+  body.photo-mode #hud > *:not(#photoBar):not(#toast) { display: none !important; }
+  /* shop / jobs / stamps panels (same slide-in sheet as the garage) */
+  #shopPanel, #jobsPanel, #stampsPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(430px, 94vw); background: rgba(8, 11, 19, 0.92); backdrop-filter: blur(22px) saturate(1.2); -webkit-backdrop-filter: blur(22px) saturate(1.2); border-left: 1px solid var(--line); z-index: 21; transform: translateX(105%); transition: transform .28s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; pointer-events: auto; }
+  #stampsPanel { z-index: 22; width: min(380px, 92vw); }
+  #shopPanel.open, #jobsPanel.open, #stampsPanel.open { transform: translateX(0); }
+  #shopBody, #jobsBody, #stampsBody { flex: 1; overflow-y: auto; padding: 8px 12px 14px; scrollbar-width: thin; }
+  .shop-tabs { display: flex; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .s-tab { flex: 1; height: 34px; border-radius: 11px; border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: var(--ink); font-size: 12px; font-weight: 800; cursor: pointer; }
+  .s-tab.on { background: rgba(255,138,60,0.9); color: #1a0d05; border-color: transparent; }
+  #shopWallet { font-size: 11px; font-weight: 800; color: #ffd27a; margin-left: auto; margin-right: 10px; font-variant-numeric: tabular-nums; }
+  .s-card { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 6px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+  .s-main { display: flex; flex-direction: column; min-width: 0; }
+  .s-main b { font-size: 12.5px; font-weight: 800; }
+  .s-main span { font-size: 9.5px; color: var(--muted); letter-spacing: 0.04em; }
+  .s-side { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; justify-content: flex-end; flex: none; max-width: 62%; }
+  .s-btn { padding: 6px 9px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,0.08); color: var(--ink); font-size: 11px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+  .s-btn:active { transform: scale(0.96); }
+  .s-btn.coin { background: rgba(255,200,60,0.2); border-color: rgba(255,200,60,0.5); }
+  .s-btn.gem { background: rgba(95,212,255,0.2); border-color: rgba(95,212,255,0.5); }
+  .s-btn.abort { background: rgba(255,90,90,0.25); border-color: rgba(255,90,90,0.5); }
+  .s-btn:disabled { opacity: 0.45; cursor: default; }
+  .s-tag { font-size: 10px; font-weight: 800; padding: 3px 6px; border-radius: 8px; background: rgba(255,138,60,0.25); color: #ffd27a; }
+  .s-tag.owned { background: rgba(125,220,138,0.2); color: #9dff8a; }
+  .s-sec { padding: 10px 2px 2px; }
+  .s-sec-head { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 2px 6px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+  .s-sec-head b { font-size: 12.5px; font-weight: 800; }
+  .s-sec-head span { font-size: 9px; letter-spacing: 0.14em; color: var(--muted); font-weight: 700; }
+  .s-opt { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 2px; border-bottom: 1px dashed rgba(255,255,255,0.07); }
+  .s-opt-nm { font-size: 12px; font-weight: 700; display: flex; gap: 6px; align-items: center; }
+  .s-opt.locked .s-opt-nm { opacity: 0.62; }
+  .s-opt-r { display: flex; gap: 5px; align-items: center; flex: none; }
+  .j-note { font-size: 10.5px; color: var(--muted); line-height: 1.5; padding: 4px 2px 2px; }
+  .j-card { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin: 8px 0; background: rgba(255,255,255,0.04); }
+  .j-card.active { border-color: var(--accent); background: rgba(255,138,60,0.14); }
+  .j-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .j-top b { font-size: 13.5px; font-weight: 800; }
+  .j-rw { font-size: 11px; color: #ffd27a; font-weight: 800; white-space: nowrap; }
+  .j-desc { font-size: 11px; color: var(--muted); margin: 4px 0; }
+  .j-meta { font-size: 10px; color: var(--cyan); margin-bottom: 6px; font-weight: 700; }
+  .j-start { width: 100%; height: 32px; }
+  .st-card { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 14px; border: 1px solid var(--line); margin: 8px 4px; background: rgba(255,255,255,0.04); }
+  .st-card.got { border-color: rgba(255,210,60,0.6); background: rgba(255,210,60,0.12); }
+  .st-ic { font-size: 22px; width: 30px; text-align: center; }
+  .st-card b { font-size: 12.5px; display: block; }
+  .st-card span { font-size: 10px; color: var(--muted); }
+  #premiumModal { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(4,6,12,0.55); z-index: 40; pointer-events: auto; }
+  #premiumModal.open { display: flex; }
+  .pm-card { border-radius: 20px; padding: 22px 22px 18px; width: min(340px, 88vw); text-align: center; background: var(--glass-strong); }
+  .pm-ic { font-size: 34px; }
+  .pm-card b { display: block; font-size: 16px; margin-top: 6px; }
+  .pm-card p { font-size: 12px; color: var(--muted); line-height: 1.5; margin: 8px 0 14px; }
+  .g-chip.locked { opacity: 0.58; border-style: dashed; }
+  .g-lock-tag { font-size: 9.5px; font-weight: 800; color: #ffd27a; margin-left: 2px; }
+  .foot-btn { margin-left: 8px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255,255,255,0.08); color: var(--ink); font-size: 10px; font-weight: 800; cursor: pointer; }
+  .hud-tr { max-width: 78vw; }
+  #fxPanel, #envPanel { top: calc(max(12px, env(safe-area-inset-top)) + 96px); }
+  @media (max-width: 760px) {
+    #wallet { font-size: 10.5px; height: 30px; padding: 0 10px; gap: 3px; top: calc(max(12px, env(safe-area-inset-top)) + 126px); }
+    body.auto-mode #wallet { top: calc(max(12px, env(safe-area-inset-top)) + 168px); }
+    #fxPanel, #envPanel { top: calc(max(12px, env(safe-area-inset-top)) + 132px); }
+    #missionHud { top: calc(max(12px, env(safe-area-inset-top)) + 170px); width: min(260px, 76vw); }
+    body.auto-mode #missionHud { top: calc(max(12px, env(safe-area-inset-top)) + 210px); }
+    body.walk-mode #wallet { top: calc(max(12px, env(safe-area-inset-top)) + 94px); }
+    #nearbyBtn { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 248px); font-size: 11px; height: 34px; max-width: 92vw; }
+    #npcBox { flex-direction: column; gap: 6px; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 70px); }
+    #photoZoom { width: 70px; }
+  }
 </style>
 </head>
 <body>
@@ -244,12 +347,26 @@
     <div class="hud-tr">
       <button id="autoBtn" class="pill lg"><span class="dot"></span><span id="autoBtnTxt">AUTO</span></button>
       <button id="camBtn" class="pill lg" title="시점 (C)">🎥 <span id="camTxt" class="hide-m">추격</span></button>
-      <button id="garageBtn" class="pill lg" title="개러지 (G)">🔧 <span class="hide-m">개러지</span></button>
+      <button id="garageBtn" class="pill lg" title="내 차고 (G)">🔧 <span class="hide-m">내 차고</span></button>
+      <button id="shopBtn" class="pill lg" title="상점">🛒 <span class="hide-m">상점</span></button>
+      <button id="jobsBtn" class="pill lg" title="직업 12종">💼 <span class="hide-m">직업</span></button>
+      <button id="photoBtn" class="pill" title="포토 모드 (O)">📸 <span class="hide-m">포토</span></button>
       <button id="envBtn" class="pill" title="환경 · 라디오 (N 시간대 · B 날씨 · L 라디오)"><span class="dot"></span><span id="envSummary">🔄 자동 · 자동</span></button>
       <button id="fxMain" class="pill"><span class="dot"></span><span id="fxMainTxt">FX 12/12</span></button>
       <button id="fxChevron" class="pill sm" aria-label="FX 목록">▾</button>
       <button id="muteBtn" class="pill sm" aria-label="소리">🔊</button>
     </div>
+    <!-- V3.5 wallet pill (top centre) — tap to see biome stamps -->
+    <button id="wallet" class="glass" title="지갑 · 바이옴 스탬프" aria-label="지갑 · 바이옴 스탬프">🪙 <b id="coinTxt">1,500</b><span class="w-sep">·</span>💎 <b id="gemTxt">0</b><span class="w-sep">·</span>📍 <b id="stampTxt">0/5</b></button>
+    <!-- V3.5 job mission HUD -->
+    <div id="missionHud" class="glass">
+      <div class="m-top"><span id="mTitle">🚕 택시 기사</span><button id="mAbort">포기</button></div>
+      <div id="mObj">승객 픽업</div>
+      <div class="m-row"><span id="mDist">0 m</span><span id="mTime">⏱ 0:00</span></div>
+      <div class="m-bar"><i id="mTimeFill"></i></div>
+    </div>
+    <!-- V3.5 nearby building prompt (while driving) -->
+    <button id="nearbyBtn" class="pill lg"></button>
     <div id="fxPanel">
       <div class="fx-title">QUALITY — MOBILE FPS</div>
       <div id="qBtns" class="q-row">
@@ -288,6 +405,7 @@
         <button class="gear-btn" data-g="P">P</button>
         <button class="gear-btn" data-g="R">R</button>
         <button class="gear-btn on" data-g="D">D</button>
+        <button id="hazardBtn" class="haz-btn" title="비상등 (H)">⚠</button>
       </div>
       <button id="exitBtn" class="pill lg">🚪 하차 <span>EXIT</span></button>
       <div id="pedals">
@@ -304,24 +422,75 @@
       <div id="walkHint">차량 근처로 다가가면 탑승 버튼이 활성화됩니다</div>
     </div>
 
+    <!-- V3.5 NPC speech bubble + action (walk mode, near an NPC) -->
+    <div id="npcBox" class="glass">
+      <div class="npc-text"><span id="npcName"></span><span id="npcLine"></span></div>
+      <button id="npcAction" class="pill lg"></button>
+    </div>
+
+    <!-- V3.5 photo mode bar -->
+    <div id="photoBar" class="glass">
+      <span class="p-title">📸 포토 모드</span>
+      <div id="photoFilters"></div>
+      <input id="photoZoom" type="range" min="3" max="16" step="0.1" value="7.2" aria-label="포토 줌">
+      <button id="photoSave" class="pill lg">💾 PNG 저장</button>
+      <button id="photoExit" class="pill">✕ 종료</button>
+    </div>
+
     <div id="toast"></div>
   </div>
 
-  <!-- garage -->
+  <!-- garage (my garage) -->
   <div id="garagePanel">
-    <div class="garage-head"><span>🔧 개러지 — GARAGE TUNING</span><button id="garageClose" aria-label="닫기">✕</button></div>
+    <div class="garage-head"><span>🔧 내 차고 — MY GARAGE</span><button id="garageClose" aria-label="닫기">✕</button></div>
     <div id="garageBody"></div>
-    <div class="garage-foot">모든 튜닝은 실시간 반영 · 자동 저장 (localStorage)</div>
+    <div class="garage-foot"><span id="garageOwned"></span> · 튜닝은 상점 구매 후 장착 · 자동 저장 <button id="garageToShop" class="foot-btn">🛒 상점 가기</button></div>
+  </div>
+
+  <!-- V3.5 shop -->
+  <div id="shopPanel">
+    <div class="garage-head"><span>🛒 상점 — SHOP</span><span id="shopWallet">🪙 1,500 · 💎 0</span><button id="shopClose" aria-label="닫기">✕</button></div>
+    <div class="shop-tabs" id="shopTabs">
+      <button class="s-tab on" data-tab="cars">🚗 차종</button>
+      <button class="s-tab" data-tab="parts">🎨 튜닝</button>
+      <button class="s-tab" data-tab="packs">🎁 팩</button>
+    </div>
+    <div id="shopBody"></div>
+    <div class="garage-foot">🪙 코인은 주행·드리프트·회피·스탬프·직업 미션으로 적립 · 💎 프리미엄은 Play Store 출시 시 활성화</div>
+  </div>
+
+  <!-- V3.5 jobs panel -->
+  <div id="jobsPanel">
+    <div class="garage-head"><span>💼 직업 — JOBS (12)</span><button id="jobsClose" aria-label="닫기">✕</button></div>
+    <div id="jobsBody"></div>
+    <div class="garage-foot">미션 차량은 미보유 차종도 무료 대여 · 완료 시 코인 + 첫 완료 💎</div>
+  </div>
+
+  <!-- V3.5 biome stamps panel -->
+  <div id="stampsPanel">
+    <div class="garage-head"><span>📍 바이옴 스탬프 — 5 STAMPS</span><button id="stampsClose" aria-label="닫기">✕</button></div>
+    <div id="stampsBody"></div>
+    <div class="garage-foot">5개 바이옴 첫 방문마다 +300🪙 +1💎</div>
+  </div>
+
+  <!-- V3.5 premium billing modal (mock Play Billing slot) -->
+  <div id="premiumModal">
+    <div class="pm-card glass">
+      <div class="pm-ic">💎</div>
+      <b>프리미엄 결제 준비 중</b>
+      <p id="premiumMsg">프리미엄 결제 준비 중 (Play Store 출시 시 활성화)</p>
+      <button id="premiumClose" class="pill lg">확인</button>
+    </div>
   </div>
 
   <div class="overlay" id="startOverlay">
-    <h1 class="brand">SNOW DRIFT 3D<span>V3.4 · 오픈월드 드라이브</span></h1>
-    <div class="subtitle">10.9 km 멀티 바이옴 순환로 — 설산 알파인 패스 · 숲속 휴게소 · 산악 터널 · 노을 해안도로 · 네온 도심<br>오토모드로 풍경을 감상하거나, 수동 7단 PDK로 직접 몰고, P 기어로 정차해 차에서 내려 걸어 보세요</div>
+    <h1 class="brand">SNOW DRIFT 3D<span>V3.5 · 상점 · 직업 12종 · 오픈월드</span></h1>
+    <div class="subtitle">10.9 km 멀티 바이옴 순환로 — 설산 알파인 패스 · 숲속 휴게소 · 산악 터널 · 노을 해안도로 · 네온 도심<br>주행으로 코인을 모아 상점에서 차와 튜닝을 사고, 직업 12종 미션에 도전하세요</div>
     <div class="keys" id="hintDesktop">
-      <span class="key">W A S D / 방향키</span><span class="key">P · R · V(D) 기어 · 1·2·3</span><span class="key">E 하차/탑승</span><span class="key">C 시점 4종</span><span class="key">G 개러지</span><span class="key">T 오토모드</span><span class="key">Z / X 방향지시등</span><span class="key">Space 니트로</span><span class="key">N 시간대</span><span class="key">B 날씨</span><span class="key">L 라디오</span><span class="key">F FX</span>
+      <span class="key">W A S D / 방향키</span><span class="key">P · R · V(D) 기어 · 1·2·3</span><span class="key">E 하차/탑승</span><span class="key">C 시점 4종</span><span class="key">G 내 차고</span><span class="key">J 상호작용</span><span class="key">T 오토모드</span><span class="key">Z / X 방향지시등</span><span class="key">H 비상등</span><span class="key">O 포토 모드</span><span class="key">Space 니트로</span><span class="key">N 시간대</span><span class="key">B 날씨</span><span class="key">L 라디오</span><span class="key">F FX</span>
     </div>
     <div class="keys" id="hintMobile">
-      <span class="key">스티어링 휠 드래그</span><span class="key">GAS / BRAKE 페달</span><span class="key">P R D 기어</span><span class="key">AUTO · 개러지 · 시점</span><span class="key">🌤 환경 · 라디오</span>
+      <span class="key">스티어링 휠 드래그</span><span class="key">GAS / BRAKE 페달</span><span class="key">P R D 기어</span><span class="key">🛒 상점 · 💼 직업 · 🔧 내 차고</span><span class="key">📸 포토 · 🌤 환경</span>
     </div>
     <div class="tap" id="tapBtn">불러오는 중…</div>
   </div>

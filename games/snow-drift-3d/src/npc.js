@@ -1,0 +1,160 @@
+// SNOW DRIFT 3D V3.5 — job-role NPCs & city/rest-stop pedestrians.
+// Lightweight box/sphere characters with shared geometries and per-role materials (Lambert — no PBR cost).
+// Every NPC stays on the sidewalk / rest deck (never steps onto the carriageway), pauses and steps back
+// when the player's car gets close, and only updates transforms while within streaming range of the player.
+import * as THREE from 'three';
+
+export const NPC_ROLES = {
+  mechanic: { name: '정비사', emoji: '🔧', body: 0x1f4e8c, hat: 0xff7a2a, line: '차 상태 좋아 보이는데? 튜닝 파츠는 상점에 다 있어요!', action: '🛠 튜닝 상점 열기' },
+  dealer: { name: '카 딜러', emoji: '🔑', body: 0x1b1b22, hat: 0xf2f5f8, line: '오늘 새 차 입고됐어요. 상점에서 구경하세요!', action: '🚗 차종 상점 열기' },
+  gas: { name: '주유원', emoji: '⛽', body: 0x1f5fa8, hat: 0xff7a2a, line: '만땅 넣어 드릴까요? 정차하면 보너스 코인을 드려요!', action: '⛽ 주유하고 +20🪙 받기' },
+  barista: { name: '바리스타', emoji: '☕', body: 0x5a3b22, hat: 0x2e8b57, line: '따뜻한 커피 한 잔 드세요!', action: '☕ 커피 받고 +30🪙 받기' },
+  police: { name: '경찰관', emoji: '🚓', body: 0x1d2f5c, hat: 0x4a8cff, line: '순찰 근무 같이 뛰어 볼래요? 폴리스 크루저는 대여해 드립니다.', action: '🚓 순찰 미션 시작' },
+  doctor: { name: '의사', emoji: '🏥', body: 0xf2f5f8, hat: 0x6fb7ff, line: '긴급 이송이 필요해요! 구급차는 대여해 드립니다.', action: '🚑 구급 미션 시작' },
+  firefighter: { name: '소방관', emoji: '🚒', body: 0x9e2a22, hat: 0xffc23c, line: '출동 대기 중입니다. 소방차 한 번 몰아 보실래요?', action: '🚒 소방 미션 시작' },
+  racer: { name: '테스트 드라이버', emoji: '🏁', body: 0xc81e1e, hat: 0x151515, line: '타임어택 한 판 어때요? 레이스카 대여해 드릴게요.', action: '🏁 타임어택 시작' },
+  citizen: { name: '시민', emoji: '🚶', body: 0x6c7a89, hat: 0x2e3a46, line: '안녕하세요! 오늘 길 어때요?', action: '💬 인사하기' },
+  commuter: { name: '여행객', emoji: '🧳', body: 0x7a6c5c, hat: 0x3a2e24, line: '여기 경치 정말 좋네요!', action: '💬 인사하기' },
+};
+
+const CITIZEN_BODY = [0x5b7c99, 0x8a6d5a, 0x4f7a5b, 0x7a5b8a, 0x9a6b3f, 0x456b8a];
+const CITIZEN_HAT = [0x26303c, 0x3a2e24, 0x1f3a2a, 0x2e2440, 0x402c14, 0x203040];
+
+export function buildNpcCrew(scene, track, world) {
+  // ---- shared geometry (one set for every NPC) + Lambert materials per role/colour
+  const GEO = {
+    leg: new THREE.BoxGeometry(0.14, 0.52, 0.17),
+    body: new THREE.BoxGeometry(0.44, 0.62, 0.27),
+    arm: new THREE.BoxGeometry(0.11, 0.5, 0.13),
+    head: new THREE.SphereGeometry(0.155, 8, 6),
+    hat: new THREE.CylinderGeometry(0.175, 0.185, 0.13, 8),
+    brim: new THREE.BoxGeometry(0.34, 0.035, 0.3),
+  };
+  const matCache = new Map();
+  const mat = (color) => {
+    if (!matCache.has(color)) {
+      // Lambert is cheap; a light self-emissive matching the colour keeps the crew readable at night/sunset
+      matCache.set(color, new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.42 }));
+    }
+    return matCache.get(color);
+  };
+  const skin = mat(0xf0c09a);
+
+  const list = [];
+  let idx = 0;
+
+  function makeNpc(o) {
+    const role = NPC_ROLES[o.role] || NPC_ROLES.citizen;
+    const g = new THREE.Group(); g.name = 'npc_' + o.role + '_' + idx;
+    const bodyC = o.body != null ? o.body : role.body;
+    const hatC = o.hat != null ? o.hat : role.hat;
+    const legL = new THREE.Mesh(GEO.leg, mat(0x1d232c)); legL.position.set(-0.11, 0.26, 0); g.add(legL);
+    const legR = new THREE.Mesh(GEO.leg, mat(0x1d232c)); legR.position.set(0.11, 0.26, 0); g.add(legR);
+    const torso = new THREE.Mesh(GEO.body, mat(bodyC)); torso.position.set(0, 0.83, 0); g.add(torso);
+    const armL = new THREE.Mesh(GEO.arm, mat(bodyC)); armL.position.set(-0.28, 0.82, 0); g.add(armL);
+    const armR = new THREE.Mesh(GEO.arm, mat(bodyC)); armR.position.set(0.28, 0.82, 0); g.add(armR);
+    const head = new THREE.Mesh(GEO.head, skin); head.position.set(0, 1.31, 0); g.add(head);
+    const hat = new THREE.Mesh(GEO.hat, mat(hatC)); hat.position.set(0, 1.45, 0); g.add(hat);
+    const brim = new THREE.Mesh(GEO.brim, mat(hatC)); brim.position.set(0, 1.41, 0.17); g.add(brim);
+    g.visible = false;
+    scene.add(g);
+    const npc = {
+      id: idx++, role: o.role, name: role.name, emoji: role.emoji, line: role.line, action: role.action,
+      s: o.s, s0: o.s0 != null ? o.s0 : o.s, s1: o.s1 != null ? o.s1 : o.s,
+      dir: o.dir || 1, speed: o.speed || 0, lat: o.lat, baseLat: o.lat, outSign: Math.sign(o.lat) || 1,
+      walk: !!o.walk, phase: idx * 0.7, avoid: 0, moving: false, y: 0,
+      group: g, parts: { legL, legR, armL, armR, torso, head }, building: o.building || null, index: idx,
+    };
+    list.push(npc);
+    return npc;
+  }
+
+  // ---- 1) role NPCs standing in front of every job building
+  for (const slot of (world.civicSlots || [])) {
+    makeNpc({ role: slot.role, s: slot.s + 0.4, lat: slot.side * 10.7, building: slot.id });
+  }
+  // a test driver hangs around the dealership forecourt
+  const dealer = (world.civicSlots || []).find((c) => c.id === 'dealer');
+  if (dealer) makeNpc({ role: 'racer', s: dealer.s + 5.6, lat: dealer.side * 11.9 });
+
+  // ---- 2) walking citizens on the city sidewalks (both sides, 2 per city chunk)
+  const chunkLen = world.chunkLen;
+  for (let ci = 21; ci <= 26; ci++) {
+    const s0 = ci * chunkLen;
+    for (let k = 0; k < 2; k++) {
+      const side = (ci + k) % 2 === 0 ? 1 : -1;
+      const center = s0 + (k === 0 ? 55 : 215);
+      const range = 12;
+      const lat = side * (9.0 + ((ci + k) % 3) * 0.8);
+      const ciIdx = (ci * 2 + k) % CITIZEN_BODY.length;
+      makeNpc({
+        role: 'citizen', s: center, s0: center - range, s1: center + range, dir: (ci + k) % 2 ? 1 : -1,
+        speed: 1.25 + ((ci * 7 + k * 3) % 5) * 0.09, lat, walk: true,
+        body: CITIZEN_BODY[ciIdx], hat: CITIZEN_HAT[ciIdx],
+      });
+    }
+  }
+  // ---- 3) strollers on the rest-stop deck
+  const ps = world.parkS0 || 0;
+  makeNpc({ role: 'commuter', s: ps + 118, s0: ps + 113, s1: ps + 124, dir: 1, speed: 1.15, lat: 23.6, walk: true });
+  makeNpc({ role: 'commuter', s: ps + 137, s0: ps + 131, s1: ps + 144, dir: -1, speed: 1.1, lat: 21.2, walk: true, body: 0x6b7c8e, hat: 0x2a3540 });
+  makeNpc({ role: 'commuter', s: ps + 153, s0: ps + 147, s1: ps + 159, dir: 1, speed: 1.2, lat: 24.6, walk: true, body: 0x8a6d5a, hat: 0x3a2e24 });
+
+  const wrapDelta = (a, b) => { const L = track.L; let d = (a - b) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; };
+  const _f = {};
+
+  // ctx: { time, appMode, playing, carS, carLat, focusS }
+  function update(dt, ctx) {
+    for (const n of list) {
+      const dsF = wrapDelta(n.s, ctx.focusS);
+      const vis = Math.abs(dsF) < 165;
+      if (n.group.visible !== vis) n.group.visible = vis;
+      if (!vis) continue;
+      // car avoidance: stop walking and step back toward the buildings when the car is close
+      const dsCar = wrapDelta(n.s, ctx.carS);
+      const nearCar = ctx.playing && ctx.appMode === 'drive' && Math.abs(dsCar) < 15 && Math.abs(n.lat - ctx.carLat) < 9.5;
+      const target = nearCar ? 1 : 0;
+      n.avoid += (target - n.avoid) * Math.min(1, dt * 5);
+      if (n.avoid < 0.02) n.avoid = nearCar ? n.avoid : 0;
+      let moving = false;
+      if (n.walk) {
+        if (n.avoid < 0.35) {
+          n.s += n.dir * n.speed * dt;
+          if (n.s > n.s1) { n.s = n.s1; n.dir = -1; }
+          else if (n.s < n.s0) { n.s = n.s0; n.dir = 1; }
+          moving = true;
+        }
+        n.phase += dt * 5.4 * (moving ? 1 : 0);
+      }
+      n.moving = moving;
+      const swing = moving ? Math.sin(n.phase) : 0;
+      n.parts.legL.rotation.x = swing * 0.55; n.parts.legR.rotation.x = -swing * 0.55;
+      n.parts.armL.rotation.x = -swing * 0.42; n.parts.armR.rotation.x = swing * 0.42;
+      const latNow = n.baseLat + n.outSign * n.avoid * 1.7;
+      n.lat = latNow;
+      const f = track.sample(n.s, _f);
+      const y = world.groundY(n.s, latNow);
+      n.y = y;
+      const bob = moving ? Math.abs(Math.sin(n.phase)) * 0.03 : Math.sin(ctx.time * 1.8 + n.index) * 0.008;
+      n.group.position.set(f.px + f.rx * latNow, y + bob, f.pz + f.rz * latNow);
+      if (n.walk) n.group.rotation.y = f.yaw + (n.dir > 0 ? Math.PI : 0);
+      else n.group.rotation.y = f.yaw + (n.outSign > 0 ? -Math.PI / 2 : Math.PI / 2);
+      n.parts.torso.scale.y = 1 + Math.sin(ctx.time * 2.1 + n.index) * 0.015;
+    }
+  }
+
+  // nearest NPC to a point on foot (walk coordinates s / lat)
+  function nearestWalker(walkS, walkLat, maxDist = 4.2) {
+    let best = null, bestD = maxDist;
+    for (const n of list) {
+      const ds = wrapDelta(n.s, walkS), dl = walkLat - n.lat;
+      const d = Math.hypot(ds, dl);
+      if (d < bestD) { bestD = d; best = n; }
+    }
+    return best ? { npc: best, dist: +bestD.toFixed(2) } : null;
+  }
+  function snapshot() {
+    return list.map((n) => ({ id: n.id, role: n.role, name: n.name, s: Math.round(n.s), lat: +n.lat.toFixed(2), baseLat: +n.baseLat.toFixed(2), walk: n.walk, moving: n.moving, visible: n.group.visible, y: +n.y.toFixed(2) }));
+  }
+  return { list, update, nearestWalker, snapshot, roles: NPC_ROLES };
+}

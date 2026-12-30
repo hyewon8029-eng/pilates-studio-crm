@@ -14,6 +14,14 @@ import {
   PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, EXHAUSTS, ENGINES, TIRES, AMBIENTS, findOpt,
   CARS, CAR_CATS, findCar, TIME_MODES, TIME_VIS, WEATHER_MODES, WEATHER_VIS, RADIO_CHANNELS,
 } from './config.js';
+import {
+  SAVE_KEY, BILLING_PENDING_MESSAGE, createBilling, loadSave, persistSave, defaultSave, migrateSave,
+  addCoins, addDiamonds, spendCoins, spendDiamonds, ownsCar as saveOwnsCar, ownCar, ownsPart as saveOwnsPart, ownPart, STARTER_COINS,
+} from './billing.js';
+import {
+  STARTER_CAR_IDS, PART_PRICES, PART_DIAMONDS, PACKS, JOBS, STAMP_REWARD, STAMP_IDS, PHOTO_FILTERS, priceOfCar, priceOfPart, COIN_PRICES, PREMIUM_CARS,
+} from './shopdata.js';
+import { buildNpcCrew, NPC_ROLES } from './npc.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -41,6 +49,18 @@ const elJoyBase = $('joyBase'), elJoyKnob = $('joyKnob');
 const elEnvBtn = $('envBtn'), elEnvPanel = $('envPanel'), elEnvSummary = $('envSummary');
 const elEnvTime = $('envTime'), elEnvWeather = $('envWeather'), elEnvRadio = $('envRadio');
 const elRadioVol = $('radioVol'), elRadioVolTxt = $('radioVolTxt'), elRadioNow = $('radioNow');
+// V3.5 DOM
+const elWallet = $('wallet'), elCoinTxt = $('coinTxt'), elGemTxt = $('gemTxt'), elStampTxt = $('stampTxt');
+const elShopBtn = $('shopBtn'), elShopPanel = $('shopPanel'), elShopBody = $('shopBody'), elShopClose = $('shopClose'), elShopWallet = $('shopWallet'), elShopTabs = $('shopTabs');
+const elJobsBtn = $('jobsBtn'), elJobsPanel = $('jobsPanel'), elJobsBody = $('jobsBody'), elJobsClose = $('jobsClose');
+const elMissionHud = $('missionHud'), elMTitle = $('mTitle'), elMObj = $('mObj'), elMDist = $('mDist'), elMTime = $('mTime'), elMTimeFill = $('mTimeFill'), elMAbort = $('mAbort');
+const elPhotoBtn = $('photoBtn'), elPhotoBar = $('photoBar'), elPhotoFilters = $('photoFilters'), elPhotoSave = $('photoSave'), elPhotoExit = $('photoExit'), elPhotoZoom = $('photoZoom');
+const elHazardBtn = $('hazardBtn');
+const elNpcBox = $('npcBox'), elNpcName = $('npcName'), elNpcLine = $('npcLine'), elNpcAction = $('npcAction');
+const elNearbyBtn = $('nearbyBtn');
+const elPremiumModal = $('premiumModal'), elPremiumMsg = $('premiumMsg'), elPremiumClose = $('premiumClose');
+const elStampsPanel = $('stampsPanel'), elStampsBody = $('stampsBody'), elStampsClose = $('stampsClose');
+const elGarageToShop = $('garageToShop');
 
 // ------------------------------------------------------------------ local assets
 const assets = await loadAssets();
@@ -165,14 +185,34 @@ const mirrorCam = new THREE.PerspectiveCamera(30, 320 / 96, 0.15, 700);
 mirrorCam.layers.enable(1);   // road ribbon, glow points & beams live on layer 1
 const mirrorRTState = { rendered: 0 };
 
+// ------------------------------------------------------------------ V3.5 save: wallet / owned cars & parts + billing adapter
+// snowdrift3d.save.v1 holds the money & ownership state; snowdrift3d.garage keeps the fitted parts.
+const save = loadSave();
+const billing = createBilling({ save, persist: () => persistSave(save) });
+function ownsCar(id) { return saveOwnsCar(save, id); }
+function ownsPart(key, id) { return saveOwnsPart(save, key, id); }
+function persist() { persistSave(save); }
+// free / stock option of every tuning category (fresh save default — only these are free in the shop)
+const FREE_DEFAULT = {
+  car: STARTER_CAR_IDS[0], paint: 'carmine_red', caliper: 'red', wheel: 'silver', wing: 'none', tint: 'clear',
+  drl: 'white', plate: '12가 3456', suspension: 'stock', camber: 'stock', exhaust: 'stock', engine: 'stock', tires: 'snow', ambient: 'red',
+};
+
 // ------------------------------------------------------------------ garage state (localStorage)
-let garage = { ...GARAGE_DEFAULT };
+let garage = { ...FREE_DEFAULT };
 try {
   const saved = JSON.parse(localStorage.getItem('snowdrift3d.garage') || 'null');
   if (saved && typeof saved === 'object') {
     for (const k of Object.keys(GARAGE_DEFAULT)) if (saved[k] !== undefined) garage[k] = saved[k];
   }
 } catch (e) { /* ignore */ }
+// V3.5: only owned cars / parts may be equipped — anything else falls back to the starter car & stock parts
+if (!ownsCar(garage.car)) garage.car = save.ownedCars[0] || STARTER_CAR_IDS[0];
+for (const k of Object.keys(FREE_DEFAULT)) {
+  if (k === 'car') continue;
+  if (k === 'plate') { if (!ownsPart('plate', 'custom')) garage.plate = FREE_DEFAULT.plate; continue; }
+  if (!ownsPart(k, garage[k])) garage[k] = FREE_DEFAULT[k];
+}
 function saveGarage() { try { localStorage.setItem('snowdrift3d.garage', JSON.stringify(garage)); } catch (e) { /* */ } }
 
 // ------------------------------------------------------------------ hero car (V3.3: 13 selectable cars)
@@ -763,6 +803,8 @@ const state = {
   carId: '911', carSpec: CARS[0],
   timeOfDay: 'auto', weather: 'auto', radio: 'off', radioVol: 0.6,
   rainAmt: 0, weatherWind: 1, wetVal: 1,
+  hazard: false,               // V3.5 hazard lights (H)
+  photo: { on: false, yaw: 0.72, pitch: 0.26, dist: 7.2, filter: 'none' },   // V3.5 photo mode
   walk: { s: 0, lat: 0, yaw: 0, pitch: 0, bob: 0, carDist: 99 },
 };
 
@@ -801,6 +843,8 @@ function currentBiomeIdx() { return state.biome; }
 const garageChips = {};
 let carFilter = 'all';
 let carFilterChips = [];
+function fmtNum(n) { return Math.floor(n).toLocaleString('ko-KR'); }
+function carPriceText(id) { const p = priceOfCar(id); return p.free ? '무료' : (p.diamonds ? `💎${p.diamonds}·🪙${fmtNum(p.coins)}` : `🪙${fmtNum(p.coins)}`); }
 function applyCarFilter() {
   for (const b of (garageChips.car || [])) b.style.display = (carFilter === 'all' || b.dataset.cat === carFilter) ? '' : 'none';
   for (const fb of carFilterChips) fb.classList.toggle('on', fb.dataset.cat === carFilter);
@@ -824,11 +868,17 @@ function buildGarageUI() {
       sec.appendChild(filt);
       const opts = document.createElement('div'); opts.className = 'g-opts g-cars'; opts.id = 'carChips';
       garageChips.car = [];
-      for (const c of CARS) {
-        const b = document.createElement('button'); b.className = 'g-chip car-chip'; b.dataset.v = c.id; b.dataset.cat = c.cat;
-        b.innerHTML = `<span class="car-name">${c.name}</span>`;
-        b.title = `${c.sub} · ${c.len.toFixed(2)}m`;
-        b.addEventListener('click', (e) => { e.stopPropagation(); setGarageValue('car', c.id); });
+      // V3.5: owned cars are listed first in the garage (locked shop cars follow in catalogue order)
+      for (const c of [...CARS].sort((a, b) => (ownsCar(b.id) ? 1 : 0) - (ownsCar(a.id) ? 1 : 0))) {
+        const owned = ownsCar(c.id);
+        const b = document.createElement('button'); b.className = 'g-chip car-chip' + (owned ? '' : ' locked'); b.dataset.v = c.id; b.dataset.cat = c.cat;
+        b.innerHTML = `<span class="car-name">${owned ? '' : '🔒 '}${c.name}</span>${owned ? '' : `<span class="g-lock-tag">${carPriceText(c.id)}</span>`}`;
+        b.title = `${c.sub} · ${c.len.toFixed(2)}m${owned ? '' : ' · 상점에서 잠금 해제'}`;
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!ownsCar(c.id)) { toast(`🔒 상점에서 잠금 해제 — ${c.name}`, 1.4); openShop('cars'); return; }
+          setGarageValue('car', c.id);
+        });
         opts.appendChild(b); garageChips.car.push(b);
       }
       sec.appendChild(opts);
@@ -841,19 +891,26 @@ function buildGarageUI() {
       const row = document.createElement('div'); row.className = 'g-plate-row';
       const inp = document.createElement('input');
       inp.id = 'plateInput'; inp.maxLength = 12; inp.placeholder = '번호판 문구 (예: 12가 3456)'; inp.value = garage.plate;
-      inp.addEventListener('input', () => { setGarageValue('plate', inp.value); });
+      inp.addEventListener('input', () => { if (!ownsPart('plate', 'custom')) return; setGarageValue('plate', inp.value); });
       row.appendChild(inp); sec.appendChild(row);
     } else {
       const opts = document.createElement('div'); opts.className = 'g-opts';
       garageChips[spec.key] = [];
       for (const opt of spec.list) {
-        const b = document.createElement('button'); b.className = 'g-chip'; b.dataset.v = opt.id;
+        const owned = ownsPart(spec.key, opt.id);
+        const b = document.createElement('button'); b.className = 'g-chip' + (owned ? '' : ' locked'); b.dataset.v = opt.id;
         let sw = '';
         if (spec.get(opt) !== null && typeof spec.get(opt) === 'number' && (spec.key === 'paint' || spec.key === 'caliper' || spec.key === 'wheel' || spec.key === 'drl' || spec.key === 'ambient')) {
           sw = `<span class="g-swatch" style="background:#${opt.hex.toString(16).padStart(6, '0')}"></span>`;
         }
-        b.innerHTML = sw + opt.name;
-        b.addEventListener('click', (e) => { e.stopPropagation(); setGarageValue(spec.key, opt.id); });
+        const pp = priceOfPart(spec.key, opt.id);
+        b.innerHTML = sw + opt.name + (owned ? '' : `<span class="g-lock-tag">🔒 ${pp.coins ? fmtNum(pp.coins) + '🪙' : '상점'}</span>`);
+        b.title = owned ? opt.name : `상점에서 잠금 해제 — ${opt.name}`;
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!ownsPart(spec.key, opt.id)) { toast(`🔒 상점에서 구매 후 장착 — ${opt.name}`, 1.4); openShop('parts'); return; }
+          setGarageValue(spec.key, opt.id);
+        });
         opts.appendChild(b); garageChips[spec.key].push(b);
       }
       sec.appendChild(opts);
@@ -870,6 +927,38 @@ function syncGarageUI() {
     const sp = findCar(garage.car); const ph = sp.physics;
     note.textContent = `${sp.sub} · 길이 ${sp.len.toFixed(2)} m · 최고속 ×${ph.top.toFixed(2)} · 가속 ×${ph.accel.toFixed(2)} · 조향 ×${ph.steer.toFixed(2)} · 롤 ×${ph.roll.toFixed(2)}${loadedGlb[sp.source.replace(/^car:/, '')] || sp.source !== 'car:' ? '' : ' · 첫 선택 시 로드'}`;
   }
+  syncGarageLocks();
+}
+// V3.5: lock badges + disabled plate input follow the owned cars / parts in save
+function syncGarageLocks() {
+  for (const c of CARS) {
+    const b = (garageChips.car || []).find((x) => x.dataset.v === c.id); if (!b) continue;
+    const owned = ownsCar(c.id);
+    b.classList.toggle('locked', !owned);
+    const nm = b.querySelector('.car-name'); if (nm) nm.textContent = (owned ? '' : '🔒 ') + c.name;
+    let tag = b.querySelector('.g-lock-tag');
+    if (!owned) { if (!tag) { tag = document.createElement('span'); tag.className = 'g-lock-tag'; b.appendChild(tag); } tag.textContent = carPriceText(c.id); }
+    else if (tag) tag.remove();
+  }
+  for (const spec of GARAGE_SPEC) {
+    if (spec.key === 'car' || spec.key === 'plate' || !spec.list) continue;
+    for (const b of (garageChips[spec.key] || [])) {
+      const owned = ownsPart(spec.key, b.dataset.v);
+      b.classList.toggle('locked', !owned);
+      let tag = b.querySelector('.g-lock-tag');
+      if (!owned) {
+        if (!tag) { tag = document.createElement('span'); tag.className = 'g-lock-tag'; b.appendChild(tag); }
+        const pp = priceOfPart(spec.key, b.dataset.v); tag.textContent = '🔒 ' + (pp.coins ? fmtNum(pp.coins) + '🪙' : '상점');
+      } else if (tag) tag.remove();
+    }
+  }
+  const inp = $('plateInput');
+  if (inp) {
+    const okP = ownsPart('plate', 'custom');
+    inp.disabled = !okP;
+    inp.placeholder = okP ? '번호판 문구 (예: 12가 3456)' : '🛒 상점에서 해금 — 커스텀 번호판 (100🪙)';
+  }
+  const cnt = $('garageOwned'); if (cnt) cnt.textContent = `보유 차량 ${save.ownedCars.length} / ${CARS.length}대`;
 }
 function setGarageValue(key, val) {
   if (key === 'car') {
@@ -886,16 +975,23 @@ function setGarageValue(key, val) {
 function setGarageAll(obj) { Object.assign(garage, obj); car.applyGarage(garage); saveGarage(); syncGarageUI(); }
 function resetGarage() {
   const cur = garage.car;
-  garage = { ...GARAGE_DEFAULT };
-  if (cur && cur !== '911') selectCar('911', { silent: true });
+  // V3.5: reset tuning to the defaults. When the flagship 911 is owned, the legacy V3.3 default
+  // (911 + full showroom tuning) is restored exactly as before; otherwise the fitted car is kept and
+  // every category returns to its free stock option.
+  const legacy = ownsCar('911');
+  const next = { ...(legacy ? GARAGE_DEFAULT : FREE_DEFAULT), car: cur };
+  for (const k of Object.keys(garage)) delete garage[k];
+  Object.assign(garage, next);
+  if (legacy && cur !== '911') selectCar('911', { silent: true });
   else car.applyGarage(garage);
   saveGarage(); syncGarageUI();
 }
 buildGarageUI();
 
-elGarageBtn.addEventListener('click', (e) => { e.stopPropagation(); elGaragePanel.classList.toggle('open'); });
+elGarageBtn.addEventListener('click', (e) => { e.stopPropagation(); elGaragePanel.classList.toggle('open'); if (elGaragePanel.classList.contains('open')) { elShopPanel.classList.remove('open'); elJobsPanel.classList.remove('open'); syncGarageLocks(); } });
 elGarageClose.addEventListener('click', (e) => { e.stopPropagation(); elGaragePanel.classList.remove('open'); });
 elGaragePanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+if (elGarageToShop) elGarageToShop.addEventListener('click', (e) => { e.stopPropagation(); openShop('cars'); });
 
 // ------------------------------------------------------------------ nav UI (dest chips)
 const destChips = [];
@@ -943,6 +1039,7 @@ function refreshModeUI() {
   const auto = state.auto && !walk;
   elNav.classList.toggle('open', auto);
   document.body.classList.toggle('auto-mode', auto);
+  document.body.classList.toggle('walk-mode', walk);
   if (auto && elEnvPanel) elEnvPanel.classList.remove('open');
   elDriveManual.classList.toggle('hidden', auto || walk);
   elDriveHud.style.opacity = (auto || walk) ? '0' : '1';
@@ -1172,6 +1269,9 @@ function resetGame() {
   state.gear = 'P'; state.gearIdx = 1; state.rpm = 0.12; state.shiftCut = 0;
   state.dist = 0; state.lap = 0; state.auto = false; state.appMode = 'drive'; state.hitCd = 0;
   state.signalL = false; state.signalR = false; state.autoBlink = 0; state.autoBlinkT = 0; state.blinkPhase = 0; state.lastCollide = null;
+  state.hazard = false; if (elHazardBtn) elHazardBtn.classList.remove('on');
+  if (state.photo.on) togglePhoto(false);
+  if (jobCtx.active) clearJob();
   car.setBlinkers(false, false);
   state.shiftsUp = 0; state.shiftsDown = 0; state.lastShift = null; state.flamesEmitted = 0; state.gearMaxSeen = 1; state.shiftCd = 0;
   state.cameraMode = 'chase'; elCamTxt.textContent = CAM_NAMES.chase; car.setCockpitGlass(false);
@@ -1318,6 +1418,8 @@ function autoControl(dt, f, eng, tire) {
 // ------------------------------------------------------------------ simulation step
 function step(dt) {
   state.time += dt; sharedTime.value = state.time;
+  // V3.5 photo mode: the sim freezes and a free orbit camera takes over (HUD hidden)
+  if (state.photo.on) { updatePhotoCamera(); return; }
   const f = track.sample(state.s, frame);
 
   // V3.4 self-centring spring for the touch steering wheel (only while no finger is on it).
@@ -1340,6 +1442,10 @@ function step(dt) {
     updateBiome(dt);
     updateParticles(dt, f, true);
     updateCameraEffectsDecay(dt);
+    checkStamps();
+    npcCrew.update(dt, npcCtx());
+    updateNpcPrompt();
+    updateWiper(dt);
     audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: state.tunnel });
     return;
   }
@@ -1506,6 +1612,14 @@ function step(dt) {
   updateCamera(dt, f);
   updateBiome(dt);
   world.update(state.s);
+  // V3.5: stamps, job mission, coin earning, building prompts, NPCs, wiper
+  checkStamps();
+  stepJob(dt);
+  earnDrive(dt);
+  checkBuildingProximity();
+  npcCrew.update(dt, npcCtx());
+  updateNpcPrompt();
+  updateWiper(dt);
   updateParticles(dt, f, false);
   updateTrails(dt, f);
   updateCameraEffectsDecay(dt);
@@ -1562,10 +1676,11 @@ function updateCarVisual(dt, f) {
   // V3.1 turn-signal blinkers (manual Z / X toggles, auto lane-change / overtake indicator)
   state.blinkPhase += dt * 9.2;
   const blinkOn = (state.blinkPhase % (Math.PI * 2)) < Math.PI;
-  const wantL = state.auto ? state.autoBlink < 0 : state.signalL;
-  const wantR = state.auto ? state.autoBlink > 0 : state.signalR;
+  const haz = !!state.hazard;
+  const wantL = haz ? true : (state.auto ? state.autoBlink < 0 : state.signalL);
+  const wantR = haz ? true : (state.auto ? state.autoBlink > 0 : state.signalR);
   car.setBlinkers(blinkOn && wantL, blinkOn && wantR);
-  state.blinker = { left: blinkOn && wantL, right: blinkOn && wantR };
+  state.blinker = { left: blinkOn && wantL, right: blinkOn && wantR, hazard: haz };
 
   // cluster readout
   const b = BIOMES[state.biome];
@@ -2087,6 +2202,15 @@ window.addEventListener('keydown', (e) => {
   if (c === 'KeyV' || c === 'Digit3' || c === 'Numpad3') setGear('D');
   if (c === 'KeyZ') { if (state.auto) toast('오토 모드에서는 자동 점멸'); else { state.signalL = !state.signalL; state.signalR = false; toast(state.signalL ? '좌측 방향지시등 ON' : '좌측 방향지시등 OFF', 0.8); } }
   if (c === 'KeyX') { if (state.auto) toast('오토 모드에서는 자동 점멸'); else { state.signalR = !state.signalR; state.signalL = false; toast(state.signalR ? '우측 방향지시등 ON' : '우측 방향지시등 OFF', 0.8); } }
+  // V3.5 hotkeys: O photo mode · H hazard lights · J interact (NPC on foot / building while driving) · Esc close
+  if (c === 'KeyO') togglePhoto();
+  if (c === 'KeyH') toggleHazard();
+  if (c === 'KeyJ') { if (!state.photo.on) { if (state.appMode === 'walk') interactNpc(nearNpc); else interactBuilding(); } }
+  if (c === 'Escape') {
+    if (state.photo.on) togglePhoto(false);
+    else if (elPremiumModal.classList.contains('open')) closePremiumModal();
+    else { closeShop(); closeJobs(); elGaragePanel.classList.remove('open'); closeStamps(); }
+  }
   if (c === 'Enter') { if (state.mode === 'ready') startGame(); }
 });
 window.addEventListener('keyup', (e) => {
@@ -2205,16 +2329,25 @@ elJoyBase.addEventListener('pointerup', endJoy);
 elJoyBase.addEventListener('pointercancel', endJoy);
 
 function isUiTarget(e) {
-  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel');
+  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud');
 }
 // walk look drag on the canvas
 window.addEventListener('pointerdown', (e) => {
   if (isUiTarget(e)) return;
   audio.unlock();
   if (state.mode === 'ready') { startGame(); return; }
+  if (state.photo.on) { photoDragId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; return; }
   if (state.appMode === 'walk') { dragLookId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; }
 });
 window.addEventListener('pointermove', (e) => {
+  if (state.photo.on && e.pointerId === photoDragId) {
+    const dx = e.clientX - lookLastX, dy = e.clientY - lookLastY;
+    lookLastX = e.clientX; lookLastY = e.clientY;
+    PHOTO.yaw -= dx * 0.006;
+    PHOTO.pitch = clamp(PHOTO.pitch + dy * 0.004, 0.02, 1.25);
+    updatePhotoCamera();
+    return;
+  }
   if (state.appMode === 'walk' && e.pointerId === dragLookId) {
     const dx = e.clientX - lookLastX, dy = e.clientY - lookLastY;
     lookLastX = e.clientX; lookLastY = e.clientY;
@@ -2222,13 +2355,703 @@ window.addEventListener('pointermove', (e) => {
     state.walk.pitch = clamp(state.walk.pitch - dy * 0.0035, -1.1, 1.1);
   }
 });
-const endLook = (e) => { if (e.pointerId === dragLookId) dragLookId = null; };
+const endLook = (e) => { if (e.pointerId === dragLookId) dragLookId = null; if (e.pointerId === photoDragId) photoDragId = null; };
 window.addEventListener('pointerup', endLook);
 window.addEventListener('pointercancel', endLook);
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 
+// ==================================================================================================
+// V3.5 — wallet · shop (cars / tuning / packs) · jobs (12) · NPC crew · photo mode · wipers · hazard
+// ==================================================================================================
+function refreshWalletUI() {
+  if (elCoinTxt) elCoinTxt.textContent = fmtNum(save.coins);
+  if (elGemTxt) elGemTxt.textContent = String(save.diamonds);
+  if (elShopWallet) elShopWallet.textContent = `🪙 ${fmtNum(save.coins)} · 💎 ${save.diamonds}`;
+  if (elStampTxt) elStampTxt.textContent = `${STAMP_IDS.filter((id) => save.stamps[id]).length}/5`;
+}
+function gainCoins(n, kind = 'bonus') {
+  n = Math.floor(n); if (!(n > 0)) return 0;
+  addCoins(save, n);
+  const bucket = { dist: 'distCoins', drift: 'driftCoins', job: 'jobCoins', stamp: 'stampCoins' }[kind];
+  if (bucket && save.stats[bucket] != null) save.stats[bucket] += n;
+  persist(); refreshWalletUI();
+  return n;
+}
+function gainDiamonds(n) {
+  n = Math.floor(n); if (!(n > 0)) return 0;
+  addDiamonds(save, n); persist(); refreshWalletUI();
+  return n;
+}
+// test / dev helper: own every car and every part (keeps coins untouched)
+function debugGrantAll() {
+  for (const c of CARS) ownCar(save, c.id);
+  for (const k of Object.keys(PART_PRICES)) for (const id of Object.keys(PART_PRICES[k])) ownPart(save, k, id);
+  persist(); refreshWalletUI(); syncGarageLocks();
+  return { cars: save.ownedCars.length, parts: Object.fromEntries(Object.keys(save.ownedParts).map((k) => [k, save.ownedParts[k].length])) };
+}
+elWallet.addEventListener('click', (e) => { e.stopPropagation(); openStamps(); });
+
+// reset all progress (wallet, owned cars/parts, stamps, jobs) — back to a fresh save with the starter car
+function resetSave() {
+  const def = defaultSave();
+  for (const k of Object.keys(save)) delete save[k];
+  Object.assign(save, def);
+  persist();
+  // keep the same garage object reference (window.__game.garage & tests hold it) — mutate in place
+  const freshGarage = { ...FREE_DEFAULT };
+  for (const k of Object.keys(garage)) delete garage[k];
+  Object.assign(garage, freshGarage);
+  saveGarage();
+  syncGarageUI();
+  selectCar(FREE_DEFAULT.car, { silent: true });
+  refreshWalletUI(); refreshStampsUI(); buildShopBody(); buildJobsUI();
+  return { coins: save.coins, diamonds: save.diamonds, ownedCars: save.ownedCars.slice(), car: garage.car };
+}
+
+// ---------------------------------------------------------------- premium modal (mock Play Billing slot)
+function showPremiumModal(msg) {
+  elPremiumMsg.textContent = msg || BILLING_PENDING_MESSAGE;
+  elPremiumModal.classList.add('open');
+}
+function closePremiumModal() { elPremiumModal.classList.remove('open'); }
+elPremiumClose.addEventListener('click', (e) => { e.stopPropagation(); closePremiumModal(); });
+elPremiumModal.addEventListener('click', (e) => { if (e.target === elPremiumModal) closePremiumModal(); });
+
+// ---------------------------------------------------------------- shop UI
+let shopTab = 'cars';
+let shopCarFilter = 'all';
+function partName(key, id) {
+  if (key === 'plate') return '커스텀 번호판';
+  const spec = GARAGE_SPEC.find((s) => s.key === key);
+  const opt = spec && spec.list ? spec.list.find((o) => o.id === id) : null;
+  return opt ? opt.name : String(id);
+}
+function openShop(tab) {
+  if (tab) shopTab = tab;
+  elShopPanel.classList.add('open');
+  elGaragePanel.classList.remove('open');
+  elJobsPanel.classList.remove('open');
+  elStampsPanel.classList.remove('open');
+  elShopTabs.querySelectorAll('.s-tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === shopTab));
+  buildShopBody();
+  audio.click(520);
+}
+function closeShop() { elShopPanel.classList.remove('open'); }
+function setShopTab(tab) {
+  if (!['cars', 'parts', 'packs'].includes(tab)) return;
+  shopTab = tab;
+  elShopTabs.querySelectorAll('.s-tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === shopTab));
+  buildShopBody();
+}
+elShopTabs.addEventListener('click', (e) => {
+  const b = e.target.closest ? e.target.closest('.s-tab') : null;
+  if (b) { e.stopPropagation(); setShopTab(b.dataset.tab); }
+});
+elShopClose.addEventListener('click', (e) => { e.stopPropagation(); closeShop(); });
+elShopPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+elShopBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (elShopPanel.classList.contains('open')) closeShop(); else openShop();
+});
+function buildShopBody() {
+  elShopBody.innerHTML = '';
+  elShopBody.scrollTop = 0;
+  if (shopTab === 'cars') buildShopCars();
+  else if (shopTab === 'parts') buildShopParts();
+  else buildShopPacks();
+  refreshWalletUI();
+}
+function buildShopCars() {
+  const filt = document.createElement('div'); filt.className = 'g-opts'; filt.id = 'shopCarFilter'; filt.style.paddingBottom = '8px';
+  for (const cat of CAR_CATS) {
+    const fb = document.createElement('button'); fb.className = 's-filter' + (cat.id === shopCarFilter ? ' on' : ''); fb.dataset.cat = cat.id;
+    fb.textContent = cat.name;
+    fb.addEventListener('click', (e) => { e.stopPropagation(); shopCarFilter = cat.id; buildShopBody(); });
+    filt.appendChild(fb);
+  }
+  elShopBody.appendChild(filt);
+  for (const c of CARS) {
+    if (shopCarFilter !== 'all' && c.cat !== shopCarFilter) continue;
+    const owned = ownsCar(c.id);
+    const price = priceOfCar(c.id);
+    const card = document.createElement('div'); card.className = 's-card' + (owned ? ' owned' : ''); card.dataset.car = c.id;
+    const main = document.createElement('div'); main.className = 's-main';
+    const b1 = document.createElement('b'); b1.textContent = c.name;
+    const sp = document.createElement('span'); sp.textContent = c.sub;
+    main.appendChild(b1); main.appendChild(sp);
+    const side = document.createElement('div'); side.className = 's-side';
+    if (owned) {
+      const tag = document.createElement('span'); tag.className = 's-tag owned'; tag.textContent = '보유 중'; side.appendChild(tag);
+      const btn = document.createElement('button'); btn.className = 's-btn'; btn.textContent = state.carId === c.id ? '탑승 중' : '탑승';
+      btn.disabled = state.carId === c.id;
+      btn.addEventListener('click', (e) => { e.stopPropagation(); equipCar(c.id); });
+      side.appendChild(btn);
+    } else {
+      const btnC = document.createElement('button'); btnC.className = 's-btn coin'; btnC.textContent = `🪙 ${fmtNum(price.coins)}`;
+      btnC.addEventListener('click', (e) => { e.stopPropagation(); buyCarWithCoins(c.id); });
+      side.appendChild(btnC);
+      if (price.diamonds) {
+        const btnD = document.createElement('button'); btnD.className = 's-btn gem'; btnD.textContent = `💎 ${price.diamonds}`;
+        btnD.addEventListener('click', (e) => { e.stopPropagation(); buyCarWithDiamonds(c.id); });
+        side.appendChild(btnD);
+      }
+    }
+    card.appendChild(main); card.appendChild(side);
+    elShopBody.appendChild(card);
+  }
+}
+function shopSwatch(key, opt) {
+  if (['paint', 'caliper', 'wheel', 'drl', 'ambient'].includes(key) && opt && typeof opt.hex === 'number') {
+    const s = document.createElement('span'); s.className = 'g-swatch'; s.style.background = '#' + opt.hex.toString(16).padStart(6, '0');
+    return s;
+  }
+  return null;
+}
+function buildShopParts() {
+  for (const spec of GARAGE_SPEC) {
+    if (spec.key === 'car') continue;
+    const sec = document.createElement('div'); sec.className = 's-sec';
+    const head = document.createElement('div'); head.className = 's-sec-head';
+    const hb = document.createElement('b'); hb.textContent = spec.label;
+    const hs = document.createElement('span'); hs.textContent = spec.sub;
+    head.appendChild(hb); head.appendChild(hs); sec.appendChild(head);
+    if (spec.key === 'plate') {
+      const owned = ownsPart('plate', 'custom');
+      const row = document.createElement('div'); row.className = 's-opt' + (owned ? '' : ' locked'); row.dataset.key = 'plate'; row.dataset.v = 'custom';
+      const nm = document.createElement('span'); nm.className = 's-opt-nm'; nm.textContent = '커스텀 번호판 (자유 입력)';
+      const rt = document.createElement('span'); rt.className = 's-opt-r';
+      if (owned) {
+        const t = document.createElement('span'); t.className = 's-tag owned'; t.textContent = '보유 · 내 차고에서 입력';
+        rt.appendChild(t);
+      } else {
+        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = '🪙 100';
+        bc.addEventListener('click', (e) => { e.stopPropagation(); buyPartWithCoins('plate', 'custom'); });
+        rt.appendChild(bc);
+      }
+      row.appendChild(nm); row.appendChild(rt); sec.appendChild(row);
+      elShopBody.appendChild(sec);
+      continue;
+    }
+    for (const opt of spec.list) {
+      const owned = ownsPart(spec.key, opt.id);
+      const price = priceOfPart(spec.key, opt.id);
+      const row = document.createElement('div'); row.className = 's-opt' + (owned ? '' : ' locked'); row.dataset.key = spec.key; row.dataset.v = opt.id;
+      const nm = document.createElement('span'); nm.className = 's-opt-nm';
+      const sw = shopSwatch(spec.key, opt); if (sw) nm.appendChild(sw);
+      nm.appendChild(document.createTextNode(opt.name));
+      const rt = document.createElement('span'); rt.className = 's-opt-r';
+      if (owned) {
+        const t = document.createElement('span'); t.className = 's-tag owned'; t.textContent = garage[spec.key] === opt.id ? '장착 중' : '보유';
+        rt.appendChild(t);
+        if (garage[spec.key] !== opt.id) {
+          const be = document.createElement('button'); be.className = 's-btn'; be.textContent = '장착';
+          be.addEventListener('click', (e) => { e.stopPropagation(); equipPart(spec.key, opt.id); buildShopBody(); });
+          rt.appendChild(be);
+        }
+      } else {
+        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = `🪙 ${fmtNum(price.coins)}`;
+        bc.addEventListener('click', (e) => { e.stopPropagation(); buyPartWithCoins(spec.key, opt.id); });
+        rt.appendChild(bc);
+        if (price.diamonds) {
+          const bd = document.createElement('button'); bd.className = 's-btn gem'; bd.textContent = `💎 ${price.diamonds}`;
+          bd.addEventListener('click', (e) => { e.stopPropagation(); buyPartWithDiamonds(spec.key, opt.id); });
+          rt.appendChild(bd);
+        }
+      }
+      row.appendChild(nm); row.appendChild(rt); sec.appendChild(row);
+    }
+    elShopBody.appendChild(sec);
+  }
+}
+function buildShopPacks() {
+  for (const pk of PACKS) {
+    const card = document.createElement('div'); card.className = 'j-card'; card.dataset.pack = pk.id;
+    const top = document.createElement('div'); top.className = 'j-top';
+    const nm = document.createElement('b'); nm.textContent = `${pk.icon} ${pk.name}`;
+    const pr = document.createElement('span'); pr.className = 'j-rw'; pr.textContent = pk.price;
+    top.appendChild(nm); top.appendChild(pr);
+    const ds = document.createElement('div'); ds.className = 'j-desc'; ds.textContent = pk.desc;
+    const meta = document.createElement('div'); meta.className = 'j-meta'; meta.textContent = pk.benefits.join(' · ');
+    const btn = document.createElement('button'); btn.className = 's-btn gem j-start'; btn.textContent = `💎 프리미엄 구매 (${pk.tag})`;
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const r = await billing.purchase(pk.sku, { title: pk.name });
+      showPremiumModal((r && r.message) || BILLING_PENDING_MESSAGE);
+    });
+    card.appendChild(top); card.appendChild(ds); card.appendChild(meta); card.appendChild(btn);
+    elShopBody.appendChild(card);
+  }
+}
+
+// ---------------------------------------------------------------- purchases (mock billing + coin/diamond wallet)
+function equipCar(id) {
+  if (!ownsCar(id)) { toast('🔒 상점에서 잠금 해제하세요', 1.2); return false; }
+  closeShop();
+  if (state.carId === id && garage.car === id) return true;
+  selectCar(id);
+  return true;
+}
+function equipPart(key, id) {
+  if (!ownsPart(key, id)) return false;
+  if (key === 'plate') { setGarageValue('plate', garage.plate || FREE_DEFAULT.plate); syncGarageUI(); return true; }
+  setGarageValue(key, id);
+  return true;
+}
+function buyCarWithCoins(id) {
+  const c = findCar(id); if (!c) return { ok: false, reason: 'unknown' };
+  if (ownsCar(id)) return { ok: false, reason: 'owned' };
+  const price = priceOfCar(id);
+  if (save.coins < price.coins) {
+    toast(`🪙 코인이 부족해요 — ${c.name} (${fmtNum(price.coins)}🪙 필요)`, 1.8); audio.click(200);
+    return { ok: false, reason: 'coins', need: price.coins, have: save.coins };
+  }
+  spendCoins(save, price.coins); ownCar(save, id); persist(); refreshWalletUI();
+  toast(`🛒 구매 완료! ${c.name}`, 1.5); audio.chime();
+  selectCar(id);
+  buildShopBody(); syncGarageLocks(); refreshStampsUI();
+  return { ok: true, carId: id, coins: save.coins };
+}
+function buyCarWithDiamonds(id) {
+  const c = findCar(id); if (!c) return Promise.resolve({ ok: false, reason: 'unknown' });
+  if (ownsCar(id)) return Promise.resolve({ ok: false, reason: 'owned' });
+  const price = priceOfCar(id);
+  const need = price.diamonds || 0;
+  if (need > 0 && save.diamonds >= need) {
+    spendDiamonds(save, need); ownCar(save, id); persist(); refreshWalletUI();
+    toast(`💎 다이아로 구매 완료! ${c.name}`, 1.5); audio.chime();
+    selectCar(id); buildShopBody(); syncGarageLocks();
+    return Promise.resolve({ ok: true, carId: id, diamonds: save.diamonds });
+  }
+  return billing.purchase(`snowdrift3d.car.${id}.gem`, { title: c.name, diamonds: need }).then((r) => {
+    showPremiumModal((r && r.message) || BILLING_PENDING_MESSAGE);
+    return r;
+  });
+}
+function buyPartWithCoins(key, id) {
+  if (ownsPart(key, id)) return { ok: false, reason: 'owned' };
+  const price = priceOfPart(key, id);
+  if (save.coins < price.coins) {
+    toast(`🪙 코인이 부족해요 — ${partName(key, id)} (${fmtNum(price.coins)}🪙 필요)`, 1.8); audio.click(200);
+    return { ok: false, reason: 'coins', need: price.coins, have: save.coins };
+  }
+  spendCoins(save, price.coins); ownPart(save, key, id); persist(); refreshWalletUI();
+  equipPart(key, id);
+  toast(`🛒 구매 완료 · 장착! ${partName(key, id)}`, 1.5); audio.chime();
+  buildShopBody(); syncGarageLocks();
+  return { ok: true, key, id, coins: save.coins };
+}
+function buyPartWithDiamonds(key, id) {
+  if (ownsPart(key, id)) return Promise.resolve({ ok: false, reason: 'owned' });
+  const price = priceOfPart(key, id);
+  const need = price.diamonds || 0;
+  if (need > 0 && save.diamonds >= need) {
+    spendDiamonds(save, need); ownPart(save, key, id); persist(); refreshWalletUI();
+    equipPart(key, id);
+    toast(`💎 다이아로 구매 완료! ${partName(key, id)}`, 1.5); audio.chime();
+    buildShopBody(); syncGarageLocks();
+    return Promise.resolve({ ok: true, key, id, diamonds: save.diamonds });
+  }
+  return billing.purchase(`snowdrift3d.part.${key}.${id}.gem`, { title: partName(key, id), diamonds: need }).then((r) => {
+    showPremiumModal((r && r.message) || BILLING_PENDING_MESSAGE);
+    return r;
+  });
+}
+
+// ---------------------------------------------------------------- biome stamps
+function refreshStampsUI() {
+  if (!elStampsBody) return;
+  elStampsBody.innerHTML = '';
+  BIOMES.forEach((b) => {
+    const got = !!save.stamps[b.id];
+    const card = document.createElement('div'); card.className = 'st-card' + (got ? ' got' : ''); card.dataset.biome = b.id;
+    const ic = document.createElement('div'); ic.className = 'st-ic'; ic.textContent = got ? b.icon : '❔';
+    const txt = document.createElement('div');
+    const nm = document.createElement('b'); nm.textContent = b.name;
+    const st = document.createElement('span'); st.textContent = got ? '스탬프 적립 완료 ✓' : `첫 방문 시 +${STAMP_REWARD.coins}🪙 +${STAMP_REWARD.diamonds}💎`;
+    txt.appendChild(nm); txt.appendChild(st);
+    card.appendChild(ic); card.appendChild(txt);
+    elStampsBody.appendChild(card);
+  });
+  if (elStampTxt) elStampTxt.textContent = `${STAMP_IDS.filter((id) => save.stamps[id]).length}/5`;
+}
+function openStamps() { elStampsPanel.classList.add('open'); refreshStampsUI(); audio.click(520); }
+function closeStamps() { elStampsPanel.classList.remove('open'); }
+elStampsClose.addEventListener('click', (e) => { e.stopPropagation(); closeStamps(); });
+elStampsPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+function checkStamps() {
+  if (state.mode !== 'playing') return false;
+  const b = BIOMES[state.biome]; if (!b) return false;
+  if (save.stamps[b.id]) return false;
+  save.stamps[b.id] = true;
+  gainCoins(STAMP_REWARD.coins, 'stamp'); gainDiamonds(STAMP_REWARD.diamonds);
+  persist(); refreshStampsUI();
+  toast(`📍 바이옴 스탬프! ${b.icon} ${b.short} +${STAMP_REWARD.coins}🪙 +${STAMP_REWARD.diamonds}💎`, 2.2);
+  audio.chime();
+  return true;
+}
+
+// ---------------------------------------------------------------- jobs (12) + mission HUD + 3D beacon
+const jobCtx = { active: null };
+const jobBeacon = (() => {
+  const g = new THREE.Group(); g.name = 'jobBeacon'; g.visible = false;
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xffc21a, transparent: true, opacity: 0.26, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 34, 16, 1, true), beamMat); beam.position.y = 17; g.add(beam);
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 34, 8, 1, true), coreMat); core.position.y = 17; g.add(core);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xffc21a, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false, fog: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 3.4, 28), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.28; g.add(ring);
+  const gemMat = new THREE.MeshBasicMaterial({ color: 0xffc21a, fog: false });
+  const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), gemMat); gem.position.y = 5.2; g.add(gem);
+  scene.add(g);
+  return { group: g, beam, beamMat, core, coreMat, ring, ringMat, gem, gemMat };
+})();
+function openJobs() {
+  elJobsPanel.classList.add('open'); elShopPanel.classList.remove('open'); elGaragePanel.classList.remove('open'); elStampsPanel.classList.remove('open');
+  buildJobsUI(); audio.click(500);
+}
+function closeJobs() { elJobsPanel.classList.remove('open'); }
+elJobsBtn.addEventListener('click', (e) => { e.stopPropagation(); if (elJobsPanel.classList.contains('open')) closeJobs(); else openJobs(); });
+elJobsClose.addEventListener('click', (e) => { e.stopPropagation(); closeJobs(); });
+elJobsPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+function buildJobsUI() {
+  elJobsBody.innerHTML = '';
+  const note = document.createElement('div'); note.className = 'j-note';
+  note.textContent = `플레이 가능 직업 ${JOBS.length}종 — 전용 차량이 없어도 미션 동안 무료 대여! 완료하면 코인과 첫 완료 💎 보상.`;
+  elJobsBody.appendChild(note);
+  for (const j of JOBS) {
+    const active = jobCtx.active && jobCtx.active.id === j.id;
+    const done = save.jobsDone[j.id] || 0;
+    const card = document.createElement('div'); card.className = 'j-card' + (active ? ' active' : ''); card.dataset.job = j.id;
+    const top = document.createElement('div'); top.className = 'j-top';
+    const nm = document.createElement('b'); nm.textContent = `${j.icon} ${j.name}`;
+    const rw = document.createElement('span'); rw.className = 'j-rw'; rw.textContent = `🪙 ${j.reward}${done ? '' : ' · 💎 1'}`;
+    top.appendChild(nm); top.appendChild(rw);
+    const ds = document.createElement('div'); ds.className = 'j-desc'; ds.textContent = j.desc;
+    const meta = document.createElement('div'); meta.className = 'j-meta';
+    const car = findCar(j.car);
+    meta.textContent = `차량 ${car ? car.name : j.car}${ownsCar(j.car) ? ' (보유)' : ' (대여)'} · 제한 ${j.time}초 · ${j.legs.length}개 지점${done ? ` · 완료 ${done}회` : ''}`;
+    const btn = document.createElement('button'); btn.className = 's-btn j-start' + (active ? ' abort' : '');
+    btn.textContent = active ? '미션 포기' : '미션 시작';
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (jobCtx.active && jobCtx.active.id === j.id) endJob(false); else startJob(j.id);
+      buildJobsUI();
+    });
+    card.appendChild(top); card.appendChild(ds); card.appendChild(meta); card.appendChild(btn);
+    elJobsBody.appendChild(card);
+  }
+}
+function clearJob() {
+  const a = jobCtx.active; if (!a) return null;
+  jobCtx.active = null;
+  jobBeacon.group.visible = false;
+  elMissionHud.classList.remove('open');
+  if (a.swapped && a.prevCar && a.prevCar !== state.carId && ownsCar(a.prevCar)) selectCar(a.prevCar, { silent: true });
+  if (elJobsPanel.classList.contains('open')) buildJobsUI();
+  return a;
+}
+function endJob(completed = false, failed = false) {
+  const a = clearJob(); if (!a) return false;
+  if (!completed && !failed) toast(`미션 포기 — ${a.def.name}`, 1.4);
+  return true;
+}
+function startJob(id) {
+  const def = JOBS.find((j) => j.id === id); if (!def) return { ok: false, reason: 'unknown' };
+  if (state.mode !== 'playing') return { ok: false, reason: 'not_playing' };
+  if (state.photo.on) togglePhoto(false);
+  if (jobCtx.active) clearJob();
+  if (state.appMode === 'walk') { state.appMode = 'drive'; refreshModeUI(); snapCamera(); }
+  if (state.auto) setAuto(false);
+  let s = state.s; const targets = [];
+  for (const leg of def.legs) { s = (((s + leg.dist) % L) + L) % L; targets.push({ s, lat: leg.lat != null ? leg.lat : 5.2, label: leg.label, dist: leg.dist }); }
+  const prevCar = state.carId;
+  const rented = !ownsCar(def.car);
+  const swapped = def.car !== prevCar;
+  jobCtx.active = { id, def, leg: 0, targets, timeLeft: def.time, totalTime: def.time, prevCar, rented, swapped, startedAt: state.time };
+  state.gear = 'D'; elGearBadge.textContent = state.gear;
+  elGearBar.querySelectorAll('.gear-btn').forEach((b) => b.classList.toggle('on', b.dataset.g === state.gear));
+  if (swapped) selectCar(def.car, { silent: true });
+  toast(`${def.icon} ${def.name} 시작${rented ? ' · 미션 차량 대여' : ''} — ${targets[0].label}`, 1.9);
+  audio.click(560);
+  elMissionHud.classList.add('open');
+  if (elJobsPanel.classList.contains('open')) buildJobsUI();
+  return { ok: true, job: id, legs: targets.length, car: def.car, rented, swapped };
+}
+function completeJob(a) {
+  const def = a.def;
+  const first = !save.jobsDone[def.id];
+  gainCoins(def.reward, 'job');
+  save.jobsDone[def.id] = (save.jobsDone[def.id] || 0) + 1; save.stats.jobsDone++;
+  let gem = 0;
+  if (first) { gem = def.gem || 1; gainDiamonds(gem); }
+  persist();
+  toast(`🎉 ${def.name} 완료! +${fmtNum(def.reward)}🪙${gem ? ` +${gem}💎` : ''}`, 2.4);
+  audio.chime();
+  clearJob();
+  return { ok: true, job: def.id, reward: def.reward, gem, coins: save.coins, diamonds: save.diamonds };
+}
+function stepJob(dt) {
+  const a = jobCtx.active; if (!a) return;
+  if (state.mode !== 'playing' || state.appMode !== 'drive' || state.photo.on) return;
+  a.timeLeft -= dt;
+  if (a.timeLeft <= 0) { toast(`⏱ 시간 초과! ${a.def.name} 미션 실패`, 2.0); endJob(false, true); return; }
+  const t = a.targets[a.leg]; if (!t) return;
+  const ds = Math.abs(wrapDelta(state.s, t.s));
+  if (ds < 15 && Math.abs(state.lat - t.lat) < 8.5) {
+    a.leg++;
+    if (a.leg >= a.targets.length) { completeJob(a); return; }
+    toast(`✅ ${t.label} 완료! 다음 — ${a.targets[a.leg].label}`, 1.6);
+    audio.click(620);
+  }
+  const tNow = a.targets[a.leg]; if (!tNow) return;
+  const f = track.sample(tNow.s, frameT);
+  jobBeacon.group.position.set(f.px + f.rx * tNow.lat, 0.02, f.pz + f.rz * tNow.lat);
+  jobBeacon.group.visible = true;
+  const pulse = 0.5 + 0.5 * Math.sin(state.time * 4.2);
+  jobBeacon.beamMat.opacity = 0.18 + pulse * 0.16;
+  jobBeacon.beamMat.color.setHex(a.def.color); jobBeacon.ringMat.color.setHex(a.def.color); jobBeacon.gemMat.color.setHex(a.def.color);
+  jobBeacon.gem.rotation.y = state.time * 1.8; jobBeacon.gem.position.y = 5.0 + Math.sin(state.time * 2.4) * 0.35;
+  jobBeacon.ring.scale.setScalar(1 + pulse * 0.25);
+  elMTitle.textContent = `${a.def.icon} ${a.def.name}`;
+  elMObj.textContent = `${tNow.label} · ${a.leg + 1}/${a.targets.length}`;
+  elMDist.textContent = fmtDist(Math.abs(wrapDelta(state.s, tNow.s)));
+  const tl = Math.max(0, a.timeLeft);
+  elMTime.textContent = `⏱ ${Math.floor(tl / 60)}:${String(Math.floor(tl % 60)).padStart(2, '0')}`;
+  elMTimeFill.style.width = `${Math.max(0, Math.min(1, tl / a.totalTime)) * 100}%`;
+  elMTimeFill.classList.toggle('low', tl < 12);
+}
+elMAbort.addEventListener('click', (e) => { e.stopPropagation(); endJob(false); });
+
+// ---------------------------------------------------------------- coin earning (drive / drift / near-miss) + building prompts
+const earn = { coinAcc: 0, fuelCd: -99, bonusNotify: 0 };
+function earnDrive(dt) {
+  if (state.mode !== 'playing' || state.appMode !== 'drive') return;
+  const sp = Math.abs(state.speed);
+  if (sp > 0.5) earn.coinAcc += sp * dt * 0.01;               // 100 m = 1🪙
+  const drifting = state.slip > 0.85 && sp > 14;
+  if (drifting) earn.coinAcc += dt * 2.2;                     // drift bonus
+  for (const t of trafficPool) {
+    if (!t.active) { t.nearMissed = false; continue; }
+    const ds = wrapDelta(t.s, state.s);
+    if (!t.nearMissed && ds < -2.5 && ds > -6.5 && Math.abs(t.lat - state.lat) < 2.9 && sp > 18) {
+      t.nearMissed = true; save.stats.nearMiss++; gainCoins(15, 'drift');
+      toast('💨 아슬아슬 회피! +15🪙', 1.0); audio.click(680);
+    } else if (ds > 20) t.nearMissed = false;
+  }
+  if (earn.coinAcc >= 1) {
+    const n = Math.floor(earn.coinAcc); earn.coinAcc -= n;
+    gainCoins(n, drifting ? 'drift' : 'dist');
+  }
+}
+let nearBuilding = null;
+function civicAt(s, margin = 0) {
+  for (const c of world.civicSlots) if (Math.abs(wrapDelta(s, c.s)) < c.len / 2 + margin) return c;
+  return null;
+}
+function checkBuildingProximity() {
+  nearBuilding = null;
+  if (state.mode !== 'playing' || state.appMode !== 'drive' || state.photo.on) { elNearbyBtn.classList.remove('open'); return; }
+  const c = civicAt(state.s, 14);
+  if (!c) { elNearbyBtn.classList.remove('open'); return; }
+  nearBuilding = c;
+  const stopped = Math.abs(state.speed) < 1.2 && !state.auto;
+  if (c.id === 'gas' && stopped && state.time - earn.fuelCd > 25) {
+    earn.fuelCd = state.time; gainCoins(20, 'bonus');
+    toast('⛽ 주유 완료 — 보너스 +20🪙', 1.6); audio.chime();
+  }
+  const label = c.id === 'tuning' ? '🔧 정비소 — 튜닝 상점 열기 (J)'
+    : c.id === 'dealer' ? '🚗 전시장 — 차종 상점 열기 (J)'
+    : c.id === 'gas' ? (stopped ? '⛽ 주유 완료 · 보너스 +20🪙' : '⛽ 주유소 — 정차하면 주유 보너스')
+    : c.id === 'cafe' ? '☕ 카페 · 편의점 — 직업·휴식 (J)'
+    : c.id === 'police' ? '🚓 경찰서 — 순찰 미션 (J)'
+    : c.id === 'hospital' ? '🏥 병원 — 구급 미션 (J)' : '🚒 소방서 — 소방 미션 (J)';
+  if (elNearbyBtn.textContent !== label) elNearbyBtn.textContent = label;
+  elNearbyBtn.classList.add('open');
+}
+function interactBuilding() {
+  const c = nearBuilding || civicAt(state.s, 16);
+  if (!c) return false;
+  if (c.id === 'tuning') { openShop('parts'); return true; }
+  if (c.id === 'dealer') { openShop('cars'); return true; }
+  if (c.id === 'gas') {
+    if (Math.abs(state.speed) < 1.2) {
+      if (state.time - earn.fuelCd > 3) { earn.fuelCd = state.time; gainCoins(20, 'bonus'); toast('⛽ 주유 완료 — 보너스 +20🪙', 1.6); audio.chime(); }
+    } else toast('⛽ 정차 후 주유할 수 있어요', 1.3);
+    return true;
+  }
+  if (c.id === 'police') return !!startJob('police').ok;
+  if (c.id === 'hospital') return !!startJob('paramedic').ok;
+  if (c.id === 'fire') return !!startJob('fire').ok;
+  if (c.id === 'cafe') { openJobs(); return true; }
+  return false;
+}
+elNearbyBtn.addEventListener('click', (e) => { e.stopPropagation(); interactBuilding(); });
+
+// ---------------------------------------------------------------- NPC crew + walk-mode interaction
+const npcCrew = buildNpcCrew(scene, track, world);
+let nearNpc = null;
+function npcCtx() {
+  return { time: state.time, appMode: state.appMode, playing: state.mode === 'playing', carS: state.s, carLat: state.lat, focusS: state.appMode === 'walk' ? state.walk.s : state.s };
+}
+function interactNpc(n) {
+  if (!n) return false;
+  const bonusOk = () => { if (state.time - (n.lastBonus == null ? -99 : n.lastBonus) < 20) { toast('잠시 후에 다시 이용해 주세요', 1.2); return false; } n.lastBonus = state.time; return true; };
+  if (n.role === 'mechanic') { openShop('parts'); return true; }
+  if (n.role === 'dealer') { openShop('cars'); return true; }
+  if (n.role === 'gas') { if (bonusOk()) { gainCoins(20, 'bonus'); toast('⛽ 주유 보너스 +20🪙', 1.5); audio.chime(); } return true; }
+  if (n.role === 'barista') { if (bonusOk()) { gainCoins(30, 'bonus'); toast('☕ 커피 한 잔 — 보너스 +30🪙', 1.5); audio.chime(); } return true; }
+  if (n.role === 'police') return !!startJob('police').ok;
+  if (n.role === 'doctor') return !!startJob('paramedic').ok;
+  if (n.role === 'firefighter') return !!startJob('fire').ok;
+  if (n.role === 'racer') return !!startJob('racer').ok;
+  toast(n.role === 'commuter' ? '🧳 여행객: 좋은 여행 되세요!' : '🚶 시민: 안녕하세요!', 1.4);
+  return true;
+}
+function updateNpcPrompt() {
+  if (state.mode !== 'playing' || state.appMode !== 'walk' || state.photo.on) {
+    if (nearNpc) { nearNpc = null; elNpcBox.classList.remove('open'); }
+    if (state.appMode !== 'drive') { nearBuilding = null; elNearbyBtn.classList.remove('open'); }
+    return;
+  }
+  const hit = npcCrew.nearestWalker(state.walk.s, state.walk.lat, 4.2);
+  const n = hit ? hit.npc : null;
+  if (!n) { if (nearNpc) { nearNpc = null; elNpcBox.classList.remove('open'); } return; }
+  if (nearNpc !== n) {
+    nearNpc = n;
+    elNpcName.textContent = `${n.emoji} ${n.name}`;
+    elNpcLine.textContent = `“${n.line}”`;
+    elNpcAction.textContent = n.action;
+  }
+  elNpcBox.classList.add('open');
+}
+elNpcAction.addEventListener('click', (e) => { e.stopPropagation(); interactNpc(nearNpc); });
+
+// ---------------------------------------------------------------- photo mode (HUD-less free camera + filters + PNG)
+const PHOTO = state.photo;
+let photoDragId = null;
+function applyPhotoFilter() {
+  const f = PHOTO_FILTERS.find((x) => x.id === PHOTO.filter) || PHOTO_FILTERS[0];
+  canvas.style.filter = PHOTO.on && f.css !== 'none' ? f.css : '';
+  elPhotoFilters.querySelectorAll('.p-filter').forEach((b) => b.classList.toggle('on', b.dataset.f === PHOTO.filter));
+}
+function setPhotoFilter(id) {
+  if (!PHOTO_FILTERS.some((f) => f.id === id)) return false;
+  PHOTO.filter = id; applyPhotoFilter(); return true;
+}
+function togglePhoto(on) {
+  if (state.mode !== 'playing') return false;
+  const next = on === undefined ? !PHOTO.on : !!on;
+  if (next === PHOTO.on) return PHOTO.on;
+  PHOTO.on = next;
+  document.body.classList.toggle('photo-mode', next);
+  elPhotoBar.classList.toggle('open', next);
+  if (next) {
+    PHOTO.yaw = 0.72; PHOTO.pitch = 0.26; PHOTO.dist = 7.2;
+    if (state.auto) setAuto(false);
+    elShopPanel.classList.remove('open'); elGaragePanel.classList.remove('open'); elJobsPanel.classList.remove('open'); elStampsPanel.classList.remove('open');
+    elEnvPanel.classList.remove('open'); elFxPanel.classList.remove('open'); elPremiumModal.classList.remove('open');
+    updatePhotoCamera();
+    audio.click(520);
+  } else {
+    photoDragId = null;
+    canvas.style.filter = '';
+    snapCamera();
+    audio.click(380);
+  }
+  applyPhotoFilter();
+  return PHOTO.on;
+}
+function updatePhotoCamera() {
+  const f = track.sample(state.s, frame);
+  const tx = f.px + f.rx * state.lat, tz = f.pz + f.rz * state.lat;
+  const ty = 0.85;
+  const cp = Math.cos(PHOTO.pitch), sp = Math.sin(PHOTO.pitch);
+  camera.near = 0.1; camera.fov = 48; camera.updateProjectionMatrix();
+  camera.position.set(tx + Math.sin(PHOTO.yaw) * cp * PHOTO.dist, Math.max(0.4, ty + sp * PHOTO.dist + 0.35), tz + Math.cos(PHOTO.yaw) * cp * PHOTO.dist);
+  camera.lookAt(tx, ty, tz);
+  camera.updateMatrixWorld();
+}
+function savePhoto() {
+  try {
+    renderFrame();   // fresh frame into the WebGL drawing buffer (read in the same task)
+    const c2 = document.createElement('canvas'); c2.width = canvas.width; c2.height = canvas.height;
+    const ctx2 = c2.getContext('2d');
+    const f = PHOTO_FILTERS.find((x) => x.id === PHOTO.filter) || PHOTO_FILTERS[0];
+    if (f.css !== 'none') ctx2.filter = f.css;
+    ctx2.drawImage(canvas, 0, 0);
+    const dataUrl = c2.toDataURL('image/png');
+    const bytes = Math.round((dataUrl.length - dataUrl.indexOf(',') - 1) * 0.75);
+    try {
+      const a = document.createElement('a'); a.href = dataUrl; a.download = `snowdrift3d_photo_${Date.now()}.png`;
+      document.body.appendChild(a); a.click(); a.remove();
+    } catch (e) { /* download blocked — the PNG data URL is still returned */ }
+    toast('📸 사진 저장 완료 — PNG', 1.6);
+    return { ok: dataUrl.startsWith('data:image/png'), width: c2.width, height: c2.height, bytes, filter: f.id, dataUrl };
+  } catch (e) {
+    console.warn('photo save failed', e);
+    return { ok: false, error: String(e) };
+  }
+}
+PHOTO_FILTERS.forEach((f) => {
+  const b = document.createElement('button'); b.className = 'p-filter' + (f.id === PHOTO.filter ? ' on' : ''); b.dataset.f = f.id; b.textContent = f.name;
+  b.addEventListener('click', (e) => { e.stopPropagation(); setPhotoFilter(f.id); });
+  elPhotoFilters.appendChild(b);
+});
+elPhotoBtn.addEventListener('click', (e) => { e.stopPropagation(); togglePhoto(); });
+elPhotoExit.addEventListener('click', (e) => { e.stopPropagation(); togglePhoto(false); });
+elPhotoSave.addEventListener('click', (e) => { e.stopPropagation(); savePhoto(); });
+elPhotoZoom.value = String(PHOTO.dist);
+elPhotoZoom.addEventListener('input', () => { PHOTO.dist = clamp(parseFloat(elPhotoZoom.value) || 7.2, 3, 16); });
+elPhotoBar.addEventListener('pointerdown', (e) => e.stopPropagation());
+canvas.addEventListener('wheel', (e) => {
+  if (!PHOTO.on) return;
+  e.preventDefault();
+  PHOTO.dist = clamp(PHOTO.dist + Math.sign(e.deltaY) * 0.7, 3.2, 16);
+  elPhotoZoom.value = PHOTO.dist.toFixed(1);
+  updatePhotoCamera();
+}, { passive: false });
+
+// ---------------------------------------------------------------- cockpit wipers + hazard lights (V3.5)
+scene.add(camera);   // camera-attached wiper blades render in view space (first-person windshield)
+const wiper = (() => {
+  const g = new THREE.Group(); g.name = 'wiperRig'; g.visible = false;
+  const matW = new THREE.MeshBasicMaterial({ color: 0x07090d, transparent: true, opacity: 0.88, depthTest: false, depthWrite: false, fog: false });
+  // thin arms + rubber blades parked just outside the windshield plane (z = -0.85 m in view space)
+  const armGeo = new THREE.BoxGeometry(0.007, 0.40, 0.008); armGeo.translate(0, 0.20, 0);
+  const bladeGeo = new THREE.BoxGeometry(0.02, 0.36, 0.01); bladeGeo.translate(0, 0.26, 0);
+  const mk = (px, py) => {
+    const pivot = new THREE.Group(); pivot.position.set(px, py, -0.85);
+    const arm = new THREE.Mesh(armGeo, matW); arm.renderOrder = 60; pivot.add(arm);
+    const blade = new THREE.Mesh(bladeGeo, matW); blade.position.x = 0.01; blade.renderOrder = 61; pivot.add(blade);
+    pivot.rotation.z = -0.62; g.add(pivot); return pivot;
+  };
+  const pivots = [mk(-0.24, -0.02), mk(0.16, -0.04)];
+  camera.add(g);
+  return { group: g, pivots, mat: matW, t: 0, angle: -0.62, sweep: 0, active: false };
+})();
+function updateWiper(dt) {
+  const raining = state.rainAmt > 0.05 || state.snowAmt > 0.4;
+  const active = state.mode === 'playing' && state.appMode === 'drive' && state.cameraMode === 'cockpit' && raining && !state.photo.on;
+  wiper.active = active;
+  if (wiper.group.visible !== active) wiper.group.visible = active;
+  if (!active) { wiper.t = 0; wiper.sweep = 0; wiper.angle = -0.62; return; }
+  wiper.t += dt * 2.6;
+  const s = 0.5 - 0.5 * Math.cos(wiper.t);
+  wiper.sweep = s; wiper.angle = -0.62 + s * 1.24;
+  for (const p of wiper.pivots) p.rotation.z = -0.62 + s * 1.24;
+}
+function toggleHazard(on) {
+  state.hazard = on === undefined ? !state.hazard : !!on;
+  elHazardBtn.classList.toggle('on', state.hazard);
+  audio.click(state.hazard ? 640 : 320);
+  toast(`⚠ 비상등 ${state.hazard ? 'ON' : 'OFF'}`, 0.9);
+  return state.hazard;
+}
+elHazardBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleHazard(); });
+
 // ------------------------------------------------------------------ boot
 buildEnvUI();
+refreshWalletUI(); refreshStampsUI(); buildShopBody(); buildJobsUI();
 applyQuality('HIGH');
 resize();
 if (garage.car && garage.car !== '911') await selectCar(garage.car, { initial: true, silent: true });
@@ -2323,6 +3146,20 @@ window.__game = {
         city: world.cityStats, tunnel: world.tunnelStats },
       facade: mats.facadeStats,
       garage: { ...garage },
+      // V3.5
+      wallet: { coins: save.coins, diamonds: save.diamonds, ownedCars: save.ownedCars.slice(), ownedParts: Object.fromEntries(Object.keys(save.ownedParts).map((k) => [k, save.ownedParts[k].slice()])), stamps: { ...save.stamps }, jobsDone: { ...save.jobsDone }, stats: { ...save.stats } },
+      shop: { open: elShopPanel.classList.contains('open'), tab: shopTab, carFilter: shopCarFilter, cards: elShopBody.querySelectorAll('.s-card').length, opts: elShopBody.querySelectorAll('.s-opt').length },
+      job: jobCtx.active ? { id: jobCtx.active.id, leg: jobCtx.active.leg, legs: jobCtx.active.targets.length, timeLeft: +jobCtx.active.timeLeft.toFixed(1), target: Math.round(jobCtx.active.targets[jobCtx.active.leg] ? jobCtx.active.targets[jobCtx.active.leg].s : -1), targetLat: jobCtx.active.targets[jobCtx.active.leg] ? jobCtx.active.targets[jobCtx.active.leg].lat : 0, rented: jobCtx.active.rented, swapped: jobCtx.active.swapped, prevCar: jobCtx.active.prevCar } : null,
+      jobHudOpen: elMissionHud.classList.contains('open'), missionText: `${elMTitle.textContent} | ${elMObj.textContent} | ${elMDist.textContent} | ${elMTime.textContent}`,
+      beacon: { visible: jobBeacon.group.visible, pos: jobBeacon.group.position.toArray().map((x) => +x.toFixed(1)) },
+      photo: { on: PHOTO.on, filter: PHOTO.filter, yaw: +PHOTO.yaw.toFixed(2), pitch: +PHOTO.pitch.toFixed(2), dist: +PHOTO.dist.toFixed(2), canvasFilter: canvas.style.filter, hudHidden: getComputedStyle(elDriveHud).display === 'none' && getComputedStyle(elWallet).display === 'none', barOpen: elPhotoBar.classList.contains('open'), bodyClass: document.body.classList.contains('photo-mode'), camPos: camera.position.toArray().map((x) => +x.toFixed(2)) },
+      wiper: { active: wiper.active, visible: wiper.group.visible, angle: +wiper.angle.toFixed(3), sweep: +wiper.sweep.toFixed(3), parentIsCamera: wiper.group.parent === camera },
+      hazard: !!state.hazard, hazardBtnOn: elHazardBtn.classList.contains('on'),
+      npc: { total: npcCrew.list.length, visible: npcCrew.list.filter((n) => n.group.visible).length, promptOpen: elNpcBox.classList.contains('open'), near: nearNpc ? nearNpc.role : null, nearName: nearNpc ? nearNpc.name : null, boxName: elNpcName.textContent, boxAction: elNpcAction.textContent },
+      nearby: nearBuilding ? nearBuilding.id : null, nearbyOpen: elNearbyBtn.classList.contains('open'), nearbyText: elNearbyBtn.textContent,
+      civic: { slots: world.civicSlots.map((c) => ({ id: c.id, ci: c.ci, s: Math.round(c.s), side: c.side, len: c.len, name: c.name, role: c.role })), stats: { ...world.civicStats }, buildingColliders: world.colliders.filter((c) => c.kind === 'building').length },
+      garageLocks: { lockedCarChips: document.querySelectorAll('#carChips .car-chip.locked').length, lockedPartChips: document.querySelectorAll('#garageBody .g-chip.locked').length, plateDisabled: !!(document.getElementById('plateInput') && document.getElementById('plateInput').disabled) },
+      premiumModalOpen: elPremiumModal.classList.contains('open'), premiumMsg: elPremiumMsg.textContent, toastText: elToast.textContent,
       car: { emblems: car.stats.emblems, tailLampBars: car.stats.tailLamps || car.stats.tailLampBars, steerCenter: car.stats.steerCenter, bodyY: +car.body.position.y.toFixed(3), glassOpacity: +car.M.glass.opacity.toFixed(3), paint: '#' + car.M.paint.color.getHexString(), caliper: '#' + car.M.caliper.color.getHexString(), rim: '#' + car.M.rim.color.getHexString(), tailEmissive: +car.M.tail.emissiveIntensity.toFixed(1), headEmissiveHex: '#' + car.M.head.emissive.getHexString(), wingVisible: car.wingGt3.visible, duckVisible: car.ducktailVisible ? car.ducktailVisible() : null, ambientHex: '#' + car.ambientLight.color.getHexString(), plate: garage.plate },
     };
   },
@@ -2335,6 +3172,26 @@ window.__game = {
       size: [vw, vh], dpr: renderer.getPixelRatio(),
     };
   },
+  // ---- V3.5 hooks ----------------------------------------------------------------
+  save, billing, getSave: () => save, saveKey: SAVE_KEY, BILLING_PENDING_MESSAGE,
+  ownsCar, ownsPart, debugGrantAll, resetSave, gainCoins, gainDiamonds, checkStamps, refreshWalletUI,
+  priceOfCar, priceOfPart, COIN_PRICES, PREMIUM_CARS, PART_PRICES, PART_DIAMONDS, PACKS, JOBS, STAMP_IDS, STAMP_REWARD, PHOTO_FILTERS, STARTER_CAR_IDS, FREE_DEFAULT,
+  shop: {
+    open: openShop, close: closeShop, setTab: setShopTab, rebuild: buildShopBody,
+    buyCarWithCoins, buyCarWithDiamonds, buyPartWithCoins, buyPartWithDiamonds, equipCar, equipPart,
+    setCarFilter: (c) => { shopCarFilter = c; buildShopBody(); },
+  },
+  jobs: {
+    open: openJobs, close: closeJobs, start: startJob, abort: () => endJob(false),
+    completeActive: () => { const a = jobCtx.active; return a ? completeJob(a) : null; },
+    state: () => (jobCtx.active ? { ...jobCtx.active, targets: jobCtx.active.targets.map((t) => ({ ...t })) } : null),
+    beacon: jobBeacon,
+  },
+  stamps: { open: openStamps, close: closeStamps, check: checkStamps, refresh: refreshStampsUI },
+  photo: { toggle: togglePhoto, setFilter: setPhotoFilter, save: savePhoto, state: () => PHOTO, updateCamera: updatePhotoCamera },
+  hazardToggle: toggleHazard,
+  interactBuilding, interactNpc: (n) => interactNpc(n || nearNpc), nearNpc: () => nearNpc, nearBuilding: () => nearBuilding,
+  npcCrew, wiper, jobBeacon,
 };
 
 if (AUTORUN) startGame();

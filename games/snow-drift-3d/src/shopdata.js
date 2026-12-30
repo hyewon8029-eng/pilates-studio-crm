@@ -1,0 +1,159 @@
+// SNOW DRIFT 3D V3.5 — shop catalog, job definitions (12) and biome stamp rewards.
+// Everything here is plain data; billing.js owns the wallet/save and main.js renders the UI.
+
+export const STARTER_CAR_IDS = ['k_sedan', 'rgs_hatchback'];
+
+// Tuning part prices in coins (🪙). The stock option of every category is 0 = free (already owned).
+// `plate` is a special key: the custom license plate text unlocks with the 'custom' part.
+export const PART_PRICES = {
+  paint: { carmine_red: 0, chalk_grey: 150, miami_blue: 200, python_green: 200, gt_silver: 250, jet_black: 200, racing_yellow: 300, forest_green: 350 },
+  caliper: { red: 0, yellow: 120, black: 120, silver: 150 },
+  wheel: { silver: 0, satin_black: 180, gold_bronze: 250 },
+  wing: { none: 0, ducktail: 300, gt3: 600 },
+  tint: { clear: 0, medium: 100, dark: 150 },
+  drl: { white: 0, yellow: 150 },
+  plate: { custom: 100 },
+  suspension: { stock: 0, low: 250, lift: 200 },
+  camber: { stock: 0, drift: 300 },
+  exhaust: { stock: 0, sport: 200, track: 500 },
+  engine: { stock: 0, stage1: 400, stage2: 900 },
+  tires: { snow: 0, drift: 300 },
+  ambient: { red: 0, ice: 120, gold: 150, white: 100 },
+};
+
+// Optional diamond (💎) price for the top-tier parts — a premium shortcut next to the coin price.
+export const PART_DIAMONDS = {
+  wing: { gt3: 25 },
+  exhaust: { track: 20 },
+  engine: { stage2: 30 },
+};
+
+// Price labels for the garage/shop UI (the 13 tuning categories in config.GARAGE_SPEC order).
+export const PART_EXTRA = {
+  plate: { label: '커스텀 번호판', freeName: '기본 번호판', shopName: '커스텀 번호판 (자유 입력)', note: '문구를 자유롭게 바꿀 수 있어요' },
+};
+
+// Car prices — all 46 cars. 2 starters are free; 5 flagship cars are premium (diamonds slot + coin price);
+// the remaining 39 are coin-priced so early driving/jobs unlock cars quickly.
+export const COIN_PRICES = {
+  sport: 2800, sedan: 1700, suv: 2100, hatch: 1500, limo: 3200, offroader: 2600, city: 1400, ev: 2200,
+  k_ambulance: 2400, k_delivery: 1700, k_delivery_flat: 1900, k_firetruck: 3000, k_garbage_truck: 2500,
+  k_hatchback_sports: 1600, k_race_future: 3800, k_race: 3400, k_sedan_sports: 2000, k_suv_luxury: 2300,
+  k_suv: 2000, k_tractor: 1500, k_truck: 2500, k_truck_flat: 2400, k_van: 1800, k_taxi: 900, k_police: 2600,
+  rgs_ambulance: 2300, rgs_bus: 3600, rgs_firetruck: 3100, rgs_limousine: 3500, rgs_monster_truck: 4200,
+  rgs_muscle: 3000, rgs_pickup: 2200, rgs_sedan: 1300, rgs_sports: 2900, rgs_suv: 2200, rgs_truck: 2900,
+  rgs_van: 2000, redcar: 800, lyricsz_jeep: 2100,
+};
+
+export const PREMIUM_CARS = {
+  '911': { diamonds: 80, coins: 12000 },
+  supercar: { diamonds: 90, coins: 15000 },
+  coupe: { diamonds: 30, coins: 6000 },
+  gt: { diamonds: 35, coins: 7000 },
+  muscle: { diamonds: 25, coins: 5500 },
+};
+
+// Returns { owned:boolean, coins:number|null, diamonds:number|null, free:boolean }
+export function priceOfCar(id) {
+  if (STARTER_CAR_IDS.includes(id)) return { free: true, coins: 0, diamonds: null };
+  if (PREMIUM_CARS[id]) return { free: false, coins: PREMIUM_CARS[id].coins, diamonds: PREMIUM_CARS[id].diamonds };
+  return { free: false, coins: COIN_PRICES[id] != null ? COIN_PRICES[id] : 2000, diamonds: null };
+}
+
+export function priceOfPart(key, id) {
+  const coins = (PART_PRICES[key] && PART_PRICES[key][id]) || 0;
+  const diamonds = (PART_DIAMONDS[key] && PART_DIAMONDS[key][id]) || null;
+  return { free: coins === 0, coins, diamonds };
+}
+
+// Premium slots — real-money purchases go through billing.purchase(sku) (mock today: "프리미엄 결제 준비 중").
+export const PACKS = [
+  {
+    id: 'ad_remove', sku: 'snowdrift3d.pack.ad_remove', icon: '🚫', name: '광고 제거', tag: 'PREMIUM',
+    desc: '배너·전면 광고를 모두 제거합니다.', price: '₩ 2,900', benefits: ['앱 내 모든 광고 제거', '오프라인 주행 유지'],
+  },
+  {
+    id: 'starter_pack', sku: 'snowdrift3d.pack.starter', icon: '🎁', name: '스타터 팩', tag: 'PREMIUM',
+    desc: '엔진 Stage 1 + 스포츠 배기 + 1,500🪙', price: '₩ 3,900', benefits: ['엔진 Stage 1 파츠', '스포츠 배기 파츠', '1,500 코인'],
+  },
+  {
+    id: 'supercar_pack', sku: 'snowdrift3d.pack.supercar', icon: '🏎', name: '슈퍼카 팩', tag: 'PREMIUM',
+    desc: '911 Carrera GTS + 미드엔진 슈퍼카 + 그랜드 투어러', price: '₩ 19,000', benefits: ['911 Carrera GTS 해금', '미드엔진 슈퍼카 해금', '그랜드 투어러 해금'],
+  },
+];
+
+// 12 playable jobs. legs = ordered stops: each { label, dist (m ahead of the previous stop), lat (+ kerb side) }.
+// `car` is the mission vehicle — if the player does not own it, it is rented for the job and returned afterwards.
+export const JOBS = [
+  {
+    id: 'taxi', name: '택시 기사', icon: '🚕', car: 'k_taxi', reward: 320, gem: 1, time: 150, color: 0xffc21a,
+    desc: '승객을 픽업해 목적지까지 모셔다 드립니다.',
+    legs: [{ label: '승객 픽업', dist: 220, lat: 5.2 }, { label: '목적지 도착', dist: 900, lat: 5.2 }],
+  },
+  {
+    id: 'courier', name: '배달·화물 기사', icon: '📦', car: 'k_delivery', reward: 360, gem: 1, time: 150, color: 0x5fd4ff,
+    desc: '물품을 싣고 납품처로 운송합니다.',
+    legs: [{ label: '물품 상차', dist: 200, lat: 5.2 }, { label: '납품처 도착', dist: 1000, lat: 5.2 }],
+  },
+  {
+    id: 'police', name: '경찰관', icon: '🚓', car: 'k_police', reward: 420, gem: 1, time: 170, color: 0x4a8cff,
+    desc: '순찰 체크포인트 3곳을 점검합니다.',
+    legs: [{ label: '순찰 체크포인트 1', dist: 380, lat: 5.2 }, { label: '순찰 체크포인트 2', dist: 420, lat: 5.2 }, { label: '순찰 체크포인트 3', dist: 450, lat: 5.2 }],
+  },
+  {
+    id: 'paramedic', name: '구급대원', icon: '🚑', car: 'k_ambulance', reward: 480, gem: 1, time: 95, color: 0xff5a5a,
+    desc: '긴급 환자 이송 지점으로 출동합니다.',
+    legs: [{ label: '긴급 출동 지점', dist: 1100, lat: 5.2 }],
+  },
+  {
+    id: 'fire', name: '소방관', icon: '🚒', car: 'k_firetruck', reward: 480, gem: 1, time: 85, color: 0xff7a2a,
+    desc: '화재 출동 지점으로 신속히 이동합니다.',
+    legs: [{ label: '화재 출동 지점', dist: 900, lat: 5.2 }],
+  },
+  {
+    id: 'bus', name: '버스 기사', icon: '🚌', car: 'rgs_bus', reward: 380, gem: 1, time: 200, color: 0x3aa0ff,
+    desc: '정류장 3곳을 순회합니다.',
+    legs: [{ label: '정류장 1', dist: 420, lat: 5.2 }, { label: '정류장 2', dist: 400, lat: 5.2 }, { label: '정류장 3', dist: 420, lat: 5.2 }],
+  },
+  {
+    id: 'mechanic', name: '정비사', icon: '🔧', car: 'k_van', reward: 280, gem: 1, time: 130, color: 0xff9a3c,
+    desc: '출장 점검 포인트 2곳을 방문합니다.',
+    legs: [{ label: '출장 점검 1', dist: 300, lat: 5.2 }, { label: '출장 점검 2', dist: 500, lat: 5.2 }],
+  },
+  {
+    id: 'dealer', name: '카 딜러', icon: '🔑', car: 'k_sedan_sports', reward: 340, gem: 1, time: 110, color: 0xb48cff,
+    desc: '시승 차량을 고객에게 인도합니다.',
+    legs: [{ label: '시승 차량 인도', dist: 900, lat: 5.2 }],
+  },
+  {
+    id: 'barista', name: '바리스타', icon: '☕', car: 'k_delivery_flat', reward: 260, gem: 1, time: 140, color: 0x7ddc8a,
+    desc: '커피 2곳을 배달합니다.',
+    legs: [{ label: '커피 배달 1', dist: 220, lat: 5.2 }, { label: '커피 배달 2', dist: 480, lat: 5.2 }],
+  },
+  {
+    id: 'farm', name: '농장·트랙터 기사', icon: '🚜', car: 'k_tractor', reward: 300, gem: 1, time: 120, color: 0x9fd45a,
+    desc: '외곽 운반 지점까지 짐을 옮깁니다.',
+    legs: [{ label: '외곽 운반 지점', dist: 650, lat: 5.2 }],
+  },
+  {
+    id: 'cleaner', name: '환경미화', icon: '🧹', car: 'k_garbage_truck', reward: 360, gem: 1, time: 190, color: 0x5fe0b8,
+    desc: '도로 정비 구간 3곳을 순회합니다.',
+    legs: [{ label: '정비 구간 1', dist: 330, lat: 5.2 }, { label: '정비 구간 2', dist: 380, lat: 5.2 }, { label: '정비 구간 3', dist: 380, lat: 5.2 }],
+  },
+  {
+    id: 'racer', name: '테스트 드라이버', icon: '🏁', car: 'k_race_future', reward: 520, gem: 1, time: 46, color: 0xff4a6a,
+    desc: '타임어택 — 1.4 km 구간을 제한 시간 안에 통과하세요.',
+    legs: [{ label: '타임어택 피니시', dist: 1400, lat: 5.2 }],
+  },
+];
+
+// biome stamps — first visit to each of the 5 biomes pays coins + 1 diamond
+export const STAMP_REWARD = { coins: 300, diamonds: 1 };
+export const STAMP_IDS = ['alpine', 'rest', 'tunnel', 'coast', 'city'];
+
+export const PHOTO_FILTERS = [
+  { id: 'none', name: '기본', css: 'none' },
+  { id: 'film', name: '필름', css: 'contrast(1.08) saturate(0.9) sepia(0.18) brightness(1.02)' },
+  { id: 'mono', name: '흑백', css: 'grayscale(1) contrast(1.14) brightness(1.03)' },
+  { id: 'sunset', name: '노을', css: 'sepia(0.34) saturate(1.4) hue-rotate(-14deg) brightness(1.05) contrast(1.05)' },
+];
