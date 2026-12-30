@@ -551,14 +551,26 @@ function buildPalms(group, track, s0, s1, seed, mats, world, texOn) {
       if (rnd() > 0.72) continue;
       const s = ss + rnd() * 9;
       const d = side > 0 ? 8.7 + rnd() * 2.2 : 9.4 + rnd() * 3.0;
+      // V4.1.1: keep coast palms clear of job-building frontages (coast guard / circuit pit) so no trunk or
+      // frond crown overlaps a facade, sign or doorway.
+      let blockedByCivic = false;
+      if (world && world.civicSlots) {
+        for (const c of world.civicSlots) {
+          if (c.side !== side) continue;
+          const LL = track.L; const dsc = ((s - c.s) % LL + LL * 1.5) % LL - LL * 0.5;
+          if (Math.abs(dsc) < c.len / 2 + 2.6 && d > 8 && d < 13.15 + c.depth + 2.5) { blockedByCivic = true; break; }
+        }
+      }
+      if (blockedByCivic) continue;
       const f = track.sample(s, {});
       const lat = side * d;
       const y = side > 0 ? -0.2 - (d - 7.8) * 0.28 : coastCliffHeight(s, d) - 0.15;
       const h = 5.2 + rnd() * 3.0;
-      palms.push({ x: f.px + f.rx * lat, y, z: f.pz + f.rz * lat, h, rot: rnd() * 6.28, lean: (rnd() - 0.5) * 0.22, hue: rnd() });
+      palms.push({ x: f.px + f.rx * lat, y, z: f.pz + f.rz * lat, h, rot: rnd() * 6.28, lean: (rnd() - 0.5) * 0.22, hue: rnd(), s, lat });
     }
   }
   if (!palms.length) return;
+  if (world && world.palmAudit) { const ciA = Math.round(s0 / (track.L / 27)); for (const pl of palms) world.palmAudit.push({ ci: ciA, s: +pl.s.toFixed(1), lat: +pl.lat.toFixed(1) }); }
   if (!PALM.trunkGeo) { const tg = new THREE.CylinderGeometry(0.13, 0.24, 1, 7); tg.translate(0, 0.5, 0); PALM.trunkGeo = tg; SHARED_GEO.add(tg); }
   const trunk = new THREE.InstancedMesh(PALM.trunkGeo, mats.palmTrunk, palms.length);
   // V3.2: 12 fuller fronds per palm (4 droop tiers), wider cards → layered natural crown instead of a thin comb
@@ -1674,6 +1686,40 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
     add(null, mats.darkStoneMat, xC, (plinthTop + plinthBottom) / 2, 0, depth + 0.5, plinthH, len + 0.5, 'plinth');
     add(null, wall, xC, 0.3 + (h - 0.3) / 2, 0, depth, h - 0.3, len, 'body');
     add(null, dark, xC, h + 0.12, 0, depth + 0.7, 0.24, len + 0.7, 'roof');
+    // V4.1.1: alpine / coast landmarks sit on sloped terrain — wrap the deep foundation in a concrete
+    // retaining terrace with a snow-covered ledge and cut proper entry steps down to the door level, so the
+    // plinth never reads as a floating dark slab cut off in mid-air.
+    if (!isCity) {
+      let lo2 = 1e9;
+      for (const ds of [-(len / 2 + 2.6), 0, len / 2 + 2.6]) for (const k of [-2.6, depth / 2, depth + 2.6]) lo2 = Math.min(lo2, world.groundY(slot.s + ds, side * (front + k)));
+      const tTop = 0.2, tBot = (lo2 - 1.2) - baseY;
+      const terrMat = tmpMat({ color: 0x646a73, roughness: 0.86, metalness: 0.05, map: (mats.darkStoneMat && mats.darkStoneMat.map) || null, normalMap: (mats.darkStoneMat && mats.darkStoneMat.normalMap) || null });
+      add(null, terrMat, xC, (tTop + tBot) / 2, 0, depth + 5.2, tTop - tBot, len + 5.2, 'terrace');
+      const snowMat = tmpMat({ color: 0xeaf1f9, roughness: 0.95, metalness: 0.0 });
+      const snowT = 0.1, snowY = tTop + snowT / 2;
+      const doorZ = len * 0.28;                                   // door centre (local z)
+      const gapA = doorZ - 1.55, gapB = doorZ + 1.55, zMin = -(len / 2 + 2.6), zMax = len / 2 + 2.6;
+      add(null, snowMat, side * (front - 1.425), snowY, (zMin + gapA) / 2, 2.35, snowT, Math.max(0.2, gapA - zMin), 'snowLedgeF1');
+      add(null, snowMat, side * (front - 1.425), snowY, (gapB + zMax) / 2, 2.35, snowT, Math.max(0.2, zMax - gapB), 'snowLedgeF2');
+      add(null, snowMat, side * (front + depth + 1.425), snowY, 0, 2.35, snowT, len + 5.2, 'snowLedgeB');
+      add(null, snowMat, xC, snowY, -(len / 2 + 1.425), depth, snowT, 2.35, 'snowLedgeL');
+      add(null, snowMat, xC, snowY, (len / 2 + 1.425), depth, snowT, 2.35, 'snowLedgeR');
+      // entry steps from the door down the front ledge to the ground (gap in the snow ledge shows them)
+      const stepRise = slot.id === 'snowplow' ? 0.25 : 0.34, maxSteps = slot.id === 'snowplow' ? 9 : 13;
+      let stepCount = 0;
+      for (let i = 0; i < maxSteps; i++) {
+        const dLat = front - 0.36 - i * 0.34;
+        const topY = 0.28 - i * stepRise;
+        const gy = world.groundY(slot.s - doorZ, side * dLat) - baseY;
+        if (topY < gy + 0.02) break;
+        add(null, terrMat, side * dLat, (topY + tBot) / 2, doorZ, 0.38, topY - tBot, 2.5, 'entryStep');
+        add(null, snowMat, side * dLat, topY + 0.02, doorZ, 0.34, 0.04, 2.3, 'entryStepSnow');
+        stepCount = i + 1;
+      }
+      const runL = Math.max(1.4, stepCount * 0.34 + 0.3);
+      for (const dz of [doorZ - 1.36, doorZ + 1.36]) add(null, terrMat, side * (front - runL / 2 + 0.1), 0.55, dz, runL, 0.7, 0.18, 'stairCheek');
+      for (const dz of [-(len / 2 - 2.6), 0, len / 2 - 2.6]) add(null, snowMat, side * (front + depth + 1.55), 0.55, dz, 2.5, 0.95, 4.2, 'snowBerm');
+    }
     // V4.0 architectural facade: stone base band, aluminium parapet, full-height showroom glazing in a
     // dark frame with a warm interior light panel, mullions, brushed-aluminium canopy + LED soffit line.
     add(null, mats.darkStoneMat, side * (front - 0.06), 0.72, 0, 0.10, 1.15, len + 0.1, 'baseBand');
@@ -1740,6 +1786,42 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
     } else if (slot.id === 'dealer') {
       add(null, glass, side * (front - 0.05), 2.15, 0, 0.1, 1.8, len * 0.72, 'showroom');
       add(null, accent, side * (front - 0.09), 3.22, 0, 0.08, 0.18, len * 0.8, 'showroomLintel');
+      // V4.1.1 night architecture: mezzanine glass ribbon with mullions, louvre returns on both ends, slim
+      // corner LED edge lines, sign backlight bars + halo and a down wall-washer under the sign so the upper
+      // facade and side walls no longer crush into black at night.
+      const rbY0 = 3.56, rbY1 = 4.62, rbMid = (rbY0 + rbY1) / 2, rbH = rbY1 - rbY0;
+      add(null, dark, side * (front - 0.05), rbMid, 0, 0.12, rbH + 0.14, len * 0.86, 'ribbonFrame');
+      add(null, mats.glassShowroomMat, side * (front - 0.12), rbMid, 0, 0.05, rbH, len * 0.83, 'ribbonGlass');
+      for (let k = -6; k <= 6; k++) add(null, mats.aluMat, side * (front - 0.15), rbMid, k * len * 0.83 / 13, 0.06, rbH, 0.06, 'ribbonMullion');
+      add(null, mats.aluMat, side * (front - 0.15), rbY1 + 0.02, 0, 0.08, 0.07, len * 0.86, 'ribbonHead');
+      add(null, mats.aluMat, side * (front - 0.15), rbY0 - 0.02, 0, 0.08, 0.07, len * 0.86, 'ribbonSill');
+      const rbLit = tmpMat({ color: 0x232830, emissive: 0xbfd2e8, emissiveIntensity: 0.34, roughness: 0.7 });
+      for (const [zz, ww] of [[-len * 0.3, len * 0.16], [-len * 0.06, len * 0.2], [len * 0.2, len * 0.18], [len * 0.36, len * 0.08]]) add(null, rbLit, side * (front - 0.14), rbMid, zz, 0.02, rbH * 0.62, ww, 'ribbonLit');
+      // louvre fins on the upper side returns (both ends of the building)
+      for (const ez of [-1, 1]) for (let k = 0; k < 6; k++) add(null, accent, xC, 4.15 + k * 0.36, ez * (len / 2 + 0.035), depth * 0.86, 0.05, 0.07, 'sideLouver');
+      // slim vertical LED edge lines at the facade corners + parapet LED line
+      for (const ez of [-1, 1]) {
+        add(null, mats.ledStripMat, side * (front - 0.12), h / 2 + 0.4, ez * (len / 2 - 0.05), 0.06, h - 0.3, 0.06, 'edgeLed');
+        add(null, mats.ledStripMat, xC, h + 0.38, ez * (len / 2 + 0.4), depth + 0.74, 0.04, 0.04, 'parapetLed');
+      }
+      // sign backlight bars, luminous halo frame behind the board, and a down wall-washer under the sign
+      add(null, mats.ledStripMat, side * (front - 0.22), signY + sH / 2 + 0.2, 0, 0.05, 0.045, sW + 0.7, 'signBarTop');
+      add(null, mats.ledStripMat, side * (front - 0.22), signY - sH / 2 - 0.2, 0, 0.05, 0.045, sW + 0.7, 'signBarBot');
+      const signHaloMat = tmpMat({ color: 0xffffff, emissive: 0xcfe2ff, emissiveIntensity: 0.9, roughness: 0.5 });
+      add(null, signHaloMat, side * (front - 0.115), signY, 0, 0.018, sH + 0.46, sW + 0.64, 'signHalo');
+      if (world.glowTex) {
+        const signWashMat = new THREE.MeshBasicMaterial({ map: world.glowTex, color: 0xcfe0ff, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, side: THREE.DoubleSide });
+        signWashMat.userData.temp = true;
+        const sw = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), signWashMat);
+        sw.position.set(side * (front - 0.26), signY - sH / 2 - 1.05, 0); sw.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        sw.scale.set(sW * 1.3, 2.3, 1); sw.name = 'signWash'; g.add(sw);
+        const endWashMat = new THREE.MeshBasicMaterial({ map: world.glowTex, color: 0xb8c8dc, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, side: THREE.DoubleSide });
+        endWashMat.userData.temp = true;
+        for (const ez of [-1, 1]) {
+          const ew = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), endWashMat);
+          ew.position.set(xC, 3.9, ez * (len / 2 + 0.14)); ew.scale.set(depth * 1.15, 4.8, 1); ew.name = 'endWash'; g.add(ew);
+        }
+      }
       if (world.mkParked) {
         const disp = world.mkParked('sport', 0);
         disp.position.set(side * 10.9, 0, 1.8); disp.rotation.y = 0; disp.name = 'displayCar'; g.add(disp);
@@ -1803,10 +1885,38 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
     } else if (slot.id === 'realty') {
       for (const dz of [-len * 0.3, len * 0.3]) { add(null, accent, side * (front - 0.9), 0.5, dz, 0.5, 0.9, 0.5, 'planterBox'); add(null, mats.wood, side * (front - 0.9), 0.99, dz, 0.42, 0.12, 0.42, 'planterTop'); }
     } else if (slot.id === 'snowplow') {
-      for (const dz of [-len * 0.38, len * 0.38]) { add(null, 0xdfe8f2, side * (front - 1.2), 0.45, dz, 1.6, 0.9, 1.6, 'snowPile'); }
-      add(null, 0xd08a3e, side * (front - 1.1), 0.5, -len * 0.16, 0.22, 0.9, 2.6, 'plowBlade');
-      addServiceVehicle(add, 'plow', side * 10.8, len * 0.24);
-      world.addCollider(ci, { s: slot.s - len * 0.24, lat: side * 10.8, halfS: 3.3, halfLat: 1.25, kind: 'parked_car', id: slot.id });
+      // V4.1.1: real Cesium truck GLB (boot-loaded traffic truck) dressed as a municipal plow — steel blade,
+      // amber roof beacon and salt hopper replace the flat orange box truck.
+      for (const dz of [-(len / 2 - 1.0), len / 2 - 1.0]) add(null, 0xe6eef7, side * (front - 1.5), 0.55, dz, 1.3, 0.7, 1.3, 'snowPile');
+      if (world.mkParked) {
+        const truck = world.mkParked('truck', 0);
+        truck.position.set(side * 10.95, 0.3, -len * 0.2);
+        truck.rotation.y = 0;                 // front = local −Z
+        truck.name = 'plowTruck';
+        const bladeMat = tmpMat({ color: 0xd27a2e, roughness: 0.42, metalness: 0.55 });
+        const steelDark = tmpMat({ color: 0x1b1f26, roughness: 0.55, metalness: 0.6 });
+        const amber = tmpMat({ color: 0x3a2a08, emissive: 0xffa61e, emissiveIntensity: 1.9, roughness: 0.4 });
+        const poleMat = tmpMat({ color: 0xd27a2e, emissive: 0xff8a1e, emissiveIntensity: 0.5, roughness: 0.5 });
+        const snowMat = tmpMat({ color: 0xdfe6ee, roughness: 0.9 });
+        const plowRig = new THREE.Group(); plowRig.name = 'plowRig';
+        const blade = new THREE.Mesh(box, bladeMat); blade.scale.set(3.15, 0.95, 0.16); blade.position.set(0, 0.86, -4.02); blade.rotation.x = 0.34; blade.name = 'plowBlade'; plowRig.add(blade);
+        const bladeLip = new THREE.Mesh(box, bladeMat); bladeLip.scale.set(3.15, 0.34, 0.16); bladeLip.position.set(0, 0.52, -4.22); bladeLip.rotation.x = -0.5; bladeLip.name = 'plowLip'; plowRig.add(bladeLip);
+        const cut = new THREE.Mesh(box, steelDark); cut.scale.set(3.2, 0.14, 0.22); cut.position.set(0, 0.26, -4.13); cut.name = 'plowEdge'; plowRig.add(cut);
+        for (const sx of [-1, 1]) {
+          const arm = new THREE.Mesh(box, steelDark); arm.scale.set(0.12, 0.14, 1.5); arm.position.set(sx * 0.85, 0.72, -3.25); arm.name = 'plowArm'; plowRig.add(arm);
+          const pole = new THREE.Mesh(box, poleMat); pole.scale.set(0.06, 1.55, 0.06); pole.position.set(sx * 1.55, 1.35, -4.1); pole.name = 'plowMarker'; plowRig.add(pole);
+        }
+        truck.add(plowRig);
+        const bar = new THREE.Mesh(box, amber); bar.scale.set(1.25, 0.16, 0.32); bar.position.set(0, 3.12, -2.55); bar.name = 'plowBeacon'; truck.add(bar);
+        const base = new THREE.Mesh(box, steelDark); base.scale.set(1.31, 0.05, 0.38); base.position.set(0, 3.02, -2.55); base.name = 'plowBeaconBase'; truck.add(base);
+        const hopper = new THREE.Mesh(box, bladeMat); hopper.scale.set(2.1, 0.85, 1.5); hopper.position.set(0, 1.72, 3.0); hopper.name = 'saltHopper'; truck.add(hopper);
+        const grit = new THREE.Mesh(box, snowMat); grit.scale.set(1.85, 0.12, 1.25); grit.position.set(0, 2.18, 3.0); grit.name = 'saltLoad'; truck.add(grit);
+        g.add(truck); cs.parts += 14;
+        world.addCollider(ci, { s: slot.s + len * 0.2, lat: side * 10.95, halfS: 4.2, halfLat: 1.35, kind: 'parked_car', id: slot.id });
+      } else {
+        addServiceVehicle(add, 'plow', side * 10.8, len * 0.24);
+        world.addCollider(ci, { s: slot.s - len * 0.24, lat: side * 10.8, halfS: 3.3, halfLat: 1.25, kind: 'parked_car', id: slot.id });
+      }
     } else if (slot.id === 'coastguard') {
       for (const dz of [-len * 0.36, len * 0.36]) { add(null, mats.lampMetal, side * (front - 0.7), 0.5, dz, 0.08, 1.0, 0.08, 'railPost'); }
       add(null, mats.lampMetal, side * (front - 0.7), 1.0, 0, 0.06, 0.06, len * 0.76, 'lookoutRail');
@@ -1919,7 +2029,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     track, chunkLen, NCH, parkS0, parkS1,
     chunks: new Map(), swaps: [], signTexCache: {}, flags: { texture: true },
     glowTex: opts.glowTex || null, stats: { builds: 0, disposes: 0 },
-    colliders: [], lampCount: 0, firMinParkDist: null, cityStats: null, tunnelStats: null, firAudit: [],
+    colliders: [], lampCount: 0, firMinParkDist: null, cityStats: null, tunnelStats: null, firAudit: [], palmAudit: [],
     trafficLights: [], tollGates: [], speedCameras: [], propertyReservations: opts.reservations || [],
     // V3.5 job buildings (7 landmarks, 6 kinds) — placed in the city chunks along both sidewalks
     civicSlots: CIVIC_SLOTS.map((c) => ({ ...c, s: c.ci * chunkLen + c.off, lat: c.side * 11.0 })),

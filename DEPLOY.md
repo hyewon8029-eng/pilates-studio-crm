@@ -1,6 +1,14 @@
-# snow-drift-3d V4.1 배포 안내 (정적 빌드 20.6 MB / 초기 번들 ~11.8 MB + 지연 로딩 차종 8.66 MB + 캐릭터 1.44 MB)
+# snow-drift-3d V4.1.1 배포 안내 (정적 빌드 20.56 MB / 초기 번들 11.90 MB + 지연 로딩 차종 8.66 MB · 캐릭터 남/여 1.50 MB)
 
 이 폴더는 `games/snow-drift-3d/`의 배포용 정적 파일만 추린 **V4.1** 빌드입니다 (index.html, src/, vendor/, assets/, README.md, ASSETS_LICENSE.md, .nojekyll). `hyewon8029-eng/pilates-studio-crm` 레포 `snow-drift-3d` 브랜치 루트 아래 `games/snow-drift-3d/` 경로로 올라갑니다. `main` 브랜치는 건드리지 않습니다.
+
+V4.1.1 변경 요약 (눈 검수 시각 결함 3곳 + 해안 야자수 + 캐릭터 교체·커스터마이징 · 이모지 0):
+- **알파인 제설 기지**: 주황 박스 트럭 → 부팅 로드 Cesium 트럭 GLB(`traffic_truck.glb`) + 제설 블레이드(2단 날·커팅 엣지·암·마커 폴) + 앰버 경광등 + 염화칼슘 호퍼. 지형 위 3동(제설 기지·해안 순찰대·서킷 피트)에 **석재 옹벽 테라스 + 눈 덮인 선반(문 앞 갭) + 계단 + 난간벽 + 설벽** → 플린스가 공중 블록처럼 뜨던 문제 해결.
+- **자동차 전시장 3D 실내**: 박스 실루엣 차 2대 → **실제 GLB 2대**(플레이어 911 `player_car.glb` + `traffic/car_sport.glb`)를 LED 링 원형 마블 턴테이블 위에 전시, 다크 슬레이트 셸 + 마블 피처 월 + LED 슬롯·트랙 레일·백라이트 월 패널. 퇴장 시 차량 분리 + 자체 지오메트리 dispose.
+- **전시장 야간 외관**: 간판 백라이트 프레임(글자 뒤) + 상·하 LED 바 + 간판 월워셔, 2층 리본 커튼월 + 13 mullion, 측면 루버 핀, 모서리 엣지 LED·파라펫 LED, 측면 엔드 월워시.
+- **해안 순찰대 야자수 겹침 제거**(`buildPalms` 작업 건물 정면 회피, `world.palmAudit` 감사). **좌상단 HUD 다크 스크림**(`#hudTlScrim`) + 텍스트 섀도 + 지갑 다크 글라스 카드.
+- **캐릭터 교체 + 커스터마이징**: `anime-gamer-girl` 삭제 → Quaternius Casual_Male/Casual_Female(CC0 1.0, Idle/Walk/Run 3클립으로 트리밍 745 KB·753 KB). `≡ → 캐릭터` 탭에서 성별(남/여)·피부 6단계·헤어 4스타일·헤어 6색·상의 6색·하의 4색, 실시간 미리보기(정차 시 자동 하차·회전), `localStorage snowdrift3d.character.v1` 저장·복원.
+- **검증**: `python3 tools/functest.py` **215/215 통과 · errors 0 · warnings 0**. 스크린샷 `shots/v411_*.png` 8장(`tools/capture_v411.py all`, 모바일은 별도 브라우저 프로세스로 단일 컨텍스트 재촬영).
 
 V4.1 변경 요약 (V4.0 미니멀 다크 럭셔리 톤 유지 · 이모지 0):
 - **테슬라 FSD 스타일 AUTO** (`src/fsd.js`): 차 앞 52 m 아이스블루 경로 리본(32분할 3D 스트립, 추월 시 옆 차선 예측 궤적) · 1px 와이어프레임 인식 박스 22개 + 앞차 바닥 링(트래픽/경찰/보행자/신호등/카메라 색 구분) · 상단 `FSD | 상태 | 앞차 18.4 m` 배지(주행/감속 중/추월 중/신호 대기) · 우상단 `FSD VIEW` 미니멀 벡터 뷰(560×636 캔버스: 흰 차선·회색 차량·청록 경로·보행자 점·신호 링) · 빨간불 정지선 자동 정지 → 녹색 자동 출발.
@@ -9,11 +17,11 @@ V4.1 변경 요약 (V4.0 미니멀 다크 럭셔리 톤 유지 · 이모지 0):
 - **직업 12 → 25종** (`src/shopdata.js`): 운전·물류 10 / 공공·긴급 7 / 라이프·특수 8 + 직업 패널 카테고리 필터 칩(전체/운전·물류/공공·긴급/라이프·특수), 25종 전수 미션 루프 통과.
 - **직업 건물 7 → 17동 + 전 건물 3D 실내** (`src/world.js`, `src/building_interiors.js`): 도심 신규 7동(물류 허브·공항 셔틀 터미널·VIP 라운지·렌터카 센터·포토 스튜디오·클럽·DJ 라운지·부동산 사무소) + 알파인 제설 기지 + 해안 순찰대·서킷 피트. 비도시 건물은 지형 패드+깊은 기초, 밤 파사드 업라이트·소프트 워시(구형 오브 스프라이트 제거)·캐노피 LED 보강. 17동 전부 주차→하차→`ENTER · 건물명`→공유 템플릿 6종(쇼룸/개러지/카페·클럽/오피스/공공/허브) 3D 실내(44~83 메시) → 리셉션 데스크 `E` 업무 수락 → 퇴장 시 씬 제거+dispose. 리셉션 NPC는 CC0 리깅 캐릭터 사본(지연 로드).
 - **3인칭 리깅 캐릭터** (`src/character.js`, `assets/character/character.glb`): CC0 anime-gamer-girl 1.62 m·18.9k tris·512px 텍스처(1.44 MB). Idle(`idle-a`)·Walk(`walk`)·Run(`jog`) AnimationMixer 크로스페이드, 하차 시 기본 3인칭 추적 카메라(벽/건물/프롭 자동 당김), `C`로 1인칭↔3인칭, 실내도 3인칭/자동 당김, 탑승 시 숨김. 기본 시작 시간대 = 밝은 낮(`day`), 노을/밤/자동은 `N` 토글·바이옴 유지.
-- **검증**: `python3 tools/functest.py` **209/209 통과 · errors 0 · warnings 0**. 스크린샷 `shots/v41_*.png` 18장(`tools/capture_v41.py`).
+- **검증(V4.1 시점)**: `python3 tools/functest.py` **209/209 통과**(V4.1.1에서 215/215로 확장) · 스크린샷 `shots/v41_*.png` 18장(`tools/capture_v41.py`).
 - **알려진 한계**: 직업 건물 실내는 단순 지오메트리 템플릿, 해안/알파인 건물의 깊은 기초 노출, FSD 리본이 추격 시점에서 차체에 일부 가림, 캐릭터 512px 텍스처·meshopt 미적용, SwiftShader에서 간헐 context lost 가능.
 
 ## 배포 상태
-- `hyewon8029-eng/pilates-studio-crm` `snow-drift-3d` 브랜치 루트 `games/snow-drift-3d/`에 V4.1 정적 빌드를 푸시하면 GitHub Pages(Source `snow-drift-3d` / `/(root)`)가 자동 재빌드됩니다.
+- `hyewon8029-eng/pilates-studio-crm` `snow-drift-3d` 브랜치 루트 `games/snow-drift-3d/`에 V4.1.1 정적 빌드를 푸시하면 GitHub Pages(Source `snow-drift-3d` / `/(root)`)가 자동 재빌드됩니다.
   - URL: https://hyewon8029-eng.github.io/pilates-studio-crm/games/snow-drift-3d/
 - 진행 저장: `localStorage` `snowdrift3d.save.v1`(재화·보유·스탬프·직업·부동산), `snowdrift3d.garage`(장착 파츠).
-- 로컬 검증: `cd games/snow-drift-3d && python3 tools/functest.py` (209 체크), 스크린샷 `python3 tools/capture_v41.py all`.
+- 로컬 검증: `cd games/snow-drift-3d && python3 tools/functest.py` (215 체크), 스크린샷 `python3 tools/capture_v411.py all`.

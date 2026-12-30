@@ -54,7 +54,7 @@ function signTex(slot) {
 function buildTemplate(slot, tpl, g, parts) {
   // parts: { add, boxM, w, d, h, hw, hd, t, accentM, accentGlow, woodM, stoneM, glassM, blackM, steelM, fabricM, ledM, ledCoolM, ceilM, wallM, wallDarkM, floorM, doorX, signM, viewM }
   const P = parts;
-  const { add, w, d, h, hw, hd, t, accentM, accentGlow, woodM, stoneM, glassM, blackM, steelM, fabricM, ledM, ledCoolM, ceilM, wallM, wallDarkM, doorX } = P;
+  const { add, addGeo, cars, w, d, h, hw, hd, t, accentM, accentGlow, woodM, stoneM, glassM, blackM, steelM, fabricM, ledM, ledCoolM, ceilM, wallM, wallDarkM, doorX } = P;
 
   // ---------------- common shell: floor, ceiling, walls, skirting
   add(P.floorM, 0, -0.05, 0, w + t * 2, 0.1, d + t * 2, 'floor');
@@ -87,33 +87,50 @@ function buildTemplate(slot, tpl, g, parts) {
 
   // ---------------- per template furnishings
   if (tpl === 'showroom') {
-    // polished floor accent strips, display turntables with 2 car silhouettes, lounge sofa & desk
-    for (const dz of [-1.4, 0.6]) { add(ledCoolM, -1.2, 0.012, dz, w * 0.42, 0.02, 0.05, 'floorLine'); }
-    for (const dz of [0.5, -2.0]) {
-      add(stoneM, 2.2, 0.06, dz, 2.4, 0.12, 4.4, 'plinth');
-      add(accentGlow, 2.2, 0.13, dz, 2.3, 0.02, 4.3, 'plinthGlow');
-      // display car: dark graphite body, tinted glass cabin, accent sill stripe, 4 wheels + hubs
-      add(stoneM, 2.2, 0.62, dz, 1.9, 0.6, 4.1, 'carBody');
-      add(accentM, 2.2, 0.46, dz, 1.94, 0.08, 4.14, 'carSill');
-      add(blackM, 2.2, 0.92, dz + 0.1, 1.72, 0.3, 2.3, 'carCabin');
-      add(glassM, 2.2, 1.06, dz + 0.1, 1.78, 0.34, 2.0, 'carGlass');
-      add(blackM, 2.2, 0.64, dz - 2.06, 1.5, 0.2, 0.06, 'carGrille');
-      add(ledCoolM, 2.2, 0.78, dz - 2.07, 1.5, 0.05, 0.04, 'carDrl');
-      add(glow(0xff3a2a, 1.8, 'b:tailGlow'), 2.2, 0.82, dz + 2.06, 1.5, 0.06, 0.04, 'carTail');
-      for (const wz of [-1.35, 1.35]) for (const wx of [-0.98, 0.98]) { add(blackM, 2.2 + wx, 0.45, dz + wz, 0.16, 0.64, 0.64, 'carWheel'); add(steelM, 2.2 + wx * 1.08, 0.45, dz + wz, 0.06, 0.36, 0.36, 'carHub'); }
+    // V4.1.1 dark-luxury showroom: slate floor, circular marble turntables with LED rings, two REAL GLB
+    // display cars (supplied by main.js via P.cars), marble feature wall behind the hero car, LED track rails,
+    // back-lit wall panels and brushed-steel rims (no emoji, no box-silhouette cars).
+    const turntables = [{ x: 0.7, z: 0, r: 1.5, rot: -0.42 }, { x: 4.15, z: 0, r: 1.5, rot: 0.52 }];
+    const marbleM = mat('b:marbleSlate', { color: 0x2b3038, roughness: 0.22, metalness: 0.35, envMapIntensity: 1.3 });
+    const ringLed = glow(slot.accent, 1.8, 'b:ringLed:' + slot.accent);
+    for (const tt of turntables) {
+      addGeo(new THREE.CylinderGeometry(tt.r, tt.r * 1.01, 0.18, 44), marbleM, tt.x, 0.09, tt.z, 1, 1, 1, 'turntable');
+      addGeo(new THREE.TorusGeometry(tt.r - 0.08, 0.022, 8, 56), ringLed, tt.x, 0.186, tt.z, 1, 1, 1, 'turntableLed').rotation.x = Math.PI / 2;
+      addGeo(new THREE.TorusGeometry(tt.r, 0.045, 8, 56), steelM, tt.x, 0.09, tt.z, 1, 1, 1, 'turntableRim').rotation.x = Math.PI / 2;
     }
+    if (P.cars && P.cars.length) {
+      P.cars.slice(0, 2).forEach((c, i) => {
+        const tt = turntables[i];
+        c.obj.position.set(tt.x, 0.18, tt.z); c.obj.rotation.y = tt.rot; c.obj.name = 'displayCar_' + i;
+        g.add(c.obj);
+      });
+    } else {
+      // fallback silhouette when the template is built without GLB cars (unit tests)
+      for (const tt of turntables) { add(blackM, tt.x, 0.62, tt.z, 1.8, 0.55, 4.0, 'carBody'); add(glassM, tt.x, 1.0, tt.z, 1.6, 0.34, 2.1, 'carGlass'); }
+    }
+    // runway LED inlay + marble feature wall with vertical LED slots behind the hero car
+    for (const dz of [-2.15, 2.15]) add(ledCoolM, 2.4, 0.012, dz, w * 0.42, 0.02, 0.04, 'floorLine');
+    add(accentGlow, 2.4, 0.012, 0, 0.04, 0.02, 4.25, 'floorLineX');
+    add(mat('b:marbleWall', { color: 0x3a3f48, roughness: 0.3, metalness: 0.25, envMapIntensity: 1.2 }), 2.42, 1.78, -hd + 0.06, 5.4, 2.62, 0.05, 'featureWall');
+    for (const dx of [-2.1, 0, 2.1]) add(ringLed, 2.42 + dx, 1.78, -hd + 0.1, 0.03, 2.3, 0.03, 'featureLed');
     // reception desk (left-front), screen, lounge sofa + glass table (left-back)
     add(blackM, -hw + 2.2, 0.52, hd - 2.2, 2.6, 1.04, 0.8, 'desk');
     add(stoneM, -hw + 2.2, 1.07, hd - 2.2, 2.7, 0.06, 0.9, 'deskTop');
     add(accentGlow, -hw + 2.2, 0.06, hd - 1.78, 2.5, 0.03, 0.03, 'deskLed');
     add(blackM, -hw + 2.2, 1.32, hd - 2.32, 0.7, 0.42, 0.04, 'monitor');
-    add(ledCoolM, -hw + 2.2, 1.32, hd - 2.29, 0.62, 0.34, 0.02, 'monitorGlow');
+    add(mat('b:screenDim', { color: 0x10161f, emissive: 0x7fa0c0, emissiveIntensity: 0.5, roughness: 0.4 }), -hw + 2.2, 1.32, hd - 2.29, 0.62, 0.34, 0.02, 'monitorGlow');
     add(fabricM, -hw + 1.9, 0.28, -hd + 1.6, 2.8, 0.5, 0.95, 'sofa');
     add(fabricM, -hw + 1.9, 0.66, -hd + 1.22, 2.8, 0.62, 0.24, 'sofaBack');
     add(glassM, -hw + 1.9, 0.42, -hd + 2.65, 1.5, 0.03, 0.7, 'table');
     add(accentM, -hw + 1.9, 0.2, -hd + 2.65, 0.08, 0.4, 0.08, 'tableLeg');
-    // rim wall posters
-    for (const dz of [-2.4, -0.6, 1.2]) add(P.darkWoodM, hw - 0.06, 1.9, dz, 0.05, 1.3, 1.5, 'poster');
+    // back-lit dark-glass poster panels on the right wall
+    for (const dz of [-2.4, -0.4, 1.6]) {
+      add(blackM, hw - 0.08, 1.95, dz, 0.05, 1.35, 1.5, 'posterFrame');
+      add(stoneM, hw - 0.11, 1.95, dz, 0.03, 1.15, 1.3, 'poster');
+      add(ledCoolM, hw - 0.1, 1.3, dz, 0.03, 0.03, 1.3, 'posterLed');
+    }
+    // ceiling LED track rails above the turntables
+    for (const tt of turntables) add(ledCoolM, tt.x, h - 0.13, tt.z, 0.08, 0.04, 4.4, 'trackLed');
   } else if (tpl === 'garage') {
     // two-bay service pit: lift posts, tyres, tool wall, workbench, tool chest
     for (const dz of [-2.6, 0.6]) {
@@ -243,7 +260,7 @@ function buildTemplate(slot, tpl, g, parts) {
   return { interact: { x: ix, z: iz }, npcPos: { x: npcPos[0], z: npcPos[1] } };
 }
 
-export function buildBuildingInterior(slot) {
+export function buildBuildingInterior(slot, opts = {}) {
   const tpl = BUILDING_TEMPLATES[slot.tpl] ? slot.tpl : 'office';
   const T = BUILDING_TEMPLATES[tpl];
   const g = new THREE.Group(); g.name = 'bldgInterior_' + slot.id; g.position.copy(INTERIOR_ORIGIN);
@@ -278,16 +295,27 @@ export function buildBuildingInterior(slot) {
   const tvM = mat('b:tv', { color: 0x000000, emissive: 0xffffff, emissiveMap: tvT, emissiveIntensity: 0.9, roughness: 0.3 });
 
   let items = 0;
+  const ownGeos = [];
   const add = (m, x, y, z, sx, sy, sz, name) => {
     const mesh = new THREE.Mesh(G.box, m); mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz); if (name) mesh.name = name; g.add(mesh); items++; return mesh;
   };
+  // V4.1.1: per-build geometries (turntables, rings) are tracked and disposed with the interior
+  const addGeo = (geo, m, x, y, z, sx, sy, sz, name) => {
+    if (!geo.userData.temp) { geo.userData.temp = true; ownGeos.push(geo); }
+    const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); mesh.scale.set(sx == null ? 1 : sx, sy == null ? 1 : sy, sz == null ? 1 : sz); if (name) mesh.name = name; g.add(mesh); items++; return mesh;
+  };
   const doorX = -hw + 1.7;
+  // V4.1.1: the showroom template gets a dark slate / brushed-steel shell instead of the light plaster shell
+  const isShow = tpl === 'showroom';
+  const shellWall = isShow ? mat('b:wallSlate', { color: 0x171b21, roughness: 0.84, metalness: 0.06 }) : wallM;
+  const shellFloor = isShow ? mat('b:floorSlate', { color: 0x121519, roughness: 0.3, metalness: 0.1, envMapIntensity: 0.55 }) : floorM;
+  const shellCeil = isShow ? mat('b:ceilDark', { color: 0x14171c, roughness: 0.92 }) : ceilM;
   const res = buildTemplate(slot, tpl, g, {
-    add, w, d, h, hw, hd, t, doorX, accentM, accentGlow, woodM, stoneM, glassM, blackM, steelM, fabricM, ledM, ledCoolM, ceilM, wallM, wallDarkM, floorM, darkWoodM, skinM, ringM, signM, tvM,
+    add, addGeo, cars: opts.displayCars || null, w, d, h, hw, hd, t, doorX, accentM, accentGlow, woodM, stoneM, glassM, blackM, steelM, fabricM, ledM, ledCoolM, ceilM: shellCeil, wallM: shellWall, wallDarkM, floorM: shellFloor, darkWoodM, skinM, ringM, signM, tvM,
   });
 
   // lights (off until stepInterior turns them on)
   const key = new THREE.PointLight(0xffe2c0, 0, 20, 1.2); key.position.set(0, h - 0.5, 0.6); g.add(key);
   const fill = new THREE.PointLight(accent, 0, 12, 1.5); fill.position.set(0, 1.9, -hd + 1.2); g.add(fill);
-  return { group: g, bounds: { w, d, h }, door: { x: doorX, z: hd - 0.6 }, lights: { key, fill }, items, template: tpl, templateName: T.name, interact: res.interact, npcPos: res.npcPos };
+  return { group: g, bounds: { w, d, h }, door: { x: doorX, z: hd - 0.6 }, lights: { key, fill }, items, template: tpl, templateName: T.name, interact: res.interact, npcPos: res.npcPos, geos: ownGeos, cars: opts.displayCars || [] };
 }

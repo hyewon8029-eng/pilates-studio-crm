@@ -25,7 +25,7 @@ import { buildNpcCrew, NPC_ROLES } from './npc.js';
 import { createProperties, buildPropertyDefs, PROP_TEMPLATES, TEMPLATE_IDS } from './properties.js';
 import { createFsd } from './fsd.js';
 import { buildBuildingInterior, BUILDING_TEMPLATES } from './building_interiors.js';
-import { loadPlayerCharacter } from './character.js';
+import { loadPlayerCharacter, CHARACTER_OPTIONS, DEFAULT_SPEC, loadCharacterSpec, saveCharacterSpec, CHAR_STORAGE_KEY } from './character.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -74,6 +74,8 @@ const elPropPanel = $('propPanel'), elPropBody = $('propBody'), elPropTabs = $('
 const elHomeBtn = $('homeBtn'), elInteriorUI = $('interiorUI'), elInteriorName = $('interiorName'), elInteriorRest = $('interiorRest'), elInteriorExit = $('interiorExit');
 const elFlash = $('flash'), elNpcChoices = $('npcChoices');
 const elMenuBtn = $('menuBtn'), elMenuTray = $('menuTray'), elMuteTxt = $('muteTxt');
+// V4.1.1 character customisation
+const elCharBtn = $('charBtn'), elCharPanel = $('charPanel'), elCharBody = $('charBody'), elCharClose = $('charClose'), elCharReset = $('charReset'), elCharSpecTxt = $('charSpecTxt');
 // V4.1
 const elFsdHud = $('fsdHud'), elFsdState = $('fsdState'), elFsdLead = $('fsdLead'), elFsdViewBtn = $('fsdViewBtn'), elFsdCanvas = $('fsdCanvas');
 const elBldgBtn = $('bldgBtn'), elInteriorAct = $('interiorAct'), elInteriorBtnRow = $('interiorBtns');
@@ -286,12 +288,15 @@ const carDisposeStats = { rigs: 0, ownGeos: 0, ownMats: 0, textures: 0, canvasTe
 const carCacheFreed = { geos: 0, mats: 0, texs: 0 };
 let car = makePlayerCar(assets.playerCar, assets);
 scene.add(car.group);
-// V4.1: rigged CC0 third-person character (Idle / Walk / Run) for on-foot play, homes and job buildings
+// V4.1.1: rigged CC0 third-person character (Idle / Walk / Run) for on-foot play, homes and job buildings.
+// The look is a small JSON spec { gender, skin, hairStyle, hairColor, topColor, bottomColor } saved in
+// localStorage `snowdrift3d.character.v1` (shared with the ≡ → 캐릭터 panel).
 let playerChar = null;
-try { playerChar = await loadPlayerCharacter(scene); } catch (e) { playerChar = null; }
-// V4.1: job-building reception NPC uses a lazy second copy of the same CC0 character (loaded on first entry,
-// so boot memory stays at one character).
+try { playerChar = await loadPlayerCharacter(scene, { spec: loadCharacterSpec() }); } catch (e) { playerChar = null; }
+// V4.1: job-building reception NPC uses a lazy second copy (loaded on first entry, so boot memory stays at one
+// character). V4.1.1: the receptionist keeps a fixed, distinct look.
 let bldgNpc = null, bldgNpcLoading = false;
+const NPC_CHAR_SPEC = { gender: 'f', skin: 1, hairStyle: 1, hairColor: 0, topColor: 2, bottomColor: 0 };
 function placeBldgNpc() {
   const bi = state.buildingInterior; if (!bi || !bldgNpc) return;
   const O = props.INTERIOR_ORIGIN;
@@ -301,7 +306,7 @@ function placeBldgNpc() {
 function ensureBldgNpc() {
   if (bldgNpc || bldgNpcLoading) return;
   bldgNpcLoading = true;
-  loadPlayerCharacter(scene).then((c) => {
+  loadPlayerCharacter(scene, { name: 'bldgNpc', spec: NPC_CHAR_SPEC }).then((c) => {
     bldgNpc = c; bldgNpc.group.name = 'bldgNpc'; bldgNpc.group.visible = false; bldgNpc.setMode('idle'); bldgNpcLoading = false;
     if (state.appMode === 'interior' && state.interior.kind === 'building') placeBldgNpc();
   }).catch(() => { bldgNpcLoading = false; });
@@ -1358,7 +1363,8 @@ function updateWalkCamera(dt) {
   if (playerChar && dt > 0) {
     const ms = w.moveSpeed || 0, moving = ms > 0.1;
     playerChar.group.position.set(px, gy + 0.015, pz);
-    const faceYaw = moving && w.moveYaw != null ? w.moveYaw : w.yaw + Math.PI;
+    let faceYaw = moving && w.moveYaw != null ? w.moveYaw : w.yaw + Math.PI;
+    if (charPreviewOn && !moving) { charSpin += dt * 0.5; faceYaw = w.yaw + charSpin; }   // character panel preview: face the camera, slow turntable
     let dy = faceYaw - playerChar.group.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
     playerChar.group.rotation.y += dy * Math.min(1, dt * 14);
     playerChar.setMode(moving ? (ms > 5.6 ? 'run' : 'walk') : 'idle');
@@ -2808,6 +2814,7 @@ function partName(key, id) {
 function openShop(tab) {
   if (tab) shopTab = tab;
   setMenuOpen(false);
+  if (elCharPanel) { elCharPanel.classList.remove('open'); charPreviewOn = false; }
   elShopPanel.classList.add('open');
   elGaragePanel.classList.remove('open');
   elJobsPanel.classList.remove('open');
@@ -2841,6 +2848,81 @@ function buildShopBody() {
   else buildShopPacks();
   refreshWalletUI();
 }
+// ---------------------------------------------------------------- V4.1.1 character customisation (≡ → 캐릭터)
+// Spec JSON { gender, skin, hairStyle, hairColor, topColor, bottomColor } (localStorage snowdrift3d.character.v1).
+// Opening the panel pops the player out of the car (when stopped) so the live 3D character faces the camera and
+// slowly turns while options are switched.
+let charPreviewOn = false, charSpin = 0;
+function charSpecSummary(s) {
+  const O = CHARACTER_OPTIONS;
+  const g = s.gender === 'f' ? '여성' : '남성';
+  return `${g} · ${O.skin[s.skin].name} · ${O.hairStyle[s.hairStyle].name} 헤어`;
+}
+function refreshCharSpecTxt() { if (elCharSpecTxt && playerChar) elCharSpecTxt.textContent = charSpecSummary(playerChar.spec); }
+function buildCharPanel() {
+  if (!elCharBody || !playerChar) return;
+  const cur = playerChar.spec, O = CHARACTER_OPTIONS;
+  const draw = (hostId, list, key, kind) => {
+    const el = $(hostId); if (!el) return;
+    el.innerHTML = '';
+    list.forEach((it, i) => {
+      const val = it.id != null ? it.id : i;
+      const on = String(cur[key]) === String(val);
+      const b = document.createElement('button');
+      b.dataset.key = key; b.dataset.val = String(val); b.title = it.name; b.setAttribute('aria-label', it.name);
+      if (kind === 'swatch') {
+        b.className = 'c-swatch' + (on ? ' on' : '');
+        b.style.background = '#' + it.color.toString(16).padStart(6, '0');
+      } else {
+        b.className = 'c-chip' + (on ? ' on' : ''); b.textContent = it.name;
+      }
+      el.appendChild(b);
+    });
+  };
+  draw('charGender', O.gender, 'gender', 'chip');
+  draw('charSkin', O.skin, 'skin', 'swatch');
+  draw('charHairStyle', O.hairStyle, 'hairStyle', 'chip');
+  draw('charHairColor', O.hairColor, 'hairColor', 'swatch');
+  draw('charTop', O.topColor, 'topColor', 'swatch');
+  draw('charBottom', O.bottomColor, 'bottomColor', 'swatch');
+  refreshCharSpecTxt();
+}
+function applyCharacterSpec(patch, o = {}) {
+  if (!playerChar) return Promise.resolve(null);
+  const p = playerChar.setSpec(patch, o);
+  buildCharPanel();
+  refreshCharSpecTxt();
+  return p;
+}
+function resetCharacterSpec() { return applyCharacterSpec({ ...DEFAULT_SPEC }); }
+function openCharPanel() {
+  if (!playerChar) return false;
+  setMenuOpen(false);
+  elShopPanel.classList.remove('open'); elGaragePanel.classList.remove('open'); elJobsPanel.classList.remove('open'); elStampsPanel.classList.remove('open');
+  if (elPropPanel) elPropPanel.classList.remove('open');
+  closePhone(); closeInteriorPanelSafe();
+  elCharPanel.classList.add('open');
+  if (state.appMode === 'drive') { if (!exitCar()) toast('정차 후 하차하면 캐릭터 미리보기가 표시됩니다', 1.4); }
+  if (state.appMode === 'walk' && state.walkCam !== 'third') toggleWalkCam();
+  charPreviewOn = true; charSpin = 0;
+  buildCharPanel(); audio.click(520);
+  return true;
+}
+function closeInteriorPanelSafe() { /* placeholder: character panel never sits on top of an open interior */ }
+function closeCharPanel() { elCharPanel.classList.remove('open'); charPreviewOn = false; }
+if (elCharBtn) elCharBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); if (elCharPanel.classList.contains('open')) closeCharPanel(); else openCharPanel(); });
+if (elCharClose) elCharClose.addEventListener('click', (e) => { e.stopPropagation(); closeCharPanel(); });
+if (elCharPanel) elCharPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+if (elCharReset) elCharReset.addEventListener('click', (e) => { e.stopPropagation(); resetCharacterSpec(); toast('캐릭터 기본값으로 초기화', 1.0); });
+if (elCharBody) elCharBody.addEventListener('click', (e) => {
+  const b = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (!b || !b.dataset || !b.dataset.key) return;
+  e.stopPropagation();
+  const key = b.dataset.key;
+  const val = key === 'gender' ? b.dataset.val : Number(b.dataset.val);
+  applyCharacterSpec({ [key]: val });
+  audio.click(440);
+});
 function buildShopCars() {
   const filt = document.createElement('div'); filt.className = 'g-opts'; filt.id = 'shopCarFilter'; filt.style.paddingBottom = '8px';
   for (const cat of CAR_CATS) {
@@ -3838,6 +3920,7 @@ function interiorInfo() { return state.interior.kind === 'building' ? state.buil
 function disposeBuildingInterior() {
   const bi = state.buildingInterior; if (!bi) return;
   bi.group.traverse((o) => {
+    if (o.isMesh && o.geometry && o.geometry.userData && o.geometry.userData.temp) o.geometry.dispose();
     if (o.isMesh && o.material && o.material.userData && o.material.userData.temp) {
       if (o.material.map && !o.material.map.userData.shared) o.material.map.dispose();
       o.material.dispose();
@@ -3845,7 +3928,32 @@ function disposeBuildingInterior() {
     if (o.isPointLight && o.dispose) o.dispose();
   });
   if (bi.group.parent) bi.group.parent.remove(bi.group);
+  // V4.1.1: showroom display cars are clones of boot-loaded shared GLBs (materials/geometry shared) — just detach.
+  if (bi.cars) bi.cars.forEach((c) => { if (c && c.obj && c.obj.parent) c.obj.parent.remove(c.obj); });
   state.buildingInterior = null;
+}
+// V4.1.1: showroom display cars — real GLB models already loaded at boot (no lazy fetch): the player's 911
+// (player_car.glb, white raw paint) + the realistic sport sedan traffic GLB. Clones share geometry/materials.
+function makeShowroomDisplayCars() {
+  const out = [];
+  try {
+    const p = assets.playerCar;
+    if (p && p.scene) {
+      const root = p.scene.clone(true);
+      root.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(root); const sz = bb.getSize(new THREE.Vector3());
+      const S = 4.42 / Math.max(0.0001, sz.z);
+      const holder = new THREE.Group();
+      root.scale.setScalar(S); root.position.y = -bb.min.y * S;
+      holder.add(root);
+      out.push({ obj: holder, len: 4.42, source: 'player_car.glb' });
+    }
+  } catch (e) { /* keep going with traffic car only */ }
+  try {
+    const sp = createTraffic('sport', 0);
+    out.push({ obj: sp, len: 4.81, source: 'traffic/car_sport.glb' });
+  } catch (e) { /* */ }
+  return out;
 }
 function applyLightPreset() {
   const info = interiorInfo(); if (!info) return;
@@ -3968,7 +4076,7 @@ function enterBuilding(slot) {
   if (state.appMode === 'drive' && Math.abs(state.speed) > 1.2) { toast('정차 후 건물에 들어갈 수 있어요', 1.3); return false; }
   closePhone(); closeProperties(); closeShop(); closeJobs();
   props.exit(); disposeBuildingInterior();
-  const bi = buildBuildingInterior(slot);
+  const bi = buildBuildingInterior(slot, { displayCars: slot.tpl === 'showroom' ? makeShowroomDisplayCars() : null });
   scene.add(bi.group);
   state.buildingInterior = bi;
   Object.assign(state.interior, { kind: 'building', propId: null, bldgId: slot.id, active: true, owned: false,
@@ -4539,7 +4647,8 @@ window.__game = {
       walk: { s: Math.round(w.s), lat: +w.lat.toFixed(2), yaw: +w.yaw.toFixed(2), pitch: +w.pitch.toFixed(2), carDist: +w.carDist.toFixed(2), eyeY: +(camera.position.y).toFixed(2),
         moveSpeed: +(w.moveSpeed || 0).toFixed(2), camDist: +(w.camDist || 0).toFixed(2), walkCam: state.walkCam },
       character: playerChar ? { loaded: true, visible: playerChar.group.visible, mode: playerChar.state.mode, clips: { ...playerChar.state.clips }, clipNames: playerChar.state.clipNames,
-        transitions: playerChar.state.transitions, pos: playerChar.group.position.toArray().map((x) => +x.toFixed(2)), rotY: +playerChar.group.rotation.y.toFixed(2) } : { loaded: false },
+        transitions: playerChar.state.transitions, pos: playerChar.group.position.toArray().map((x) => +x.toFixed(2)), rotY: +playerChar.group.rotation.y.toFixed(2),
+        spec: playerChar.spec, panelOpen: !!(elCharPanel && elCharPanel.classList.contains('open')), assets: playerChar.assets() } : { loaded: false },
       L: Math.round(L), chunkLen: +world.chunkLen.toFixed(1), parkS0: Math.round(world.parkS0), parkS1: Math.round(world.parkS1),
       canExit: canExit(), exitBtnDisabled: elExitBtn.disabled, enterBtnDisabled: elEnterBtn.disabled,
       navOpen: elNav.classList.contains('open'), manualHidden: elDriveManual.classList.contains('hidden'),
@@ -4662,6 +4771,17 @@ window.__game = {
   coffeeBoost,
   // ---- V4.1 hooks ----------------------------------------------------------------
   fsd, walking: { toggleCam: toggleWalkCam, character: () => playerChar, setMode: (m) => playerChar && playerChar.setMode(m) },
+  // ---- V4.1.1 character customisation hooks ----------------------------------------
+  character: {
+    getSpec: () => (playerChar ? playerChar.spec : { ...DEFAULT_SPEC }),
+    setSpec: (patch) => applyCharacterSpec(patch),
+    apply: () => applyCharacterSpec({}),
+    reset: () => resetCharacterSpec(),
+    options: CHARACTER_OPTIONS, defaultSpec: DEFAULT_SPEC, storageKey: CHAR_STORAGE_KEY, assets: () => (playerChar ? playerChar.assets() : { loaded: [], pending: [] }),
+    openPanel: openCharPanel, closePanel: closeCharPanel, panelOpen: () => !!(elCharPanel && elCharPanel.classList.contains('open')),
+    previewOn: () => charPreviewOn,
+    npcSpec: NPC_CHAR_SPEC,
+  },
   buildings: { list: () => world.civicSlots, enter: enterBuilding, exit: exitInterior, doorPos: buildingDoorPos, action: buildingActionFor, templates: BUILDING_TEMPLATES },
   interior: { info: interiorInfo, action: runInteriorAction, updateAction: updateInteriorAction, homeAction, applyLight: applyLightPreset, applyTv: applyTvState, applyCurtain, close: closeInterior },
   setJobFilter: (f) => { jobFilter = f; if (elJobsPanel.classList.contains('open')) buildJobsUI(); return jobFilter; },

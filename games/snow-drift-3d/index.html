@@ -34,9 +34,12 @@
   .glass { background: var(--glass-strong); border: 1px solid var(--line); backdrop-filter: blur(18px) saturate(1.1); -webkit-backdrop-filter: blur(18px) saturate(1.1); }
 
   /* ---------------- manual speed cluster (top-left, no box: dark gradient fade) ---------------- */
-  .hud-tl { position: absolute; top: max(18px, env(safe-area-inset-top)); left: max(24px, env(safe-area-inset-left)); display: flex; flex-direction: column; align-items: flex-start; transition: opacity .25s; }
+  #hudTlScrim { position: absolute; top: 0; left: 0; width: min(368px, 48vw); height: 258px; pointer-events: none; z-index: 0;
+    background: radial-gradient(132% 122% at 0% 0%, rgba(4, 6, 10, 0.80) 0%, rgba(4, 6, 10, 0.54) 36%, rgba(4, 6, 10, 0.24) 60%, rgba(4, 6, 10, 0) 82%); }
+  body.auto-mode #hudTlScrim { height: 304px; }
+  .hud-tl { position: absolute; top: max(18px, env(safe-area-inset-top)); left: max(24px, env(safe-area-inset-left)); display: flex; flex-direction: column; align-items: flex-start; transition: opacity .25s; z-index: 1; }
   .speedbox { position: relative; padding: 14px 34px 20px 16px; margin: -14px 0 0 -16px; display: flex; flex-direction: column; min-width: 214px;
-    background: radial-gradient(120% 100% at 12% 8%, rgba(4, 5, 8, 0.62) 0%, rgba(4, 5, 8, 0.34) 46%, rgba(4, 5, 8, 0) 78%); }
+    background: linear-gradient(135deg, rgba(4, 5, 8, 0.72) 0%, rgba(4, 5, 8, 0.42) 54%, rgba(4, 5, 8, 0) 92%); }
   .speed-row { display: flex; align-items: baseline; gap: 8px; }
   #spd { font-size: clamp(46px, 7.2vmin, 76px); font-weight: 200; letter-spacing: -0.045em; line-height: 0.92; font-variant-numeric: tabular-nums; color: #F6F4EF; text-shadow: 0 2px 24px rgba(0, 0, 0, 0.55); }
   .unit { font-size: 9.5px; font-weight: 600; letter-spacing: 0.26em; color: rgba(241, 239, 234, 0.62); text-transform: uppercase; }
@@ -47,11 +50,11 @@
   #rpmFill { position: absolute; left: 0; top: -1px; height: 3px; width: 15%; background: linear-gradient(90deg, rgba(241,239,234,0.55) 0%, #E3C98E 70%, #D9503F 100%); transition: width .06s linear; }
   .sub-row { display: flex; gap: 18px; margin-top: 9px; }
   .stat { display: flex; flex-direction: column; gap: 2px; }
-  .stat .k { font-size: 8.5px; letter-spacing: 0.24em; color: var(--muted); font-weight: 600; text-transform: uppercase; }
-  .stat .v { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; color: rgba(246, 244, 239, 0.92); }
+  .stat .k { font-size: 8.5px; letter-spacing: 0.24em; color: rgba(241, 239, 234, 0.66); font-weight: 600; text-transform: uppercase; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65); }
+  .stat .v { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; color: rgba(246, 244, 239, 0.96); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7); }
   .veh-row { display: flex; gap: 16px; margin-top: 10px; width: 206px; }
   .vb { flex: 1; display: flex; align-items: center; gap: 7px; }
-  .vb-ic { font-size: 8px; letter-spacing: 0.2em; color: rgba(241, 239, 234, 0.5); font-weight: 600; width: 30px; }
+  .vb-ic { font-size: 8px; letter-spacing: 0.2em; color: rgba(241, 239, 234, 0.7); font-weight: 600; width: 30px; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65); }
   .vb-bar { flex: 1; height: 1px; background: rgba(255, 255, 255, 0.18); position: relative; }
   .vb-bar i { position: absolute; left: 0; top: -1px; display: block; height: 3px; width: 100%; transition: width .15s; }
   #healthFill { background: linear-gradient(90deg, rgba(241, 239, 234, 0.5), #E6E1D6); }
@@ -59,8 +62,9 @@
   #fuelFill { background: linear-gradient(90deg, rgba(127, 198, 192, 0.45), #A7DCD6); }
 
   /* wallet readout (top-left under the cluster, text only) */
-  #wallet { position: absolute; top: calc(max(18px, env(safe-area-inset-top)) + 178px); left: max(24px, env(safe-area-inset-left)); display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 2px;
-    background: none; border: none; color: var(--ink); font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; pointer-events: auto; z-index: 6; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #wallet { position: absolute; top: calc(max(18px, env(safe-area-inset-top)) + 178px); left: max(24px, env(safe-area-inset-left)); display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px;
+    background: rgba(8, 10, 14, 0.5); border: 1px solid var(--line-soft); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    color: var(--ink); font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; pointer-events: auto; z-index: 6; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
   #wallet svg.ic { width: 13px; height: 13px; opacity: 0.7; }
   #wallet b { color: var(--gold-hi); font-weight: 600; }
   .w-sep { width: 1px; height: 10px; background: rgba(255, 255, 255, 0.16); margin: 0 5px; }
@@ -267,12 +271,23 @@
   body.photo-mode #hud > *:not(#photoBar):not(#toast) { display: none !important; }
 
   /* ---------------- slide-in sheets (garage / shop / jobs / stamps / properties) ---------------- */
-  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); }
+  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); }
+  #charPanel { z-index: 22; }
   #shopPanel { z-index: 21; }
   #jobsPanel { z-index: 21; }
   #stampsPanel { z-index: 22; width: min(390px, 92vw); }
   #propPanel { z-index: 23; }
-  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open { transform: translateX(0); }
+  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open { transform: translateX(0); }
+
+  /* V4.1.1 character customisation panel */
+  #charBody { flex: 1; overflow-y: auto; padding-bottom: 8px; }
+  .char-sec { border-top: 1px solid var(--line-soft); }
+  .char-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 12px; }
+  .c-chip { padding: 7px 13px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); color: rgba(241, 239, 234, 0.82); font-family: var(--sans); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; cursor: pointer; }
+  .c-chip.on { background: var(--gold); border-color: var(--gold); color: #0B0C0F; }
+  .c-swatch { width: 34px; height: 34px; border: 1px solid rgba(255, 255, 255, 0.2); cursor: pointer; padding: 0; }
+  .c-swatch.on { outline: 1px solid var(--gold-hi); outline-offset: 2px; }
+  #charSpecTxt { font-size: 10px; letter-spacing: 0.06em; color: var(--gold-hi); font-weight: 600; }
   .garage-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 22px 22px 16px; border-bottom: 1px solid var(--line); }
   .garage-head > span:first-child { font-family: "Inter", var(--sans); font-size: 12px; font-weight: 600; letter-spacing: 0.24em; color: rgba(241, 239, 234, 0.95); text-transform: uppercase; }
   .garage-head #shopWallet, .garage-head #propWallet { margin-left: auto; font-family: "Inter", var(--sans); font-size: 10px; font-weight: 600; letter-spacing: 0.12em; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
@@ -514,6 +529,8 @@
   <canvas id="gl"></canvas>
 
   <div id="hud">
+    <!-- V4.1.1: dark translucent scrim behind the top-left cluster (bright alpine sky legibility) -->
+    <div id="hudTlScrim"></div>
     <!-- manual driving cluster -->
     <div class="hud-tl" id="driveHud">
       <div class="speedbox">
@@ -569,6 +586,12 @@
         <button id="garageBtn" class="mbtn">
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.4l1.6-4.4A2 2 0 0 1 7.5 9.7h9a2 2 0 0 1 1.9 1.3L20 15.4"/><path d="M4 15.4h16v2.9H4z"/><circle cx="7.6" cy="18.3" r="1.6"/><circle cx="16.4" cy="18.3" r="1.6"/></svg>
           <span class="m-txt"><b>내 차고</b><span class="m-en">Garage</span></span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="charBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7.6" r="3.3"/><path d="M5.4 19.6c.6-3.9 3.2-5.8 6.6-5.8s6 1.9 6.6 5.8"/></svg>
+          <span class="m-txt"><b>캐릭터</b><span class="m-en">Character</span></span>
         </button>
       </div>
       <div class="mrow">
@@ -799,6 +822,20 @@
     <div class="garage-head"><span>BIOME STAMPS — 5</span><button id="stampsClose" aria-label="닫기">✕</button></div>
     <div id="stampsBody"></div>
     <div class="garage-foot">5개 바이옴 첫 방문마다 +300 코인 · +1 젬</div>
+  </div>
+
+  <!-- V4.1.1 character customisation panel -->
+  <div id="charPanel">
+    <div class="garage-head"><span>CHARACTER — 캐릭터</span><span id="charSpecTxt">남성</span><button id="charClose" aria-label="닫기">✕</button></div>
+    <div id="charBody">
+      <div class="char-sec"><div class="env-title">GENDER — 성별</div><div class="char-row" id="charGender"></div></div>
+      <div class="char-sec"><div class="env-title">SKIN — 피부 톤</div><div class="char-row" id="charSkin"></div></div>
+      <div class="char-sec"><div class="env-title">HAIR STYLE — 헤어</div><div class="char-row" id="charHairStyle"></div></div>
+      <div class="char-sec"><div class="env-title">HAIR COLOR — 헤어 컬러</div><div class="char-row" id="charHairColor"></div></div>
+      <div class="char-sec"><div class="env-title">TOP — 상의</div><div class="char-row" id="charTop"></div></div>
+      <div class="char-sec"><div class="env-title">BOTTOM — 하의</div><div class="char-row" id="charBottom"></div></div>
+    </div>
+    <div class="garage-foot">자동 저장 · snowdrift3d.character.v1 <button id="charReset" class="foot-btn">기본값</button></div>
   </div>
 
   <!-- real-estate panel (76 homes) -->

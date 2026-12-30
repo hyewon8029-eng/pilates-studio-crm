@@ -1,6 +1,21 @@
-# SNOW DRIFT 3D — V4.1 (FSD 스타일 AUTO · 살아있는 PDK 가감속 · 멀티룸 집+상호작용 6종 · 직업 25종 · 직업 건물 17동 3D 실내 · 3인칭 리깅 캐릭터)
+# SNOW DRIFT 3D — V4.1.1 (V4.1 + 시각 3곳 마감 · 캐릭터 성별/커스터마이징)
 
-> **V4.1 = V4.0 미니멀 다크 럭셔리 톤을 유지한 채 기능 확장.** 209개 기능 체크 통과, 콘솔 `errors: [] / warnings: []`, 새 외부 GLB는 CC0 캐릭터 1개(1.44 MB)뿐 — 실내·건물·FSD는 전부 엔진 지오메트리/캔버스.
+> **V4.1.1 = V4.1 기능 위에 눈 검수에서 잡힌 시각 결함 마감 + 캐릭터 교체·커스터마이징.** 215개 기능 체크 통과, 콘솔 `errors: [] / warnings: []`.
+
+### V4.1.1 변경 요약
+1. **알파인 제설 기지** (`src/world.js`): 단색 주황 박스 트럭 → 부팅 시 이미 로드된 **Cesium 트럭 GLB**(`traffic_truck.glb`, `createTraffic('truck', 0)`) + 강철 제설 블레이드(2단 날·커팅 엣지·암·마커 폴) + 앰버 루프 경광등 + 염화칼슘 호퍼/적재함. 사면 위에서 검은 블록처럼 뜨던 플린스 → **석재(콘크리트 텍스처) 옹벽 테라스 + 건물 외곽 눈 덮인 선반(snow ledge, 문 앞은 갭) + 계단(눈 쌓인 디딤판) + 난간벽(stair cheek) + 뒤쪽 설벽(berm)**, 알파인/해안 비도시 17동 중 지형 위 3동(제설 기지·해안 순찰대·서킷 피트) 공통 적용.
+2. **자동차 전시장 3D 실내** (`src/building_interiors.js`, `src/main.js`): 박스 실루엣 전시차 2대 → **실제 GLB 차량** — 히어로 카로 플레이어 911(`player_car.glb` 원본 흰색 PBR 그대로, 50메시) + 트래픽 스포츠 세단(`traffic/car_sport.glb`)을 **LED 링 원형 마블 턴테이블** 위에 전시(둘 다 부팅 시 이미 로드되는 GLB → 추가 다운로드 0). 실내 셸을 **다크 슬레이트 벽·바닥 + 다크 천장 + 마블 피처 월 + 수직 LED 슬롯 + 천장 LED 트랙 레일 + 백라이트 월 패널**로 교체(이모지 0). 퇴장 시 차량 분리 + 턴테이블 등 자체 생성 지오메트리 dispose.
+3. **자동차 전시장 야간 외관** (`src/world.js`): 간판 뒤 **백라이트 프레임(halo, 간판 글자 뒤에 위치) + 상·하 LED 바 + 간판 하향 월워셔** → 2층 **메자닌 리본 커튼월**(불규칙 점등 패널 + 13 mullion) + **양쪽 측면 루버 핀** + **모서리 수직 엣지 LED 2개 + 파라펫 LED 라인** + 측면 **엔드 월워시** 풀 → 야간에도 건축 형태가 보이게.
+4. **해안 순찰대 야자수 겹침 제거** (`src/world.js` `buildPalms`): 작업 건물(해안 순찰대·서킷 피트 등) 정면 2.6 m 여유 구간에서는 야자수를 배치하지 않음(`world.palmAudit`로 전수 감사).
+5. **밝은 하늘 좌상단 HUD 가독성** (`index.html`): `#hudTlScrim` 다크 반투명 방사형 그라데이션 스크림(자동모드 시 확장) + `.speedbox` 다크 그라데이션 보강 + AREA/ODO/HULL/FUEL 라벨·값 텍스트 섀도 + 지갑(`#wallet`) 다크 글라스 카드.
+6. **캐릭터 교체 + 성별/커스터마이징** (`src/character.js`, `src/main.js`, `index.html`, `assets/character/character_m.glb|character_f.glb`):
+   - 애니풍 `anime-gamer-girl` 삭제 → **Quaternius Casual_Male / Casual_Female**(CC0 1.0, 23본 동일 리그, Idle/Walk/Run 3클립으로 트리밍 745 KB·753 KB, 파츠 재질 Skin·Shirt·Pants·Belt·Face·Hair).
+   - **`≡` 메뉴 → `캐릭터` 탭**: 성별(남/여, 실시간 미리보기) · 피부 톤 6단계 · 헤어 스타일 4종(숏·보브·미디엄·롱) · 헤어 컬러 6종(블랙·다크브라운·애쉬브라운·블론드·실버·버건디) · 상의 6종 · 하의 4종 — 다크 럭셔리 칩/스와치 UI(이모지 0).
+   - 스펙 JSON `{ gender, skin, hairStyle, hairColor, topColor, bottomColor }` → **`localStorage snowdrift3d.character.v1`** 자동 저장(새로고침 복원, V4.2 멀티플레이 동기화용).
+   - 패널을 열면 정차 시 자동 하차 → 3인칭 카메라 앞에서 캐릭터가 카메라를 향해 천천히 회전(실시간 미리보기). 리셉션 NPC는 고정 외형(여성·보브·네이비)으로 지연 로드.
+7. **모바일 HUD 재캡처** (`tools/capture_v411.py`): 모바일 컷을 **별도 브라우저 프로세스(단일 WebGL 컨텍스트)**로 촬영 → SwiftShader 2-컨텍스트 context-lost 검은 화면 제거.
+8. **검증**: `python3 tools/functest.py` **215/215** (V4.1.1 신규 6체크: 제설 기지 GLB·테라스, 전시장 야간 파사드, 쇼룸 GLB 전시차·dispose, 야자수 0겹침, 캐릭터 커스터마이징 UI·저장, 새로고침 복원). 스크린샷 `shots/v411_*.png` 8장(`tools/capture_v411.py all`).
+9. **한계(솔직)**: Quaternius Casual은 저폴리 캐주얼 스타일(현실 비율이지만 약간 스타일화된 큰 머리·단순 손)이며 실사풍은 아님 — 실사풍 CC0 후보(Quaternius Universal Base Characters / Morpheo realistic humans)는 옷·애니메이션이 없어(별도 dress()·클립 스트리밍) 쓸 수 없었음. 헤어 스타일 4종은 남/여 헤어 지오메트리 2종 + 여성 헤어 길이 스케일 변형(모듈러 헤어 파츠 없음). 상의/하의는 파츠 재질 색상 변경(모델 자체는 반소매 셔츠·반바지). dist 초기 번들 예산은 10.5 → 12.0 MB로 갱신(V4.1 캐릭터 리그 도입 후 실측 11.8~11.9 MB).
 
 ### 1) 테슬라 FSD 스타일 AUTO (`src/fsd.js`, `src/main.js` `autoControl` / `updateFsd`)
 - **아이스블루 주행 경로 리본**: AUTO 시 차 앞 52 m를 32분할 3D 스트립(지면 위 0.075 m, 폭 0.34→0.16 m 테이퍼, 거리 감쇠)으로 실시간 갱신. `NORMAL`은 현재 차선 유지 곡선, `SPORT` 추월(방향지시등 자동 점멸) 시 옆 차선으로 꺾이는 예측 궤적.

@@ -5,16 +5,17 @@ V2에서 추가된 모든 외부 에셋은 **상업 이용·수정·재배포가
 
 ---
 
-## 0. 플레이어 3인칭 캐릭터 (도보 · 실내 · 직업 건물 리셉션 NPC) — `assets/character/character.glb`
+## 0. 플레이어 3인칭 캐릭터 (도보 · 실내 · 직업 건물 리셉션 NPC) — `assets/character/character_m.glb` · `character_f.glb`
 
 | 항목 | 내용 |
 |---|---|
-| 원본 제목 | **anime-gamer-girl.glb** (Mint — free animated 3D characters) |
-| 출처 | https://github.com/mintdotgg/free-animated-3d-characters (`characters/anime-gamer-girl.glb`) |
-| 라이선스 | **CC0 1.0 Universal** (저장소의 `LICENSE` = CC0 1.0, README에 "Characters, motions and code are CC0, so you can use them in anything" 명시). 모션은 Mesh2Motion(CC0) 컬렉션에서 리타깃됨 |
-| 구성 | 스킨 메시 1개 18,872 트라이앵글 · 17본 휴머노이드 · 키 1.62 m · 20개 애니메이션 클립(`idle-a`·`walk`·`jog`·`jump-2` 등) · JPEG 텍스처 3장(diffuse/orm/normal) |
-| 수정 | `tools/prep_v41_assets.py` — 텍스처 3장을 512×512 JPEG(q86)로 축소하고 GLB 재패키징(2.13 MB → 1.44 MB). 인게임 사용 클립은 `idle-a`(Idle) · `walk`(Walk) · `jog`(Run) 3종, `AnimationMixer` 0.18 s 크로스페이드 |
-| 사용처 | `src/character.js` — 도보 3인칭 플레이어 캐릭터(집·건물 실내 포함), 직업 건물 리셉션 NPC(첫 건물 진입 시 지연 로드되는 동일 모델 사본) |
+| 원본 제목 | **Casual_Male.glb / Casual_Female.glb** — Quaternius *Ultimate Animated Character Pack* (2019) |
+| 출처 | https://cdn.cinevva.com/assets/packs/quaternius/ultimate-animated-characters/Casual_Male.glb · `Casual_Female.glb` (Cinevva가 호스팅하는 Quaternius CC0 팩 미러, 계정·가입 없이 다운로드) · 원 제작자 https://quaternius.com/packs/ultimatedanimatedcharacter.html (CC0 표기) |
+| 라이선스 | **CC0 1.0 Universal (Quaternius)** — 개인·상업 이용·수정·재배포 자유, 출처 표기 의무 없음 |
+| 구성(원본) | 각 1.75 MB · 6.6k 트라이앵글 · 23본 휴머노이드 리그(양 성별 동일 조인트 순서 `Bone·FootL·Hips·Abdomen·Torso·Neck·Head·…`) · 17개 애니메이션 클립 · 6개 파츠 메시(Skin · Shirt · Pants · Belt · Face · Hair — 텍스처 없는 단색 재질) |
+| 수정 | `tools/prep_v411_character.py` — 인게임에 쓰는 **Idle · Walk · Run 3클립만 남기고** 나머지 14클립과 해당 accessor/bufferView를 제거(1.75 MB → 745 KB 남 / 753 KB 여, 두 파일 합 1.50 MB — V4.1 단일 1.44 MB와 동일 수준). `src/character.js`에서 파츠 재질 색상(피부 6단계·헤어 3스타일+6색·상의 6색·하의 4색)을 데이터로 덮어쓰고, 여성 헤어 지오메트리를 정수리 기준으로 길이 스케일(0.60 보브 / 0.80 미디엄 / 1.0 롱)해 스킨 메시로 재바인딩 |
+| 사용처 | `src/character.js` — 도보 3인칭 플레이어(성별·피부·헤어·상/하의 커스터마이징, `localStorage snowdrift3d.character.v1`), 직업 건물 리셉션 NPC(고정 외형, 첫 건물 진입 시 지연 로드) |
+| 비고 | V4.1의 `anime-gamer-girl.glb`(mintdotgg, CC0)는 사용자 피드백으로 교체·삭제했습니다 |
 
 ---
 
