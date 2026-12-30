@@ -5,17 +5,17 @@
 import * as THREE from 'three';
 
 export const NPC_ROLES = {
-  mechanic: { name: '정비사', emoji: '🔧', body: 0x1f4e8c, hat: 0xff7a2a, line: '차 상태 좋아 보이는데? 튜닝 파츠는 상점에 다 있어요!', action: '🛠 튜닝 상점 열기' },
-  dealer: { name: '카 딜러', emoji: '🔑', body: 0x1b1b22, hat: 0xf2f5f8, line: '오늘 새 차 입고됐어요. 상점에서 구경하세요!', action: '🚗 차종 상점 열기' },
-  gas: { name: '주유원', emoji: '⛽', body: 0x1f5fa8, hat: 0xff7a2a, line: '만땅 넣어 드릴까요? 정차하면 보너스 코인을 드려요!', action: '⛽ 주유하고 +20🪙 받기' },
-  barista: { name: '바리스타', emoji: '☕', body: 0x5a3b22, hat: 0x2e8b57, line: '따뜻한 커피 한 잔 드세요!', action: '☕ 커피 받고 +30🪙 받기' },
-  police: { name: '경찰관', emoji: '🚓', body: 0x1d2f5c, hat: 0x4a8cff, line: '순찰 근무 같이 뛰어 볼래요? 폴리스 크루저는 대여해 드립니다.', action: '🚓 순찰 미션 시작' },
-  doctor: { name: '의사', emoji: '🏥', body: 0xf2f5f8, hat: 0x6fb7ff, line: '긴급 이송이 필요해요! 구급차는 대여해 드립니다.', action: '🚑 구급 미션 시작' },
-  firefighter: { name: '소방관', emoji: '🚒', body: 0x9e2a22, hat: 0xffc23c, line: '출동 대기 중입니다. 소방차 한 번 몰아 보실래요?', action: '🚒 소방 미션 시작' },
-  racer: { name: '테스트 드라이버', emoji: '🏁', body: 0xc81e1e, hat: 0x151515, line: '타임어택 한 판 어때요? 레이스카 대여해 드릴게요.', action: '🏁 타임어택 시작' },
-  realtor: { name: '부동산 중개인', emoji: '🏠', body: 0x6a4a2a, hat: 0x2f6b4e, line: '이 근처 매물 다 있어요. 마음에 드는 집 보여 드릴게요!', action: '🏠 인근 매물 보기' },
-  citizen: { name: '시민', emoji: '🚶', body: 0x6c7a89, hat: 0x2e3a46, line: '안녕하세요! 오늘 길 어때요?', action: '💬 인사하기' },
-  commuter: { name: '여행객', emoji: '🧳', body: 0x7a6c5c, hat: 0x3a2e24, line: '여기 경치 정말 좋네요!', action: '💬 인사하기' },
+  mechanic: { name: '정비사', emoji: '', body: 0x1f4e8c, hat: 0xff7a2a, line: '차 상태 좋아 보이는데? 튜닝 파츠는 상점에 다 있어요!', action: '튜닝 상점 열기' },
+  dealer: { name: '카 딜러', emoji: '', body: 0x1b1b22, hat: 0xf2f5f8, line: '오늘 새 차 입고됐어요. 상점에서 구경하세요!', action: '차종 상점 열기' },
+  gas: { name: '주유원', emoji: '', body: 0x1f5fa8, hat: 0xff7a2a, line: '만땅 넣어 드릴까요? 정차하면 보너스 코인을 드려요!', action: '주유하고 +20코인 받기' },
+  barista: { name: '바리스타', emoji: '', body: 0x5a3b22, hat: 0x2e8b57, line: '따뜻한 커피 한 잔 드세요!', action: '커피 받고 +30코인 받기' },
+  police: { name: '경찰관', emoji: '', body: 0x1d2f5c, hat: 0x4a8cff, line: '순찰 근무 같이 뛰어 볼래요? 폴리스 크루저는 대여해 드립니다.', action: '순찰 미션 시작' },
+  doctor: { name: '의사', emoji: '', body: 0xf2f5f8, hat: 0x6fb7ff, line: '긴급 이송이 필요해요! 구급차는 대여해 드립니다.', action: ' 구급 미션 시작' },
+  firefighter: { name: '소방관', emoji: '', body: 0x9e2a22, hat: 0xffc23c, line: '출동 대기 중입니다. 소방차 한 번 몰아 보실래요?', action: '소방 미션 시작' },
+  racer: { name: '테스트 드라이버', emoji: '', body: 0xc81e1e, hat: 0x151515, line: '타임어택 한 판 어때요? 레이스카 대여해 드릴게요.', action: ' 타임어택 시작' },
+  realtor: { name: '부동산 중개인', emoji: '', body: 0x6a4a2a, hat: 0x2f6b4e, line: '이 근처 매물 다 있어요. 마음에 드는 집 보여 드릴게요!', action: '인근 매물 보기' },
+  citizen: { name: '시민', emoji: '', body: 0x6c7a89, hat: 0x2e3a46, line: '안녕하세요! 오늘 길 어때요?', action: ' 인사하기' },
+  commuter: { name: '여행객', emoji: '', body: 0x7a6c5c, hat: 0x3a2e24, line: '여기 경치 정말 좋네요!', action: ' 인사하기' },
 };
 
 const CITIZEN_BODY = [0x5b7c99, 0x8a6d5a, 0x4f7a5b, 0x7a5b8a, 0x9a6b3f, 0x456b8a];
@@ -23,23 +23,26 @@ const CITIZEN_HAT = [0x26303c, 0x3a2e24, 0x1f3a2a, 0x2e2440, 0x402c14, 0x203040]
 
 export function buildNpcCrew(scene, track, world) {
   // ---- shared geometry (one set for every NPC) + Lambert materials per role/colour
+  // V4.0 humanoid rig: capsule limbs + rounded torso + sphere head (no blocky boxes)
+  const legGeo = new THREE.CapsuleGeometry(0.066, 0.36, 4, 8); legGeo.translate(0, -0.25, 0);
+  const armGeo = new THREE.CapsuleGeometry(0.05, 0.30, 4, 8); armGeo.translate(0, -0.20, 0);
   const GEO = {
-    leg: new THREE.BoxGeometry(0.14, 0.52, 0.17),
-    body: new THREE.BoxGeometry(0.44, 0.62, 0.27),
-    arm: new THREE.BoxGeometry(0.11, 0.5, 0.13),
-    head: new THREE.SphereGeometry(0.155, 8, 6),
-    hat: new THREE.CylinderGeometry(0.158, 0.176, 0.11, 10),   // V3.6: snug cap that sits on the head sphere
-    brim: new THREE.BoxGeometry(0.27, 0.022, 0.17),           // V3.6: thin 22 mm brim, shorter reach
+    leg: legGeo,
+    body: new THREE.CapsuleGeometry(0.175, 0.32, 5, 10),
+    arm: armGeo,
+    head: new THREE.SphereGeometry(0.145, 12, 9),
+    hat: new THREE.CylinderGeometry(0.148, 0.156, 0.105, 12),  // snug cap on the head sphere
+    brim: new THREE.BoxGeometry(0.26, 0.022, 0.15),            // thin 22 mm brim
   };
   const matCache = new Map();
   const mat = (color) => {
     if (!matCache.has(color)) {
       // Lambert is cheap; a light self-emissive matching the colour keeps the crew readable at night/sunset
-      matCache.set(color, new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.42 }));
+      matCache.set(color, new THREE.MeshLambertMaterial({ color, emissive: color, emissiveIntensity: 0.22 }));
     }
     return matCache.get(color);
   };
-  const skin = mat(0xf0c09a);
+  const skin = (() => { const m = new THREE.MeshLambertMaterial({ color: 0xd8a986, emissive: 0x4a3324, emissiveIntensity: 0.35 }); matCache.set('skin', m); return m; })();
 
   const list = [];
   let idx = 0;
@@ -49,14 +52,14 @@ export function buildNpcCrew(scene, track, world) {
     const g = new THREE.Group(); g.name = 'npc_' + o.role + '_' + idx;
     const bodyC = o.body != null ? o.body : role.body;
     const hatC = o.hat != null ? o.hat : role.hat;
-    const legL = new THREE.Mesh(GEO.leg, mat(0x1d232c)); legL.position.set(-0.11, 0.26, 0); g.add(legL);
-    const legR = new THREE.Mesh(GEO.leg, mat(0x1d232c)); legR.position.set(0.11, 0.26, 0); g.add(legR);
-    const torso = new THREE.Mesh(GEO.body, mat(bodyC)); torso.position.set(0, 0.83, 0); g.add(torso);
-    const armL = new THREE.Mesh(GEO.arm, mat(bodyC)); armL.position.set(-0.28, 0.82, 0); g.add(armL);
-    const armR = new THREE.Mesh(GEO.arm, mat(bodyC)); armR.position.set(0.28, 0.82, 0); g.add(armR);
-    const head = new THREE.Mesh(GEO.head, skin); head.position.set(0, 1.31, 0); g.add(head);
-    const hat = new THREE.Mesh(GEO.hat, mat(hatC)); hat.position.set(0, 1.435, 0); g.add(hat);
-    const brim = new THREE.Mesh(GEO.brim, mat(hatC)); brim.position.set(0, 1.392, 0.152); g.add(brim);
+    const legL = new THREE.Mesh(GEO.leg, mat(0x1d232c)); legL.position.set(-0.09, 0.54, 0); g.add(legL);
+    const legR = new THREE.Mesh(GEO.leg, mat(0x1d232c)); legR.position.set(0.09, 0.54, 0); g.add(legR);
+    const torso = new THREE.Mesh(GEO.body, mat(bodyC)); torso.position.set(0, 0.86, 0); torso.scale.set(1.1, 1, 0.74); g.add(torso);
+    const armL = new THREE.Mesh(GEO.arm, mat(bodyC)); armL.position.set(-0.235, 1.08, 0); g.add(armL);
+    const armR = new THREE.Mesh(GEO.arm, mat(bodyC)); armR.position.set(0.235, 1.08, 0); g.add(armR);
+    const head = new THREE.Mesh(GEO.head, skin); head.position.set(0, 1.30, 0); g.add(head);
+    const hat = new THREE.Mesh(GEO.hat, mat(hatC)); hat.position.set(0, 1.405, 0); g.add(hat);
+    const brim = new THREE.Mesh(GEO.brim, mat(hatC)); brim.position.set(0, 1.372, 0.145); g.add(brim);
     g.visible = false;
     scene.add(g);
     const npc = {

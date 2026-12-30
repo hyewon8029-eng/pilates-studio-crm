@@ -4,7 +4,7 @@
 // V3.6: starter pair = realistic vinish executive sedan + hot hatchback (were k_sedan / rgs_hatchback)
 export const STARTER_CAR_IDS = ['sedan', 'hatch'];
 
-// Tuning part prices in coins (🪙). The stock option of every category is 0 = free (already owned).
+// Tuning part prices in coins ( 코인). The stock option of every category is 0 = free (already owned).
 // `plate` is a special key: the custom license plate text unlocks with the 'custom' part.
 export const PART_PRICES = {
   paint: { carmine_red: 0, chalk_grey: 150, miami_blue: 200, python_green: 200, gt_silver: 250, jet_black: 200, racing_yellow: 300, forest_green: 350 },
@@ -22,7 +22,7 @@ export const PART_PRICES = {
   ambient: { red: 0, ice: 120, gold: 150, white: 100 },
 };
 
-// Optional diamond (💎) price for the top-tier parts — a premium shortcut next to the coin price.
+// Optional diamond ( 젬) price for the top-tier parts — a premium shortcut next to the coin price.
 export const PART_DIAMONDS = {
   wing: { gt3: 25 },
   exhaust: { track: 20 },
@@ -71,15 +71,15 @@ export function priceOfPart(key, id) {
 // Premium slots — real-money purchases go through billing.purchase(sku) (mock today: "프리미엄 결제 준비 중").
 export const PACKS = [
   {
-    id: 'ad_remove', sku: 'snowdrift3d.pack.ad_remove', icon: '🚫', name: '광고 제거', tag: 'PREMIUM',
+    id: 'ad_remove', sku: 'snowdrift3d.pack.ad_remove', icon: '', name: '광고 제거', tag: 'PREMIUM',
     desc: '배너·전면 광고를 모두 제거합니다.', price: '₩ 2,900', benefits: ['앱 내 모든 광고 제거', '오프라인 주행 유지'],
   },
   {
-    id: 'starter_pack', sku: 'snowdrift3d.pack.starter', icon: '🎁', name: '스타터 팩', tag: 'PREMIUM',
-    desc: '엔진 Stage 1 + 스포츠 배기 + 1,500🪙', price: '₩ 3,900', benefits: ['엔진 Stage 1 파츠', '스포츠 배기 파츠', '1,500 코인'],
+    id: 'starter_pack', sku: 'snowdrift3d.pack.starter', icon: '', name: '스타터 팩', tag: 'PREMIUM',
+    desc: '엔진 Stage 1 + 스포츠 배기 + 1,500 코인', price: '₩ 3,900', benefits: ['엔진 Stage 1 파츠', '스포츠 배기 파츠', '1,500 코인'],
   },
   {
-    id: 'supercar_pack', sku: 'snowdrift3d.pack.supercar', icon: '🏎', name: '슈퍼카 팩', tag: 'PREMIUM',
+    id: 'supercar_pack', sku: 'snowdrift3d.pack.supercar', icon: '', name: '슈퍼카 팩', tag: 'PREMIUM',
     desc: '911 Carrera GTS + 미드엔진 슈퍼카 + 그랜드 투어러', price: '₩ 19,000', benefits: ['911 Carrera GTS 해금', '미드엔진 슈퍼카 해금', '그랜드 투어러 해금'],
   },
 ];
@@ -88,62 +88,62 @@ export const PACKS = [
 // `car` is the mission vehicle — if the player does not own it, it is rented for the job and returned afterwards.
 export const JOBS = [
   {
-    id: 'taxi', name: '택시 기사', icon: '🚕', car: 'k_taxi', reward: 320, gem: 1, time: 150, color: 0xffc21a,
+    id: 'taxi', name: '택시 기사', icon: '', car: 'k_taxi', reward: 320, gem: 1, time: 150, color: 0xffc21a,
     desc: '승객을 픽업해 목적지까지 모셔다 드립니다.',
     legs: [{ label: '승객 픽업', dist: 220, lat: 5.2 }, { label: '목적지 도착', dist: 900, lat: 5.2 }],
   },
   {
-    id: 'courier', name: '배달·화물 기사', icon: '📦', car: 'k_delivery', reward: 360, gem: 1, time: 150, color: 0x5fd4ff,
+    id: 'courier', name: '배달·화물 기사', icon: '', car: 'k_delivery', reward: 360, gem: 1, time: 150, color: 0x5fd4ff,
     desc: '물품을 싣고 납품처로 운송합니다.',
     legs: [{ label: '물품 상차', dist: 200, lat: 5.2 }, { label: '납품처 도착', dist: 1000, lat: 5.2 }],
   },
   {
-    id: 'police', name: '경찰관', icon: '🚓', car: 'k_police', reward: 420, gem: 1, time: 170, color: 0x4a8cff,
+    id: 'police', name: '경찰관', icon: '', car: 'k_police', reward: 420, gem: 1, time: 170, color: 0x4a8cff,
     desc: '순찰 체크포인트 3곳을 점검합니다.',
     legs: [{ label: '순찰 체크포인트 1', dist: 380, lat: 5.2 }, { label: '순찰 체크포인트 2', dist: 420, lat: 5.2 }, { label: '순찰 체크포인트 3', dist: 450, lat: 5.2 }],
   },
   {
-    id: 'paramedic', name: '구급대원', icon: '🚑', car: 'k_ambulance', reward: 480, gem: 1, time: 95, color: 0xff5a5a,
+    id: 'paramedic', name: '구급대원', icon: '', car: 'k_ambulance', reward: 480, gem: 1, time: 95, color: 0xff5a5a,
     desc: '긴급 환자 이송 지점으로 출동합니다.',
     legs: [{ label: '긴급 출동 지점', dist: 1100, lat: 5.2 }],
   },
   {
-    id: 'fire', name: '소방관', icon: '🚒', car: 'k_firetruck', reward: 480, gem: 1, time: 85, color: 0xff7a2a,
+    id: 'fire', name: '소방관', icon: '', car: 'k_firetruck', reward: 480, gem: 1, time: 85, color: 0xff7a2a,
     desc: '화재 출동 지점으로 신속히 이동합니다.',
     legs: [{ label: '화재 출동 지점', dist: 900, lat: 5.2 }],
   },
   {
-    id: 'bus', name: '버스 기사', icon: '🚌', car: 'rgs_bus', reward: 380, gem: 1, time: 200, color: 0x3aa0ff,
+    id: 'bus', name: '버스 기사', icon: '', car: 'rgs_bus', reward: 380, gem: 1, time: 200, color: 0x3aa0ff,
     desc: '정류장 3곳을 순회합니다.',
     legs: [{ label: '정류장 1', dist: 420, lat: 5.2 }, { label: '정류장 2', dist: 400, lat: 5.2 }, { label: '정류장 3', dist: 420, lat: 5.2 }],
   },
   {
-    id: 'mechanic', name: '정비사', icon: '🔧', car: 'k_van', reward: 280, gem: 1, time: 130, color: 0xff9a3c,
+    id: 'mechanic', name: '정비사', icon: '', car: 'k_van', reward: 280, gem: 1, time: 130, color: 0xff9a3c,
     desc: '출장 점검 포인트 2곳을 방문합니다.',
     legs: [{ label: '출장 점검 1', dist: 300, lat: 5.2 }, { label: '출장 점검 2', dist: 500, lat: 5.2 }],
   },
   {
-    id: 'dealer', name: '카 딜러', icon: '🔑', car: 'k_sedan_sports', reward: 340, gem: 1, time: 110, color: 0xb48cff,
+    id: 'dealer', name: '카 딜러', icon: '', car: 'k_sedan_sports', reward: 340, gem: 1, time: 110, color: 0xb48cff,
     desc: '시승 차량을 고객에게 인도합니다.',
     legs: [{ label: '시승 차량 인도', dist: 900, lat: 5.2 }],
   },
   {
-    id: 'barista', name: '바리스타', icon: '☕', car: 'k_delivery_flat', reward: 260, gem: 1, time: 140, color: 0x7ddc8a,
+    id: 'barista', name: '바리스타', icon: '', car: 'k_delivery_flat', reward: 260, gem: 1, time: 140, color: 0x7ddc8a,
     desc: '커피 2곳을 배달합니다.',
     legs: [{ label: '커피 배달 1', dist: 220, lat: 5.2 }, { label: '커피 배달 2', dist: 480, lat: 5.2 }],
   },
   {
-    id: 'farm', name: '농장·트랙터 기사', icon: '🚜', car: 'k_tractor', reward: 300, gem: 1, time: 120, color: 0x9fd45a,
+    id: 'farm', name: '농장·트랙터 기사', icon: '', car: 'k_tractor', reward: 300, gem: 1, time: 120, color: 0x9fd45a,
     desc: '외곽 운반 지점까지 짐을 옮깁니다.',
     legs: [{ label: '외곽 운반 지점', dist: 650, lat: 5.2 }],
   },
   {
-    id: 'cleaner', name: '환경미화', icon: '🧹', car: 'k_garbage_truck', reward: 360, gem: 1, time: 190, color: 0x5fe0b8,
+    id: 'cleaner', name: '환경미화', icon: '', car: 'k_garbage_truck', reward: 360, gem: 1, time: 190, color: 0x5fe0b8,
     desc: '도로 정비 구간 3곳을 순회합니다.',
     legs: [{ label: '정비 구간 1', dist: 330, lat: 5.2 }, { label: '정비 구간 2', dist: 380, lat: 5.2 }, { label: '정비 구간 3', dist: 380, lat: 5.2 }],
   },
   {
-    id: 'racer', name: '테스트 드라이버', icon: '🏁', car: 'k_race_future', reward: 520, gem: 1, time: 46, color: 0xff4a6a,
+    id: 'racer', name: '테스트 드라이버', icon: '', car: 'k_race_future', reward: 520, gem: 1, time: 46, color: 0xff4a6a,
     desc: '타임어택 — 1.4 km 구간을 제한 시간 안에 통과하세요.',
     legs: [{ label: '타임어택 피니시', dist: 1400, lat: 5.2 }],
   },

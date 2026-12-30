@@ -70,6 +70,26 @@ const elPhoneBtn = $('phoneBtn'), elPhonePanel = $('phonePanel'), elPhoneBody = 
 const elPropPanel = $('propPanel'), elPropBody = $('propBody'), elPropTabs = $('propTabs'), elPropClose = $('propClose'), elPropWallet = $('propWallet');
 const elHomeBtn = $('homeBtn'), elInteriorUI = $('interiorUI'), elInteriorName = $('interiorName'), elInteriorRest = $('interiorRest'), elInteriorExit = $('interiorExit');
 const elFlash = $('flash'), elNpcChoices = $('npcChoices');
+const elMenuBtn = $('menuBtn'), elMenuTray = $('menuTray'), elMuteTxt = $('muteTxt');
+
+// ------------------------------------------------------------------ V4.0: command tray (≡) · vector wanted stars · mute icon state
+function setMenuOpen(on) {
+  elMenuTray.classList.toggle('open', on); elMenuBtn.classList.toggle('open', on);
+  elFxPanel.classList.remove('open'); elEnvPanel.classList.remove('open');
+}
+elMenuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(!elMenuTray.classList.contains('open')); });
+elMenuTray.addEventListener('pointerdown', (e) => e.stopPropagation());
+const STAR_PATH = 'M12 3.4l2.55 5.4 5.9.75-4.35 4.15 1.1 5.9L12 16.75 6.8 19.6l1.1-5.9L3.55 9.55l5.9-.75z';
+function setWantedStars(n) { if (elWantedStars) elWantedStars.innerHTML = [0, 1, 2].map((i) => `<svg class="${i < n ? 'lit' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`).join(''); }
+function updateMuteUI() {
+  if (!elMute) return;
+  const on = !audio.muted;
+  elMute.dataset.muted = on ? '0' : '1';
+  if (elMuteTxt) elMuteTxt.textContent = on ? 'ON' : 'OFF';
+  const so = elMute.querySelector('.snd-on'), sf = elMute.querySelector('.snd-off');
+  if (so) so.style.display = on ? '' : 'none';
+  if (sf) sf.style.display = on ? 'none' : '';
+}
 
 // ------------------------------------------------------------------ local assets
 const assets = await loadAssets();
@@ -117,7 +137,7 @@ const world = buildWorld(scene, track, mats, assets, {
   parkedCar: (kind, i) => createTraffic(kind, i),
   reservations: propDefs.filter((p) => p.cityFront).map((p) => ({ ci: p.ci, side: p.side, s: p.s, len: p.w })),
 });
-const props = createProperties(scene, track, world, { defs: propDefs, mats });
+const props = createProperties(scene, track, world, { defs: propDefs, mats, assets });
 
 // ------------------------------------------------------------------ sky (Poly Haven CC0 HDRIs + dark) & PMREM env maps
 function makeDarkSkyTex() {
@@ -130,7 +150,21 @@ function makeDarkSkyTex() {
   t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
   return t;
 }
-const skyTex = { alpine: assets.hdri.alpine, coast: assets.hdri.coast, city: assets.hdri.city, dark: makeDarkSkyTex() };
+function makeCityNightSkyTex() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, '#03050b'); g.addColorStop(0.38, '#060b16'); g.addColorStop(0.49, '#101b2e'); g.addColorStop(0.52, '#1a2638');
+  g.addColorStop(0.585, '#0a111d'); g.addColorStop(1, '#03050a');
+  x.fillStyle = g; x.fillRect(0, 0, 1024, 512);
+  const hg = x.createLinearGradient(0, 244, 0, 280);
+  hg.addColorStop(0, 'rgba(255,190,120,0)'); hg.addColorStop(0.5, 'rgba(255,176,104,0.26)'); hg.addColorStop(1, 'rgba(120,190,200,0)');
+  x.fillStyle = hg; x.fillRect(0, 244, 1024, 36);
+  const rnd = mulberry32(4242);
+  for (let i = 0; i < 240; i++) { const sx = rnd() * 1024, sy = rnd() * 232; x.fillStyle = `rgba(206,218,240,${0.12 + rnd() * 0.48})`; const sz = rnd() < 0.14 ? 2 : 1; x.fillRect(sx, sy, sz, sz); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
+  return t;
+}
+const skyTex = { alpine: assets.hdri.alpine, coast: assets.hdri.coast, city: makeCityNightSkyTex(), dark: makeDarkSkyTex() };
 const envMaps = {};
 {
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -245,6 +279,43 @@ const carCacheFreed = { geos: 0, mats: 0, texs: 0 };
 let car = makePlayerCar(assets.playerCar, assets);
 scene.add(car.group);
 car.applyGarage(garage);
+
+// V4.0: contact-shadow AO decal under the player car — dense core under the body, feathered edge (GTA / Forza grounding)
+const contactShadow = (() => {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+  const x = c.getContext('2d'); const img = x.createImageData(128, 256); const d = img.data;
+  for (let yy = 0; yy < 256; yy++) for (let xx = 0; xx < 128; xx++) {
+    const u = (xx + 0.5) / 64 - 1, v = (yy + 0.5) / 128 - 1;
+    const q = Math.pow(Math.pow(Math.abs(u), 2.8) + Math.pow(Math.abs(v), 2.8), 1 / 2.8);
+    const a = Math.max(0, Math.min(1, 1 - (q - 0.40) / 0.60));
+    const i = (yy * 128 + xx) * 4; d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = Math.round(Math.pow(a, 1.6) * 0.92 * 255);
+  }
+  x.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.NoColorSpace;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 1, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const grp = new THREE.Group(); grp.name = 'contactShadow'; grp.renderOrder = 1;
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat); plane.rotation.x = -Math.PI / 2; grp.add(plane);
+  scene.add(grp);
+  // warm headlight pool on the asphalt in front of the car (visible at night / dusk / rain)
+  const hpC = document.createElement('canvas'); hpC.width = 128; hpC.height = 128; const hx = hpC.getContext('2d');
+  const hg = hx.createRadialGradient(64, 64, 2, 64, 64, 62); hg.addColorStop(0, 'rgba(255,236,200,0.95)'); hg.addColorStop(0.45, 'rgba(255,214,160,0.35)'); hg.addColorStop(1, 'rgba(255,200,140,0)');
+  hx.fillStyle = hg; hx.fillRect(0, 0, 128, 128);
+  const hpTex = new THREE.CanvasTexture(hpC); hpTex.colorSpace = THREE.SRGBColorSpace;
+  const hpMat = new THREE.MeshBasicMaterial({ map: hpTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 });
+  const headPool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), hpMat); headPool.rotation.x = -Math.PI / 2; headPool.position.set(0, 0.05, -3.6); headPool.scale.set(6.2, 9.5, 1); headPool.layers.set(1); headPool.renderOrder = 2;
+  grp.add(headPool);
+  return { grp, plane, mat, headPool, hpMat };
+})();
+function updateContactShadow() {
+  const spec = state.carSpec || CARS[0];
+  const w = (spec.width || 2.0) * 1.02 + 0.26, l = (spec.len || 4.6) * 1.02 + 0.26;
+  contactShadow.grp.position.set(car.group.position.x, car.group.position.y + 0.04, car.group.position.z);
+  contactShadow.grp.rotation.y = car.group.rotation.y;
+  contactShadow.plane.scale.set(w, l, 1);
+  contactShadow.headPool.position.z = -(l * 0.5 + 1.2);
+  contactShadow.hpMat.opacity = FX.volumetric ? Math.max(0, Math.min(1, (state.lightK - 0.28) / 0.6)) * 0.75 : 0;
+  contactShadow.grp.visible = state.appMode !== 'interior';
+}
 
 function buildCarRig(spec, raw) {
   if (spec.source === '911') return makePlayerCar(assets.playerCar, assets);
@@ -712,7 +783,7 @@ elFxChevron.addEventListener('click', (e) => { e.stopPropagation(); elFxPanel.cl
 elMute.addEventListener('click', (e) => {
   e.stopPropagation();
   audio.setMuted(!audio.muted);
-  elMute.textContent = audio.muted ? '🔇' : '🔊';
+  updateMuteUI();
 });
 elFxPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
 
@@ -720,12 +791,12 @@ elFxPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
 const envChips = { time: {}, weather: {}, radio: {} };
 function buildEnvUI() {
   for (const m of TIME_MODES) {
-    const b = document.createElement('button'); b.className = 'env-chip'; b.dataset.v = m.id; b.textContent = `${m.icon} ${m.name}`;
+    const b = document.createElement('button'); b.className = 'env-chip'; b.dataset.v = m.id; b.textContent = m.name;
     b.addEventListener('click', (e) => { e.stopPropagation(); setTimeOfDay(m.id); });
     elEnvTime.appendChild(b); envChips.time[m.id] = b;
   }
   for (const m of WEATHER_MODES) {
-    const b = document.createElement('button'); b.className = 'env-chip'; b.dataset.v = m.id; b.textContent = `${m.icon} ${m.name}`;
+    const b = document.createElement('button'); b.className = 'env-chip'; b.dataset.v = m.id; b.textContent = m.name;
     b.addEventListener('click', (e) => { e.stopPropagation(); setWeather(m.id); });
     elEnvWeather.appendChild(b); envChips.weather[m.id] = b;
   }
@@ -752,7 +823,7 @@ function syncEnvUI() {
   const tn = (TIME_MODES.find((m) => m.id === state.timeOfDay) || TIME_MODES[0]);
   const wn = (WEATHER_MODES.find((m) => m.id === state.weather) || WEATHER_MODES[0]);
   const rn = (RADIO_CHANNELS.find((m) => m.id === state.radio) || RADIO_CHANNELS[0]);
-  if (elEnvSummary) elEnvSummary.textContent = `${wn.icon} ${tn.name} · ${wn.name}`;
+  if (elEnvSummary) elEnvSummary.textContent = `${tn.name} · ${wn.name}`;
   if (elRadioNow) elRadioNow.textContent = state.radio === 'off' ? 'RADIO · OFF' : `RADIO · ${rn.name} · ${Math.round(state.radioVol * 100)}%`;
   if (elRadioVolTxt) elRadioVolTxt.textContent = Math.round(state.radioVol * 100) + '%';
 }
@@ -867,7 +938,7 @@ const garageChips = {};
 let carFilter = 'all';
 let carFilterChips = [];
 function fmtNum(n) { return Math.floor(n).toLocaleString('ko-KR'); }
-function carPriceText(id) { const p = priceOfCar(id); return p.free ? '무료' : (p.diamonds ? `💎${p.diamonds}·🪙${fmtNum(p.coins)}` : `🪙${fmtNum(p.coins)}`); }
+function carPriceText(id) { const p = priceOfCar(id); return p.free ? '무료' : (p.diamonds ? ` 젬${p.diamonds}· 코인${fmtNum(p.coins)}` : ` 코인${fmtNum(p.coins)}`); }
 function applyCarFilter() {
   for (const b of (garageChips.car || [])) b.style.display = (carFilter === 'all' || b.dataset.cat === carFilter) ? '' : 'none';
   for (const fb of carFilterChips) fb.classList.toggle('on', fb.dataset.cat === carFilter);
@@ -895,11 +966,11 @@ function buildGarageUI() {
       for (const c of [...CARS].sort((a, b) => (ownsCar(b.id) ? 1 : 0) - (ownsCar(a.id) ? 1 : 0))) {
         const owned = ownsCar(c.id);
         const b = document.createElement('button'); b.className = 'g-chip car-chip' + (owned ? '' : ' locked'); b.dataset.v = c.id; b.dataset.cat = c.cat;
-        b.innerHTML = `<span class="car-name">${owned ? '' : '🔒 '}${c.name}</span>${owned ? '' : `<span class="g-lock-tag">${carPriceText(c.id)}</span>`}`;
+        b.innerHTML = `<span class="car-name">${owned ? '' : ''}${c.name}</span>${owned ? '' : `<span class="g-lock-tag">${carPriceText(c.id)}</span>`}`;
         b.title = `${c.sub} · ${c.len.toFixed(2)}m${owned ? '' : ' · 상점에서 잠금 해제'}`;
         b.addEventListener('click', (e) => {
           e.stopPropagation();
-          if (!ownsCar(c.id)) { toast(`🔒 상점에서 잠금 해제 — ${c.name}`, 1.4); openShop('cars'); return; }
+          if (!ownsCar(c.id)) { toast(`상점에서 잠금 해제 — ${c.name}`, 1.4); openShop('cars'); return; }
           setGarageValue('car', c.id);
         });
         opts.appendChild(b); garageChips.car.push(b);
@@ -927,11 +998,11 @@ function buildGarageUI() {
           sw = `<span class="g-swatch" style="background:#${opt.hex.toString(16).padStart(6, '0')}"></span>`;
         }
         const pp = priceOfPart(spec.key, opt.id);
-        b.innerHTML = sw + opt.name + (owned ? '' : `<span class="g-lock-tag">🔒 ${pp.coins ? fmtNum(pp.coins) + '🪙' : '상점'}</span>`);
+        b.innerHTML = sw + opt.name + (owned ? '' : `<span class="g-lock-tag">${pp.coins ? fmtNum(pp.coins) + ' 코인' : '상점'}</span>`);
         b.title = owned ? opt.name : `상점에서 잠금 해제 — ${opt.name}`;
         b.addEventListener('click', (e) => {
           e.stopPropagation();
-          if (!ownsPart(spec.key, opt.id)) { toast(`🔒 상점에서 구매 후 장착 — ${opt.name}`, 1.4); openShop('parts'); return; }
+          if (!ownsPart(spec.key, opt.id)) { toast(`상점에서 구매 후 장착 — ${opt.name}`, 1.4); openShop('parts'); return; }
           setGarageValue(spec.key, opt.id);
         });
         opts.appendChild(b); garageChips[spec.key].push(b);
@@ -958,7 +1029,7 @@ function syncGarageLocks() {
     const b = (garageChips.car || []).find((x) => x.dataset.v === c.id); if (!b) continue;
     const owned = ownsCar(c.id);
     b.classList.toggle('locked', !owned);
-    const nm = b.querySelector('.car-name'); if (nm) nm.textContent = (owned ? '' : '🔒 ') + c.name;
+    const nm = b.querySelector('.car-name'); if (nm) nm.textContent = (owned ? '' : '') + c.name;
     let tag = b.querySelector('.g-lock-tag');
     if (!owned) { if (!tag) { tag = document.createElement('span'); tag.className = 'g-lock-tag'; b.appendChild(tag); } tag.textContent = carPriceText(c.id); }
     else if (tag) tag.remove();
@@ -971,7 +1042,7 @@ function syncGarageLocks() {
       let tag = b.querySelector('.g-lock-tag');
       if (!owned) {
         if (!tag) { tag = document.createElement('span'); tag.className = 'g-lock-tag'; b.appendChild(tag); }
-        const pp = priceOfPart(spec.key, b.dataset.v); tag.textContent = '🔒 ' + (pp.coins ? fmtNum(pp.coins) + '🪙' : '상점');
+        const pp = priceOfPart(spec.key, b.dataset.v); tag.textContent = '' + (pp.coins ? fmtNum(pp.coins) + ' 코인' : '상점');
       } else if (tag) tag.remove();
     }
   }
@@ -979,7 +1050,7 @@ function syncGarageLocks() {
   if (inp) {
     const okP = ownsPart('plate', 'custom');
     inp.disabled = !okP;
-    inp.placeholder = okP ? '번호판 문구 (예: 12가 3456)' : '🛒 상점에서 해금 — 커스텀 번호판 (100🪙)';
+    inp.placeholder = okP ? '번호판 문구 (예: 12가 3456)' : '상점에서 해금 — 커스텀 번호판 (100 코인)';
   }
   const cnt = $('garageOwned'); if (cnt) cnt.textContent = `보유 차량 ${save.ownedCars.length} / ${CARS.length}대`;
 }
@@ -1011,7 +1082,7 @@ function resetGarage() {
 }
 buildGarageUI();
 
-elGarageBtn.addEventListener('click', (e) => { e.stopPropagation(); elGaragePanel.classList.toggle('open'); if (elGaragePanel.classList.contains('open')) { elShopPanel.classList.remove('open'); elJobsPanel.classList.remove('open'); syncGarageLocks(); } });
+elGarageBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); elGaragePanel.classList.toggle('open'); if (elGaragePanel.classList.contains('open')) { elShopPanel.classList.remove('open'); elJobsPanel.classList.remove('open'); syncGarageLocks(); } });
 elGarageClose.addEventListener('click', (e) => { e.stopPropagation(); elGaragePanel.classList.remove('open'); });
 elGaragePanel.addEventListener('pointerdown', (e) => e.stopPropagation());
 if (elGarageToShop) elGarageToShop.addEventListener('click', (e) => { e.stopPropagation(); openShop('cars'); });
@@ -1021,7 +1092,7 @@ const destChips = [];
 BIOMES.forEach((b, i) => {
   const chip = document.createElement('button');
   chip.className = 'dest-chip'; chip.dataset.i = i;
-  chip.textContent = `${b.icon} ${b.short}`;
+  chip.textContent = b.short;
   chip.addEventListener('click', (e) => { e.stopPropagation(); setDestIdx(i); });
   elNavDests.appendChild(chip); destChips.push(chip);
 });
@@ -1603,7 +1674,7 @@ function step(dt) {
   // V3.6: wrong-way detection (reversing in R gear at speed)
   if (state.gear === 'R' && state.speed < -4) {
     state.wrongWayT += dt;
-    if (state.wrongWayT > 1.2 && state.time - state.lastWrongWay > 8) { state.lastWrongWay = state.time; toast('↩️ 역주행! ⭐ 수배', 1.5); addWanted(1, '역주행'); }
+    if (state.wrongWayT > 1.2 && state.time - state.lastWrongWay > 8) { state.lastWrongWay = state.time; toast('역주행!  수배', 1.5); addWanted(1, '역주행'); }
   } else state.wrongWayT = Math.max(0, state.wrongWayT - dt * 2);
 
   // ---------------- V3.1 prop collisions (tables, shelter, benches, lamps, firs, parked cars)
@@ -1845,8 +1916,8 @@ const LIGHT_ENV = [0.16, 0.20, 1.0, 0.48, 0.92];
 function applyCarLighting(k) {
   k = clamp(k, 0, 1);
   // headlight beam cone + lens sprites + real spot lights fade back in daylight
-  if (car.beamMat && car.beamMat.uniforms && car.beamMat.uniforms.uOpacity) car.beamMat.uniforms.uOpacity.value = 0.10 + 0.90 * k;
-  if (car.headSprites) for (const sp of car.headSprites) sp.material.opacity = 0.28 + 0.57 * k;
+  if (car.beamMat && car.beamMat.uniforms && car.beamMat.uniforms.uOpacity) car.beamMat.uniforms.uOpacity.value = 0.12 + 0.84 * k;
+  if (car.headSprites) for (const sp of car.headSprites) sp.material.opacity = 0.14 + 0.72 * k;
   const spot = (FX.volumetric ? 75 : 0) * (0.14 + 0.86 * k);
   for (const s of car.spotL) s.intensity = spot;
   // rear red floor glow (brake light point light): per-rig max (911: 14 · vinish: 3.6 so the plate stays readable) scaled to ~12 % in daylight
@@ -2182,6 +2253,7 @@ function renderFrame() {
     const k = ph > 0.15 ? 1.0 : 0.12;
     mats.aviationMat.color.setRGB(0.95 * k, 0.13 * k, 0.07 * k);
   }
+  updateContactShadow();
   renderReflection();
   renderMirror();
   post.render(scene, camera);
@@ -2209,13 +2281,20 @@ function buildMinimapBase() {
   mmMap = { sc, ox, oz };
   mmBase = document.createElement('canvas'); mmBase.width = W; mmBase.height = H;
   const c = mmBase.getContext('2d');
-  // per-biome colored track segments
-  const colors = ['#9fd4ff', '#7ee6a8', '#ffb35c', '#ff8a5a', '#c07bff'];
-  for (let i = 0; i < pts.length; i++) {
+  // V4.0 monochrome GTA-style route: hairline ghost casing + single restrained light line
+  const seg = (i, w, col, blur) => {
     const a = pts[i], b = pts[(i + 1) % pts.length];
-    const bi = world.biomeAt(a[2]);
-    c.strokeStyle = colors[bi]; c.lineWidth = 5; c.lineCap = 'round';
+    c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.lineJoin = 'round';
     c.beginPath(); c.moveTo(a[0] * sc + ox, a[1] * sc + oz); c.lineTo(b[0] * sc + ox, b[1] * sc + oz); c.stroke();
+  };
+  for (let i = 0; i < pts.length; i++) seg(i, 7, 'rgba(0,0,0,0.55)');
+  for (let i = 0; i < pts.length; i++) seg(i, 3, 'rgba(214,218,224,0.82)');
+  // subtle biome ticks: tiny brighter ticks at each biome boundary
+  const bounds = [0, 6, 10, 14, 21, 27];
+  for (const cIdx of bounds) {
+    const sB = cIdx * world.chunkLen; if (sB >= L) continue;
+    const fb = track.sample(sB, {});
+    c.fillStyle = 'rgba(200,169,106,0.9)'; c.beginPath(); c.arc(fb.px * sc + ox, fb.pz * sc + oz, 2.4, 0, 6.283); c.fill();
   }
 }
 function drawMinimap() {
@@ -2227,10 +2306,11 @@ function drawMinimap() {
   // destination marker
   const ds = destS(); const df = track.sample(ds, {});
   const dx = df.px * sc + ox, dz = df.pz * sc + oz;
-  c.fillStyle = '#ffd23c'; c.strokeStyle = '#1a1205'; c.lineWidth = 2.5;
-  c.beginPath(); c.arc(dx, dz, 7, 0, 6.283); c.fill(); c.stroke();
+  c.strokeStyle = 'rgba(200,169,106,0.9)'; c.lineWidth = 1.4;
+  c.beginPath(); c.arc(dx, dz, 7.5, 0, 6.283); c.stroke();
+  c.fillStyle = '#C8A96A'; c.beginPath(); c.arc(dx, dz, 2.6, 0, 6.283); c.fill();
   // traffic dots
-  c.fillStyle = 'rgba(255,255,255,0.75)';
+  c.fillStyle = 'rgba(241,239,234,0.5)';
   for (const t of trafficPool) if (t.active) {
     const tf = track.sample(t.s, {});
     c.beginPath(); c.arc(tf.px * sc + ox, tf.pz * sc + oz, 2.4, 0, 6.283); c.fill();
@@ -2240,8 +2320,8 @@ function drawMinimap() {
   const px = pf.px * sc + ox, pz = pf.pz * sc + oz;
   const yaw = Math.atan2(-pf.tx, -pf.tz);
   c.save(); c.translate(px, pz); c.rotate(-yaw);
-  c.fillStyle = '#ff8a3c'; c.strokeStyle = '#160a03'; c.lineWidth = 2;
-  c.beginPath(); c.moveTo(0, -9); c.lineTo(6.5, 7); c.lineTo(0, 3.5); c.lineTo(-6.5, 7); c.closePath(); c.fill(); c.stroke();
+  c.fillStyle = '#F6F4EF'; c.strokeStyle = '#0A0C10'; c.lineWidth = 1.6;
+  c.beginPath(); c.moveTo(0, -9); c.lineTo(5.6, 7); c.lineTo(0, 3.6); c.lineTo(-5.6, 7); c.closePath(); c.fill(); c.stroke();
   c.restore();
 }
 
@@ -2263,22 +2343,22 @@ function updateHud() {
     const rem = remainToDest();
     elNavRemain.textContent = fmtDist(rem);
     const dest = BIOMES[state.destIdx];
-    elNavDestName.textContent = `${dest.icon} ${dest.name}`;
-    elNavBiome.textContent = `현재 · ${b.icon} ${b.name}`;
+    elNavDestName.textContent = dest.name;
+    elNavBiome.textContent = `현재 · ${b.name}`;
   }
   // exit button — always tappable: dimmed only while moving (tap shows an explanation toast)
   const ex = canExit();
   elExitBtn.disabled = false;
   elExitBtn.classList.toggle('dim', !ex);
   // V3.6 HUD: vehicle condition + wanted stars
-  if (elHealthFill) elHealthFill.style.width = clamp(state.health, 0, 100).toFixed(0) + '%';
+  if (elHealthFill) { elHealthFill.style.width = clamp(state.health, 0, 100).toFixed(0) + '%'; elHealthFill.classList.toggle('low', state.health < 30); }
   if (elFuelFill) elFuelFill.style.width = clamp(state.fuel, 0, 100).toFixed(0) + '%';
   if (elWanted) {
     const w = state.wanted;
     elWanted.classList.toggle('on', w > 0);
     if (w > 0) {
-      elWantedStars.textContent = '⭐'.repeat(w) + '☆'.repeat(Math.max(0, 3 - w));
-      elWantedInfo.textContent = `벌금 ${fmtNum(w * FINE_PER_STAR)}🪙 · ${Math.max(0, Math.ceil(WANTED_ESCAPE_SEC - state.wantedEscape))}s`;
+      setWantedStars(w);
+      elWantedInfo.innerHTML = `벌금 <b>${fmtNum(w * FINE_PER_STAR)}</b> 코인 · ${Math.max(0, Math.ceil(WANTED_ESCAPE_SEC - state.wantedEscape))}s`;
     }
   }
 }
@@ -2301,7 +2381,7 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   audio.unlock();
   if (c === 'KeyF') toggleAll();
-  if (c === 'KeyM') { audio.setMuted(!audio.muted); elMute.textContent = audio.muted ? '🔇' : '🔊'; }
+  if (c === 'KeyM') { audio.setMuted(!audio.muted); updateMuteUI(); }
   if (c === 'KeyC') cycleCamera();
   if (c === 'KeyG') elGaragePanel.classList.toggle('open');
   if (c === 'KeyE') { if (state.appMode === 'interior') exitInterior(); else if (state.appMode === 'walk') enterCar(); else exitCar(); }
@@ -2453,6 +2533,7 @@ window.addEventListener('pointerdown', (e) => {
   if (isUiTarget(e)) return;
   audio.unlock();
   if (state.mode === 'ready') { startGame(); return; }
+  if (elMenuTray.classList.contains('open')) setMenuOpen(false);
   if (state.photo.on) { photoDragId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; return; }
   if (state.appMode === 'walk' || state.appMode === 'interior') { dragLookId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; }
 });
@@ -2489,7 +2570,7 @@ window.addEventListener('contextmenu', (e) => e.preventDefault());
 function refreshWalletUI() {
   if (elCoinTxt) elCoinTxt.textContent = fmtNum(save.coins);
   if (elGemTxt) elGemTxt.textContent = String(save.diamonds);
-  if (elShopWallet) elShopWallet.textContent = `🪙 ${fmtNum(save.coins)} · 💎 ${save.diamonds}`;
+  if (elShopWallet) elShopWallet.textContent = `코인 ${fmtNum(save.coins)} · 젬 ${save.diamonds}`;
   if (elStampTxt) elStampTxt.textContent = `${STAMP_IDS.filter((id) => save.stamps[id]).length}/5`;
 }
 function gainCoins(n, kind = 'bonus') {
@@ -2551,6 +2632,7 @@ function partName(key, id) {
 }
 function openShop(tab) {
   if (tab) shopTab = tab;
+  setMenuOpen(false);
   elShopPanel.classList.add('open');
   elGaragePanel.classList.remove('open');
   elJobsPanel.classList.remove('open');
@@ -2610,11 +2692,11 @@ function buildShopCars() {
       btn.addEventListener('click', (e) => { e.stopPropagation(); equipCar(c.id); });
       side.appendChild(btn);
     } else {
-      const btnC = document.createElement('button'); btnC.className = 's-btn coin'; btnC.textContent = `🪙 ${fmtNum(price.coins)}`;
+      const btnC = document.createElement('button'); btnC.className = 's-btn coin'; btnC.textContent = `코인 ${fmtNum(price.coins)}`;
       btnC.addEventListener('click', (e) => { e.stopPropagation(); buyCarWithCoins(c.id); });
       side.appendChild(btnC);
       if (price.diamonds) {
-        const btnD = document.createElement('button'); btnD.className = 's-btn gem'; btnD.textContent = `💎 ${price.diamonds}`;
+        const btnD = document.createElement('button'); btnD.className = 's-btn gem'; btnD.textContent = `젬 ${price.diamonds}`;
         btnD.addEventListener('click', (e) => { e.stopPropagation(); buyCarWithDiamonds(c.id); });
         side.appendChild(btnD);
       }
@@ -2647,7 +2729,7 @@ function buildShopParts() {
         const t = document.createElement('span'); t.className = 's-tag owned'; t.textContent = '보유 · 내 차고에서 입력';
         rt.appendChild(t);
       } else {
-        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = '🪙 100';
+        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = '코인 100';
         bc.addEventListener('click', (e) => { e.stopPropagation(); buyPartWithCoins('plate', 'custom'); });
         rt.appendChild(bc);
       }
@@ -2672,11 +2754,11 @@ function buildShopParts() {
           rt.appendChild(be);
         }
       } else {
-        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = `🪙 ${fmtNum(price.coins)}`;
+        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = `코인 ${fmtNum(price.coins)}`;
         bc.addEventListener('click', (e) => { e.stopPropagation(); buyPartWithCoins(spec.key, opt.id); });
         rt.appendChild(bc);
         if (price.diamonds) {
-          const bd = document.createElement('button'); bd.className = 's-btn gem'; bd.textContent = `💎 ${price.diamonds}`;
+          const bd = document.createElement('button'); bd.className = 's-btn gem'; bd.textContent = `젬 ${price.diamonds}`;
           bd.addEventListener('click', (e) => { e.stopPropagation(); buyPartWithDiamonds(spec.key, opt.id); });
           rt.appendChild(bd);
         }
@@ -2690,12 +2772,12 @@ function buildShopPacks() {
   for (const pk of PACKS) {
     const card = document.createElement('div'); card.className = 'j-card'; card.dataset.pack = pk.id;
     const top = document.createElement('div'); top.className = 'j-top';
-    const nm = document.createElement('b'); nm.textContent = `${pk.icon} ${pk.name}`;
+    const nm = document.createElement('b'); nm.textContent = pk.name;
     const pr = document.createElement('span'); pr.className = 'j-rw'; pr.textContent = pk.price;
     top.appendChild(nm); top.appendChild(pr);
     const ds = document.createElement('div'); ds.className = 'j-desc'; ds.textContent = pk.desc;
     const meta = document.createElement('div'); meta.className = 'j-meta'; meta.textContent = pk.benefits.join(' · ');
-    const btn = document.createElement('button'); btn.className = 's-btn gem j-start'; btn.textContent = `💎 프리미엄 구매 (${pk.tag})`;
+    const btn = document.createElement('button'); btn.className = 's-btn gem j-start'; btn.textContent = `젬 프리미엄 구매 (${pk.tag})`;
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const r = await billing.purchase(pk.sku, { title: pk.name });
@@ -2708,7 +2790,7 @@ function buildShopPacks() {
 
 // ---------------------------------------------------------------- purchases (mock billing + coin/diamond wallet)
 function equipCar(id) {
-  if (!ownsCar(id)) { toast('🔒 상점에서 잠금 해제하세요', 1.2); return false; }
+  if (!ownsCar(id)) { toast('상점에서 잠금 해제하세요', 1.2); return false; }
   closeShop();
   if (state.carId === id && garage.car === id) return true;
   selectCar(id);
@@ -2725,11 +2807,11 @@ function buyCarWithCoins(id) {
   if (ownsCar(id)) return { ok: false, reason: 'owned' };
   const price = priceOfCar(id);
   if (save.coins < price.coins) {
-    toast(`🪙 코인이 부족해요 — ${c.name} (${fmtNum(price.coins)}🪙 필요)`, 1.8); audio.click(200);
+    toast(`코인 코인이 부족해요 — ${c.name} (${fmtNum(price.coins)}코인 필요)`, 1.8); audio.click(200);
     return { ok: false, reason: 'coins', need: price.coins, have: save.coins };
   }
   spendCoins(save, price.coins); ownCar(save, id); persist(); refreshWalletUI();
-  toast(`🛒 구매 완료! ${c.name}`, 1.5); audio.chime();
+  toast(`구매 완료! ${c.name}`, 1.5); audio.chime();
   selectCar(id);
   buildShopBody(); syncGarageLocks(); refreshStampsUI();
   return { ok: true, carId: id, coins: save.coins };
@@ -2741,7 +2823,7 @@ function buyCarWithDiamonds(id) {
   const need = price.diamonds || 0;
   if (need > 0 && save.diamonds >= need) {
     spendDiamonds(save, need); ownCar(save, id); persist(); refreshWalletUI();
-    toast(`💎 다이아로 구매 완료! ${c.name}`, 1.5); audio.chime();
+    toast(`젬 다이아로 구매 완료! ${c.name}`, 1.5); audio.chime();
     selectCar(id); buildShopBody(); syncGarageLocks();
     return Promise.resolve({ ok: true, carId: id, diamonds: save.diamonds });
   }
@@ -2754,12 +2836,12 @@ function buyPartWithCoins(key, id) {
   if (ownsPart(key, id)) return { ok: false, reason: 'owned' };
   const price = priceOfPart(key, id);
   if (save.coins < price.coins) {
-    toast(`🪙 코인이 부족해요 — ${partName(key, id)} (${fmtNum(price.coins)}🪙 필요)`, 1.8); audio.click(200);
+    toast(`코인 코인이 부족해요 — ${partName(key, id)} (${fmtNum(price.coins)}코인 필요)`, 1.8); audio.click(200);
     return { ok: false, reason: 'coins', need: price.coins, have: save.coins };
   }
   spendCoins(save, price.coins); ownPart(save, key, id); persist(); refreshWalletUI();
   equipPart(key, id);
-  toast(`🛒 구매 완료 · 장착! ${partName(key, id)}`, 1.5); audio.chime();
+  toast(`구매 완료 · 장착! ${partName(key, id)}`, 1.5); audio.chime();
   buildShopBody(); syncGarageLocks();
   return { ok: true, key, id, coins: save.coins };
 }
@@ -2770,7 +2852,7 @@ function buyPartWithDiamonds(key, id) {
   if (need > 0 && save.diamonds >= need) {
     spendDiamonds(save, need); ownPart(save, key, id); persist(); refreshWalletUI();
     equipPart(key, id);
-    toast(`💎 다이아로 구매 완료! ${partName(key, id)}`, 1.5); audio.chime();
+    toast(`젬 다이아로 구매 완료! ${partName(key, id)}`, 1.5); audio.chime();
     buildShopBody(); syncGarageLocks();
     return Promise.resolve({ ok: true, key, id, diamonds: save.diamonds });
   }
@@ -2787,17 +2869,17 @@ function refreshStampsUI() {
   BIOMES.forEach((b) => {
     const got = !!save.stamps[b.id];
     const card = document.createElement('div'); card.className = 'st-card' + (got ? ' got' : ''); card.dataset.biome = b.id;
-    const ic = document.createElement('div'); ic.className = 'st-ic'; ic.textContent = got ? b.icon : '❔';
+    const ic = document.createElement('div'); ic.className = 'st-ic'; ic.textContent = got ? ['I', 'II', 'III', 'IV', 'V'][BIOMES.indexOf(b)] : '—';
     const txt = document.createElement('div');
     const nm = document.createElement('b'); nm.textContent = b.name;
-    const st = document.createElement('span'); st.textContent = got ? '스탬프 적립 완료 ✓' : `첫 방문 시 +${STAMP_REWARD.coins}🪙 +${STAMP_REWARD.diamonds}💎`;
+    const st = document.createElement('span'); st.textContent = got ? '스탬프 적립 완료 ' : `첫 방문 시 +${STAMP_REWARD.coins}코인 +${STAMP_REWARD.diamonds} 젬`;
     txt.appendChild(nm); txt.appendChild(st);
     card.appendChild(ic); card.appendChild(txt);
     elStampsBody.appendChild(card);
   });
   if (elStampTxt) elStampTxt.textContent = `${STAMP_IDS.filter((id) => save.stamps[id]).length}/5`;
 }
-function openStamps() { elStampsPanel.classList.add('open'); refreshStampsUI(); audio.click(520); }
+function openStamps() { setMenuOpen(false); elStampsPanel.classList.add('open'); refreshStampsUI(); audio.click(520); }
 function closeStamps() { elStampsPanel.classList.remove('open'); }
 elStampsClose.addEventListener('click', (e) => { e.stopPropagation(); closeStamps(); });
 elStampsPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -2808,7 +2890,7 @@ function checkStamps() {
   save.stamps[b.id] = true;
   gainCoins(STAMP_REWARD.coins, 'stamp'); gainDiamonds(STAMP_REWARD.diamonds);
   persist(); refreshStampsUI();
-  toast(`📍 바이옴 스탬프! ${b.icon} ${b.short} +${STAMP_REWARD.coins}🪙 +${STAMP_REWARD.diamonds}💎`, 2.2);
+  toast(`바이옴 스탬프 · ${b.short} +${STAMP_REWARD.coins}코인 +${STAMP_REWARD.diamonds} 젬`, 2.2);
   audio.chime();
   return true;
 }
@@ -2829,6 +2911,7 @@ const jobBeacon = (() => {
   return { group: g, beam, beamMat, core, coreMat, ring, ringMat, gem, gemMat };
 })();
 function openJobs() {
+  setMenuOpen(false);
   elJobsPanel.classList.add('open'); elShopPanel.classList.remove('open'); elGaragePanel.classList.remove('open'); elStampsPanel.classList.remove('open');
   buildJobsUI(); audio.click(500);
 }
@@ -2839,15 +2922,15 @@ elJobsPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
 function buildJobsUI() {
   elJobsBody.innerHTML = '';
   const note = document.createElement('div'); note.className = 'j-note';
-  note.textContent = `플레이 가능 직업 ${JOBS.length}종 — 전용 차량이 없어도 미션 동안 무료 대여! 완료하면 코인과 첫 완료 💎 보상.`;
+  note.textContent = `플레이 가능 직업 ${JOBS.length}종 — 전용 차량이 없어도 미션 동안 무료 대여! 완료하면 코인과 첫 완료 젬 보상.`;
   elJobsBody.appendChild(note);
   for (const j of JOBS) {
     const active = jobCtx.active && jobCtx.active.id === j.id;
     const done = save.jobsDone[j.id] || 0;
     const card = document.createElement('div'); card.className = 'j-card' + (active ? ' active' : ''); card.dataset.job = j.id;
     const top = document.createElement('div'); top.className = 'j-top';
-    const nm = document.createElement('b'); nm.textContent = `${j.icon} ${j.name}`;
-    const rw = document.createElement('span'); rw.className = 'j-rw'; rw.textContent = `🪙 ${j.reward}${done ? '' : ' · 💎 1'}`;
+    const nm = document.createElement('b'); nm.textContent = j.name;
+    const rw = document.createElement('span'); rw.className = 'j-rw'; rw.textContent = `코인 ${j.reward}${done ? '' : ' · 젬 1'}`;
     top.appendChild(nm); top.appendChild(rw);
     const ds = document.createElement('div'); ds.className = 'j-desc'; ds.textContent = j.desc;
     const meta = document.createElement('div'); meta.className = 'j-meta';
@@ -2894,7 +2977,7 @@ function startJob(id) {
   state.gear = 'D'; elGearBadge.textContent = state.gear;
   elGearBar.querySelectorAll('.gear-btn').forEach((b) => b.classList.toggle('on', b.dataset.g === state.gear));
   if (swapped) selectCar(def.car, { silent: true });
-  toast(`${def.icon} ${def.name} 시작${rented ? ' · 미션 차량 대여' : ''} — ${targets[0].label}`, 1.9);
+  toast(`${def.name} 시작${rented ? ' · 미션 차량 대여' : ''} — ${targets[0].label}`, 1.9);
   audio.click(560);
   elMissionHud.classList.add('open');
   if (elJobsPanel.classList.contains('open')) buildJobsUI();
@@ -2908,7 +2991,7 @@ function completeJob(a) {
   let gem = 0;
   if (first) { gem = def.gem || 1; gainDiamonds(gem); }
   persist();
-  toast(`🎉 ${def.name} 완료! +${fmtNum(def.reward)}🪙${gem ? ` +${gem}💎` : ''}`, 2.4);
+  toast(`${def.name} 완료! +${fmtNum(def.reward)} 코인${gem ? ` +${gem} 젬` : ''}`, 2.4);
   audio.chime();
   clearJob();
   return { ok: true, job: def.id, reward: def.reward, gem, coins: save.coins, diamonds: save.diamonds };
@@ -2917,13 +3000,13 @@ function stepJob(dt) {
   const a = jobCtx.active; if (!a) return;
   if (state.mode !== 'playing' || state.appMode !== 'drive' || state.photo.on) return;
   a.timeLeft -= dt;
-  if (a.timeLeft <= 0) { toast(`⏱ 시간 초과! ${a.def.name} 미션 실패`, 2.0); endJob(false, true); return; }
+  if (a.timeLeft <= 0) { toast(`시간 초과! ${a.def.name} 미션 실패`, 2.0); endJob(false, true); return; }
   const t = a.targets[a.leg]; if (!t) return;
   const ds = Math.abs(wrapDelta(state.s, t.s));
   if (ds < 15 && Math.abs(state.lat - t.lat) < 8.5) {
     a.leg++;
     if (a.leg >= a.targets.length) { completeJob(a); return; }
-    toast(`✅ ${t.label} 완료! 다음 — ${a.targets[a.leg].label}`, 1.6);
+    toast(`${t.label} 완료! 다음 — ${a.targets[a.leg].label}`, 1.6);
     audio.click(620);
   }
   const tNow = a.targets[a.leg]; if (!tNow) return;
@@ -2935,11 +3018,11 @@ function stepJob(dt) {
   jobBeacon.beamMat.color.setHex(a.def.color); jobBeacon.ringMat.color.setHex(a.def.color); jobBeacon.gemMat.color.setHex(a.def.color);
   jobBeacon.gem.rotation.y = state.time * 1.8; jobBeacon.gem.position.y = 5.0 + Math.sin(state.time * 2.4) * 0.35;
   jobBeacon.ring.scale.setScalar(1 + pulse * 0.25);
-  elMTitle.textContent = `${a.def.icon} ${a.def.name}`;
+  elMTitle.textContent = a.def.name;
   elMObj.textContent = `${tNow.label} · ${a.leg + 1}/${a.targets.length}`;
   elMDist.textContent = fmtDist(Math.abs(wrapDelta(state.s, tNow.s)));
   const tl = Math.max(0, a.timeLeft);
-  elMTime.textContent = `⏱ ${Math.floor(tl / 60)}:${String(Math.floor(tl % 60)).padStart(2, '0')}`;
+  elMTime.textContent = `${Math.floor(tl / 60)}:${String(Math.floor(tl % 60)).padStart(2, '0')}`;
   elMTimeFill.style.width = `${Math.max(0, Math.min(1, tl / a.totalTime)) * 100}%`;
   elMTimeFill.classList.toggle('low', tl < 12);
 }
@@ -2950,7 +3033,7 @@ const earn = { coinAcc: 0, fuelCd: -99, bonusNotify: 0 };
 function earnDrive(dt) {
   if (state.mode !== 'playing' || state.appMode !== 'drive') return;
   const sp = Math.abs(state.speed);
-  if (sp > 0.5) earn.coinAcc += sp * dt * 0.01;               // 100 m = 1🪙
+  if (sp > 0.5) earn.coinAcc += sp * dt * 0.01;               // 100 m = 1 코인
   const drifting = state.slip > 0.85 && sp > 14;
   if (drifting) earn.coinAcc += dt * 2.2;                     // drift bonus
   for (const t of trafficPool) {
@@ -2958,7 +3041,7 @@ function earnDrive(dt) {
     const ds = wrapDelta(t.s, state.s);
     if (!t.nearMissed && ds < -2.5 && ds > -6.5 && Math.abs(t.lat - state.lat) < 2.9 && sp > 18) {
       t.nearMissed = true; save.stats.nearMiss++; gainCoins(15, 'drift');
-      toast('💨 아슬아슬 회피! +15🪙', 1.0); audio.click(680);
+      toast('아슬아슬 회피! +15 코인', 1.0); audio.click(680);
     } else if (ds > 20) t.nearMissed = false;
   }
   if (earn.coinAcc >= 1) {
@@ -2977,7 +3060,7 @@ function checkBuildingProximity() {
   const stopped = Math.abs(state.speed) < 1.2 && !state.auto;
   // V3.6: wanted level → pay-fine prompt while stopped
   if (state.wanted > 0 && stopped) {
-    const label = `⭐ 수배 ${'⭐'.repeat(state.wanted)} — 💸 벌금 ${fmtNum(state.wanted * FINE_PER_STAR)}🪙 지불 (J)`;
+    const label = ` 수배 ${''.repeat(state.wanted)} — 벌금 ${fmtNum(state.wanted * FINE_PER_STAR)}코인 지불 (J)`;
     if (elNearbyBtn.textContent !== label) elNearbyBtn.textContent = label;
     elNearbyBtn.classList.add('open');
     return;
@@ -2989,15 +3072,15 @@ function checkBuildingProximity() {
   if (c.id === 'gas' && stopped && state.fuel < 99.5 && state.time - earn.fuelCd > 12) {
     earn.fuelCd = state.time;
     const cost = refuelCost();
-    if (save.coins >= cost) { spendCoins(save, cost); persist(); refreshWalletUI(); state.fuel = 100; toast(`⛽ 주유 완료! 연료 100% (-${fmtNum(cost)}🪙)`, 1.6); audio.chime(); }
-    else toast(`🪙 코인이 부족해 주유할 수 없어요 (${fmtNum(cost)}🪙 필요)`, 1.5);
+    if (save.coins >= cost) { spendCoins(save, cost); persist(); refreshWalletUI(); state.fuel = 100; toast(`주유 완료! 연료 100% (-${fmtNum(cost)} 코인)`, 1.6); audio.chime(); }
+    else toast(`코인 코인이 부족해 주유할 수 없어요 (${fmtNum(cost)}코인 필요)`, 1.5);
   }
-  const label = c.id === 'tuning' ? (state.health < 99.5 ? `🔧 정비소 — 수리 ${fmtNum(repairCost())}🪙 · 튜닝 상점 (J)` : '🔧 정비소 — 튜닝 상점 열기 (J)')
-    : c.id === 'dealer' ? '🚗 전시장 — 차종 상점 열기 (J)'
-    : c.id === 'gas' ? (stopped ? `⛽ 주유소 — 주유 완료 (연료 ${Math.round(state.fuel)}%)` : `⛽ 주유소 — 정차하면 주유 (연료 ${Math.round(state.fuel)}%)`)
-    : c.id === 'cafe' ? '☕ 카페 · 편의점 — 직업·휴식 (J)'
-    : c.id === 'police' ? '🚓 경찰서 — 순찰 미션 (J)'
-    : c.id === 'hospital' ? '🏥 병원 — 구급 미션 (J)' : '🚒 소방서 — 소방 미션 (J)';
+  const label = c.id === 'tuning' ? (state.health < 99.5 ? `정비소 — 수리 ${fmtNum(repairCost())}코인 · 튜닝 상점 (J)` : '정비소 — 튜닝 상점 열기 (J)')
+    : c.id === 'dealer' ? '전시장 — 차종 상점 열기 (J)'
+    : c.id === 'gas' ? (stopped ? `주유소 — 주유 완료 (연료 ${Math.round(state.fuel)}%)` : `주유소 — 정차하면 주유 (연료 ${Math.round(state.fuel)}%)`)
+    : c.id === 'cafe' ? '카페 · 편의점 — 직업·휴식 (J)'
+    : c.id === 'police' ? '경찰서 — 순찰 미션 (J)'
+    : c.id === 'hospital' ? '병원 — 구급 미션 (J)' : '소방서 — 소방 미션 (J)';
   if (elNearbyBtn.textContent !== label) elNearbyBtn.textContent = label;
   elNearbyBtn.classList.add('open');
 }
@@ -3009,7 +3092,7 @@ function interactBuilding() {
   if (c.id === 'dealer') { openShop('cars'); return true; }
   if (c.id === 'gas') {
     if (Math.abs(state.speed) < 1.2) return !!refuelCar().ok;
-    toast('⛽ 정차 후 주유할 수 있어요', 1.3);
+    toast('정차 후 주유할 수 있어요', 1.3);
     return true;
   }
   if (c.id === 'police') return !!startJob('police').ok;
@@ -3038,7 +3121,7 @@ function interactNpc(n) {
   if (n.role === 'doctor') return !!startJob('paramedic').ok;
   if (n.role === 'firefighter') return !!startJob('fire').ok;
   if (n.role === 'racer') return !!startJob('racer').ok;
-  toast(n.role === 'commuter' ? '🧳 여행객: 좋은 여행 되세요!' : '🚶 시민: 안녕하세요!', 1.4);
+  toast(n.role === 'commuter' ? '여행객: 좋은 여행 되세요!' : '시민: 안녕하세요!', 1.4);
   return true;
 }
 function updateNpcPrompt() {
@@ -3052,7 +3135,7 @@ function updateNpcPrompt() {
   if (!n) { if (nearNpc) { nearNpc = null; elNpcBox.classList.remove('open'); npcChoiceSig = ''; elNpcChoices.innerHTML = ''; } return; }
   if (nearNpc !== n) {
     nearNpc = n;
-    elNpcName.textContent = `${n.emoji} ${n.name}`;
+    elNpcName.textContent = n.name;
     elNpcLine.textContent = `“${n.line}”`;
     elNpcAction.textContent = n.action;
   }
@@ -3082,6 +3165,7 @@ function togglePhoto(on) {
   elPhotoBar.classList.toggle('open', next);
   if (next) {
     PHOTO.yaw = 0.72; PHOTO.pitch = 0.26; PHOTO.dist = 7.2;
+    setMenuOpen(false);
     if (state.auto) setAuto(false);
     elShopPanel.classList.remove('open'); elGaragePanel.classList.remove('open'); elJobsPanel.classList.remove('open'); elStampsPanel.classList.remove('open');
     elEnvPanel.classList.remove('open'); elFxPanel.classList.remove('open'); elPremiumModal.classList.remove('open');
@@ -3120,7 +3204,7 @@ function savePhoto() {
       const a = document.createElement('a'); a.href = dataUrl; a.download = `snowdrift3d_photo_${Date.now()}.png`;
       document.body.appendChild(a); a.click(); a.remove();
     } catch (e) { /* download blocked — the PNG data URL is still returned */ }
-    toast('📸 사진 저장 완료 — PNG', 1.6);
+    toast('사진 저장 완료 — PNG', 1.6);
     return { ok: dataUrl.startsWith('data:image/png'), width: c2.width, height: c2.height, bytes, filter: f.id, dataUrl };
   } catch (e) {
     console.warn('photo save failed', e);
@@ -3184,7 +3268,7 @@ function toggleHazard(on) {
   state.hazard = on === undefined ? !state.hazard : !!on;
   elHazardBtn.classList.toggle('on', state.hazard);
   audio.click(state.hazard ? 640 : 320);
-  toast(`⚠ 비상등 ${state.hazard ? 'ON' : 'OFF'}`, 0.9);
+  toast(`비상등 ${state.hazard ? 'ON' : 'OFF'}`, 0.9);
   return state.hazard;
 }
 elHazardBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleHazard(); });
@@ -3242,8 +3326,8 @@ function updateWantedUI() {
   if (!elWanted) return;
   const w = state.wanted;
   elWanted.classList.toggle('on', w > 0);
-  elWantedStars.textContent = '⭐'.repeat(w) + '☆'.repeat(Math.max(0, 3 - w));
-  elWantedInfo.textContent = w > 0 ? `벌금 ${fmtNum(w * FINE_PER_STAR)}🪙 · ${Math.max(0, Math.ceil(WANTED_ESCAPE_SEC - state.wantedEscape))}s` : '';
+  setWantedStars(w);
+  elWantedInfo.textContent = w > 0 ? `벌금 ${fmtNum(w * FINE_PER_STAR)} 코인 · ${Math.max(0, Math.ceil(WANTED_ESCAPE_SEC - state.wantedEscape))}s` : '';
 }
 function addWanted(n = 1, reason = '') {
   if (state.mode !== 'playing' || state.appMode === 'interior') return state.wanted;
@@ -3252,7 +3336,7 @@ function addWanted(n = 1, reason = '') {
   state.wantedEscape = 0; state.fine = state.wanted * FINE_PER_STAR;
   state.lastCrime = { reason, stars: state.wanted, t: +state.time.toFixed(2), s: Math.round(state.s) };
   spawnPolice();
-  toast(`⭐ 수배 레벨 ${state.wanted}${reason ? ' — ' + reason : ''}`, 1.7);
+  toast(` 수배 레벨 ${state.wanted}${reason ? ' — ' + reason : ''}`, 1.7);
   audio.click(240);
   updateWantedUI();
   return { before, wanted: state.wanted, fine: state.fine };
@@ -3260,10 +3344,10 @@ function addWanted(n = 1, reason = '') {
 function payFine() {
   if (state.wanted <= 0) return { ok: false, reason: 'clean' };
   const fine = state.wanted * FINE_PER_STAR;
-  if (save.coins < fine) { toast(`🪙 코인이 부족해요 — 벌금 ${fmtNum(fine)}🪙 필요`, 1.6); return { ok: false, reason: 'coins', need: fine, have: save.coins }; }
+  if (save.coins < fine) { toast(`코인 코인이 부족해요 — 벌금 ${fmtNum(fine)}코인 필요`, 1.6); return { ok: false, reason: 'coins', need: fine, have: save.coins }; }
   spendCoins(save, fine); persist(); refreshWalletUI();
   state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice();
-  toast(`💸 벌금 ${fmtNum(fine)}🪙 납부 완료 — 수배 해제!`, 1.8); audio.chime(); updateWantedUI();
+  toast(`벌금 ${fmtNum(fine)}코인 납부 완료 — 수배 해제!`, 1.8); audio.chime(); updateWantedUI();
   return { ok: true, paid: fine, coins: save.coins };
 }
 function arrest() {
@@ -3273,7 +3357,7 @@ function arrest() {
   persist(); refreshWalletUI();
   state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice();
   state.speed *= 0.25;
-  toast(`🚓 검거! 벌금 ${fmtNum(paid)}🪙 납부 — 수배 해제`, 2.0); audio.click(200); updateWantedUI();
+  toast(`검거! 벌금 ${fmtNum(paid)}코인 납부 — 수배 해제`, 2.0); audio.click(200); updateWantedUI();
   return { ok: true, paid };
 }
 function updateWanted(dt) {
@@ -3305,8 +3389,8 @@ function updateWanted(dt) {
     state.wantedEscape += (nearD > 40) ? dt : 0;
     if (state.wantedEscape >= WANTED_ESCAPE_SEC) {
       state.wantedEscape = 0; state.wanted = Math.max(0, state.wanted - 1); state.fine = state.wanted * FINE_PER_STAR;
-      if (state.wanted === 0) { clearPolice(); toast('🚓 수배 해제 — 경찰이 추격을 포기했어요', 1.8); audio.click(520); }
-      else { toast(`⭐ 수배 레벨 ${state.wanted}(으)로 하락`, 1.3); if (state.policeActive > state.wanted) { const p = policePool.find((x) => x && x.active); if (p) { p.active = false; p.group.visible = false; } } }
+      if (state.wanted === 0) { clearPolice(); toast('수배 해제 — 경찰이 추격을 포기했어요', 1.8); audio.click(520); }
+      else { toast(` 수배 레벨 ${state.wanted}(으)로 하락`, 1.3); if (state.policeActive > state.wanted) { const p = policePool.find((x) => x && x.active); if (p) { p.active = false; p.group.visible = false; } } }
     }
   }
   setSiren(state.wanted > 0 && state.policeActive > 0 && state.appMode !== 'interior');
@@ -3317,27 +3401,27 @@ function updateWanted(dt) {
 function damageCar(amount, kind = 'crash') {
   if (state.mode !== 'playing' || state.appMode === 'interior') return;
   state.health = clamp(state.health - amount, 0, 100);
-  if (amount >= 4) toast(`🔧 차량 손상 -${Math.round(amount)}% · 체력 ${Math.round(state.health)}%`, 1.1);
+  if (amount >= 4) toast(`차량 손상 -${Math.round(amount)}% · 체력 ${Math.round(state.health)}%`, 1.1);
   if (state.health <= 50 && kind === 'crash' && !state.smoke) state.smoke = true;
 }
 const repairCost = () => Math.max(20, Math.ceil((100 - state.health) * 1.0));
 const refuelCost = () => Math.max(20, Math.ceil((100 - state.fuel) * 0.8));
 function repairCar() {
-  if (state.health >= 99.5) { toast('🔧 차량 상태 양호 — 수리 불필요', 1.3); return { ok: false, reason: 'full' }; }
+  if (state.health >= 99.5) { toast('차량 상태 양호 — 수리 불필요', 1.3); return { ok: false, reason: 'full' }; }
   const cost = repairCost();
-  if (save.coins < cost) { toast(`🪙 코인이 부족해요 — 수리 ${fmtNum(cost)}🪙 필요`, 1.6); return { ok: false, reason: 'coins', need: cost }; }
+  if (save.coins < cost) { toast(`코인 코인이 부족해요 — 수리 ${fmtNum(cost)}코인 필요`, 1.6); return { ok: false, reason: 'coins', need: cost }; }
   spendCoins(save, cost); persist(); refreshWalletUI();
   state.health = 100; state.limping = false;
-  toast(`🔧 정비 완료! 차량 체력 100% (-${fmtNum(cost)}🪙)`, 1.7); audio.chime();
+  toast(`정비 완료! 차량 체력 100% (-${fmtNum(cost)} 코인)`, 1.7); audio.chime();
   return { ok: true, cost, health: state.health };
 }
 function refuelCar() {
-  if (state.fuel >= 99.5) { toast('⛽ 연료 가득 — 주유 불필요', 1.3); return { ok: false, reason: 'full' }; }
+  if (state.fuel >= 99.5) { toast('연료 가득 — 주유 불필요', 1.3); return { ok: false, reason: 'full' }; }
   const cost = refuelCost();
-  if (save.coins < cost) { toast(`🪙 코인이 부족해요 — 주유 ${fmtNum(cost)}🪙 필요`, 1.6); return { ok: false, reason: 'coins', need: cost }; }
+  if (save.coins < cost) { toast(`코인 코인이 부족해요 — 주유 ${fmtNum(cost)}코인 필요`, 1.6); return { ok: false, reason: 'coins', need: cost }; }
   spendCoins(save, cost); persist(); refreshWalletUI();
   state.fuel = 100;
-  toast(`⛽ 주유 완료! 연료 100% (-${fmtNum(cost)}🪙)`, 1.7); audio.chime();
+  toast(`주유 완료! 연료 100% (-${fmtNum(cost)} 코인)`, 1.7); audio.chime();
   return { ok: true, cost, fuel: state.fuel };
 }
 function updateVehicle(dt) {
@@ -3430,8 +3514,8 @@ function triggerFlash() {
 function passToll(g) {
   const fee = g.fee;
   let paid = 0;
-  if (save.coins >= fee) { spendCoins(save, fee); paid = fee; persist(); refreshWalletUI(); audio.hiPass(); toast(`🛣 하이패스 자동 결제 -${fmtNum(fee)}🪙 (${g.name})`, 1.7); }
-  else { toast(`🛣 통행료 미납 — 이번엔 무료 통과 (코인 부족 · ${fmtNum(fee)}🪙)`, 1.8); }
+  if (save.coins >= fee) { spendCoins(save, fee); paid = fee; persist(); refreshWalletUI(); audio.hiPass(); toast(`하이패스 자동 결제 -${fmtNum(fee)}코인 (${g.name})`, 1.7); }
+  else { toast(`통행료 미납 — 이번엔 무료 통과 (코인 부족 · ${fmtNum(fee)} 코인)`, 1.8); }
   g.lastPaid = state.time; g.open = 1;
   state.tollLast = { s: Math.round(g.s), fee, paid, t: +state.time.toFixed(2), name: g.name };
   return { paid, fee };
@@ -3447,7 +3531,7 @@ function checkSpeedCamera(cam) {
     triggerFlash(); audio.shutter();
     state.camLast = { s: key, kmh: Math.round(kmh), limit: cam.limit, fine: paid, violation: true, t: +state.time.toFixed(2) };
     addWanted(1, `과속 ${Math.round(kmh)} km/h (제한 ${cam.limit})`);
-    toast(`📸 과속 단속! ${Math.round(kmh)} km/h (제한 ${cam.limit}) — 벌금 ${fmtNum(paid)}🪙 · ⭐`, 2.0);
+    toast(`과속 단속! ${Math.round(kmh)} km/h (제한 ${cam.limit}) — 벌금 ${fmtNum(paid)}코인 · `, 2.0);
     return state.camLast;
   }
   const prevBest = state.camBest[key] || 0;
@@ -3456,7 +3540,7 @@ function checkSpeedCamera(cam) {
     state.camBest[key] = kmh;
     state.camLast = { s: key, kmh: Math.round(kmh), limit: cam.limit, fine: 0, violation: false, record: true, t: +state.time.toFixed(2) };
     triggerFlash(); audio.shutter();
-    toast(`📸 구간 최고속 ${Math.round(kmh)} km/h — 기록 갱신! (제한 ${cam.limit})`, 1.7);
+    toast(`구간 최고속 ${Math.round(kmh)} km/h — 기록 갱신! (제한 ${cam.limit})`, 1.7);
     return state.camLast;
   }
   state.camLast = { s: key, kmh: Math.round(kmh), limit: cam.limit, fine: 0, violation: false, t: +state.time.toFixed(2) };
@@ -3474,7 +3558,7 @@ function updateCrossings(d) {
     if (!crossed(tl.s)) continue;
     if (tl.state === 'red' && state.speed > 3) {
       state.signalLast = { s: Math.round(tl.s), state: tl.state, t: +state.time.toFixed(2), kmh: Math.round(state.speed * 3.6) };
-      toast('🚦 신호 위반! ⭐ 수배', 1.6);
+      toast('신호 위반!  수배', 1.6);
       addWanted(1, '신호 위반');
     }
   }
@@ -3508,6 +3592,7 @@ const wrapPropDs = (p) => Math.abs(wrapDelta(p.s, state.s));
 let propFilter = 'all';
 function openProperties(filter) {
   if (filter) propFilter = filter;
+  setMenuOpen(false);
   elPropPanel.classList.add('open');
   elShopPanel.classList.remove('open'); elGaragePanel.classList.remove('open'); elJobsPanel.classList.remove('open'); elStampsPanel.classList.remove('open'); closePhone();
   buildPropertiesBody(); audio.click(520);
@@ -3516,7 +3601,7 @@ function closeProperties() { if (elPropPanel) elPropPanel.classList.remove('open
 function buildPropertiesBody() {
   if (!elPropBody) return;
   elPropBody.innerHTML = '';
-  if (elPropWallet) elPropWallet.textContent = `🪙 ${fmtNum(save.coins)} · 🏠 ${save.ownedProperties.length}/${props.list.length}`;
+  if (elPropWallet) elPropWallet.textContent = `코인 ${fmtNum(save.coins)} · ${save.ownedProperties.length}/${props.list.length}`;
   elPropTabs.querySelectorAll('.p-tab').forEach((b) => b.classList.toggle('on', b.dataset.f === propFilter));
   let list = props.list.slice();
   if (propFilter === 'sale') list = list.filter((p) => !save.ownedProperties.includes(p.id));
@@ -3527,18 +3612,18 @@ function buildPropertiesBody() {
     const owned = save.ownedProperties.includes(p.id);
     const card = document.createElement('div'); card.className = 'pr-card' + (owned ? ' owned' : ''); card.dataset.prop = p.id;
     const main = document.createElement('div'); main.className = 'pr-main';
-    const b = document.createElement('b'); b.textContent = `${owned ? '🏠 ' : ''}${p.name}`;
+    const b = document.createElement('b'); b.textContent = `${owned ? '' : ''}${p.name}`;
     const s1 = document.createElement('span'); s1.textContent = p.address;
     const s2 = document.createElement('span'); s2.textContent = `${p.templateName} · ${p.floors}층 · 차고 ${p.garage}대 · ${p.biomeName} · ${fmtDist(wrapPropDs(p))}`;
     main.append(b, s1, s2);
     const side = document.createElement('div'); side.className = 'pr-side';
     if (owned) {
-      const tag = document.createElement('span'); tag.className = 's-tag owned'; tag.textContent = save.home === p.id ? '내 집 ✓' : '보유';
-      const bt = document.createElement('button'); bt.className = 's-btn'; bt.textContent = '🚀 이동';
+      const tag = document.createElement('span'); tag.className = 's-tag owned'; tag.textContent = save.home === p.id ? '내 집 ' : '보유';
+      const bt = document.createElement('button'); bt.className = 's-btn'; bt.textContent = '이동';
       bt.addEventListener('click', (e) => { e.stopPropagation(); fastTravel('home', p.id); });
       side.append(tag, bt);
     } else {
-      const pr = document.createElement('span'); pr.className = 'pr-price'; pr.textContent = `🪙 ${fmtNum(p.price)}`;
+      const pr = document.createElement('span'); pr.className = 'pr-price'; pr.textContent = `코인 ${fmtNum(p.price)}`;
       const bb = document.createElement('button'); bb.className = 's-btn coin'; bb.textContent = '구매';
       bb.addEventListener('click', (e) => { e.stopPropagation(); buyProperty(p.id); });
       side.append(pr, bb);
@@ -3549,10 +3634,10 @@ function buildPropertiesBody() {
 function buyProperty(id) {
   const p = props.byId[id]; if (!p) return { ok: false, reason: 'unknown' };
   if (save.ownedProperties.includes(id)) return { ok: false, reason: 'owned' };
-  if (save.coins < p.price) { toast(`🪙 코인이 부족해요 — ${p.name} (${fmtNum(p.price)}🪙 필요)`, 1.8); audio.click(200); return { ok: false, reason: 'coins', need: p.price, have: save.coins }; }
+  if (save.coins < p.price) { toast(`코인 코인이 부족해요 — ${p.name} (${fmtNum(p.price)}코인 필요)`, 1.8); audio.click(200); return { ok: false, reason: 'coins', need: p.price, have: save.coins }; }
   spendCoins(save, p.price); save.ownedProperties.push(id); if (!save.home) save.home = id;
   persist(); refreshWalletUI(); buildPropertiesBody();
-  toast(`🏠 구매 완료! ${p.name} — 내 집 등록 · 미니맵 하이라이트`, 2.0); audio.chime();
+  toast(`구매 완료! ${p.name} — 내 집 등록 · 미니맵 하이라이트`, 2.0); audio.chime();
   return { ok: true, id, price: p.price, coins: save.coins, owned: save.ownedProperties.length };
 }
 
@@ -3578,7 +3663,7 @@ function enterProperty(prop) {
   refreshModeUI();
   updateInteriorCamera();
   audio.click(360);
-  toast(`🏠 ${prop.name} — 실내 진입${owned ? ' (내 집)' : ''}`, 1.6);
+  toast(`${prop.name} — 실내 진입${owned ? ' (내 집)' : ''}`, 1.6);
   return true;
 }
 function exitInterior() {
@@ -3597,7 +3682,7 @@ function exitInterior() {
   }
   refreshModeUI();
   updateWalkCamera(0.016);
-  toast('🚪 집 밖으로 나왔어요', 1.2);
+  toast('집 밖으로 나왔어요', 1.2);
   audio.click(420);
   return true;
 }
@@ -3632,10 +3717,13 @@ function stepInterior(dt) {
   it.x = clamp(it.x, -R.w / 2 + 0.4, R.w / 2 - 0.4);
   it.z = clamp(it.z, -R.d / 2 + 0.4, R.d / 2 - 0.4);
   updateInteriorCamera();
-  // interior lighting: dim the sun, switch on the room lamps
-  sun.intensity = 0.5; hemi.intensity = 0.4; fog.density = 0.0002;
-  if (FX.hdri) scene.environmentIntensity = 0.4;
-  if (info.lights) { info.lights.key.intensity = 3.0; info.lights.fill.intensity = 1.4; }
+  // interior lighting V4.0: warm, neutral hotel-suite light (override the biome's blue night light)
+  sun.color.setHex(0xffe8cc); sun.intensity = 0.14;
+  hemi.color.setHex(0xfff1de); hemi.groundColor.setHex(0x8f7f6a); hemi.intensity = 0.36;
+  fog.color.setHex(0x1a1712); fog.density = 0.0002;
+  if (FX.hdri) scene.environmentIntensity = 0.55;
+  if (info.lights) { info.lights.key.intensity = 2.3; info.lights.fill.intensity = 0.85; if (info.lights.cove) info.lights.cove.intensity = 1.25; }
+  if (FX.particles) { snowfall.pts.visible = false; rainfall.pts.visible = false; }   // no indoor weather flurries through the suite window
   audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: 0, walking: true, walkMoving: mag > 0.08, walkSpeed: 2.7 });
   updateRadioEnv(40);
   updateTolls(dt); updateWanted(dt);
@@ -3648,7 +3736,7 @@ function restAtHome() {
   state.health = 100; state.fuel = 100; state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice();
   state.autoTimePhase = (state.autoTimePhase + 0.25) % 1;
   persist(); refreshWalletUI();
-  toast('🛋 휴식 완료 — 차량 수리 · 연료 충전 · 수배 해제 · 저장 · 6시간 경과', 2.2); audio.chime();
+  toast('휴식 완료 — 차량 수리 · 연료 충전 · 수배 해제 · 저장 · 6시간 경과', 2.2); audio.chime();
   return { ok: true, healed, fuelAdd, wanted: 0, saved: true, phase: +state.autoTimePhase.toFixed(3) };
 }
 function updateHomePrompt() {
@@ -3658,7 +3746,7 @@ function updateHomePrompt() {
   if (!hit) { elHomeBtn.classList.remove('open'); return; }
   nearDoor = hit.prop;
   const owned = save.ownedProperties.includes(nearDoor.id);
-  const label = `🏠 ${nearDoor.name} 들어가기${owned ? ' · 내 집' : ` · ${fmtNum(nearDoor.price)}🪙`}`;
+  const label = `${nearDoor.name} 들어가기${owned ? ' · 내 집' : ` · ${fmtNum(nearDoor.price)} 코인`}`;
   if (elHomeBtn.textContent !== label) elHomeBtn.textContent = label;
   elHomeBtn.classList.add('open');
 }
@@ -3698,7 +3786,7 @@ function summonCar() {
   state.steerVis = 0; state.tunnel = 0;
   world.update(state.s, true); props.update(state.s); snapCamera(); refreshModeUI();
   elGearBadge.textContent = 'P';
-  toast('🚗 내 차 소환(견인) 완료 — 바로 옆 차선에 정차했어요', 1.8); audio.click(420);
+  toast('내 차 소환(견인) 완료 — 바로 옆 차선에 정차했어요', 1.8); audio.click(420);
   return { ok: true, s: Math.round(state.s), lat: state.lat, appMode: state.appMode };
 }
 function fastTravel(kind, id) {
@@ -3715,52 +3803,52 @@ function fastTravel(kind, id) {
   world.update(state.s, true); props.update(state.s); resetTraffic(); clearSkids(); clearTrails();
   snapCamera(); refreshModeUI(); closePhone(); closeProperties();
   elGearBadge.textContent = 'P';
-  toast(`🚀 빠른 이동 — ${name}`, 1.6); audio.click(600);
+  toast(`빠른 이동 — ${name}`, 1.6); audio.click(600);
   return { ok: true, s: Math.round(state.s), name };
 }
-function openPhone() { state.phone.open = true; elPhonePanel.classList.add('open'); renderPhone('home'); audio.click(520); }
+function openPhone() { setMenuOpen(false); state.phone.open = true; elPhonePanel.classList.add('open'); renderPhone('home'); audio.click(520); }
 function closePhone() { state.phone.open = false; if (elPhonePanel) elPhonePanel.classList.remove('open'); }
 function renderPhone(view) {
   if (view) state.phone.view = view;
   if (!elPhoneBody) return;
-  elPhoneClock.textContent = `${autoTimeLabel(state.autoTimePhase)} · 🪙 ${fmtNum(save.coins)}`;
+  elPhoneClock.textContent = `${autoTimeLabel(state.autoTimePhase)} · 코인 ${fmtNum(save.coins)}`;
   elPhoneBody.innerHTML = '';
   const v = state.phone.view;
   if (v === 'home') {
     const note = document.createElement('div'); note.className = 'phone-note';
-    note.textContent = `🪙 ${fmtNum(save.coins)} · 💎 ${save.diamonds} · 🔧 ${Math.round(state.health)}% · ⛽ ${Math.round(state.fuel)}% · 🏠 ${save.ownedProperties.length}채 · ⭐ ${state.wanted}`;
+    note.textContent = `코인 ${fmtNum(save.coins)} · 젬 ${save.diamonds} · ${Math.round(state.health)}% · ${Math.round(state.fuel)}% · ${save.ownedProperties.length}채 ·  ${state.wanted}`;
     elPhoneBody.appendChild(note);
   } else if (v === 'travel') {
-    const note = document.createElement('div'); note.className = 'phone-note'; note.textContent = '🚀 빠른 이동 — 내 집 · 직업 건물 7동';
+    const note = document.createElement('div'); note.className = 'phone-note'; note.textContent = '빠른 이동 — 내 집 · 직업 건물 7동';
     elPhoneBody.appendChild(note);
     for (const id of save.ownedProperties) {
       const p = props.byId[id]; if (!p) continue;
       const row = document.createElement('div'); row.className = 'phone-row';
-      const nm = document.createElement('span'); nm.textContent = `🏠 ${p.name}`;
+      const nm = document.createElement('span'); nm.textContent = `${p.name}`;
       const b = document.createElement('button'); b.className = 's-btn'; b.textContent = '이동'; b.addEventListener('click', (e) => { e.stopPropagation(); fastTravel('home', id); });
       row.append(nm, b); elPhoneBody.appendChild(row);
     }
     for (const c of world.civicSlots) {
       const row = document.createElement('div'); row.className = 'phone-row';
-      const nm = document.createElement('span'); nm.textContent = `${c.icon} ${c.name}`;
+      const nm = document.createElement('span'); nm.textContent = c.name;
       const b = document.createElement('button'); b.className = 's-btn'; b.textContent = '이동'; b.addEventListener('click', (e) => { e.stopPropagation(); fastTravel('job', c.id); });
       row.append(nm, b); elPhoneBody.appendChild(row);
     }
   } else if (v === 'backup') {
-    const note = document.createElement('div'); note.className = 'phone-note'; note.textContent = '💾 세이브 백업 — 지갑·보유 차량/파츠·스탬프·부동산·차고 설정을 JSON→Base64 코드로 내보내고 불러옵니다.';
+    const note = document.createElement('div'); note.className = 'phone-note'; note.textContent = '세이브 백업 — 지갑·보유 차량/파츠·스탬프·부동산·차고 설정을 JSON→Base64 코드로 내보내고 불러옵니다.';
     const ta = document.createElement('textarea'); ta.id = 'backupCode'; ta.placeholder = '여기에 백업 코드를 붙여넣고 [불러오기]'; ta.value = state.phone.backup || ''; ta.spellcheck = false;
     ta.addEventListener('pointerdown', (e) => e.stopPropagation());
     const btns = document.createElement('div'); btns.className = 'phone-btns';
-    const bExp = document.createElement('button'); bExp.className = 's-btn coin'; bExp.id = 'backupExport'; bExp.textContent = '📤 내보내기';
-    bExp.addEventListener('click', (e) => { e.stopPropagation(); ta.value = exportSaveCode(); toast('💾 백업 코드 생성 완료', 1.2); });
-    const bImp = document.createElement('button'); bImp.className = 's-btn gem'; bImp.id = 'backupImport'; bImp.textContent = '📥 불러오기';
-    bImp.addEventListener('click', (e) => { e.stopPropagation(); const r = importSaveCode(ta.value); toast(r.ok ? `📥 세이브 복원 완료 — 🪙 ${fmtNum(r.coins)} · 🏠 ${r.ownedProperties}채` : '⚠ 백업 코드를 읽을 수 없어요', 1.6); if (r.ok) renderPhone('backup'); });
+    const bExp = document.createElement('button'); bExp.className = 's-btn coin'; bExp.id = 'backupExport'; bExp.textContent = '내보내기';
+    bExp.addEventListener('click', (e) => { e.stopPropagation(); ta.value = exportSaveCode(); toast('백업 코드 생성 완료', 1.2); });
+    const bImp = document.createElement('button'); bImp.className = 's-btn gem'; bImp.id = 'backupImport'; bImp.textContent = '불러오기';
+    bImp.addEventListener('click', (e) => { e.stopPropagation(); const r = importSaveCode(ta.value); toast(r.ok ? `세이브 복원 완료 — 코인 ${fmtNum(r.coins)} · ${r.ownedProperties}채` : '백업 코드를 읽을 수 없어요', 1.6); if (r.ok) renderPhone('backup'); });
     btns.append(bExp, bImp);
     elPhoneBody.append(note, ta, btns);
   } else if (v === 'summon') {
-    const note = document.createElement('div'); note.className = 'phone-note'; note.textContent = '🚗 차량이 차선에 없거나 멀리 떨어졌을 때 바로 옆으로 소환(견인)합니다.';
+    const note = document.createElement('div'); note.className = 'phone-note'; note.textContent = '차량이 차선에 없거나 멀리 떨어졌을 때 바로 옆으로 소환(견인)합니다.';
     const btns = document.createElement('div'); btns.className = 'phone-btns';
-    const b = document.createElement('button'); b.className = 's-btn coin'; b.id = 'summonBtn'; b.textContent = '🚗 내 차 소환 (견인)';
+    const b = document.createElement('button'); b.className = 's-btn coin'; b.id = 'summonBtn'; b.textContent = '내 차 소환 (견인)';
     b.addEventListener('click', (e) => { e.stopPropagation(); const r = summonCar(); closePhone(); return r; });
     btns.append(b); elPhoneBody.append(note, btns);
   }
@@ -3781,7 +3869,7 @@ if (elPhoneBtn) elPhoneBtn.addEventListener('click', (e) => { e.stopPropagation(
 
 // ---- circular GPS radar
 const radarCtx = elRadar.getContext('2d');
-const RADAR_BIOME_COLORS = ['#9fd4ff', '#7ee6a8', '#ffb35c', '#ff8a5a', '#c07bff'];
+const RADAR_BIOME_COLORS = ['#c3ccd6', '#bfc9c3', '#b6bcc4', '#cbb9a4', '#aeb6c8'];
 const radarStats = { rangeM: 200, markers: {}, drawn: 0 };
 function drawRadar() {
   const W = elRadar.width, H = elRadar.height, c = radarCtx;
@@ -3794,18 +3882,28 @@ function drawRadar() {
   const sc = (R - 10) / rangeM;
   const proj = (wx, wz) => { const dx = wx - px, dz = wz - pz; const lat = dx * f.rx + dz * f.rz; const fwd = dx * f.tx + dz * f.tz; return [cx0 + lat * sc, cy0 - fwd * sc]; };
   c.save(); c.beginPath(); c.arc(cx0, cy0, R, 0, 6.283); c.clip();
-  const gr = c.createRadialGradient(cx0, cy0, 10, cx0, cy0, R); gr.addColorStop(0, 'rgba(18,30,48,0.92)'); gr.addColorStop(1, 'rgba(6,10,20,0.95)');
+  const gr = c.createRadialGradient(cx0, cy0, 10, cx0, cy0, R); gr.addColorStop(0, 'rgba(17,19,25,0.72)'); gr.addColorStop(1, 'rgba(8,10,14,0.80)');
   c.fillStyle = gr; c.fillRect(0, 0, W, H);
-  c.strokeStyle = 'rgba(120,170,220,0.16)'; c.lineWidth = 2;
+  c.strokeStyle = 'rgba(255,255,255,0.10)'; c.lineWidth = 2;
   for (const rr of [0.33, 0.66]) { c.beginPath(); c.arc(cx0, cy0, R * rr, 0, 6.283); c.stroke(); }
+  // hairline crosshair ticks
+  c.strokeStyle = 'rgba(255,255,255,0.16)'; c.lineWidth = 2;
+  for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) { c.beginPath(); c.moveTo(cx0 + Math.cos(a) * (R - 4), cy0 + Math.sin(a) * (R - 4)); c.lineTo(cx0 + Math.cos(a) * (R - 20), cy0 + Math.sin(a) * (R - 20)); c.stroke(); }
   const span = rangeM * 1.3, stepM = 10;
   let prev = null;
+  // route casing (dark) then restrained light ribbon — single tone, like a GTA minimap road
+  const segs = [];
   for (let d = -span; d <= span; d += stepM) {
     const s = ((state.s + d) % L + L) % L;
     const ff = track.sample(s, frameT); const q = proj(ff.px, ff.pz);
-    if (prev) { const bi = world.biomeAt(s); c.strokeStyle = RADAR_BIOME_COLORS[bi] || '#9fd4ff'; c.globalAlpha = 0.85; c.lineWidth = 10; c.lineCap = 'round'; c.beginPath(); c.moveTo(prev[0], prev[1]); c.lineTo(q[0], q[1]); c.stroke(); }
+    if (prev) segs.push([prev, q, world.biomeAt(s)]);
     prev = q;
   }
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  c.globalAlpha = 0.9; c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = expanded ? 17 : 15;
+  for (const [a, b2] of segs) { c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b2[0], b2[1]); c.stroke(); }
+  c.lineWidth = expanded ? 9 : 8;
+  for (const [a, b2, bi] of segs) { c.strokeStyle = RADAR_BIOME_COLORS[bi] || '#c3ccd6'; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b2[0], b2[1]); c.stroke(); }
   c.globalAlpha = 1;
   const inRange = (q) => Math.hypot(q[0] - cx0, q[1] - cy0) < R - 8;
   const dot = (q, color, r, stroke = '#08101a') => { if (!inRange(q)) return false; c.beginPath(); c.arc(q[0], q[1], r, 0, 6.283); c.fillStyle = color; c.fill(); if (stroke !== 'rgba(0,0,0,0)') { c.lineWidth = 2; c.strokeStyle = stroke; c.stroke(); } return true; };
@@ -3819,15 +3917,15 @@ function drawRadar() {
       const ff = track.sample(p.s, frameT); const lat = p.tunnelWall ? p.side * 7.6 : p.latFront;
       const q = proj(ff.px + ff.rx * lat, ff.pz + ff.rz * lat);
       if (inRange(q)) { counts.properties++; if (owned) counts.owned++; }
-      if (owned) { dot(q, '#7dff8a', expanded ? 7 : 5.5, '#06380f'); if (inRange(q)) { c.beginPath(); c.arc(q[0], q[1], expanded ? 12 : 9.5, 0, 6.283); c.strokeStyle = 'rgba(125,255,138,0.55)'; c.lineWidth = 2; c.stroke(); } }
-      else dot(q, 'rgba(255,210,120,0.92)', expanded ? 4 : 3, '#2a1c06');
+      if (owned) { dot(q, '#C8A96A', expanded ? 7 : 5.5, '#0B0C0F'); if (inRange(q)) { c.beginPath(); c.arc(q[0], q[1], expanded ? 12 : 9.5, 0, 6.283); c.strokeStyle = 'rgba(200,169,106,0.6)'; c.lineWidth = 2; c.stroke(); } }
+      else dot(q, 'rgba(241,239,234,0.55)', expanded ? 4 : 3, 'rgba(0,0,0,0.6)');
     }
   }
   if (showAll || flt === 'job') {
     for (const cv of world.civicSlots) {
       if (Math.abs(wrapDelta(cv.s, state.s)) > span) continue;
       const ff = track.sample(cv.s, frameT); const q = proj(ff.px + ff.rx * cv.side * 12, ff.pz + ff.rz * cv.side * 12);
-      if (dot(q, '#5fd4ff', expanded ? 6.5 : 5, '#04212e')) counts.jobs++;
+      if (dot(q, '#7FC6C0', expanded ? 6.5 : 5, '#0B0C0F')) counts.jobs++;
     }
   }
   const ja = jobCtx.active;
@@ -3837,22 +3935,22 @@ function drawRadar() {
       const ff = track.sample(t.s, frameT); const q = proj(ff.px + ff.rx * t.lat, ff.pz + ff.rz * t.lat);
       let qq = q; const dq = Math.hypot(q[0] - cx0, q[1] - cy0);
       if (dq > R - 14) { const k = (R - 14) / dq; qq = [cx0 + (q[0] - cx0) * k, cy0 + (q[1] - cy0) * k]; }
-      c.fillStyle = '#ffd23c'; c.strokeStyle = '#1a1205'; c.lineWidth = 3; c.beginPath(); c.arc(qq[0], qq[1], expanded ? 9 : 7.5, 0, 6.283); c.fill(); c.stroke(); counts.mission++;
+      c.fillStyle = '#E3C98E'; c.strokeStyle = '#0B0C0F'; c.lineWidth = 3; c.beginPath(); c.arc(qq[0], qq[1], expanded ? 9 : 7.5, 0, 6.283); c.fill(); c.stroke(); counts.mission++;
     }
   }
   if (showAll) {
-    for (const t of trafficPool) if (t.active) { const ff = track.sample(t.s, frameT); const q = proj(ff.px + ff.rx * t.lat, ff.pz + ff.rz * t.lat); if (dot(q, 'rgba(240,245,255,0.85)', 2.6, 'rgba(0,0,0,0)')) counts.traffic++; }
-    for (const p of policePool) if (p && p.active) { const ff = track.sample(p.s, frameT); const q = proj(ff.px + ff.rx * p.lat, ff.pz + ff.rz * p.lat); if (dot(q, (Math.floor(state.time * 5) % 2) ? '#ff3a2a' : '#3a7bff', expanded ? 7 : 5.5, '#ffffff')) counts.police++; }
-    for (const g of world.tollGates) { const ff = track.sample(g.s, frameT); const q = proj(ff.px, ff.pz); if (dot(q, '#ffffff', 3.5, '#0a3050')) counts.tolls++; }
-    for (const cam of world.speedCameras) { const ff = track.sample(cam.s, frameT); const q = proj(ff.px, ff.pz); if (dot(q, '#ff5a3a', 3.5, '#2a0a06')) counts.cameras++; }
-    for (const tl of world.trafficLights) { const ff = track.sample(tl.crossS, frameT); const q = proj(ff.px, ff.pz); if (dot(q, tl.state === 'red' ? '#ff3a2a' : tl.state === 'yellow' ? '#ffc21a' : '#2aff6a', 2.4, 'rgba(0,0,0,0)')) counts.signals++; }
+    for (const t of trafficPool) if (t.active) { const ff = track.sample(t.s, frameT); const q = proj(ff.px + ff.rx * t.lat, ff.pz + ff.rz * t.lat); if (dot(q, 'rgba(241,239,234,0.5)', 2.4, 'rgba(0,0,0,0)')) counts.traffic++; }
+    for (const p of policePool) if (p && p.active) { const ff = track.sample(p.s, frameT); const q = proj(ff.px + ff.rx * p.lat, ff.pz + ff.rz * p.lat); if (dot(q, (Math.floor(state.time * 5) % 2) ? '#D9503F' : '#E8ECF2', expanded ? 7 : 5.5, '#0B0C0F')) counts.police++; }
+    for (const g of world.tollGates) { const ff = track.sample(g.s, frameT); const q = proj(ff.px, ff.pz); if (dot(q, 'rgba(241,239,234,0.85)', 3.2, 'rgba(0,0,0,0.6)')) counts.tolls++; }
+    for (const cam of world.speedCameras) { const ff = track.sample(cam.s, frameT); const q = proj(ff.px, ff.pz); if (dot(q, '#D9503F', 3.2, 'rgba(0,0,0,0.6)')) counts.cameras++; }
+    for (const tl of world.trafficLights) { const ff = track.sample(tl.crossS, frameT); const q = proj(ff.px, ff.pz); if (dot(q, tl.state === 'red' ? '#D9503F' : tl.state === 'yellow' ? '#E0A23A' : '#7FC6A0', 2.2, 'rgba(0,0,0,0)')) counts.signals++; }
   }
   c.restore();
   c.save(); c.translate(cx0, cy0);
-  c.fillStyle = '#ff8a3c'; c.strokeStyle = '#160a03'; c.lineWidth = 3;
-  c.beginPath(); c.moveTo(0, -13); c.lineTo(9, 10); c.lineTo(0, 5); c.lineTo(-9, 10); c.closePath(); c.fill(); c.stroke();
+  c.fillStyle = '#F6F4EF'; c.strokeStyle = '#0A0C10'; c.lineWidth = 3;
+  c.beginPath(); c.moveTo(0, -12); c.lineTo(8, 9.5); c.lineTo(0, 5); c.lineTo(-8, 9.5); c.closePath(); c.fill(); c.stroke();
   c.restore();
-  c.beginPath(); c.arc(cx0, cy0, R, 0, 6.283); c.strokeStyle = 'rgba(160,200,240,0.55)'; c.lineWidth = 5; c.stroke();
+  c.beginPath(); c.arc(cx0, cy0, R, 0, 6.283); c.strokeStyle = 'rgba(255,255,255,0.16)'; c.lineWidth = 3; c.stroke();
   radarStats.rangeM = rangeM; radarStats.markers = counts; radarStats.drawn++;
   if (elRadarRange) elRadarRange.textContent = expanded ? `${rangeM} m · 탭하여 축소` : `${rangeM} m · 탭하여 확대`;
 }
@@ -3865,20 +3963,20 @@ function npcChoiceList(n) {
   if (!n) return [];
   const list = [];
   if (n.role === 'mechanic') {
-    if (state.health < 99.5) list.push({ id: 'repair', label: `🔧 차량 수리 — ${fmtNum(repairCost())}🪙`, run: () => repairCar() });
-    list.push({ id: 'tune', label: '🛠 튜닝 상점 열기', run: () => { openShop('parts'); return true; } });
+    if (state.health < 99.5) list.push({ id: 'repair', label: `차량 수리 — ${fmtNum(repairCost())} 코인`, run: () => repairCar() });
+    list.push({ id: 'tune', label: '튜닝 상점 열기', run: () => { openShop('parts'); return true; } });
   } else if (n.role === 'gas') {
-    if (state.fuel < 99.5) list.push({ id: 'refuel', label: `⛽ 주유 — ${fmtNum(refuelCost())}🪙`, run: () => refuelCar() });
+    if (state.fuel < 99.5) list.push({ id: 'refuel', label: `주유 — ${fmtNum(refuelCost())} 코인`, run: () => refuelCar() });
   } else if (n.role === 'police') {
-    if (state.wanted > 0) list.push({ id: 'fine', label: `💸 벌금 ${fmtNum(state.wanted * FINE_PER_STAR)}🪙 지불 — 수배 해제`, run: () => payFine() });
-    list.push({ id: 'patrol', label: '🚓 순찰 미션 시작', run: () => ({ ok: !!startJob('police').ok }) });
+    if (state.wanted > 0) list.push({ id: 'fine', label: `벌금 ${fmtNum(state.wanted * FINE_PER_STAR)}코인 지불 — 수배 해제`, run: () => payFine() });
+    list.push({ id: 'patrol', label: '순찰 미션 시작', run: () => ({ ok: !!startJob('police').ok }) });
   } else if (n.role === 'realtor') {
-    list.push({ id: 'near', label: '🏠 인근 매물 보기', run: () => { openProperties('near'); return true; } });
-    list.push({ id: 'all', label: '🏘 전체 매물 보기', run: () => { openProperties('all'); return true; } });
+    list.push({ id: 'near', label: '인근 매물 보기', run: () => { openProperties('near'); return true; } });
+    list.push({ id: 'all', label: ' 전체 매물 보기', run: () => { openProperties('all'); return true; } });
   } else if (n.role === 'barista') {
-    list.push({ id: 'coffee', label: '☕ 커피 — 연료·체력 보충 +30🪙', run: () => coffeeBoost(n) });
+    list.push({ id: 'coffee', label: '커피 — 연료·체력 보충 +30 코인', run: () => coffeeBoost(n) });
   } else if (n.role === 'dealer') {
-    list.push({ id: 'cars', label: '🚗 차종 상점 열기', run: () => { openShop('cars'); return true; } });
+    list.push({ id: 'cars', label: '차종 상점 열기', run: () => { openShop('cars'); return true; } });
   }
   return list;
 }
@@ -3886,7 +3984,7 @@ function coffeeBoost(n) {
   if (state.time - (n.lastBonus == null ? -99 : n.lastBonus) < 20) { toast('잠시 후에 다시 이용해 주세요', 1.2); return { ok: false, reason: 'cooldown' }; }
   n.lastBonus = state.time; gainCoins(30, 'bonus');
   state.fuel = Math.min(100, state.fuel + 15); state.health = Math.min(100, state.health + 10);
-  toast('☕ 커피 한 잔 — +30🪙 · 연료 +15 · 체력 +10', 1.7); audio.chime();
+  toast('커피 한 잔 — +30코인 · 연료 +15 · 체력 +10', 1.7); audio.chime();
   return { ok: true, coins: 30, fuel: state.fuel, health: state.health };
 }
 let npcChoiceSig = '';
@@ -3905,6 +4003,7 @@ function refreshNpcChoices(n) {
 
 // ------------------------------------------------------------------ boot
 buildEnvUI();
+updateMuteUI();
 refreshWalletUI(); refreshStampsUI(); buildShopBody(); buildJobsUI();
 applyQuality('HIGH');
 resize();
@@ -4022,7 +4121,7 @@ window.__game = {
       starterCars: STARTER_CAR_IDS.slice(),
       wiperLayout: { rest: +wiper.rest.toFixed(2), sweepRange: +wiper.sweepRange.toFixed(2), z: wiper.z, pivots: wiper.pivots.map((p) => ({ x: +p.position.x.toFixed(3), y: +p.position.y.toFixed(3), z: +p.position.z.toFixed(3), rotZ: +p.rotation.z.toFixed(3) })), bladeCount: wiper.pivots.length },
       wanted: { stars: state.wanted, fine: state.wanted ? state.wanted * FINE_PER_STAR : 0, escape: +state.wantedEscape.toFixed(1), siren: !!state.sirenOn,
-        police: policePool.filter((p) => p && p.active).map((p) => ({ s: Math.round(p.s), lat: +p.lat.toFixed(2), v: +p.v.toFixed(1), ds: Math.round(wrapDelta(p.s, state.s)), visible: p.group.visible })), lastCrime: state.lastCrime, uiOn: elWanted ? elWanted.classList.contains('on') : false, starsText: elWantedStars ? elWantedStars.textContent : '' },
+        police: policePool.filter((p) => p && p.active).map((p) => ({ s: Math.round(p.s), lat: +p.lat.toFixed(2), v: +p.v.toFixed(1), ds: Math.round(wrapDelta(p.s, state.s)), visible: p.group.visible })), lastCrime: state.lastCrime, uiOn: elWanted ? elWanted.classList.contains('on') : false, starsText: elWantedStars ? elWantedStars.querySelectorAll('svg.lit').length : 0, starsTotal: elWantedStars ? elWantedStars.querySelectorAll('svg').length : 0 },
       veh: { health: +state.health.toFixed(1), fuel: +state.fuel.toFixed(1), smoke: !!state.smoke, limping: !!state.limping, lowFuel: !!state.lowFuel, healthFill: elHealthFill ? elHealthFill.style.width : '', fuelFill: elFuelFill ? elFuelFill.style.width : '' },
       property: Object.assign({}, props.state(), { owned: save.ownedProperties.length, home: save.home, nearDoor: nearDoor ? nearDoor.id : null, homeBtnOpen: elHomeBtn.classList.contains('open'), homeBtnText: elHomeBtn.textContent,
         interior: { active: state.appMode === 'interior', propId: state.interior.propId, x: +state.interior.x.toFixed(2), z: +state.interior.z.toFixed(2), yaw: +state.interior.yaw.toFixed(2), owned: !!state.interior.owned, uiOpen: elInteriorUI.classList.contains('open'), name: elInteriorName.textContent, restVisible: elInteriorRest.style.display !== 'none', camPos: camera.position.toArray().map((x) => +x.toFixed(2)), bodyClass: document.body.classList.contains('interior-mode') } }),
@@ -4049,7 +4148,7 @@ window.__game = {
   },
   // ---- V3.5 hooks ----------------------------------------------------------------
   save, billing, getSave: () => save, saveKey: SAVE_KEY, BILLING_PENDING_MESSAGE,
-  ownsCar, ownsPart, debugGrantAll, resetSave, gainCoins, gainDiamonds, checkStamps, refreshWalletUI,
+  ownsCar, ownsPart, debugGrantAll, resetSave, gainCoins, gainDiamonds, checkStamps, refreshWalletUI, refreshMuteUI: updateMuteUI, setMenuOpen,
   priceOfCar, priceOfPart, COIN_PRICES, PREMIUM_CARS, PART_PRICES, PART_DIAMONDS, PACKS, JOBS, STAMP_IDS, STAMP_REWARD, PHOTO_FILTERS, STARTER_CAR_IDS, FREE_DEFAULT,
   shop: {
     open: openShop, close: closeShop, setTab: setShopTab, rebuild: buildShopBody,

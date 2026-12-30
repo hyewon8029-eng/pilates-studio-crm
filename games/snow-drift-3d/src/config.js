@@ -12,11 +12,11 @@ export const BIOME_CHUNKS = [
 ];
 
 export const BIOMES = [
-  { id: 'alpine', name: '설산 알파인 패스', short: '알파인', en: 'ALPINE PASS', icon: '❄' },
-  { id: 'rest', name: '숲속 휴게소 · 전망대', short: '휴게소', en: 'FOREST REST STOP', icon: '🏕' },
-  { id: 'tunnel', name: '장대 산악 터널', short: '터널', en: 'MOUNTAIN TUNNEL', icon: '⛰' },
-  { id: 'coast', name: '노을 해안도로', short: '해안도로', en: 'SUNSET COAST ROAD', icon: '🌅' },
-  { id: 'city', name: '네온 도심 외곽', short: '네온도심', en: 'NEON CITY OUTSKIRTS', icon: '🌃' },
+  { id: 'alpine', name: '설산 알파인 패스', short: '알파인', en: 'ALPINE PASS', icon: '' },
+  { id: 'rest', name: '숲속 휴게소 · 전망대', short: '휴게소', en: 'FOREST REST STOP', icon: '' },
+  { id: 'tunnel', name: '장대 산악 터널', short: '터널', en: 'MOUNTAIN TUNNEL', icon: '' },
+  { id: 'coast', name: '노을 해안도로', short: '해안도로', en: 'SUNSET COAST ROAD', icon: '' },
+  { id: 'city', name: '네온 도심 외곽', short: '네온도심', en: 'NEON CITY OUTSKIRTS', icon: '' },
 ];
 
 export function biomeOfChunk(c) {
@@ -30,11 +30,12 @@ export const BIOME_SKY = ['alpine', 'alpine', 'dark', 'coast', 'city'];
 
 // lighting / atmosphere per biome — interpolated across biome borders in main.js
 export const BIOME_VIS = [
-  { sunColor: 0xffa25e, sunInt: 4.2, hemiSky: 0x8aa2dc, hemiGnd: 0x94809a, hemiInt: 0.30, fog: 0xab818a, fogD: 0.00055, env: 0.52, skyInt: 0.74, skyTint: [1.0, 0.96, 1.0], snow: 1.0, wet: 1.0 },
-  { sunColor: 0xffb468, sunInt: 4.4, hemiSky: 0x9cb2e6, hemiGnd: 0x9a8490, hemiInt: 0.34, fog: 0xb48e86, fogD: 0.00055, env: 0.58, skyInt: 0.78, skyTint: [1.05, 0.97, 0.95], snow: 0.7, wet: 1.0 },
-  { sunColor: 0x9fb2d8, sunInt: 0.55, hemiSky: 0x6b7c92, hemiGnd: 0x2a2d33, hemiInt: 0.55, fog: 0x0b0e14, fogD: 0.0034, env: 0.22, skyInt: 0.05, skyTint: [1.0, 1.0, 1.0], snow: 0.0, wet: 1.0 },
-  { sunColor: 0xff8438, sunInt: 4.8, hemiSky: 0xffb27a, hemiGnd: 0x4a3d5f, hemiInt: 0.42, fog: 0xdd8a54, fogD: 0.00048, env: 0.72, skyInt: 0.98, skyTint: [1.22, 0.93, 0.78], snow: 0.0, wet: 1.0 },
-  { sunColor: 0x9fb0ff, sunInt: 0.85, hemiSky: 0x3a4570, hemiGnd: 0x101018, hemiInt: 0.55, fog: 0x17142c, fogD: 0.00068, env: 0.85, skyInt: 0.92, skyTint: [1.0, 0.94, 1.10], snow: 0.0, wet: 1.0 },
+  // V4.0 palette — alpine: cold slate-blue shadow + warm rose-gold rim; deep navy city; amber/teal coast
+  { sunColor: 0xffb586, sunInt: 3.7, hemiSky: 0x7d94c2, hemiGnd: 0x6a6876, hemiInt: 0.30, fog: 0x8f9ab0, fogD: 0.00050, env: 0.50, skyInt: 0.60, skyTint: [0.93, 0.98, 1.08], snow: 1.0, wet: 1.0 },
+  { sunColor: 0xffbc8a, sunInt: 3.8, hemiSky: 0x8aa2c8, hemiGnd: 0x74707c, hemiInt: 0.32, fog: 0x9fa3b0, fogD: 0.00050, env: 0.52, skyInt: 0.62, skyTint: [0.95, 0.99, 1.05], snow: 0.7, wet: 1.0 },
+  { sunColor: 0x9fb2d8, sunInt: 0.55, hemiSky: 0x647690, hemiGnd: 0x24272d, hemiInt: 0.50, fog: 0x0a0c11, fogD: 0.0034, env: 0.22, skyInt: 0.05, skyTint: [1.0, 1.0, 1.0], snow: 0.0, wet: 1.0 },
+  { sunColor: 0xff8438, sunInt: 4.2, hemiSky: 0xffa874, hemiGnd: 0x263646, hemiInt: 0.34, fog: 0xb87848, fogD: 0.00048, env: 0.52, skyInt: 0.42, skyTint: [1.62, 0.70, 0.26], snow: 0.0, wet: 1.0 },
+  { sunColor: 0xa6b4e2, sunInt: 0.85, hemiSky: 0x2a385c, hemiGnd: 0x0b0d13, hemiInt: 0.50, fog: 0x090d1a, fogD: 0.00066, env: 0.62, skyInt: 0.92, skyTint: [1.0, 1.0, 1.02], snow: 0.0, wet: 1.0 },
 ];
 
 // ---------------------------------------------------------------- garage tuning (all 13 categories)
@@ -217,21 +218,21 @@ export function findCar(id) { return CARS.find((c) => c.id === id) || CARS[0]; }
 // ---------------------------------------------------------------- V3.3 time of day & weather presets
 // 'auto' keeps the per-biome look exactly as V3.2 (regression screens unchanged).
 export const TIME_MODES = [
-  { id: 'auto', name: '자동', icon: '🔄' },
-  { id: 'day', name: '낮', icon: '☀️' },
-  { id: 'sunset', name: '노을', icon: '🌇' },
-  { id: 'night', name: '밤', icon: '🌙' },
+  { id: 'auto', name: '자동', icon: '' },
+  { id: 'day', name: '낮', icon: '' },
+  { id: 'sunset', name: '노을', icon: '' },
+  { id: 'night', name: '밤', icon: '' },
 ];
 export const TIME_VIS = {
-  day:    { sunColor: 0xfff4e0, sunInt: 5.2, hemiSky: 0x9fc4ff, hemiGnd: 0xb8c0cc, hemiInt: 0.64, fog: 0xbcd4ea, fogD: 0.00042, env: 0.78, skyInt: 0.95, skyTint: [1.00, 1.00, 1.04], skyKey: 'alpine', envKey: 'alpine', sunDir: [0.32, 0.72, 0.62], lightK: 0.16, lamp: 0.18 },
-  sunset: { sunColor: 0xff8438, sunInt: 4.8, hemiSky: 0xffb27a, hemiGnd: 0x4a3d5f, hemiInt: 0.42, fog: 0xdd8a54, fogD: 0.00048, env: 0.72, skyInt: 0.98, skyTint: [1.22, 0.93, 0.78], skyKey: 'coast',  envKey: 'coast',  sunDir: [0.40, 0.14, 0.90], lightK: 0.55, lamp: 0.80 },
-  night:  { sunColor: 0x8ea4e6, sunInt: 0.62, hemiSky: 0x2c3658, hemiGnd: 0x0b0c12, hemiInt: 0.44, fog: 0x0a0d1c, fogD: 0.00088, env: 0.74, skyInt: 0.66, skyTint: [0.80, 0.88, 1.08], skyKey: 'city',  envKey: 'city',   sunDir: [-0.35, 0.55, 0.55], lightK: 0.96, lamp: 1.00 },
+  day:    { sunColor: 0xfff0da, sunInt: 4.8, hemiSky: 0x9dc0f0, hemiGnd: 0xaeb6c2, hemiInt: 0.46, fog: 0xb6cee4, fogD: 0.00042, env: 0.62, skyInt: 0.87, skyTint: [0.80, 0.88, 1.04], skyKey: 'alpine', envKey: 'alpine', sunDir: [0.32, 0.72, 0.62], lightK: 0.16, lamp: 0.18 },
+  sunset: { sunColor: 0xff8438, sunInt: 4.2, hemiSky: 0xffa874, hemiGnd: 0x263646, hemiInt: 0.34, fog: 0xb87848, fogD: 0.00048, env: 0.52, skyInt: 0.42, skyTint: [1.62, 0.70, 0.26], skyKey: 'coast',  envKey: 'coast',  sunDir: [0.40, 0.14, 0.90], lightK: 0.55, lamp: 0.80 },
+  night:  { sunColor: 0x9fb0e0, sunInt: 0.62, hemiSky: 0x283454, hemiGnd: 0x0a0b10, hemiInt: 0.42, fog: 0x080b16, fogD: 0.00088, env: 0.58, skyInt: 0.66, skyTint: [1.0, 1.0, 1.02], skyKey: 'city',  envKey: 'city',   sunDir: [-0.35, 0.55, 0.55], lightK: 0.96, lamp: 1.00 },
 };
 export const WEATHER_MODES = [
-  { id: 'auto', name: '자동', icon: '🔄' },
-  { id: 'clear', name: '맑음', icon: '☀️' },
-  { id: 'snowstorm', name: '눈보라', icon: '❄️' },
-  { id: 'rain', name: '비', icon: '🌧️' },
+  { id: 'auto', name: '자동', icon: '' },
+  { id: 'clear', name: '맑음', icon: '' },
+  { id: 'snowstorm', name: '눈보라', icon: '' },
+  { id: 'rain', name: '비', icon: '' },
 ];
 // snow / rain = particle amount 0..1 (snowstorm 1.15 = denser+windier), wet = road uWet override, fogMul, wind (flake speed)
 export const WEATHER_VIS = {

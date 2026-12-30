@@ -227,3 +227,19 @@ V3.3에서 개러지 `차종 선택`에 46종(911 GTS 1 + vinish.dev 실사 12 +
 - `tools/capture_v33.py` — V3.3 검수 스크린샷 6장
 - `tools/functest.py` — V3.3 체크 19개 추가(총 134)
 - `gltfpack 1.3`(meshoptimizer, MIT) · 변환용 three.js r170 `FBXLoader`/`GLTFExporter`/`fflate`(MIT) — 런타임 번들에 포함되지 않는 빌드 도구
+
+## 19. V4.0 Poly Haven CC0 PBR 텍스처 — 14장 (`assets/tex/`, 544 KB)
+출처: **Poly Haven** (https://polyhaven.com) — 사이트 전체 **CC0 1.0 Public Domain** (상업 이용·수정·재배포 무제한, 출처 표기 의무 없음; 여기 기록은 재현·추적용). 1k JPG를 직접 내려받아(`https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/{name}/{name}_{kind}_1k.jpg`) `tools/prep_v40_assets.py`로 512px 리사이즈·JPEG 품질 82로 재인코딩. 원본 파일은 저장소에 포함하지 않음(`.tmp/dl/` 임시, 배포 제외).
+
+| 파일 (`assets/tex/`) | Poly Haven 에셋 | 맵 | 용도 |
+|---|---|---|---|
+| `asphalt_rough.jpg` | **Asphalt 04** (`asphalt_04`) | Roughness | 도심/해안 도로 `roadAsphaltMat.roughnessMap` (웅덩이 반사 제어) |
+| `asphalt_ao.jpg` | **Asphalt 04** (`asphalt_04`) | AO | 도로 `aoMap` (접지부 음영) |
+| `wood_floor_diff.jpg` / `wood_floor_nor_gl.jpg` / `wood_floor_rough.jpg` | **Herringbone Parquet** (`herringbone_parquet`) | Albedo / Normal(GL) / Roughness | 실내 플로어(허링본) PBR |
+| `marble_diff.jpg` / `marble_nor_gl.jpg` / `marble_rough.jpg` | **Marble 01** (`marble_01`) | Albedo / Normal(GL) / Roughness | 침대 헤드보드 feature wall·주방 카운터/백스플래시·나이트스탠드 상판 |
+| `plaster_diff.jpg` / `plaster_nor_gl.jpg` / `plaster_rough.jpg` | **Plastered Wall** (`plastered_wall`) | Albedo / Normal(GL) / Roughness | 실내 벽면(플라스터) PBR |
+| `cedar_diff.jpg` / `cedar_nor_gl.jpg` / `cedar_rough.jpg` | **Wood Planks** (`wood_planks`) | Albedo / Normal(GL) / Roughness | 실내 시더 주방·문·미디어 콘솔 상판 |
+
+- 기존 V3.2 `asphalt_diff.jpg` / `asphalt_nor_gl.jpg`, `tunnel_concrete_*`, `shelter_wood_*`, `coast_rock_*`(7장)와 같은 Poly Haven CC0 출처(§3·§8·§11의 Poly Haven 항목과 동일 정책)이며, V4.0은 위 14장을 추가한 것.
+- **V4.0 신규 절차형(코드 생성) 텍스처** — 외부 에셋 아님, 라이선스 제약 없음: 1024px 유리 커튼월 파사드 4종(albedo+emissive), 1024×320 상점 스트립 4종, 640×160·160×512 모던 간판 12종, 256px 다크 슬레이트 보도 블록, 맨홀/배수구/그레이트 캔버스, 딥 네이비 도심 하늘(별·지평선 글로우), 1024×512 실내 파노라마 뷰 4종(알파인/해안/숲/도심), TV 화면.
+- 도구: `tools/prep_v40_assets.py` (다운로드 URL·리사이즈 기록), `tools/capture_v40.py` (V4.0 검수 스크린샷 20장).

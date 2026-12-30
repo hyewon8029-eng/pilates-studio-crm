@@ -1,5 +1,6 @@
 // Post-processing: HDR scene target → single fullscreen pass
-// (radial motion blur + ACES filmic tone map + sunset/blue colour grade + vignette)
+// V4.0 cinematic grade: restrained highlight bloom + exposure + ACES filmic + deep shadows / warm highlights
+// + soft vignette + fine grain (radial motion blur kept as FX 'motionblur').
 import * as THREE from 'three';
 
 export function createPost(renderer) {
@@ -20,6 +21,8 @@ export function createPost(renderer) {
       uGrade: { value: 1 },
       uTime: { value: 0 },
       uRes: { value: new THREE.Vector2(1, 1) },
+      uExposure: { value: 1.14 },   // pre-ACES exposure (EV ≈ +0.2)
+      uBloom: { value: 1.0 },       // restrained highlight bloom amount
     },
     vertexShader: `
       varying vec2 vUv;
@@ -28,18 +31,20 @@ export function createPost(renderer) {
       precision highp float;
       uniform sampler2D tScene;
       uniform float uMotion; uniform float uGrade; uniform float uTime; uniform vec2 uRes;
+      uniform float uExposure; uniform float uBloom;
       varying vec2 vUv;
       vec3 aces(vec3 x) {
         x = max(x, vec3(0.0));
         return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
       }
+      vec3 tap(vec2 uv, vec2 o) { return texture2D(tScene, clamp(uv + o, vec2(0.002), vec2(0.998))).rgb; }
       void main() {
         vec2 uv = vUv;
         vec2 dir = uv - vec2(0.5);
         float dist = length(dir);
         vec3 col;
         if (uMotion > 0.001) {
-          float amt = uMotion * (0.035 + 0.10 * dist);
+          float amt = uMotion * (0.030 + 0.085 * dist);
           vec3 sum = vec3(0.0); float wsum = 0.0;
           for (int i = 0; i < 10; i++) {
             float t = float(i) / 9.0;
@@ -48,26 +53,40 @@ export function createPost(renderer) {
             sum += texture2D(tScene, suv).rgb * w; wsum += w;
           }
           col = sum / wsum;
-          col *= 1.0 + uMotion * 0.30 * dist * dist;
         } else {
           col = texture2D(tScene, uv).rgb;
         }
         if (uGrade > 0.5) {
-          col *= 1.22;
+          vec2 px = 1.0 / max(uRes, vec2(1.0));
+          // ---- restrained bloom from HDR highlights (neon signs, LED lamps, wet specular) ----------
+          if (uBloom > 0.001) {
+            vec3 bl = vec3(0.0);
+            bl += tap(uv, vec2( 9.0,  0.0) * px) + tap(uv, vec2(-9.0,  0.0) * px)
+                + tap(uv, vec2( 0.0,  9.0) * px) + tap(uv, vec2( 0.0, -9.0) * px);
+            bl += tap(uv, vec2( 22.0, 12.0) * px) + tap(uv, vec2(-22.0, 12.0) * px)
+                + tap(uv, vec2( 22.0,-12.0) * px) + tap(uv, vec2(-22.0,-12.0) * px);
+            bl *= 0.125;
+            bl = max(bl - vec3(1.05), vec3(0.0));          // only genuine HDR highlights glow
+            col += bl * 0.30 * uBloom;
+          }
+          col *= uExposure;
           col = aces(col);
           float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-          // teal-blue shadows, warm amber highlights (sunset / blue hour split tone)
-          col = mix(col, col * vec3(1.06, 0.985, 0.90), smoothstep(0.40, 0.95, lum));
-          col += vec3(0.006, 0.016, 0.040) * (1.0 - smoothstep(0.0, 0.40, lum));
+          // ---- split tone: deep cool slate shadows, restrained warm highlights --------------------
+          col = mix(col * vec3(0.86, 0.95, 1.09), col, smoothstep(0.0, 0.34, lum));
+          col = mix(col, col * vec3(1.045, 0.995, 0.925), smoothstep(0.46, 0.96, lum));
+          col += vec3(0.002, 0.005, 0.012) * (1.0 - smoothstep(0.0, 0.22, lum));
+          // ---- gentle filmic S-contrast + slight desaturation at the extremes ----------------------
           col = clamp(col, 0.0, 1.0);
-          col = col * col * (3.0 - 2.0 * col) * 0.30 + col * 0.70;
+          col = mix(col, col * col * (3.0 - 2.0 * col), 0.20);
           float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
-          col = mix(vec3(l2), col, 1.10);
+          col = mix(vec3(l2), col, 1.05);
+          // ---- soft vignette + fine grain ----------------------------------------------------------
           vec2 q = (uv - 0.5) * vec2(1.0, 1.12);
-          float vig = smoothstep(0.88, 0.30, length(q));
-          col *= mix(0.58, 1.0, vig);
+          float vig = smoothstep(0.96, 0.34, length(q));
+          col *= mix(0.70, 1.0, vig);
           float g = fract(sin(dot(uv * uRes + uTime * 60.0, vec2(12.9898, 78.233))) * 43758.5453);
-          col += (g - 0.5) * 0.012;
+          col += (g - 0.5) * 0.009;
         } else {
           col = clamp(col, 0.0, 1.0);
         }

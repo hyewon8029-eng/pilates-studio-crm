@@ -39,6 +39,12 @@ const PH_TEX = {
   shelterWood: './assets/tex/shelter_wood_diff.jpg', shelterWoodN: './assets/tex/shelter_wood_nor_gl.jpg',
   coastRock: './assets/tex/coast_rock_diff.jpg', coastRockN: './assets/tex/coast_rock_nor_gl.jpg',
   asphalt: './assets/tex/asphalt_diff.jpg', asphaltN: './assets/tex/asphalt_nor_gl.jpg',
+  // V4.0 Poly Haven CC0 PBR set — roughness / AO for the road, suite interior PBR (wood, marble, plaster, cedar)
+  asphaltRough: './assets/tex/asphalt_rough.jpg', asphaltAo: './assets/tex/asphalt_ao.jpg',
+  woodFloor: './assets/tex/wood_floor_diff.jpg', woodFloorN: './assets/tex/wood_floor_nor_gl.jpg', woodFloorR: './assets/tex/wood_floor_rough.jpg',
+  marble: './assets/tex/marble_diff.jpg', marbleN: './assets/tex/marble_nor_gl.jpg', marbleR: './assets/tex/marble_rough.jpg',
+  plaster: './assets/tex/plaster_diff.jpg', plasterN: './assets/tex/plaster_nor_gl.jpg', plasterR: './assets/tex/plaster_rough.jpg',
+  cedar: './assets/tex/cedar_diff.jpg', cedarN: './assets/tex/cedar_nor_gl.jpg', cedarR: './assets/tex/cedar_rough.jpg',
 };
 
 const PH_HDRI = {
@@ -264,8 +270,10 @@ export async function loadAssets() {
   const texOut = {};
   for (const k of Object.keys(PH_TEX)) {
     const t = res['tex_' + k];
-    if (!k.endsWith('N')) t.colorSpace = THREE.SRGBColorSpace;
+    // albedo maps are sRGB; normal / roughness / AO maps stay linear data
+    if (!/(N|R|Rough|Ao)$/.test(k)) t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    if (k === 'asphaltAo') t.channel = 0;
     texOut[k] = t;
   }
   const hdri = {};
