@@ -13,7 +13,7 @@ export const STARTER_CARS = ['sedan', 'hatch'];
 // parts the player already owns on a fresh save (the free / stock option of every tuning category)
 export function starterParts() {
   return {
-    paint: ['carmine_red'], caliper: ['red'], wheel: ['silver'], wing: ['none'], tint: ['clear'], drl: ['white'],
+    paint: ['factory', 'carmine_red'], caliper: ['red'], wheel: ['silver'], wing: ['none'], tint: ['clear'], drl: ['white'],
     plate: [], suspension: ['stock'], camber: ['stock'], exhaust: ['stock'], engine: ['stock'], tires: ['snow'], ambient: ['red'],
   };
 }

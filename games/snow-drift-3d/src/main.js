@@ -2,7 +2,8 @@
 // exit/enter on-foot mode, 4 cameras, cockpit, 13-category garage tuning, FX pipeline & HUD.
 import * as THREE from 'three';
 import { buildTrack, makeWorldMaterials, buildWorld } from './world.js';
-import { makePlayerCar, makeVinishPlayerCar, makeTrafficFactory } from './car.js';
+import { makePlayerCar, makeVinishPlayerCar, makeRealisticPlayerCar, makeTrafficFactory } from './car.js';
+import { CAR_META } from './car_meta.js';
 import { createPost } from './post.js';
 import {
   makeGlowTexture, makeSoftDotTexture, makePowderAtlasTexture, makeFlakeTexture, makeTreadNormalTexture, makeRainTexture, mulberry32,
@@ -253,7 +254,7 @@ function ownsPart(key, id) { return saveOwnsPart(save, key, id); }
 function persist() { persistSave(save); }
 // free / stock option of every tuning category (fresh save default — only these are free in the shop)
 const FREE_DEFAULT = {
-  car: STARTER_CAR_IDS[0], paint: 'carmine_red', caliper: 'red', wheel: 'silver', wing: 'none', tint: 'clear',
+  car: STARTER_CAR_IDS[0], paint: 'factory', caliper: 'red', wheel: 'silver', wing: 'none', tint: 'clear',
   drl: 'white', plate: '12가 3456', suspension: 'stock', camber: 'stock', exhaust: 'stock', engine: 'stock', tires: 'snow', ambient: 'red',
 };
 
@@ -354,6 +355,8 @@ function updateContactShadow() {
 
 function buildCarRig(spec, raw) {
   if (spec.source === '911') return makePlayerCar(assets.playerCar, assets);
+  // V4.1.3: the 33 replaced realistic GLBs (tevy.dev / mint.gg / Khronos) have their own rig
+  if (CAR_META[spec.id]) return makeRealisticPlayerCar(raw, spec, assets, CAR_META[spec.id]);
   return makeVinishPlayerCar(raw, spec, assets);
 }
 // V3.4: free everything a car rig created for itself when it is swapped out — not only the canvas textures
@@ -2111,7 +2114,7 @@ function applyCarLighting(k) {
   // V3.6: night / tunnel — headlights auto-ON + cabin ambient light auto-illuminates
   state.headlightsOn = k > 0.5;
   state.ambientK = k > 0.5 ? 2.6 : 1.1;
-  if (car.ambientLight) car.ambientLight.intensity = state.ambientK;
+  if (car.ambientLight) car.ambientLight.intensity = state.ambientK * (car.ambientScale !== undefined ? car.ambientScale : 1);
 }
 // V3.6 auto time-of-day cycle — with 시간대 '자동' the biome look slowly drifts 낮 → 노을 → 밤 → 새벽 and back.
 // p < 0.55 is the untouched biome default (identity → V3.x regression screens unchanged).
@@ -4674,7 +4677,7 @@ window.__game = {
   QUALITY, applyQuality, getQuality: () => qualityName, assets, audio,
   camera, renderer, scene, track, world, post, shared, sun, hemi, skyMat, skyDome, envMaps, mats, mirrorRT, mirrorCam,
   get car() { return car; },
-  selectCar, setTimeOfDay, setWeather, setRadio, setRadioVolume, carPhysics, CARS, CAR_CATS, findCar, TIME_VIS, WEATHER_VIS, RADIO_CHANNELS,
+  selectCar, setTimeOfDay, setWeather, setRadio, setRadioVolume, carPhysics, CARS, CAR_CATS, findCar, TIME_VIS, WEATHER_VIS, RADIO_CHANNELS, CAR_META, PAINTS, TINTS,
   loadedGlb, carVisits: () => ({ ...carVisits }), getCarBuilds: () => carBuilds, carCache: carCacheState,
   CAR_CACHE_LIMIT, MAX_WHEEL_DEG, MAX_WHEEL_RAD, WHEEL_DEAD_DEG,
   buildCarRig(id, raw) { return buildCarRig(findCar(id), raw); },

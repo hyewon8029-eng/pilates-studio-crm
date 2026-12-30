@@ -7,7 +7,7 @@ export const STARTER_CAR_IDS = ['sedan', 'hatch'];
 // Tuning part prices in coins ( 코인). The stock option of every category is 0 = free (already owned).
 // `plate` is a special key: the custom license plate text unlocks with the 'custom' part.
 export const PART_PRICES = {
-  paint: { carmine_red: 0, chalk_grey: 150, miami_blue: 200, python_green: 200, gt_silver: 250, jet_black: 200, racing_yellow: 300, forest_green: 350 },
+  paint: { factory: 0, carmine_red: 0, chalk_grey: 150, miami_blue: 200, python_green: 200, gt_silver: 250, jet_black: 200, racing_yellow: 300, forest_green: 350 },
   caliper: { red: 0, yellow: 120, black: 120, silver: 150 },
   wheel: { silver: 0, satin_black: 180, gold_bronze: 250 },
   wing: { none: 0, ducktail: 300, gt3: 600 },

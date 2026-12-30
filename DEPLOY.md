@@ -1,4 +1,10 @@
-# snow-drift-3d V4.1.2 배포 안내 (직업 25종 고유 행동·미니게임 — 정적 빌드 · 초기 번들 11.9 MB + 지연 로딩 차종 8.66 MB + 캐릭터 1.50 MB)
+# snow-drift-3d V4.1.3 배포 안내 (실사 33종 전면 교체 · 재질 업그레이드 · 1인칭 실내 마감 — 초기 번들 11.9 MB + 지연 로딩 차종 23.8 MB + 캐릭터 1.50 MB)
+**V4.1.3 (2026-12-30)** — 저폴리 33종 → 실사형 GLB 33종 전면 교체:
+- `assets/cars/*.glb` 33개 교체(tevy.dev 23 · mint.gg 9 · Khronos Car Concept 1, 15.1 MB · meshopt+WebP). `src/car_meta.js` 신규(재질 역할·interior/atlas·실측 치수), `src/car.js` `makeRealisticPlayerCar` 신규(클리어코트 도장·반사 유리·메탈릭 휠·고무 타이어·발광 램프, 소문자 휠/핸들 매칭, 1인칭 실내 마감).
+- `src/config.js` 33종 실측 len/width·제공처 sub. `PAINTS`에 `factory`(공장 기본색) 추가 → `FREE_DEFAULT.paint='factory'`. 1인칭: 풀 실내 17 · 공용 매트 차콜 리그 13 · 보닛뷰 3.
+- `ASSETS_LICENSE.md` §20(CC BY 4.0 Khronos Car Concept 표기 포함) · functest 253 체크(V4.1.3 8개) · `tools/capture_gallery_v413.py` 46종 갤러리 4시트 · `tools/capture_v413.py` 1p 컷 7 + 직업 2.
+
+
 
 **V4.1.2 (2026-12-30)** — 직업 25종 공통 체크포인트 루프 제거 → 25종 전부 개별 고유 메카닉:
 - `src/job_mechanics.js`(신규): 25종 고유 `type` 상태머신 + 3D 프롭(박스카·승객·눈더미·불길 콘·글로우·부표·뷰파인더 피사체 등) + 파티클 + `heavyPhysics`(화물·덤프·견인) + `disposeObj` 정리.

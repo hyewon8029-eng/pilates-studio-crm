@@ -169,6 +169,8 @@ V3.1 추가: **vinish.dev Realistic Cars 4종 (CC BY 4.0)** — 위 2절 V3.1 �
 
 # V3.3 추가 에셋 — 개러지 차종 46종 (전부 상업용 무료: CC BY 4.0 / CC0)
 
+> **V4.1.3 교체 완료(2026-12-30)**: 아래 §15~§17의 저폴리 33종(Kenney 18 · rgsdev 13 · OGA 2)은 **더 이상 배포 GLB에 포함되지 않습니다** — 실사형 33종(§20)으로 전면 교체되었고, 이 절들은 교체 전 이력 보존용 기록입니다. 현재 `assets/cars/`의 33종은 전부 §20 참조.
+
 V3.3에서 개러지 `차종 선택`에 46종(911 GTS 1 + vinish.dev 실사 12 + CC0 저폴리 33)을 넣었습니다. **모든 차종은 서로 다른 GLB 차체**이며 색만 바꾼 중복은 없습니다(같은 차체의 변형인 rgsdev `Muscle 2`·`Roadster`와 Quaternius Cars Pack은 본문에 넣지 않았습니다). 41개 신규 GLB는 모두 `gltfpack 1.3 -cc -km -kn`(meshopt, MIT © Arseny Kapoulkine)으로 압축해 `assets/cars/`에 두었고, 첫 화면에서는 로드하지 않고 **개러지에서 선택할 때만 지연 로드**합니다(합계 8.66 MB, 초기 번들 무증가).
 
 ## 14. vinish.dev Realistic Cars — 신규 8종 (CC BY 4.0, 실사·풀 인테리어)
@@ -257,3 +259,73 @@ V3.3에서 개러지 `차종 선택`에 46종(911 GTS 1 + vinish.dev 실사 12 +
 - 기존 V3.2 `asphalt_diff.jpg` / `asphalt_nor_gl.jpg`, `tunnel_concrete_*`, `shelter_wood_*`, `coast_rock_*`(7장)와 같은 Poly Haven CC0 출처(§3·§8·§11의 Poly Haven 항목과 동일 정책)이며, V4.0은 위 14장을 추가한 것.
 - **V4.0 신규 절차형(코드 생성) 텍스처** — 외부 에셋 아님, 라이선스 제약 없음: 1024px 유리 커튼월 파사드 4종(albedo+emissive), 1024×320 상점 스트립 4종, 640×160·160×512 모던 간판 12종, 256px 다크 슬레이트 보도 블록, 맨홀/배수구/그레이트 캔버스, 딥 네이비 도심 하늘(별·지평선 글로우), 1024×512 실내 파노라마 뷰 4종(알파인/해안/숲/도심), TV 화면.
 - 도구: `tools/prep_v40_assets.py` (다운로드 URL·리사이즈 기록), `tools/capture_v40.py` (V4.0 검수 스크린샷 20장).
+
+
+## 20. V4.1.3 실사형 33종 전면 교체 — tevy.dev 23 · mint.gg 9 · Khronos Car Concept 1 (`assets/cars/`, 15.1 MB)
+
+V4.1.3은 저폴리 33종(§15 Kenney 18 · §16 rgsdev 13 · §17 OGA 2)을 아래 실사형 GLB 33종으로 전면 교체했습니다. 전 파일 **glTF 2.0 + meshopt(EXT_meshopt_compression, `gltfpack` 1.3, MIT) + KHR_mesh_quantization + WebP 내장 텍스처**, 정면 +Z · 위 +Y · 바닥 y=0 · 단위 m. 원본·변환·검증 기록은 `assets/cars_realistic_staging/staging_manifest.json`과 `STAGING_REPORT.md`, 재현 도구는 `assets/cars_realistic_staging/_tooling/`에 있습니다.
+
+### 20-1. 라이선스 요약
+
+| 제공처 | 수 | 라이선스 | 표기 의무 | 표기문 |
+|---|---:|---|---|---|
+| **tevy.dev** (https://tevy.dev) | 23 | **CC0 1.0 Universal** (원본 GLB `asset.copyright = "CC0 1.0, https://tevy.dev"`) | 없음(권장 표기) | `"<원제목>" by tevy.dev (https://tevy.dev/models/<slug>), CC0 1.0` |
+| **mint.gg** (https://mint.gg) | 9 | **CC0 1.0 Universal** (사이트 전체 "All are CC0", GLB 내부 라이선스 필드 없음 → 출처 URL 기록) | 없음(권장 표기) | `"<원제목>" by Mint (https://mint.gg/free-3d-models/<slug>), CC0 1.0` |
+| **Khronos glTF-Sample-Assets — Car Concept** (`k_race_future`) | 1 | **CC BY 4.0** — © 2024 Darmstadt Graphics Group GmbH, model & textures by Eric Chadwick (원작 "Free Concept Car 004 (CC0)" by Unity Fan). Khronos/3D Commerce 로고는 라이선스 제외 → 로고 텍스처 전부 제거 | **필수** | `"Car Concept" © 2024 Darmstadt Graphics Group GmbH — model & textures by Eric Chadwick, CC BY 4.0 (Khronos glTF-Sample-Assets); 로고 제거·노드명 변경·meshopt/WebP 압축(수정됨)` |
+
+- 비상업(NC)·변경금지(ND)·ShareAlike(SA)·출처 불명/추출본: **0건**. 33종 전부 상업 배포 가능 라이선스.
+- **CC BY 4.0 필수 표기(게임 내 `k_race_future` / 「퓨처 레이스카」)**: `"Car Concept" © 2024 Darmstadt Graphics Group GmbH — model & textures by Eric Chadwick, CC BY 4.0 (Khronos glTF-Sample-Assets); 로고 제거·노드명 변경·meshopt/WebP 압축(수정됨)` — 원본 `KhronosGroup/glTF-Sample-Assets/Models/CarConcept` (https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept). 라이선스 원문 https://creativecommons.org/licenses/by/4.0/.
+- 각 엔트리의 `license_url`·`page_url`·`download_url`·`original_sha256`·`credit_line`은 `staging_manifest.json`에 기록.
+
+### 20-2. 교체 33종 목록
+
+| 파일 (`assets/cars/`) | 게임 이름 | 원제목 | 작성자 | 출처 페이지 | 라이선스 | 원본 SHA256 | 크기 | tris |
+|---|---|---|---|---|---|---|---|---:|---:|
+| `k_ambulance.glb` | 구급차 밴 | Ambulance | tevy.dev | https://tevy.dev/models/ambulance | CC0 1.0 Universal | 5d4ad6f2300a… | 494 KB | 29976.0 |
+| `k_delivery.glb` | 배달 밴 | High-Roof Delivery Van | tevy.dev | https://tevy.dev/models/delivery-van | CC0 1.0 Universal | 1d76ab54664f… | 240 KB | 28059.0 |
+| `k_firetruck.glb` | 소방차 | Fire Engine | tevy.dev | https://tevy.dev/models/fire-engine | CC0 1.0 Universal | 66c0785638ed… | 709 KB | 48539.0 |
+| `k_garbage_truck.glb` | 청소 트럭 | Garbage Truck | tevy.dev | https://tevy.dev/models/garbage-truck | CC0 1.0 Universal | 18a17910c7f4… | 533 KB | 32441.0 |
+| `k_hatchback_sports.glb` | 스포츠 해치백 | Rally Car | tevy.dev | https://tevy.dev/models/rally-car | CC0 1.0 Universal | 1497cd91a3d7… | 404 KB | 44853.0 |
+| `k_sedan_sports.glb` | 스포츠 세단 GT | Electric Grand Tourer | tevy.dev | https://tevy.dev/models/electric-gt | CC0 1.0 Universal | 2e436afb1791… | 660 KB | 71413.0 |
+| `k_sedan.glb` | 시티 세단 | Family Sedan | tevy.dev | https://tevy.dev/models/family-sedan | CC0 1.0 Universal | 0f5f333d67d7… | 648 KB | 81176.0 |
+| `k_suv_luxury.glb` | 시티 럭셔리 SUV | Mid-Size SUV | tevy.dev | https://tevy.dev/models/suv | CC0 1.0 Universal | f18997c19ba8… | 281 KB | 34498.0 |
+| `k_suv.glb` | 오프로드 SUV | Military Utility Vehicle | tevy.dev | https://tevy.dev/models/military-utility-vehicle | CC0 1.0 Universal | 309cefda2f13… | 568 KB | 32463.0 |
+| `k_tractor.glb` | 트랙터 | Farm Tractor | tevy.dev | https://tevy.dev/models/farm-tractor | CC0 1.0 Universal | 6ed4708c1dc5… | 392 KB | 30956.0 |
+| `k_van.glb` | 시티 밴 | Kei Van | tevy.dev | https://tevy.dev/models/kei-van | CC0 1.0 Universal | 543d6fbabe25… | 243 KB | 25353.0 |
+| `k_taxi.glb` | 노란 택시 | Yellow Taxi Cab | tevy.dev | https://tevy.dev/models/yellow-taxi | CC0 1.0 Universal | 6d114a2a0ea3… | 260 KB | 31001.0 |
+| `k_police.glb` | 폴리스 크루저 | Police Patrol Car | tevy.dev | https://tevy.dev/models/police-car | CC0 1.0 Universal | 4d238793deac… | 383 KB | 41581.0 |
+| `rgs_bus.glb` | 시티 버스 | Low-Floor City Bus | tevy.dev | https://tevy.dev/models/city-bus | CC0 1.0 Universal | 179db489f1b3… | 255 KB | 31344.0 |
+| `redcar.glb` | 레드 컴팩트 | Five-Door Hatchback | tevy.dev | https://tevy.dev/models/hatchback | CC0 1.0 Universal | cda4c23764d2… | 280 KB | 34664.0 |
+| `rgs_muscle.glb` | 머슬 쿠페 | Muscle Car | tevy.dev | https://tevy.dev/models/muscle-car | CC0 1.0 Universal | ecf099c15c25… | 350 KB | 40005.0 |
+| `rgs_pickup.glb` | 픽업트럭 | Crew-Cab Pickup | tevy.dev | https://tevy.dev/models/pickup-truck | CC0 1.0 Universal | aad5d59ed3c8… | 291 KB | 33320.0 |
+| `rgs_sedan.glb` | 클래식 세단 | City Taxi | tevy.dev | https://tevy.dev/models/city-taxi | CC0 1.0 Universal | 26f1e267a4e6… | 267 KB | 29822.0 |
+| `rgs_sports.glb` | 스포츠 쿠페 90 | Classic 1970s Coupe | tevy.dev | https://tevy.dev/models/classic-coupe | CC0 1.0 Universal | 4d9a56a83a27… | 346 KB | 40564.0 |
+| `rgs_truck.glb` | 대형 카고 트럭 | Semi Truck and Trailer | tevy.dev | https://tevy.dev/models/semi-truck | CC0 1.0 Universal | d3802b970402… | 580 KB | 39906.0 |
+| `rgs_van.glb` | 카고 밴 | Cyber Cargo Van | tevy.dev | https://tevy.dev/models/cargo-hauler-van | CC0 1.0 Universal | 56de9040178e… | 451 KB | 24558.0 |
+| `lyricsz_jeep.glb` | 블루 지프 4x4 | Off-Road 4x4 | tevy.dev | https://tevy.dev/models/offroad-4x4 | CC0 1.0 Universal | 5792e0de5f06… | 564 KB | 32650.0 |
+| `rgs_suv.glb` | 패밀리 SUV | Family Minivan | tevy.dev | https://tevy.dev/models/family-minivan | CC0 1.0 Universal | 8d53e73feee0… | 764 KB | 94731.0 |
+| `k_delivery_flat.glb` | 플랫 배달 밴 | Compact Pickup Truck | Mint (mint.gg) free library — Mint original | https://mint.gg/free-3d-models/compact-pickup-truck | CC0 1.0 Universal | 3ee430109dae… | 424 KB | 19786.0 |
+| `k_truck.glb` | 카고 트럭 | White Box Truck | Mint (mint.gg) free library — Mint original | https://mint.gg/free-3d-models/white-box-truck | CC0 1.0 Universal | 3470e2137bf9… | 404 KB | 19880.0 |
+| `k_truck_flat.glb` | 플랫베드 트럭 | Flatbed Truck | Mint (mint.gg) free library — Mint original | https://mint.gg/free-3d-models/flatbed-truck | CC0 1.0 Universal | 12e6ff74dd9c… | 471 KB | 19000.0 |
+| `rgs_ambulance.glb` | 구급차 (레트로) | Vintage Ambulance | Mint (mint.gg) free library — Mint original | https://mint.gg/free-3d-models/vintage-ambulance | CC0 1.0 Universal | 1ad54381d874… | 470 KB | 19538.0 |
+| `rgs_firetruck.glb` | 소방 밴 | Heavy Rescue Fire Truck | Mint (mint.gg) free library — Mint original | https://mint.gg/free-3d-models/heavy-rescue-fire-truck | CC0 1.0 Universal | f6607e228f8e… | 470 KB | 19290.0 |
+| `rgs_limousine.glb` | 스트레치 리무진 | Black Stretch Limousine | Mint (mint.gg) free library — Mint original | https://mint.gg/free-3d-models/black-stretch-limousine | CC0 1.0 Universal | 311e82ed386f… | 430 KB | 19684.0 |
+| `rgs_monster_truck.glb` | 몬스터 트럭 | Blue Monster Truck | Mint (mint.gg) free library — Mint original | https://mint.gg/free-3d-models/blue-monster-truck | CC0 1.0 Universal | 8f77b70f2b47… | 546 KB | 19446.0 |
+| `rgs_hatchback.glb` | 컴팩트 해치백 | 1990s Compact Hatchback | Mint (mint.gg) free library — Mint original | https://mint.gg/free-3d-models/1990s-compact-hatchback | CC0 1.0 Universal | 8b51aa67ae73… | 404 KB | 19734.0 |
+| `k_race.glb` | 클래식 레이스카 | Vintage Grand Prix Race Car | Mint (mint.gg) free library — Mint original | https://mint.gg/free-3d-models/vintage-grand-prix-race-car | CC0 1.0 Universal | 06dfc38ab244… | 474 KB | 19712.0 |
+| `k_race_future.glb` | 퓨처 레이스카 | Car Concept | Eric Chadwick / Darmstadt Graphics Group GmbH (© 2024); 원본 모델 "Free Concept Car 004 (CC0)" by Unity Fan | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept | CC BY 4.0 | c272098089d7… | 1399 KB | 117580.0 |
+
+### 20-3. 파생(수정) 내역 — 정직 표기
+
+1. **`rgs_sedan` (tevy City Taxi → 클래식 세단)** — 원본의 지붕 택시등(`roof_sign`) 노드·재질 제거. CC0 합법 파생. 실내·4륜 노드 유지.
+2. **`lyricsz_jeep` (tevy Off-Road 4x4 → 블루 지프 4x4)** — `body_color` 아틀라스에서 탄/올리브 계열 픽셀만 로열 블루(hue 0.605)로 HSV 선택 변환(크롬·유리·타이어·라이트 보존). CC0 합법 파생.
+3. **`k_race_future` (Khronos Car Concept, CC BY 4.0)** — Khronos 로고 텍스처(라이선스판 baseColor + Mirror·Brake·Rim·Hardware 등 emissiveTexture 6개 재질) 제거, 라이선스판을 무지 플레이트(#d1d6de)로 대체, `KHR_materials_variants`(3종 도색 변형) 제거 후 기본 Carmine 유지, 노드명 `WheelFrontL/RearL/RearR→Wheel_FL/FR/RL/RR` · `InteriorSteeringCylinder→Steering_Wheel`. 표기 의무 이행(위 20-1).
+4. **공통(33종)** — `gltfpack 1.3`(MIT): `-cc -km -kn -tw -tq 8 -ts 0.5 -tl 1024 -si … -se …` meshopt + KHR_mesh_quantization + WebP 재인코딩·면 감소. tevy 원본 KTX2(Basis) 텍스처는 1024 px 이하 RGBA로 디코드해 WebP로 재내장(KTX2 로더 불필요). mint 원본은 2048→1024 px, 실차 길이로 노드 scale/translation 정규화. `k_truck`(White Box Truck)은 180° 회전 보정.
+5. **V4.1.3 런타임 재질·실내 가공(`src/car.js` `makeRealisticPlayerCar`)** — 원본 파일은 손대지 않고 게임 런타임에서 재질을 덮어쓰니다: 클리어코트 도장(clearcoat 1.0/0.04, roughness 0.22, metalness 0.55, env 1.25), 반사 유리(#070b10, opacity 0.34, metalness 0.55, roughness 0.05, depthWrite false), 메탈릭 휠(0.92/0.24/env 1.4), 고무 타이어(roughness 0.85, ×0.72), 발광 램프(head 2.4 #fff0d0 · tail 2.2 #ff1408 · amber 0.9 #ff8a1a), mint 9종 단일 아틀라스는 `MeshPhysicalMaterial` clearcoat 1.0/0.05. 실내 재질은 매트 알칸타라·가죽 톤으로 마감, 실내 메쉬가 없는 13종은 코드 제작 공용 1인칭 대시보드 리그, 3종은 보닛뷰(§README V4.1.3 5항).
+
+### 20-4. V4.1.3 도구·스크립트
+
+- `tools/gen_car_meta.py` — `staging_manifest.json` → `src/car_meta.js` (재질 역할·interior/atlas·실측 치수)
+- `tools/capture_gallery_v413.py` + `tools/gallery_studio.html` — 46종 스튜디오 갤러리 렌더·컨택트 시트 4장
+- `tools/capture_v413.py` — 1인칭 컷 7장 · 직업 현장 컷 2장
+- `assets/cars_realistic_staging/_tooling/{build_all,unktx_run,render_previews,gen_manifest,gen_report}.py` — 원본 다운로드·변환·검증(재현용)

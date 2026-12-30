@@ -6,6 +6,7 @@
 //  • Traffic: Kenney Car Kit CC0 sedan/SUV/taxi/van/hatch GLBs + Cesium truck & milk van.
 import * as THREE from 'three';
 import { makeCarbonTexture, makeGlowTexture, drawPlate, makePlateTexture, makeMirrorGradientTexture, makeGrilleTexture, mulberry32 } from './textures.js';
+import { CAR_META } from './car_meta.js';
 import {
   findOpt, PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, AMBIENTS,
 } from './config.js';
@@ -626,7 +627,7 @@ export function makePlayerCar(gltf, assets) {
   function applyTint() { M.glass.opacity = Math.max(0.03, tintOpacity * cabinGlassMul); }
 
   const garageSetters = {
-    paint(v) { const o = findOpt(PAINTS, v); M.paint.color.setHex(o.hex); T.paint.color.setHex(o.hex); },
+    paint(v) { const hex = v === 'factory' ? 0xb00d14 : findOpt(PAINTS, v).hex; M.paint.color.setHex(hex); T.paint.color.setHex(hex); },
     caliper(v) { const o = findOpt(CALIPERS, v); M.caliper.color.setHex(o.hex); T.caliper.color.setHex(o.hex); },
     wheel(v) { const o = findOpt(WHEELS, v); M.rim.color.setHex(o.hex); M.rim.roughness = o.rough; M.rim.metalness = o.metal; T.rim.color.setHex(o.hex); },
     wing(v) {
@@ -793,6 +794,14 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
   });
   let mainPaint = '';
   for (const nm of Object.keys(paintTris)) if (!mainPaint || paintTris[nm] > paintTris[mainPaint]) mainPaint = nm;
+  // V4.1.3: remember the model's own factory paint colour so PAINTS 'factory' (공장 기본색) restores it
+  let factoryPaintHex = 0xb00d14;
+  {
+    let found = false;
+    clone.traverse((o) => {
+      if (!found && o.isMesh && o.material && o.material.name === mainPaint && o.material.color) { factoryPaintHex = o.material.color.getHex(); found = true; }
+    });
+  }
   let paintMode = 'physical';
   if (!mainPaint) {
     let best = '', bestN = 0;
@@ -1084,12 +1093,14 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
   let clusterAccent = '#ff2438';
   const garageSetters = {
     paint(v) {
-      const hex = findOpt(PAINTS, v).hex;
       if (M.paintTint) {
-        // single colormap/palette cars: tint the baked texture (white default → keeps modelled colours)
-        const c = new THREE.Color(hex);
-        M.paint.color.setRGB(0.42 + 0.58 * c.r, 0.42 + 0.58 * c.g, 0.42 + 0.58 * c.b);
-      } else M.paint.color.setHex(hex);
+        // single colormap/palette cars: factory = white (keeps modelled colours), other paint = subtle tint
+        if (v === 'factory') M.paint.color.setRGB(1, 1, 1);
+        else {
+          const c = new THREE.Color(findOpt(PAINTS, v).hex);
+          M.paint.color.setRGB(0.42 + 0.58 * c.r, 0.42 + 0.58 * c.g, 0.42 + 0.58 * c.b);
+        }
+      } else M.paint.color.setHex(v === 'factory' ? factoryPaintHex : findOpt(PAINTS, v).hex);
     },
     caliper(v) { M.caliper.color.setHex(findOpt(CALIPERS, v).hex); },
     wheel(v) { const o = findOpt(WHEELS, v); M.rim.color.setHex(o.hex); M.rim.roughness = o.rough; M.rim.metalness = o.metal; },
@@ -1189,6 +1200,661 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
       emblems: 0, tailLampBars: tailMats.length, steeringWheelMeshes: swNode ? 1 : 0,
       engineSlats: 0, blinkers: blinkerMeshes.length, engineCoverKids: 0, rearGrilleKids: 0,
       steerCenter: steerCenter.toArray().map((x) => +x.toFixed(3)),
+    },
+  };
+}
+
+// ====================================================================== V4.1.3 REALISTIC 33 (tevy.dev / mint.gg / Khronos)
+// Replaces the 33 low-poly CC0 cars with measured realistic GLBs. Material roles come from
+// src/car_meta.js (generated from assets/cars_realistic_staging/staging_manifest.json).
+//  · per-material cars (tevy.dev 23 + Khronos Car Concept 1): clearcoat paint, dark reflective glass,
+//    metallic rims, rubber tyres, emissive lamps — every role list from the manifest.
+//  · single-atlas cars (mint.gg 9): one MeshPhysicalMaterial with clearcoat over the baked atlas.
+//  · interior 17: the model's real steering wheel drives the 1p cockpit eye (case-insensitive node match).
+//  · interior 0 (16): a shared high-detail 1p cockpit rig (dash · steering wheel · cluster · A-pillars ·
+//    roof header · door cards · side glass · windshield) is fitted into the cabin so cockpit view is never
+//    an empty shell / black wall.
+const ROLE_ORDER = ['glass', 'head', 'tail', 'amber', 'tire', 'rim', 'caliper', 'paint'];
+function matRole(nm, mats) {
+  for (const r of ROLE_ORDER) if (mats[r] && mats[r].indexOf(nm) !== -1) return r;
+  return 'default';
+}
+function copyPBRMaps(dst, om) {
+  for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap']) {
+    if (om[k]) dst[k] = om[k];
+  }
+  if (om.normalScale && dst.normalScale) dst.normalScale.copy(om.normalScale);
+  if (om.aoMapIntensity !== undefined) dst.aoMapIntensity = om.aoMapIntensity;
+  dst.side = om.side; dst.vertexColors = om.vertexColors; dst.transparent = om.transparent;
+  dst.opacity = om.opacity; dst.alphaTest = om.alphaTest; dst.depthWrite = om.depthWrite; dst.toneMapped = om.toneMapped;
+  if (om.color && dst.color) dst.color.copy(om.color);
+  if (om.emissive && dst.emissive) dst.emissive.copy(om.emissive);
+  if (om.emissiveIntensity !== undefined) dst.emissiveIntensity = om.emissiveIntensity;
+  return dst;
+}
+// per-id cabin eye guesses for the 16 cars without a modelled interior (car-local: x left/right,
+// y up, front = −Z). tevy vehicles with separate glass derive the cabin from their glass bbox first.
+const CABIN_GUESS = {
+  k_delivery_flat: { y: 0.64, z: -0.105 },
+  k_truck:         { y: 0.65, z: -0.32 },
+  k_truck_flat:    { y: 0.65, z: -0.30 },
+  rgs_ambulance:   { y: 0.66, z: -0.27 },
+  rgs_firetruck:   { y: 0.66, z: -0.30 },
+  rgs_limousine:   { y: 0.68, z: -0.31 },
+  rgs_monster_truck: { y: 1.065, z: -0.25, x: 0 },
+  rgs_hatchback:   { y: 0.68, z: -0.08 },
+  k_race:          { y: 1.16, z: 0.11 },
+  k_tractor:       { y: 0.60, z: -0.126 },
+};
+// cars whose 1p view is a clean bonnet/cockpit view with the cluster overlay (no shared cabin rig):
+//  k_race = open-wheel vintage GP car (no roof), k_tractor = small cab whose model already carries its
+//  own seat + wheel; a full rig wraps the narrow cab in pillars.
+const NO_RIG = new Set(['k_race', 'k_tractor', 'rgs_monster_truck']);
+// shared 1p cockpit rig for cars without a modelled cabin
+function buildSharedCockpit(body, eye, cw, steerCenter, steerAxis) {
+  const rig = new THREE.Group(); rig.name = 'cockpit_rig';
+  // V4.1.3 cabin finish: matte charcoal alcantara + black leather + subtle brushed metal (no red/pink plastic)
+  const softMat = new THREE.MeshStandardMaterial({ color: 0x15161b, roughness: 0.95, metalness: 0.0, envMapIntensity: 0.20 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.70, metalness: 0.04, envMapIntensity: 0.30 });
+  const aluMat = new THREE.MeshStandardMaterial({ color: 0x7d848c, roughness: 0.46, metalness: 0.72, envMapIntensity: 0.80 });
+  const leatherMat = new THREE.MeshStandardMaterial({ color: 0x0f1013, roughness: 0.64, metalness: 0.03, envMapIntensity: 0.35 });
+  const stitchMat = new THREE.MeshStandardMaterial({ color: 0x3b4048, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.2 });
+  const dashTopY = eye.y - 0.17, dashZ = eye.z - 0.74;
+  const top = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.26, 0.46), softMat);
+  top.position.set(0, dashTopY - 0.13, dashZ); rig.add(top);
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.036, 0.44), darkMat);
+  pad.position.set(0, dashTopY + 0.010, dashZ); pad.rotation.x = 0.10; rig.add(pad);
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.80, 0.010, 0.010), aluMat);
+  strip.position.set(0, dashTopY - 0.082, dashZ + 0.235); rig.add(strip);
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.90, 0.004, 0.004), stitchMat);
+  seam.position.set(0, dashTopY + 0.004, dashZ + 0.212); rig.add(seam);
+  const seam2 = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.90, 0.004, 0.004), stitchMat);
+  seam2.position.set(0, dashTopY - 0.045, dashZ + 0.233); rig.add(seam2);
+  const binn = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.055, 0.16), darkMat);
+  binn.position.set(steerCenter.x, eye.y - 0.125, steerCenter.z - 0.115); binn.rotation.x = -0.18; rig.add(binn);
+  const scrW = Math.min(0.28, cw * 0.22);
+  const scr = new THREE.Mesh(new THREE.BoxGeometry(scrW, 0.13, 0.014), darkMat);
+  scr.position.set(0, dashTopY + 0.07, dashZ + 0.225); scr.rotation.x = -0.14; rig.add(scr);
+  const scrGlass = new THREE.Mesh(new THREE.PlaneGeometry(scrW * 0.86, 0.095), new THREE.MeshBasicMaterial({ color: 0x16324a, toneMapped: true }));
+  scrGlass.position.set(0, dashTopY + 0.07, dashZ + 0.234); scrGlass.rotation.x = -0.14; rig.add(scrGlass);
+  // A-pillars, roof header, headliner
+  const wBotZ = eye.z - 0.88, wTopZ = eye.z - 0.44, wBotY = dashTopY + 0.02, wTopY = eye.y + 0.40;
+  const beam = (x1, y1, z1, x2, y2, z2, r, mat) => {
+    const p1 = new THREE.Vector3(x1, y1, z1), d = new THREE.Vector3(x2 - x1, y2 - y1, z2 - z1);
+    const len = d.length(); const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+    m.position.copy(p1).addScaledVector(d, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+    rig.add(m); return m;
+  };
+  for (const sx of [-1, 1]) beam(sx * cw * 0.50, wBotY, wBotZ, sx * cw * 0.46, wTopY, wTopZ, 0.038, darkMat);
+  const header = new THREE.Mesh(new THREE.BoxGeometry(cw * 0.96, 0.055, 0.11), softMat);
+  header.position.set(0, wTopY, wTopZ); rig.add(header);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(cw, 0.04, 1.25), softMat);
+  roof.position.set(0, eye.y + 0.46, eye.z - 0.08); rig.add(roof);
+  // door cards + side glass
+  const sideGlassMat = new THREE.MeshPhysicalMaterial({ color: 0x0d141c, metalness: 0.30, roughness: 0.06, toneMapped: true,
+    transparent: true, opacity: 0.20, depthWrite: false, envMapIntensity: 0.9, side: THREE.DoubleSide });
+  for (const sx of [-1, 1]) {
+    const card = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.44, 1.28), softMat);
+    card.position.set(sx * cw * 0.5, eye.y - 0.26, eye.z - 0.24); rig.add(card);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.025, 0.42), aluMat);
+    arm.position.set(sx * cw * 0.47, eye.y - 0.15, eye.z - 0.16); rig.add(arm);
+    const wg = new THREE.Mesh(new THREE.PlaneGeometry(1.20, 0.40), sideGlassMat);
+    wg.rotation.y = sx * Math.PI / 2; wg.position.set(sx * cw * 0.5, eye.y + 0.16, eye.z - 0.26); rig.add(wg);
+  }
+  // windshield glass (tilted between cowl and roof header)
+  const windMat = new THREE.MeshPhysicalMaterial({ color: 0x0d141c, metalness: 0.30, roughness: 0.06, toneMapped: true,
+    transparent: true, opacity: 0.20, depthWrite: false, envMapIntensity: 0.9, side: THREE.DoubleSide });
+  const dy = wTopY - wBotY, dz = wTopZ - wBotZ, wlen = Math.hypot(dy, dz);
+  const wind = new THREE.Mesh(new THREE.PlaneGeometry(cw * 0.93, wlen), windMat);
+  wind.position.set(0, (wBotY + wTopY) / 2, (wBotZ + wTopZ) / 2);
+  wind.rotation.x = Math.atan2(dz, dy);
+  rig.add(wind);
+  // steering wheel (rotates with car.steerPivot around steerAxis)
+  const wheel = new THREE.Group();
+  wheel.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), steerAxis);
+  const rimM = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.020, 10, 32), leatherMat); wheel.add(rimM);
+  for (const ang of [0, Math.PI, -Math.PI / 2]) {
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(ang === -Math.PI / 2 ? 0.020 : 0.17, ang === -Math.PI / 2 ? 0.16 : 0.024, 0.020), darkMat);
+    const r = ang === -Math.PI / 2 ? 0.08 : 0.085;
+    sp.position.set(Math.cos(ang) * r, Math.sin(ang) * r, 0); wheel.add(sp);
+  }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.028, 20), darkMat);
+  hub.rotation.x = Math.PI / 2; wheel.add(hub);
+  const badge = new THREE.Mesh(new THREE.CircleGeometry(0.026, 20), new THREE.MeshStandardMaterial({ color: 0x5c626b, metalness: 0.15, roughness: 0.55, envMapIntensity: 0.5 }));
+  badge.position.z = 0.0155; wheel.add(badge);
+  return { rig, wheel, windMat, sideGlassMat };
+}
+
+export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
+  const car = new THREE.Group();
+  const body = new THREE.Group(); car.add(body);
+  const src = gltf.scene;
+  src.updateMatrixWorld(true);
+  const bb0 = new THREE.Box3().setFromObject(src);
+  const size0 = bb0.getSize(new THREE.Vector3());
+  const center0 = bb0.getCenter(new THREE.Vector3());
+  const s = spec.len / size0.z;
+  const inner = new THREE.Group();
+  inner.rotation.y = Math.PI; inner.scale.setScalar(s);
+  inner.position.y = -bb0.min.y * s + 0.004;
+  const offset = new THREE.Group(); offset.position.set(-center0.x, 0, -center0.z);
+  const clone = src.clone(true);
+  offset.add(clone); inner.add(offset); body.add(inner);
+  car.updateMatrixWorld(true);
+  const height = size0.y * s, halfLen = spec.len / 2, halfWidth = Math.min(spec.width, size0.x * s) / 2;
+
+  // ---- materials (per-role from the manifest; atlas cars keep their single baked material)
+  const M = {};
+  const matCache = new Map();
+  const paintMats = [];          // { mat, origColor, name }
+  const rimMats = [];
+  const glassMats = [], tailMats = [], headMats = [], amberMats = [];
+  const swapList = [];
+  const modelGlassMeshes = [];   // rig cars hide the model's own glass panes in 1p (the rig supplies its own windshield)
+  let tris = 0, meshCount = 0;
+  let atlasMat = null;
+  let M_paintTint = false;
+  M.paint = new THREE.MeshPhysicalMaterial({ color: 0xb00d14, metalness: 0.55, roughness: 0.22, clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 1.25 });
+  M.caliper = new THREE.MeshStandardMaterial({ color: 0xc41a1a, metalness: 0.4, roughness: 0.38 });
+  M.rim = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.92, roughness: 0.24, envMapIntensity: 1.4 });
+  M.glass = null;
+  const mats = meta.mats || {};
+
+  clone.traverse((o) => {
+    if (!o.isMesh) return;
+    meshCount++;
+    const g = o.geometry;
+    tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+    const om = o.material; const nm = (om && om.name) || 'mat';
+    o.castShadow = true; o.receiveShadow = true;
+    let m;
+    if (meta.atlas) {
+      if (!atlasMat) {
+        const pm = new THREE.MeshPhysicalMaterial();
+        pm.name = nm;
+        copyPBRMaps(pm, om);
+        pm.clearcoat = 1.0; pm.clearcoatRoughness = 0.05; pm.roughness = 0.32; pm.metalness = 0.35; pm.envMapIntensity = 1.25;
+        pm.side = om.side || THREE.FrontSide;
+        atlasMat = pm; M.paint = pm; M_paintTint = true; paintMats.push({ mat: pm, origColor: om.color ? om.color.clone() : new THREE.Color(0xffffff), name: nm, atlas: true });
+      }
+      m = atlasMat;
+      o.userData.role = 'atlas';
+    } else {
+      const role = matRole(nm, mats);
+      o.userData.role = role;
+      if (role === 'glass') {
+        m = new THREE.MeshPhysicalMaterial({ name: nm, color: 0x070b10, metalness: 0.55, roughness: 0.05, envMapIntensity: 1.6,
+          transparent: true, opacity: 0.34, depthWrite: false, side: om.side || THREE.DoubleSide });
+        glassMats.push(m); modelGlassMeshes.push(o);
+      } else if (role === 'head') {
+        m = om.clone(); m.name = nm;
+        m.color.setHex(0xd8dcea); m.emissive = new THREE.Color(0xfff0d0); m.emissiveIntensity = 2.4; m.roughness = 0.15;
+        if (m.emissiveMap) m.emissiveMap = om.emissiveMap;
+        headMats.push(m);
+      } else if (role === 'tail') {
+        m = om.clone(); m.name = nm;
+        m.color.setHex(0x330404); m.emissive = new THREE.Color(0xff1408); m.emissiveIntensity = 2.2;
+        tailMats.push(m);
+      } else if (role === 'amber') {
+        m = om.clone(); m.name = nm;
+        m.color.setHex(0x3a1f04); m.emissive = new THREE.Color(0xff8a1a); m.emissiveIntensity = 0.9;
+        amberMats.push(m);
+      } else if (role === 'tire') {
+        m = om.clone(); m.name = nm;
+        if (m.color) m.color.multiplyScalar(0.72);
+        m.roughness = 0.85; m.metalness = 0.0; m.envMapIntensity = 0.35;
+      } else if (role === 'rim') {
+        m = om.clone(); m.name = nm;
+        m.metalness = 0.92; m.roughness = 0.24; m.envMapIntensity = 1.4;
+        rimMats.push(m);
+      } else if (role === 'caliper') {
+        m = om.clone(); m.name = nm;
+        m.metalness = 0.4; m.roughness = 0.38;
+      } else if (role === 'paint') {
+        const pm = new THREE.MeshPhysicalMaterial();
+        pm.name = nm;
+        copyPBRMaps(pm, om);
+        pm.clearcoat = 1.0; pm.clearcoatRoughness = 0.04; pm.roughness = 0.22; pm.metalness = 0.55; pm.envMapIntensity = 1.25;
+        pm.side = om.side || THREE.FrontSide;
+        const rec = { mat: pm, origColor: om.color ? om.color.clone() : new THREE.Color(0xffffff), name: nm };
+        paintMats.push(rec);
+        m = pm;
+      } else {
+        if (matCache.has(nm)) m = matCache.get(nm);
+        else {
+          m = om.clone(); m.name = nm;
+          // V4.1.3 cabin finish (tevy / Khronos interiors): matte alcantara·leather tone, damped gloss plastic
+          if (/interior|^seat|leather|dash_soft|headliner|carpet|fabric|^belt|floormat/i.test(nm)) {
+            m.metalness = 0; m.roughness = Math.max(0.80, Math.min(0.96, m.roughness || 0.85)); m.envMapIntensity = 0.25;
+            if (m.color) m.color.multiplyScalar(0.76);
+          } else if (/^(trim_matte|trim_gloss|rubber|panel_gap|flap|cage|mud|mud_light|livery_blue(\.001)?)$/i.test(nm)) {
+            m.metalness = Math.min(m.metalness || 0, 0.12); m.roughness = Math.max(0.58, m.roughness || 0.6); m.envMapIntensity = 0.30;
+            if (m.color) m.color.multiplyScalar(0.86);
+          } else if (/^screen/i.test(nm)) {
+            m.metalness = 0.1; m.roughness = 0.18; m.envMapIntensity = 0.9;
+            if (m.color) m.color.multiplyScalar(0.55);
+          }
+          matCache.set(nm, m);
+        }
+      }
+    }
+    o.material = m;
+    swapList.push({ mesh: o, pbr: m, lam: null });
+  });
+  if (!meta.atlas) {
+    // primary paint = first manifest paint material that actually exists in the model
+    const prim = paintMats.find((r) => r.name === (mats.paint && mats.paint[0])) || paintMats[0];
+    if (prim) M.paint = prim.mat;
+    if (rimMats.length) M.rim = rimMats[0];
+  }
+  const tintMat = new THREE.Color();
+  if (!M.glass) {
+    M.glass = glassMats[0] || new THREE.MeshPhysicalMaterial({ color: 0x070b10, transparent: true, opacity: 0.34 });
+  }
+  M.tail = tailMats[0] || new THREE.MeshStandardMaterial({ color: 0x2a0303, emissive: 0xff1208, emissiveIntensity: 2.0 });
+  M.head = headMats[0] || new THREE.MeshStandardMaterial({ color: 0xd8dcea, emissive: 0xfff0d0, emissiveIntensity: 2.4 });
+  M.signal = amberMats[0] || new THREE.MeshStandardMaterial({ color: 0x2a1602, emissive: 0xff8a1a, emissiveIntensity: 1.0 });
+  const lambertOf = (m) => {
+    const T = new THREE.MeshLambertMaterial({ color: m.color ? m.color.clone() : 0xffffff, map: m.map || null, transparent: !!m.transparent, opacity: m.opacity !== undefined ? m.opacity : 1, side: m.side, alphaTest: m.alphaTest || 0 });
+    if (m.emissive) { T.emissive = m.emissive.clone(); T.emissiveIntensity = m.emissiveIntensity || 1; }
+    return T;
+  };
+
+  // ---- wheels: lowercase tevy wheel_FL/FR/RL/RR · Khronos Wheel_FL/FR/RL/RR · mint fallback pivots
+  const wheelDefs = [['fl', 'Wheel_FL', true], ['fr', 'Wheel_FR', true], ['rl', 'Wheel_RL', false], ['rr', 'Wheel_RR', false]];
+  const WANT = { fl: ['frontleft', 'fl'], fr: ['frontright', 'fr'], rl: ['rearleft', 'backleft', 'rl', 'bl'], rr: ['rearright', 'backright', 'rr', 'br'] };
+  const findWheelNode = (key) => {
+    let found = null;
+    clone.traverse((o) => {
+      if (found || !o.isObject3D) return;
+      const n = (o.name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (!/(wheel|tire|tyre)/.test(n)) return;
+      if (WANT[key].some((w) => n.includes(w))) found = o;
+    });
+    return found;
+  };
+  const wheels = {};
+  let wheelRadius = 0.34;
+  car.updateMatrixWorld(true);
+  for (const [key, nodeName, isFront] of wheelDefs) {
+    const wn = clone.getObjectByName(nodeName) || findWheelNode(key);
+    if (!wn) continue;
+    const wb = new THREE.Box3().setFromObject(wn);
+    const c = wb.getCenter(new THREE.Vector3());
+    const rad = Math.max(0.18, Math.min(0.85, (wb.max.y - wb.min.y) * 0.5));
+    wheelRadius = rad;
+    const pivot = new THREE.Group(); pivot.position.copy(c); car.add(pivot);
+    const spin = new THREE.Group(); pivot.add(spin);
+    car.updateMatrixWorld(true);
+    spin.attach(wn);
+    wheels[key] = { pivot, mesh: spin, isFront, radius: rad };
+  }
+  for (const k of ['fl', 'fr', 'rl', 'rr']) {
+    if (wheels[k]) continue;
+    const pivot = new THREE.Group(); pivot.position.set((k === 'fl' || k === 'rl' ? -halfWidth + 0.15 : halfWidth - 0.15), wheelRadius, k === 'fl' || k === 'fr' ? -halfLen + 0.75 : halfLen - 0.75);
+    car.add(pivot); wheels[k] = { pivot, mesh: new THREE.Group(), isFront: k === 'fl' || k === 'fr', radius: wheelRadius };
+  }
+  const spare = clone.getObjectByName('Spare_Wheel') || clone.getObjectByName('spare_wheel'); if (spare) spare.visible = true;
+
+  // ---- steering wheel node — CASE-INSENSITIVE match ('Steering_Wheel' Khronos / 'steering_wheel' tevy)
+  car.updateMatrixWorld(true);
+  let swNode = null;
+  clone.traverse((o) => { if (!swNode && o.name && o.name.toLowerCase() === 'steering_wheel') swNode = o; });
+  let steerCenter = new THREE.Vector3(-spec.width * 0.28, height * 0.64, -spec.len * 0.06);
+  let steerAxis = new THREE.Vector3(0, 0.30, 0.954).normalize();
+  if (swNode) {
+    const sb = new THREE.Box3().setFromObject(swNode);
+    steerCenter = sb.getCenter(new THREE.Vector3());
+    const wq = new THREE.Quaternion(); swNode.getWorldQuaternion(wq);
+    steerAxis = new THREE.Vector3(0, 0, 1).applyQuaternion(wq).normalize();
+    swNode.castShadow = false;
+  }
+  let steerPivot = new THREE.Group(); steerPivot.position.copy(steerCenter); body.add(steerPivot);
+  body.updateMatrixWorld(true);
+  let cockpitRigBuilt = false, rigWindMat = null, rigSteerBuilt = false;
+  let eyeBase = new THREE.Vector3();
+
+  const useRealInterior = swNode && (meta.interior || spec.id === 'lyricsz_jeep');
+  if (useRealInterior) {
+    steerPivot.attach(swNode);
+    if (spec.id === 'lyricsz_jeep') eyeBase.set(steerCenter.x, steerCenter.y + 0.21, steerCenter.z + 0.27);
+    else eyeBase.set(steerCenter.x, Math.min(height - 0.12, Math.max(0.80, steerCenter.y + 0.27)), steerCenter.z + 0.58);
+  } else {
+    // k_suv: the model's 'steering_wheel' is just part of the body-colour shell → hide it, the rig wheel replaces it
+    if (swNode && meta.id !== 'lyricsz_jeep' && !meta.interior && CAR_META[spec.id] && spec.id === 'k_suv') { swNode.visible = false; swNode = null; }
+    // ---- no modelled cabin: fit the shared 1p cockpit rig
+    // glass bbox for tevy vehicles gives the cabin location (windshield front = glass min.z)
+    const gb = new THREE.Box3(); let gCount = 0;
+    clone.traverse((o) => {
+      if (o.isMesh && o.userData.role === 'glass') { o.geometry.computeBoundingBox(); gb.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); gCount++; }
+    });
+    const guess = CABIN_GUESS[spec.id];
+    let eye;
+    if (gCount && !gb.isEmpty() && !meta.atlas) {
+      const front = gb.min.z, topY = gb.max.y, botY = gb.min.y;
+      const ey = botY + (topY - botY) * 0.55;
+      const ez = front + 0.95;
+      const ex = spec.id === 'k_suv' ? -0.48 : (NO_RIG.has(spec.id) ? 0 : -Math.max(0.28, spec.width * 0.27));
+      eye = new THREE.Vector3(ex, ey, ez);
+      if (guess) { eye.y = height * guess.y; eye.z = spec.len * guess.z; if (guess.x !== undefined) eye.x = guess.x; }
+    } else if (guess) {
+      eye = new THREE.Vector3(guess.x !== undefined ? guess.x : (spec.id === 'k_race' ? 0 : -Math.max(0.26, spec.width * 0.25)), height * guess.y, spec.len * guess.z);
+    } else {
+      eye = new THREE.Vector3(-Math.max(0.28, spec.width * 0.27), height * 0.66, -spec.len * 0.08);
+    }
+    eyeBase.copy(eye);
+    if (!NO_RIG.has(spec.id)) {
+      const cw = Math.min(spec.width * 0.86, 2.15);
+      const wheelC = swNode ? steerCenter : new THREE.Vector3(eye.x, eye.y - 0.255, eye.z - 0.50);
+      if (spec.id === 'k_suv') steerCenter = wheelC.clone();
+      if (swNode) { steerPivot.attach(swNode); } else { steerCenter = wheelC.clone(); steerAxis = new THREE.Vector3(0, 0.26, 0.966).normalize(); steerPivot.position.copy(steerCenter); }
+      const rig = buildSharedCockpit(body, eye, cw, steerCenter, steerAxis);
+      if (!swNode) { steerPivot.add(rig.wheel); rigSteerBuilt = true; }
+      // windshield glass feeds the game glass tint contract (setCockpitGlass)
+      glassMats.push(rig.windMat);
+      if (!M.glass || M.glass === glassMats[0]) M.glass = rig.windMat;
+      rigWindMat = rig.windMat;
+      body.add(rig.rig);
+      cockpitRigBuilt = true;
+    } else {
+      // bonnet/cockpit view: no cabin rig — keep steer pivot at the cockpit centre
+      steerCenter = new THREE.Vector3(eye.x, eye.y - 0.25, eye.z - 0.45);
+      steerPivot.position.copy(steerCenter);
+    }
+  }
+
+  // ---- exterior lights: spot lights, volumetric cones, lens sprites, red brake glow
+  let hc = new THREE.Vector3(0, height * 0.55, -halfLen + 0.05);
+  let headHalfW = halfWidth * 0.62;
+  {
+    const hb = new THREE.Box3(); let hFound = 0;
+    clone.traverse((o) => {
+      if (o.isMesh && o.userData.role === 'head') { o.geometry.computeBoundingBox(); hb.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); hFound++; }
+    });
+    if (hFound && !hb.isEmpty()) {
+      const c = hb.getCenter(new THREE.Vector3());
+      hc.set(0, c.y, hb.min.z);
+      headHalfW = Math.max(0.35, Math.min(halfWidth * 0.8, (hb.max.x - hb.min.x) * 0.42));
+    }
+  }
+  const spotL = [];
+  for (const sx of [-1, 1]) {
+    const sp = new THREE.SpotLight(0xffe9c4, 0, 90, 0.36, 0.8, 1.6);
+    sp.position.set(sx * headHalfW, hc.y, hc.z);
+    sp.target.position.set(sx * halfWidth * 0.9, 0.0, -22);
+    car.add(sp); car.add(sp.target); spotL.push(sp);
+  }
+  const BEAM_LEN = 26;
+  const beamGeo = new THREE.ConeGeometry(1.95, BEAM_LEN, 24, 1, true);
+  beamGeo.rotateX(Math.PI / 2); beamGeo.translate(0, 0, -BEAM_LEN / 2);
+  const beamMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uOpacity: { value: 1.0 }, uColor: { value: new THREE.Color(0xffe2b0) } },
+    vertexShader: `varying float vT; varying vec3 vN; varying vec3 vV;
+      void main(){ vT = clamp(-position.z / ${BEAM_LEN.toFixed(1)}, 0.0, 1.0); vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uOpacity; uniform vec3 uColor; varying float vT; varying vec3 vN; varying vec3 vV;
+      void main(){ float face = abs(dot(normalize(vN), normalize(vV))); float a = pow(1.0 - vT, 2.2) * (0.12 + 0.88 * face) * uOpacity * 0.5; gl_FragColor = vec4(uColor * a, a); }`,
+  });
+  const beams = new THREE.Group();
+  for (const sx of [-1, 1]) {
+    const b = new THREE.Mesh(beamGeo, beamMat);
+    b.position.set(sx * headHalfW, hc.y, hc.z - 0.10); b.rotation.x = 0.035;
+    b.layers.set(1); b.renderOrder = 5; beams.add(b);
+  }
+  const headSprites = [];
+  {
+    const glowTex = makeGlowTexture('rgba(255,246,225,1)', 'rgba(255,190,110,0.35)');
+    for (const sx of [-1, 1]) {
+      const mat = new THREE.SpriteMaterial({ map: glowTex, color: 0xfff0d8, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+      const sp = new THREE.Sprite(mat); sp.scale.set(0.95, 0.72, 1);
+      sp.position.set(sx * headHalfW, hc.y + 0.02, hc.z - 0.05); sp.layers.set(1);
+      beams.add(sp); headSprites.push(sp);
+    }
+  }
+  car.add(beams);
+  const BRAKE_GLOW = 3.6, BRAKE_EMISSIVE = { on: 4.6, off: 1.6 };
+  const brakeLight = new THREE.PointLight(0xff2418, 0, 16, 2);
+  brakeLight.position.set(0, height * 0.34, halfLen + 0.62); car.add(brakeLight);
+
+  // ---- amber blinkers (rear corners)
+  const blinkerMats = {
+    L: new THREE.MeshStandardMaterial({ color: 0xffb24a, emissive: 0xff8a12, emissiveIntensity: 0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+    R: new THREE.MeshStandardMaterial({ color: 0xffb24a, emissive: 0xff8a12, emissiveIntensity: 0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+  };
+  const blinkerMeshes = [];
+  for (const sx of [-1, 1]) {
+    const geo = new THREE.PlaneGeometry(0.17, 0.035);
+    const m = new THREE.Mesh(geo, blinkerMats[sx < 0 ? 'L' : 'R']);
+    m.position.set(sx * halfWidth * 0.72, height * 0.52, halfLen - 0.02); m.renderOrder = 3;
+    body.add(m); blinkerMeshes.push(m);
+  }
+  function setBlinkers(leftOn, rightOn) {
+    blinkerMats.L.opacity = leftOn ? 1 : 0; blinkerMats.L.emissiveIntensity = leftOn ? 6.5 : 0;
+    blinkerMats.R.opacity = rightOn ? 1 : 0; blinkerMats.R.emissiveIntensity = rightOn ? 6.5 : 0;
+  }
+
+  // ---- custom licence plate: hide the GLB plate mesh (where one exists) and draw ours at its spot
+  const plateCanvas = document.createElement('canvas'); plateCanvas.width = 512; plateCanvas.height = 116;
+  const plateTex = new THREE.CanvasTexture(plateCanvas); plateTex.colorSpace = THREE.SRGBColorSpace; plateTex.anisotropy = 8;
+  const plateMat = new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.42, metalness: 0.1, emissive: 0xffffff, emissiveMap: plateTex, emissiveIntensity: 0.22 });
+  const plateMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.492, 0.122), plateMat);
+  {
+    let pz = halfLen + 0.008, py = height * 0.40;
+    const pb = new THREE.Box3(); let found = false;
+    const PLATE_NM = ['Plate', 'plate_blank', 'License'];
+    clone.traverse((o) => {
+      if (!o.isMesh || !o.material || PLATE_NM.indexOf(o.material.name) === -1) return;
+      o.visible = false; found = true;
+      o.geometry.computeBoundingBox(); pb.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+    });
+    if (found) { const c = pb.getCenter(new THREE.Vector3()); if (c.z > 0) { pz = c.z + 0.014; py = c.y; } }
+    const n = new THREE.Vector3(0, 0.08, 0.997).normalize();
+    plateMesh.position.set(0, py, pz); plateMesh.quaternion.setFromUnitVectors(Z_AXIS, n);
+    body.add(plateMesh);
+  }
+  function setPlate(text) { drawPlate(plateCanvas, text); plateTex.needsUpdate = true; }
+
+  // ---- exhaust tips
+  const exhaustTips = [];
+  {
+    const eb = [];
+    clone.traverse((o) => {
+      if (o.isMesh && o.material && /^exhaust$/i.test(o.material.name)) {
+        o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld); const c = b.getCenter(new THREE.Vector3());
+        if (c.z > halfLen * 0.6) eb.push(c);
+      }
+    });
+    eb.sort((a, b) => b.z - a.z);
+    for (const c of eb.slice(0, 2)) exhaustTips.push(new THREE.Vector3(c.x, Math.max(0.2, c.y), Math.min(halfLen - 0.01, c.z + 0.02)));
+    if (!exhaustTips.length) { exhaustTips.push(new THREE.Vector3(-0.28, 0.3, halfLen - 0.02), new THREE.Vector3(0.28, 0.3, halfLen - 0.02)); }
+    if (exhaustTips.length === 1) exhaustTips.push(exhaustTips[0].clone().setX(-exhaustTips[0].x || 0.28));
+  }
+
+  // ---- interior: digital cluster (over the dash / wheel), ambient light + strips, rear-view mirror
+  const clusterCanvas = document.createElement('canvas'); clusterCanvas.width = 512; clusterCanvas.height = 160;
+  const clusterTex = new THREE.CanvasTexture(clusterCanvas); clusterTex.colorSpace = THREE.SRGBColorSpace; clusterTex.anisotropy = 4;
+  const clusterMat = new THREE.MeshBasicMaterial({ map: clusterTex, transparent: true, depthWrite: false, depthTest: false });
+  const clusterPivot = new THREE.Object3D();
+  clusterPivot.position.set(steerCenter.x, steerCenter.y + 0.085, steerCenter.z - 0.165);
+  clusterPivot.quaternion.setFromUnitVectors(Z_AXIS, new THREE.Vector3(0, 0.34, 0.94).normalize());
+  body.add(clusterPivot);
+  { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.094), clusterMat); m.renderOrder = 14; clusterPivot.add(m); }
+  const mirrorPivot = new THREE.Object3D();
+  mirrorPivot.position.set(0, Math.min(height - 0.06, eyeBase.y + 0.21), Math.max(-halfLen * 0.35, eyeBase.z - 0.68));
+  mirrorPivot.quaternion.setFromUnitVectors(Z_AXIS, new THREE.Vector3(0, 0.22, 0.975).normalize());
+  body.add(mirrorPivot);
+  const mirrorStaticMat = new THREE.MeshStandardMaterial({ map: makeMirrorGradientTexture(), color: 0x9fb2c8, metalness: 0.4, roughness: 0.07, envMapIntensity: 0.9 });
+  const mirrorRTMat = new THREE.MeshBasicMaterial({ color: 0xb9c4d2 });
+  let mirrorMode = 'gradient';
+  let mirrorGlass = null;
+  {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.334, 0.104, 0.022), new THREE.MeshStandardMaterial({ color: 0x101216, roughness: 0.6, metalness: 0.4 }));
+    frame.position.z = -0.012; mirrorPivot.add(frame);
+    mirrorGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.295, 0.074), mirrorStaticMat);
+    mirrorGlass.position.z = 0.0035; mirrorGlass.name = 'rear_view_mirror'; mirrorPivot.add(mirrorGlass);
+  }
+  function setMirrorTexture(tex) {
+    if (tex) { mirrorRTMat.map = tex; mirrorRTMat.needsUpdate = true; if (mirrorGlass.material !== mirrorRTMat) mirrorGlass.material = mirrorRTMat; mirrorMode = 'rt'; }
+    else { if (mirrorGlass.material !== mirrorStaticMat) mirrorGlass.material = mirrorStaticMat; mirrorMode = 'gradient'; }
+  }
+  const ambientLight = new THREE.PointLight(0xff2438, 0.18, 1.5, 2.0);
+  ambientLight.position.set(eyeBase.x, eyeBase.y - 0.02, eyeBase.z + 0.26); body.add(ambientLight);
+  const ambientStrips = [];
+  for (const sx of [-1, 1]) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0x5a1218 });
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.46), mat);
+    strip.position.set(sx * halfWidth * 0.52, height * 0.44, 0.02); body.add(strip); ambientStrips.push(mat);
+  }
+
+  // ---- brake / light control + PBR toggle
+  let brakeState = 0;
+  function setBrake(on, pbr = true) {
+    brakeState = on ? 1 : 0;
+    if (pbr) {
+      for (const m of tailMats) { const lam = m.isMeshLambertMaterial; m.emissiveIntensity = on ? (lam ? 2.4 : BRAKE_EMISSIVE.on) : (lam ? 1.0 : BRAKE_EMISSIVE.off); }
+      brakeLight.intensity = on ? BRAKE_GLOW : 0;
+    } else { for (const m of tailMats) m.emissiveIntensity = on ? 2.4 : 1.0; brakeLight.intensity = 0; }
+  }
+  function setPBRAll(on) {
+    for (const sw of swapList) {
+      if (on) { sw.mesh.material = sw.pbr; }
+      else { if (!sw.lam) sw.lam = lambertOf(sw.pbr); sw.mesh.material = sw.lam; }
+    }
+    for (const m of tailMats) m.emissiveIntensity = on ? (brakeState ? BRAKE_EMISSIVE.on : BRAKE_EMISSIVE.off) : (brakeState ? 2.4 : 1.0);
+    brakeLight.intensity = on && brakeState ? BRAKE_GLOW : 0;
+  }
+
+  function updateWheels(dv, steerAngle) {
+    for (const k of ['fl', 'fr']) wheels[k].pivot.rotation.y = steerAngle;
+    for (const k of ['fl', 'fr', 'rl', 'rr']) { const w = wheels[k]; w.mesh.rotation.x += dv / (w.radius || wheelRadius); }
+  }
+
+  // ---- garage setters (paint / caliper / wheel / tint / drl / plate / suspension / camber / ambient are real)
+  let cabinGlassMul = 1.0, tintOpacity = 0.10;
+  function applyTint() { for (const m of glassMats) m.opacity = Math.max(0.03, tintOpacity * cabinGlassMul); }
+  let clusterAccent = '#ff2438';
+  const garageSetters = {
+    paint(v) {
+      if (M_paintTint) {
+        // single-atlas cars: factory = white (baked colours), other paint = colour tint over the atlas
+        if (v === 'factory') M.paint.color.setRGB(1, 1, 1);
+        else { const o = findOpt(PAINTS, v); M.paint.color.setHex(o.hex); }
+        return;
+      }
+      if (v === 'factory') {
+        for (const r of paintMats) r.mat.color.copy(r.origColor);
+      } else {
+        const hex = findOpt(PAINTS, v).hex;
+        for (const r of paintMats) r.mat.color.setHex(hex);
+      }
+    },
+    caliper(v) {
+      const hex = findOpt(CALIPERS, v).hex;
+      M.caliper.color.setHex(hex);
+      for (const sw of swapList) if (sw.mesh.userData.role === 'caliper') sw.mesh.material.color.setHex(hex);
+    },
+    wheel(v) { const o = findOpt(WHEELS, v); for (const m of rimMats) { m.color.setHex(o.hex); m.roughness = o.rough; m.metalness = o.metal; } M.rim.color.setHex(o.hex); },
+    wing() { /* GT3/ducktail wings are 911-only */ },
+    tint(v) { tintOpacity = findOpt(TINTS, v).opacity; applyTint(); },
+    drl(v) {
+      const o = findOpt(DRLS, v);
+      for (const m of headMats) { if (m.emissive) m.emissive.setHex(o.hex); m.color.setHex(o.hex); }
+      beamMat.uniforms.uColor.value.setHex(o.hex);
+      for (const sp of spotL) sp.color.setHex(o.hex);
+      for (const sp of headSprites) sp.material.color.setHex(o.glow);
+    },
+    plate(v) { setPlate(v); },
+    suspension(v) { body.position.y = findOpt(SUSPENSIONS, v).y; },
+    camber(v) {
+      const a = findOpt(CAMBERS, v).angle;
+      for (const k of ['fl', 'fr', 'rl', 'rr']) { wheels[k].pivot.rotation.order = 'YXZ'; wheels[k].pivot.rotation.z = (k === 'fl' || k === 'rl' ? -1 : 1) * a; }
+    },
+    exhaust() {}, engine() {}, tires() {},
+    ambient(v) {
+      const o = findOpt(AMBIENTS, v);
+      ambientLight.color.setHex(o.hex);
+      for (const m of ambientStrips) m.color.setHex(o.hex).multiplyScalar(0.32);
+      clusterAccent = '#' + o.hex.toString(16).padStart(6, '0');
+    },
+  };
+  function applyGarage(g) { for (const k of Object.keys(garageSetters)) if (g[k] !== undefined) garageSetters[k](g[k]); }
+  function setCockpitGlass(on) {
+    cabinGlassMul = on ? 0.32 : 1.0; applyTint();
+    if (cockpitRigBuilt) for (const m of modelGlassMeshes) m.visible = !on;   // rig cars: hide model glass panes in 1p (rig has its own windshield)
+  }
+
+  // ---- digital cluster (same 3-row layout as the 911)
+  let clusterBoxes = [];
+  function roundRectC(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+  let clusterLast = '';
+  function drawCluster(info) {
+    const w = clusterCanvas.width, h = clusterCanvas.height, ctx = clusterCanvas.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(4,6,10,0.93)'; roundRectC(ctx, 2, 2, w - 4, h - 4, 22); ctx.fill();
+    ctx.strokeStyle = clusterAccent; ctx.lineWidth = 4; ctx.globalAlpha = 0.85; roundRectC(ctx, 6, 6, w - 12, h - 12, 18); ctx.stroke(); ctx.globalAlpha = 1;
+    const boxes = [];
+    const put = (label, text, x, y, font, color, align) => {
+      ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y);
+      const fs = parseInt((font.match(/(\d+)px/) || [0, 20])[1], 10); const m = ctx.measureText(text);
+      const asc = m.actualBoundingBoxAscent || fs * 0.72, desc = m.actualBoundingBoxDescent || fs * 0.18; const ww = m.width;
+      const bx = align === 'center' ? x - ww / 2 : align === 'right' ? x - ww : x;
+      boxes.push({ label, text, bx: +bx.toFixed(1), by: +(y - asc).toFixed(1), bw: +ww.toFixed(1), bh: +(asc + desc).toFixed(1) });
+    };
+    put('mode', (info.mode || 'MANUAL') + (info.sub ? ' · ' + info.sub : ''), w / 2, 72, '800 14px "Inter", "Noto Sans KR", sans-serif', 'rgba(235,242,255,0.9)', 'center');
+    put('speed', String(info.kmh || 0), w / 2 + 26, 107, '900 40px "Inter", sans-serif', '#ffffff', 'right');
+    put('unit', 'km/h', w / 2 + 32, 115, '700 14px "Inter", sans-serif', 'rgba(230,238,250,0.74)', 'left');
+    const gl = String(info.gearLabel || 'D'); const gearTxt = info.gearLabel === 'D' ? `${gl}${info.gear || 1}` : gl;
+    put('gear', gearTxt, w - 26, 137, '900 22px "Inter", sans-serif', clusterAccent, 'right');
+    const barX = 106, barY = 128, barW = 334, barH = 14;
+    ctx.fillStyle = 'rgba(255,255,255,0.10)'; roundRectC(ctx, barX, barY, barW, barH, 6); ctx.fill();
+    const rpmN = Math.max(0, Math.min(1, info.rpm)); const segs = 22, segW = barW / segs;
+    for (let i = 0; i < segs; i++) { if (i / segs >= rpmN) break; ctx.fillStyle = i / segs > 0.86 ? '#ff3b30' : i / segs > 0.72 ? '#ffb020' : '#e8ecf4'; roundRectC(ctx, barX + i * segW + 1, barY + 1, segW - 2, barH - 2, 3); ctx.fill(); }
+    ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1.5; roundRectC(ctx, barX, barY, barW, barH, 6); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(100, 118, w - 124, 1.5);
+    clusterBoxes = boxes; clusterTex.needsUpdate = true;
+  }
+  function updateCluster(info) {
+    const key = info.gearLabel + '|' + info.gear + '|' + info.kmh + '|' + Math.round(info.rpm * 40) + '|' + info.mode + '|' + info.sub;
+    if (key === clusterLast) return; clusterLast = key; drawCluster(info);
+  }
+
+  const wingGt3 = new THREE.Group(); wingGt3.visible = false; body.add(wingGt3);
+  const engineCover = new THREE.Group(); body.add(engineCover);
+  const rearGrille = new THREE.Group(); body.add(rearGrille);
+  const emblemMeshes = [];
+  const stockDuckMeshes = [];
+
+  setPBRAll(true);
+
+  const cameraRig = {
+    cockpit: eyeBase.clone(),
+    hood: new THREE.Vector3(0, Math.min(height * 0.80, eyeBase.y + 0.20), -(halfLen - Math.min(1.5, spec.len * 0.22))),
+    cockpitPitch: -0.10, hoodPitch: -0.085,
+    mirrorPos: new THREE.Vector3(0, Math.min(height - 0.05, eyeBase.y + 0.24), Math.max(-halfLen * 0.2, eyeBase.z + 1.05)),
+    mirrorLook: new THREE.Vector3(0, eyeBase.y - 0.30, eyeBase.z + 26),
+  };
+  const halfExtents = { collideS: Math.max(1.4, spec.len / 2 - 0.06), collideLat: Math.max(0.8, spec.width / 2 - 0.10), trafficS: spec.len / 2, trafficLat: spec.width / 2 + 0.05 };
+
+  return {
+    group: car, body, wheels, beams, beamMat, spotL, headSprites, brakeLight, tailParts: tailMats, M,
+    steerPivot, steerAxis, emblemMeshes, emblemMat: null, wingGt3, stockDuckMeshes,
+    engineCover, rearGrille, blinkerMats, blinkerMeshes, setBlinkers,
+    mirrorGlass, mirrorStaticMat, mirrorRTMat, setMirrorTexture, getMirrorMode: () => mirrorMode,
+    clusterBoxes: () => clusterBoxes, ducktailVisible: () => false,
+    clusterMat, clusterCanvas, mirrorPivot, ambientLight, ambientStrips,
+    plateMesh, plateCanvas, setPlate, exhaustTips,
+    setBrake, setPBRAll, updateWheels, applyGarage, garageSetters, setCockpitGlass, updateCluster,
+    getBodyMaterialType() { return M.paint ? M.paint.type : ''; },
+    cameraRig, halfExtents, spec, brakeLightMax: BRAKE_GLOW,
+    ambientScale: 0.20,   // realistic cabins: the red ambient accent stays a faint glow (main.js ambientK * this)
+    stats: {
+      tris: Math.round(tris), meshes: meshCount, glb: true, wheelRadius, debrandedTris: 0,
+      emblems: 0, tailLampBars: tailMats.length, steeringWheelMeshes: swNode ? 1 : 0,
+      engineSlats: 0, blinkers: blinkerMeshes.length, engineCoverKids: 0, rearGrilleKids: 0,
+      steerCenter: steerCenter.toArray().map((x) => +x.toFixed(3)),
+      interior: !!meta.interior, cockpitRig: cockpitRigBuilt, atlas: !!meta.atlas, paintTint: M_paintTint,
+      eye: eyeBase.toArray().map((x) => +x.toFixed(3)),
     },
   };
 }

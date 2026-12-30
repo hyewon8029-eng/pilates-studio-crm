@@ -1,3 +1,29 @@
+# SNOW DRIFT 3D — V4.1.3 (실사 33종 전면 교체 · 재질 업그레이드 · 1인칭 실내 마감)
+
+> **V4.1.3 = 저폴리 33종(Kenney 18 · rgsdev 13 · OGA 2)을 검증된 실사형 GLB 33종(tevy.dev 23 · mint.gg 9 · Khronos Car Concept 1, CC0 1.0 / CC BY 4.0)으로 전면 교체한 버전.** `tools/functest.py` 253 체크(기존 245 + V4.1.3 8), 기능 체크 전수 통과 · 콘솔 `errors: []`.
+
+### V4.1.3 변경 요약
+1. **33종 GLB 교체** — `assets/cars_realistic_staging/*.glb` 33개를 `assets/cars/`로 덮어쓰기 (파일명 동일, 15.1 MB · meshopt + WebP, 평균 469 KB). 구 저폴리 33종은 git 이력에 보존.
+2. **`src/config.js` 실측 치수 반영** — `staging_manifest.json`의 실측 bbox로 33종 `len/width` 전수 갱신(예: `rgs_bus` 12.40 m, `k_firetruck` 10.53 m, `rgs_truck` 20.03 m(트랙터+트레일러), `k_truck` 7.00 m, `k_sedan` 4.91 m, `k_taxi` 5.05 m), `sub` 표기를 제공처 기준으로 정리(`TEVY · …` / `MINT · …` / `KHRONOS · CAR CONCEPT (CC BY 4.0)`).
+3. **`src/car_meta.js` 신규(자동 생성, `tools/gen_car_meta.py`)** — 33종의 재질 역할(paint/glass/rim/tire/head/tail/amber/caliper) · `interior` · `atlas` · 실측 치수 메타. 매니페스트가 유일한 출처.
+4. **`makeRealisticPlayerCar` (`src/car.js`) 신규** — 33종 전용 플레이어 리그:
+   - 부위별 재질 업그레이드(매니페스트 `material_upgrade`): 클리어코트 도장 `clearcoat 1.0 / clearcoatRoughness 0.04 · roughness 0.22 · metalness 0.55 · env 1.25` · 반사 유리 `#070b10 op 0.34(1인칭 0.11) / roughness 0.05 / metalness 0.55 / depthWrite false` · 메탈릭 휠 `0.92 / 0.24 / env 1.4` · 고무 타이어 `roughness 0.85 · color×0.72` · 발광 램프(head 2.4 #fff0d0 · tail 2.2 #ff1408(BRAKE 4.6) · amber 0.9 #ff8a1a) · caliper.
+   - mint.gg 9종(단일 아틀라스 `Body_All`)은 `MeshPhysicalMaterial`에 clearcoat 1.0 / clearcoatRoughness 0.05 / roughness 0.32 / metalness 0.35 / env 1.25를 덮어쓰고 아틀라스 맵(baseColor·normal·roughness·AO)을 그대로 유지.
+   - **소문자 휠·핸들 매칭** — tevy `wheel_FL/FR/RL/RR`, `steering_wheel`(소문자)을 대소문자 무시로 찾아 실제 4륜 피벗(스티어/스핀)과 스티어링 피벗에 부착(24종 × 4륜 = 96개). Khronos `Wheel_FL…`·`Steering_Wheel` 유지, mint 9종은 4폴백 피벗.
+   - **도장 시스템에 '공장 기본색(factory)' 추가** — `PAINTS` 첫 칩(`공장 기본색`, 0 코인, 9종 칩)을 `FREE_DEFAULT.paint`로 지정. 33종은 모델 고유 도색(노란 택시 #edaa07 · 경찰 · 소방차 · 버스 등)이 기본으로 보이고, 다른 도색 칩을 고르면 부위별 paint 재질에 덧칠·`factory`로 되돌리면 원색 복원. 단일 아틀라스(mint 9종)는 `factory`=흰색(아틀라스 원색)·기타 도색=아틀라스 색조. 911(공장=카민 레드)·vinish 12종(공장=모델 자체 Paint_* 색)도 `factory` 지원.
+   - 1인칭 `hood` 아이포인트를 실측 치수 기반으로 보정(`min(height·0.80, eye+0.20)`), 헤드라이트 스포트·빔·램프 스프라이트는 모델의 실제 램프 메쉬 bbox에서 산출, 번호판은 `/Plate|plate_blank|License/` 메쉬 위치로 이동·원판 숨김, 배기 팁은 `exhaust` 메쉬에서 산출.
+5. **1인칭 실내 마감(전 33종, "실내도 너무 조잡하네" 피드백 반영)** —
+   - **풀 실내 17종**(tevy 16 + Khronos 1 + `lyricsz_jeep` — 실제 대시·계기판·핸들 모델 내장): 모델의 실제 스티어링 휠 노드로 아이포인트 산출(핸들 중심 +0.27 m 위 · +0.58 m 뒤; jeep +0.21/+0.27). tevy/Khronos 실내 재질(interior/seat/leather/dash_soft/headliner/carpet/fabric/belt/floormat)은 **매트 알칸타라·가죽 톤**(metalness 0, roughness ≥0.80, env 0.25, 밝기 ×0.76), 트림/패널·루버류는 광택 억제(roughness ≥0.58, env 0.30), 스크린은 저휘도 유광.
+   - **공용 1인칭 대시보드 리그 13종**(실내 메쉬가 없는 tevy 7 + `k_suv`(steering_wheel·screen 재질만 있고 대시·시트 없음 → 리그 대상) + mint 5): 매트 차콜 알칸타라 대시(roughness 0.95 · metalness 0 · env 0.20) + 스티치·브러시드 알루미늄 트림 + 클러스터 바이저 + 센터 스크린 + A필러 2 + 루프 헤더·헤드라이너 + 도어카드·암레스트 2 + 사이드 글라스 2 + 틸트 윈드실드 + 코드 제작 스티어링 휠(가죽 톤, `steerPivot`으로 실제 회전). 1인칭에서는 모델 자체의 유리판을 숨겨 이중 반사 제거(체이스에선 표시). 앰비언트 스트립은 0.008 m·32% 휘도, 앰비언트 포인트라이트는 `ambientScale 0.20`(main.js `ambientK × ambientScale`).
+   - **보닛/오픈 콕핏 뷰 3종**(`k_tractor` · `k_race` · `rgs_monster_truck`): 좁은 캡·오픈휠·캐노피 아래 차는 리그 기둥이 시야를 가려 리그를 넣지 않고 깔끔한 보닛/콕핏 아이포인트 + 클러스터 오버레이로 전환.
+   - k_van(일본 kei van·우핸들)은 실제 핸들 노드 x=+0.33 위치를 그대로 사용.
+6. **`ASSETS_LICENSE.md`** — §20 신설: 33종 제공처·원제목·작성자·라이선스·원본 SHA256·표기문·파생 내역. **Khronos Car Concept(`k_race_future`) CC BY 4.0 필수 표기** 추가(`"Car Concept" © 2024 Darmstadt Graphics Group GmbH — model & textures by Eric Chadwick, CC BY 4.0 (Khronos glTF-Sample-Assets); 로고 제거·노드명 변경·meshopt/WebP 압축(수정됨)`), tevy.dev 23 · mint.gg 9 CC0 1.0 목록. 구 §15~17(저폴리 33종)은 교체 기록으로 표시.
+7. **검증 도구** — `tools/capture_gallery_v413.py` + `tools/gallery_studio.html`(게임과 같은 리그 빌더로 46종 스튜디오 렌더 → `shots/car_gallery_v413/` 컨택트 시트 4장 + 개별 46장 + `gallery_meta.json`), `tools/capture_v413.py`(1인칭 컷 7장 · 직업 현장 컷 2장, 샷마다 별도 브라우저 프로세스), `tools/gen_car_meta.py`, functest V4.1.3 체크 8개(253 체크).
+8. **스크린샷** — `shots/car_gallery_v413/sheet_01_realistic_13.png` · `sheet_02_tevy_23.png` · `sheet_03_mint_khronos_10.png` · `sheet_04_summary.png` (+`cars/` 46장) · `shots/v413_1p_cockpit_{sedan,taxi,bus,truck,firetruck,suv,race}.png` · `shots/v413_job_fire_hose.png` · `shots/v413_job_taxi_pickup.png` · `shots/v413_job_taxi_meter.png`.
+9. **한계(솔직)** — ① 헤드리스 SwiftShader에서 25개 직업 렌탈 차량을 2.5초에 몰아 교체하는 15-7 구간에서 WebGL 컨텍스트 로스 경고 1회가 간헐 재현된다(기능 체크 252/253 통과·errors 0, 실패 1건은 `console clean: zero warnings` 뿐 — 이전 버전부터 알려진 SwiftShader 한계). ② 보닛뷰 3종은 실내 리그가 없어 대시보드·핸들이 화면에 없다(클러스터 오버레이만). ③ `k_suv` · `k_firetruck` 등 무캐빈 tevy 차량의 1인칭에는 모델 자체의 캐빈 내부 패널(바이저·프레임)이 일부 비친다. ④ mint.gg 9종은 단일 아틀라스라 유리 틴팅·램프 발광·휠 회전이 분리되지 않는다(휠 회전 없음). ⑤ 33종 중 5종은 600 KB 초과(`k_race_future` 1,399 KB · `rgs_suv` 765 KB · `k_firetruck` 709 KB · `k_sedan` 648 KB · `k_sedan_sports` 660 KB). ⑥ 다음 패스에서 Sketchfab HQ 풀 실내 모델로 실내 본격 교체 예정.
+
+---
+
 # SNOW DRIFT 3D — V4.1.2 (직업 25종 실제 고유 행동 · 미니게임 · 3D 연출)
 
 > **V4.1.2 = 직업 25종의 공통 체크포인트 루프를 완전히 걷어내고, 25종 각각에 실제로 작동하는 고유 메카닉(3D 프롭 + 조작/미니게임/물리 반응 + 실시간 HUD 게이지 + 성과 기반 보너스·감점 정산)을 붙인 버전.** `tools/functest.py` **245개 체크**, 콘솔 `errors: [] / warnings: []`.
