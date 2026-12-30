@@ -1235,21 +1235,24 @@ function copyPBRMaps(dst, om) {
 // per-id cabin eye guesses for the 16 cars without a modelled interior (car-local: x left/right,
 // y up, front = −Z). tevy vehicles with separate glass derive the cabin from their glass bbox first.
 const CABIN_GUESS = {
-  k_delivery_flat: { y: 0.64, z: -0.105 },
-  k_truck:         { y: 0.65, z: -0.32 },
-  k_truck_flat:    { y: 0.65, z: -0.30 },
-  rgs_ambulance:   { y: 0.66, z: -0.27 },
+  // V4.1.4: refreshed for the 8 Sketchfab CC BY 4.0 swaps (fractions of height / length, x left-right in metres)
+  k_delivery_flat: { y: 0.72, z: -0.045 },   // Ford Ranger: windscreen bbox front + ~0.95 m
+  k_truck:         { y: 0.575, z: -0.30 },   // International DuraStar cab (interior bbox y 0.81–1.93, z −1.7…−2.9)
+  rgs_ambulance:   { y: 0.60, z: -0.165 },   // Gazelle NEXT cab (windscreen z ≈ −1.8)
+  k_police:        { y: 0.70, z: -0.02 },    // Mustang coupe (seat bbox z +0.22…−1.38)
+  k_race_future:   { y: 0.70, z: -0.05 },    // McLaren Senna (cabin shell, shared 1p rig)
+  rgs_monster_truck: { y: 0.93, z: -0.02, x: 0 },   // Bootleg Bigfoot: in-cab eye just under the roof, windshield ahead
   rgs_firetruck:   { y: 0.66, z: -0.30 },
   rgs_limousine:   { y: 0.68, z: -0.31 },
-  rgs_monster_truck: { y: 1.065, z: -0.25, x: 0 },
   rgs_hatchback:   { y: 0.68, z: -0.08 },
-  k_race:          { y: 1.16, z: 0.11 },
+  k_truck_flat:    { y: 0.62, z: -0.06 },
   k_tractor:       { y: 0.60, z: -0.126 },
 };
 // cars whose 1p view is a clean bonnet/cockpit view with the cluster overlay (no shared cabin rig):
-//  k_race = open-wheel vintage GP car (no roof), k_tractor = small cab whose model already carries its
+//  rgs_monster_truck = open-cab monster truck, k_tractor = small cab whose model already carries its
 //  own seat + wheel; a full rig wraps the narrow cab in pillars.
-const NO_RIG = new Set(['k_race', 'k_tractor', 'rgs_monster_truck']);
+//  (V4.1.4: k_race = McLaren MP4/5 F1 now has a FULL modelled interior + steering wheel → real-interior view.)
+const NO_RIG = new Set(['k_tractor', 'rgs_monster_truck']);
 // shared 1p cockpit rig for cars without a modelled cabin
 function buildSharedCockpit(body, eye, cw, steerCenter, steerAxis) {
   const rig = new THREE.Group(); rig.name = 'cockpit_rig';
@@ -1336,7 +1339,9 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   const center0 = bb0.getCenter(new THREE.Vector3());
   const s = spec.len / size0.z;
   const inner = new THREE.Group();
-  inner.rotation.y = Math.PI; inner.scale.setScalar(s);
+  // V4.1.4: two Sketchfab models (k_race_future Senna · k_police Mustang) were authored rear-first (front = -Z) →
+  // keep their 0° yaw so the nose points down the road; every other model is front +Z and gets the 180° flip.
+  inner.rotation.y = meta.flip ? 0 : Math.PI; inner.scale.setScalar(s);
   inner.position.y = -bb0.min.y * s + 0.004;
   const offset = new THREE.Group(); offset.position.set(-center0.x, 0, -center0.z);
   const clone = src.clone(true);
@@ -1442,6 +1447,46 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
     o.material = m;
     swapList.push({ mesh: o, pbr: m, lam: null });
   });
+  // V4.1.4: per-car material fixes for the Sketchfab set -------------------------------------------
+  //  · darkMats: named materials that must read as dark cabin trim (e.g. Vairogs' pale-pink steering wheel 'white')
+  //  · cabinMatte: matte-dark finish for every mesh inside the modelled cabin subtree (Senna's glossy wheel/hub)
+  if (!meta.atlas) {
+    if (Array.isArray(meta.darkMats) && meta.darkMats.length) {
+      for (const sw of swapList) {
+        const nm = (sw.pbr && sw.pbr.name) || '';
+        if (meta.darkMats.indexOf(nm) === -1) continue;
+        const m = sw.pbr;
+        if (m.color) m.color.multiplyScalar(0.16);
+        m.roughness = Math.max(0.80, m.roughness || 0.8); m.metalness = Math.min(0.04, m.metalness || 0);
+        m.envMapIntensity = 0.22;
+        if ('clearcoat' in m) m.clearcoat = 0.0;
+      }
+    }
+    if (meta.cabinMatte) {
+      const matted = new Map();
+      clone.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        let p = o, inside = false;
+        while (p) { const n = p.name || ''; if (/^(interior|interior_a|seat|seat_a|dash|cockpit)/i.test(n)) { inside = true; break; } p = p.parent; }
+        if (!inside) return;
+        let mm = matted.get(o.material);
+        if (!mm) {
+          mm = o.material.clone();
+          if (mm.color) mm.color.multiplyScalar(0.30);
+          mm.roughness = Math.max(0.74, mm.roughness || 0.8);
+          mm.metalness = Math.min(0.06, mm.metalness || 0);
+          mm.envMapIntensity = Math.min(0.28, mm.envMapIntensity === undefined ? 1 : mm.envMapIntensity);
+          if ('clearcoat' in mm) mm.clearcoat = 0.0;
+          matted.set(o.material, mm);
+        }
+        o.material = mm;
+        o.userData.cabinMatte = true;
+      });
+      for (const sw of swapList) if (matted.has(sw.pbr)) sw.pbr = sw.mesh.material;
+      for (let i = paintMats.length - 1; i >= 0; i--) if (paintMats[i].mat && matted.has(paintMats[i].mat)) paintMats.splice(i, 1);
+      if (M.paint && matted.has(M.paint)) M.paint = paintMats[0] ? paintMats[0].mat : M.paint;
+    }
+  }
   if (!meta.atlas) {
     // primary paint = first manifest paint material that actually exists in the model
     const prim = paintMats.find((r) => r.name === (mats.paint && mats.paint[0])) || paintMats[0];
@@ -1501,6 +1546,13 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   car.updateMatrixWorld(true);
   let swNode = null;
   clone.traverse((o) => { if (!swNode && o.name && o.name.toLowerCase() === 'steering_wheel') swNode = o; });
+  // V4.1.4: Sketchfab models name the wheel differently (e.g. 'steering wheel_3', 'movsteer_1.0_7') — match with
+  // punctuation stripped against the per-car meta.steerNode hint.
+  if (!swNode && meta.steerNode) {
+    const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const want = norm(meta.steerNode);
+    clone.traverse((o) => { if (!swNode && o.name && norm(o.name) === want) swNode = o; });
+  }
   let steerCenter = new THREE.Vector3(-spec.width * 0.28, height * 0.64, -spec.len * 0.06);
   let steerAxis = new THREE.Vector3(0, 0.30, 0.954).normalize();
   if (swNode) {
@@ -1513,13 +1565,39 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   let steerPivot = new THREE.Group(); steerPivot.position.copy(steerCenter); body.add(steerPivot);
   body.updateMatrixWorld(true);
   let cockpitRigBuilt = false, rigWindMat = null, rigSteerBuilt = false;
+  let cockpitRigGroup = null;   // V4.1.4: shared 1p cockpit rig group — visible ONLY in cockpit camera mode
   let eyeBase = new THREE.Vector3();
 
-  const useRealInterior = swNode && (meta.interior || spec.id === 'lyricsz_jeep');
+  // V4.1.4: a FULL modelled cabin can also be used without a steering-wheel node (explicit meta.eye)
+  const useRealInterior = (swNode && (meta.interior || spec.id === 'lyricsz_jeep')) || (meta.interior && !!meta.eye);
   if (useRealInterior) {
-    steerPivot.attach(swNode);
-    if (spec.id === 'lyricsz_jeep') eyeBase.set(steerCenter.x, steerCenter.y + 0.21, steerCenter.z + 0.27);
-    else eyeBase.set(steerCenter.x, Math.min(height - 0.12, Math.max(0.80, steerCenter.y + 0.27)), steerCenter.z + 0.58);
+    if (swNode) steerPivot.attach(swNode);
+    if (meta.eye) eyeBase.set(meta.eye[0], meta.eye[1], meta.eye[2]);
+    else if (spec.id === 'lyricsz_jeep') eyeBase.set(steerCenter.x, steerCenter.y + 0.21, steerCenter.z + 0.27);
+    else {
+      // V4.1.4 cockpit eye pulled back from the wheel face: +0.58 m → up to +0.78…0.84 m, then CLAMPED against the
+      // modelled headrest / headliner (per-car) so the dash, mirrors and the road ahead fit the 82–88° cockpit view
+      // without clipping into the seat back or roof.
+      // V4.1.4: fitted into the OPEN GAP between wheel, windscreen and seat back (per-car +0.44...0.56 m behind the
+      // wheel face - NOT a blanket pull-back, which buries the camera in the headrest); the 82-88° FOV does the zoom-out.
+      const back = meta.cockpitBack != null ? meta.cockpitBack : 0.50;
+      let ey = Math.min(height - 0.12, Math.max(0.80, steerCenter.y + 0.27));
+      let ez = Math.min(steerCenter.z + back, halfLen - 0.55);   // never through the rear glass / seat back
+      // per-car clip clamp: headrest (rear limit) + headliner (top limit) from the model's own cabin meshes
+      car.updateMatrixWorld(true);
+      const restBox = new THREE.Box3(), linerBox = new THREE.Box3();
+      let hasRest = false, hasLiner = false;
+      clone.traverse((o) => {
+        if (!o.isObject3D) return;
+        const nm = o.name || '';
+        if (/headrest/i.test(nm)) { const b = new THREE.Box3().setFromObject(o); if (!b.isEmpty()) { restBox.union(b); hasRest = true; } }
+        else if (/headliner/i.test(nm)) { const b = new THREE.Box3().setFromObject(o); if (!b.isEmpty()) { linerBox.union(b); hasLiner = true; } }
+      });
+      if (hasRest) ez = Math.min(ez, restBox.min.z - 0.12);
+      if (hasLiner) ey = Math.min(ey, linerBox.min.y - 0.12);
+      ez = Math.max(ez, steerCenter.z + 0.44);   // keep the per-car 0.44...0.56 m pull-back (never closer to the wheel)
+      eyeBase.set(steerCenter.x, ey, ez);
+    }
   } else {
     // k_suv: the model's 'steering_wheel' is just part of the body-colour shell → hide it, the rig wheel replaces it
     if (swNode && meta.id !== 'lyricsz_jeep' && !meta.interior && CAR_META[spec.id] && spec.id === 'k_suv') { swNode.visible = false; swNode = null; }
@@ -1555,6 +1633,8 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
       glassMats.push(rig.windMat);
       if (!M.glass || M.glass === glassMats[0]) M.glass = rig.windMat;
       rigWindMat = rig.windMat;
+      rig.rig.visible = false;   // V4.1.4: hidden until the cockpit camera is actually selected (was visible in chase → black plates poking out of the body)
+      cockpitRigGroup = rig.rig;
       body.add(rig.rig);
       cockpitRigBuilt = true;
     } else {
@@ -1680,9 +1760,16 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   clusterPivot.quaternion.setFromUnitVectors(Z_AXIS, new THREE.Vector3(0, 0.34, 0.94).normalize());
   body.add(clusterPivot);
   { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.094), clusterMat); m.renderOrder = 14; clusterPivot.add(m); }
+  // V4.1.4: cars with a real modelled cabin already carry their own gauges/wheel — the floating red 3D cluster
+  // box only belongs to the shared-rig / bonnet views (it was hovering over the windscreen on F1/Senna/Vairogs).
+  if (useRealInterior) clusterPivot.visible = false;
   const mirrorPivot = new THREE.Object3D();
-  mirrorPivot.position.set(0, Math.min(height - 0.06, eyeBase.y + 0.21), Math.max(-halfLen * 0.35, eyeBase.z - 0.68));
+  // V4.1.4: parked at the top edge of the windscreen (roof line) and scaled to 0.62 — previously it floated in the
+  // middle of the road view and doubled up with the models' own rear-view mirrors (Vairogs / Senna).
+  mirrorPivot.position.set(0, Math.min(height - 0.05, eyeBase.y + 0.36), Math.max(-halfLen * 0.35, eyeBase.z - 0.68));
   mirrorPivot.quaternion.setFromUnitVectors(Z_AXIS, new THREE.Vector3(0, 0.22, 0.975).normalize());
+  mirrorPivot.scale.setScalar(0.62);
+  if (meta.noVirtualMirror) mirrorPivot.visible = false;   // model already carries its own centre mirror (Vairogs)
   body.add(mirrorPivot);
   const mirrorStaticMat = new THREE.MeshStandardMaterial({ map: makeMirrorGradientTexture(), color: 0x9fb2c8, metalness: 0.4, roughness: 0.07, envMapIntensity: 0.9 });
   const mirrorRTMat = new THREE.MeshBasicMaterial({ color: 0xb9c4d2 });
@@ -1781,7 +1868,10 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   function applyGarage(g) { for (const k of Object.keys(garageSetters)) if (g[k] !== undefined) garageSetters[k](g[k]); }
   function setCockpitGlass(on) {
     cabinGlassMul = on ? 0.32 : 1.0; applyTint();
-    if (cockpitRigBuilt) for (const m of modelGlassMeshes) m.visible = !on;   // rig cars: hide model glass panes in 1p (rig has its own windshield)
+    if (cockpitRigBuilt) {
+      for (const m of modelGlassMeshes) m.visible = !on;   // rig cars: hide model glass panes in 1p (rig has its own windshield)
+      if (cockpitRigGroup) cockpitRigGroup.visible = !!on; // V4.1.4: shared 1p rig only ever shows in cockpit view (never chase/hood/cinematic/studio/showroom)
+    }
   }
 
   // ---- digital cluster (same 3-row layout as the 911)
@@ -1830,7 +1920,7 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   const cameraRig = {
     cockpit: eyeBase.clone(),
     hood: new THREE.Vector3(0, Math.min(height * 0.80, eyeBase.y + 0.20), -(halfLen - Math.min(1.5, spec.len * 0.22))),
-    cockpitPitch: -0.10, hoodPitch: -0.085,
+    cockpitPitch: meta.cockpitPitch != null ? meta.cockpitPitch : -0.06, hoodPitch: -0.085,
     mirrorPos: new THREE.Vector3(0, Math.min(height - 0.05, eyeBase.y + 0.24), Math.max(-halfLen * 0.2, eyeBase.z + 1.05)),
     mirrorLook: new THREE.Vector3(0, eyeBase.y - 0.30, eyeBase.z + 26),
   };
@@ -1855,6 +1945,7 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
       steerCenter: steerCenter.toArray().map((x) => +x.toFixed(3)),
       interior: !!meta.interior, cockpitRig: cockpitRigBuilt, atlas: !!meta.atlas, paintTint: M_paintTint,
       eye: eyeBase.toArray().map((x) => +x.toFixed(3)),
+      cockpitBack: meta.eye ? 0 : +(eyeBase.z - steerCenter.z).toFixed(3),
     },
   };
 }

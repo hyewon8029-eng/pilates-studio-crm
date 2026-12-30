@@ -180,29 +180,29 @@ export const CARS = [
   // ---- Kenney Car Kit 3.1 (CC0, kenney.nl) — 18 distinct bodies
   { id: 'k_ambulance',      name: '구급차 밴',        sub: 'TEVY · AMBULANCE',       cat: 'special', source: 'car:k_ambulance',      len: 7.28, width: 2.55, physics: P('emergency') },
   { id: 'k_delivery',       name: '배달 밴',          sub: 'TEVY · HIGH-ROOF DELIVERY VAN',        cat: 'special', source: 'car:k_delivery',       len: 5.95, width: 2.46, physics: P('van') },
-  { id: 'k_delivery_flat',  name: '플랫 배달 밴',     sub: 'MINT · COMPACT PICKUP TRUCK',   cat: 'special', source: 'car:k_delivery_flat',  len: 4.30, width: 2.12, physics: P('van') },
+  { id: 'k_delivery_flat',  name: '픽업 (포드 레인저)', sub: 'SKETCHFAB · FORD RANGER NEXT-GEN 2023 (CC BY 4.0)', cat: 'special', source: 'car:k_delivery_flat', len: 5.37, width: 2.17, physics: P('suv', { top: 0.90, accel: 0.84 }) },
   { id: 'k_firetruck',      name: '소방차',           sub: 'TEVY · FIRE ENGINE',       cat: 'special', source: 'car:k_firetruck',      len: 10.53, width: 3.21, physics: P('emergency') },
   { id: 'k_garbage_truck',  name: '청소 트럭',        sub: 'TEVY · GARBAGE TRUCK',   cat: 'special', source: 'car:k_garbage_truck',  len: 9.97, width: 3.21, physics: P('truck', { top: 0.75, accel: 0.60, roll: 1.50 }) },
   { id: 'k_hatchback_sports', name: '스포츠 해치백',  sub: 'TEVY · RALLY CAR', cat: 'classic', source: 'car:k_hatchback_sports', len: 4.05, width: 2.08, physics: P('classic', { top: 0.92, accel: 0.95, steer: 1.18 }) },
-  { id: 'k_race_future',    name: '퓨처 레이스카',    sub: 'KHRONOS · CAR CONCEPT (CC BY 4.0)',     cat: 'sport', source: 'car:k_race_future',     len: 4.36, width: 2.71, physics: P('sport', { top: 1.02, accel: 1.18, steer: 1.10, grip: 1.05, roll: 0.85 }) },
-  { id: 'k_race',           name: '클래식 레이스카',  sub: 'MINT · VINTAGE GRAND PRIX RACE CAR',            cat: 'sport', source: 'car:k_race',            len: 4.00, width: 1.62, physics: P('sport', { top: 1.00, accel: 1.15, steer: 1.10, grip: 1.04, roll: 0.85 }) },
+  { id: 'k_race_future',    name: '하이퍼카 (세나)',   sub: 'SKETCHFAB · McLAREN SENNA CRXW WIDEBODY (CC BY 4.0)', cat: 'sport', source: 'car:k_race_future', len: 4.74, width: 2.34, physics: P('sport', { top: 1.06, accel: 1.24, steer: 1.12, grip: 1.08, roll: 0.85 }) },
+  { id: 'k_race',           name: '클래식 F1 레이스카', sub: 'SKETCHFAB · McLAREN MP4/5 FORMULA 1 (CC BY 4.0)', cat: 'sport', source: 'car:k_race', len: 4.42, width: 2.15, physics: P('sport', { top: 1.04, accel: 1.22, steer: 1.12, grip: 1.08, roll: 0.82 }) },
   { id: 'k_sedan_sports',   name: '스포츠 세단 GT',   sub: 'TEVY · ELECTRIC GRAND TOURER',    cat: 'sport', source: 'car:k_sedan_sports',    len: 4.68, width: 2.14, physics: P('sport') },
   { id: 'k_sedan',          name: '시티 세단',        sub: 'TEVY · FAMILY SEDAN',           cat: 'sedan', source: 'car:k_sedan',           len: 4.91, width: 2.10, physics: P('sedan') },
   { id: 'k_suv_luxury',     name: '시티 럭셔리 SUV',  sub: 'TEVY · MID-SIZE SUV',      cat: 'suv',   source: 'car:k_suv_luxury',      len: 4.65, width: 2.14, physics: P('suv') },
   { id: 'k_suv',            name: '오프로드 SUV',     sub: 'TEVY · MILITARY UTILITY VEHICLE',             cat: 'suv',   source: 'car:k_suv',             len: 5.42, width: 2.68, physics: P('suv') },
   { id: 'k_tractor',        name: '트랙터',           sub: 'TEVY · FARM TRACTOR',         cat: 'special', source: 'car:k_tractor',       len: 4.35, width: 2.43, physics: P('tractor') },
-  { id: 'k_truck',          name: '카고 트럭',        sub: 'MINT · WHITE BOX TRUCK',           cat: 'special', source: 'car:k_truck',           len: 7.00, width: 2.84, physics: P('truck') },
-  { id: 'k_truck_flat',     name: '플랫베드 트럭',    sub: 'MINT · FLATBED TRUCK',      cat: 'special', source: 'car:k_truck_flat',      len: 7.00, width: 2.65, physics: P('truck') },
+  { id: 'k_truck',          name: '카고 박스 트럭',   sub: 'SKETCHFAB · INTERNATIONAL DURASTAR BOX TRUCK (CC BY 4.0)', cat: 'special', source: 'car:k_truck', len: 8.00, width: 2.27, physics: P('truck') },
+  { id: 'k_truck_flat',     name: '빈티지 플랫베드',  sub: 'SKETCHFAB · 1938 VAIROGS V8 FLATBED (CC BY 4.0)', cat: 'special', source: 'car:k_truck_flat', len: 5.50, width: 2.11, physics: P('truck', { top: 0.78, accel: 0.66 }) },
   { id: 'k_van',            name: '시티 밴',          sub: 'TEVY · KEI VAN',             cat: 'special', source: 'car:k_van',             len: 3.39, width: 1.78, physics: P('van') },
   { id: 'k_taxi',           name: '노란 택시',        sub: 'TEVY · YELLOW TAXI CAB',            cat: 'sedan', source: 'car:k_taxi',            len: 5.05, width: 2.13, physics: P('sedan') },
-  { id: 'k_police',         name: '폴리스 크루저',    sub: 'TEVY · POLICE PATROL CAR',          cat: 'sedan', source: 'car:k_police',          len: 5.22, width: 2.13, physics: P('sedan', { top: 0.97, accel: 0.98 }) },
+  { id: 'k_police',         name: '경찰 머스탱',      sub: 'SKETCHFAB · 2016 FORD MUSTANG POLICE BARRICADE (CC BY 4.0)', cat: 'sedan', source: 'car:k_police', len: 4.78, width: 1.93, physics: P('sedan', { top: 0.99, accel: 1.02 }) },
   // ---- rgsdev Free Low Poly Vehicles Pack (CC0, Raphael Gonçalves / OGA) — FBX→GLB converted, 13 distinct bodies
-  { id: 'rgs_ambulance',    name: '구급차 (레트로)',  sub: 'MINT · VINTAGE AMBULANCE',       cat: 'special', source: 'car:rgs_ambulance',    len: 5.40, width: 2.03, physics: P('emergency') },
+  { id: 'rgs_ambulance',    name: '구급차 (GAZelle)', sub: 'SKETCHFAB · 2024 GAZELLE NEXT AMBULANCE (CC BY 4.0)', cat: 'special', source: 'car:rgs_ambulance', len: 5.80, width: 2.31, physics: P('emergency') },
   { id: 'rgs_bus',          name: '시티 버스',        sub: 'TEVY · LOW-FLOOR CITY BUS',             cat: 'special', source: 'car:rgs_bus',          len: 12.40, width: 2.89, physics: P('bus') },
   { id: 'rgs_firetruck',    name: '소방 밴',          sub: 'MINT · HEAVY RESCUE FIRE TRUCK',       cat: 'special', source: 'car:rgs_firetruck',    len: 7.50, width: 3.12, physics: P('emergency', { top: 0.80, accel: 0.70 }) },
   { id: 'rgs_hatchback',    name: '컴팩트 해치백',    sub: 'MINT · 1990S COMPACT HATCHBACK',       cat: 'classic', source: 'car:rgs_hatchback',   len: 3.90, width: 2.07, physics: P('classic', { steer: 1.12 }) },
   { id: 'rgs_limousine',    name: '스트레치 리무진',  sub: 'MINT · BLACK STRETCH LIMOUSINE',       cat: 'sedan', source: 'car:rgs_limousine',     len: 7.20, width: 2.05, physics: P('sedan', { top: 0.86, accel: 0.76, steer: 0.72, roll: 1.35 }) },
-  { id: 'rgs_monster_truck', name: '몬스터 트럭',     sub: 'MINT · BLUE MONSTER TRUCK',   cat: 'suv',   source: 'car:rgs_monster_truck', len: 5.00, width: 3.15, physics: P('suv', { top: 0.82, accel: 0.78, roll: 1.70 }) },
+  { id: 'rgs_monster_truck', name: '몬스터 트럭 빅풋', sub: 'SKETCHFAB · BOOTLEG BIGFOOT MONSTER TRUCK (CC BY 4.0)', cat: 'suv', source: 'car:rgs_monster_truck', len: 5.60, width: 3.66, physics: P('suv', { top: 0.82, accel: 0.78, roll: 1.70 }) },
   { id: 'rgs_muscle',       name: '머슬 쿠페',        sub: 'TEVY · MUSCLE CAR',          cat: 'sport', source: 'car:rgs_muscle',        len: 4.90, width: 2.16, physics: P('sport', { accel: 1.12, steer: 0.86, roll: 1.10 }) },
   { id: 'rgs_pickup',       name: '픽업트럭',         sub: 'TEVY · CREW-CAB PICKUP',          cat: 'suv',   source: 'car:rgs_pickup',        len: 5.30, width: 2.21, physics: P('suv') },
   { id: 'rgs_sedan',        name: '클래식 세단',      sub: 'TEVY · CITY TAXI',           cat: 'sedan', source: 'car:rgs_sedan',         len: 4.70, width: 1.75, physics: P('sedan') },
@@ -213,6 +213,9 @@ export const CARS = [
   // ---- single CC0 models (OpenGameArt)
   { id: 'redcar',           name: '레드 컴팩트',      sub: 'TEVY · FIVE-DOOR HATCHBACK',       cat: 'classic', source: 'car:redcar',          len: 4.10, width: 2.03, physics: P('classic', { top: 0.9, accel: 0.92, steer: 1.06 }) },
   { id: 'lyricsz_jeep',     name: '블루 지프 4x4',    sub: 'TEVY · OFF-ROAD 4X4',      cat: 'suv',   source: 'car:lyricsz_jeep',      len: 4.57, width: 2.16, physics: P('suv') },
+  // ---- V4.1.4 Sketchfab CC BY 4.0 extras (clean provenance only — the 8 provenance-warning models are excluded)
+  { id: 'ferrari_288_gto',  name: '페라리 288 GTO',   sub: 'SKETCHFAB · FERRARI 288 GTO CLASSIC SUPER CAR (CC BY 4.0)', cat: 'sport', source: 'car:ferrari_288_gto', len: 4.29, width: 1.92, physics: P('sport', { top: 1.02, accel: 1.14, steer: 1.05, grip: 1.04, roll: 0.90 }) },
+  { id: 'lamborghini_centenario', name: '람보르기니 센테나리오', sub: 'SKETCHFAB · LAMBORGHINI CENTENARIO LP-770 (CC BY 4.0)', cat: 'sport', source: 'car:lamborghini_centenario', len: 4.92, width: 2.24, physics: P('sport', { top: 1.07, accel: 1.28, steer: 1.12, grip: 1.07, roll: 0.86 }) },
 ];
 export function findCar(id) { return CARS.find((c) => c.id === id) || CARS[0]; }
 

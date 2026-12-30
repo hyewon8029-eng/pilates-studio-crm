@@ -77,6 +77,9 @@ const elPropPanel = $('propPanel'), elPropBody = $('propBody'), elPropTabs = $('
 const elHomeBtn = $('homeBtn'), elInteriorUI = $('interiorUI'), elInteriorName = $('interiorName'), elInteriorRest = $('interiorRest'), elInteriorExit = $('interiorExit');
 const elFlash = $('flash'), elNpcChoices = $('npcChoices');
 const elMenuBtn = $('menuBtn'), elMenuTray = $('menuTray'), elMuteTxt = $('muteTxt');
+// V4.1.4 developer test mode + 60 s free car trial
+const elTestModeBtn = $('testModeBtn'), elTestModeTxt = $('testModeTxt');
+const elTrialHud = $('trialHud'), elTrialName = $('trialName'), elTrialTxt = $('trialTxt'), elTrialEnd = $('trialEnd');
 // V4.1.1 character customisation
 const elCharBtn = $('charBtn'), elCharPanel = $('charPanel'), elCharBody = $('charBody'), elCharClose = $('charClose'), elCharReset = $('charReset'), elCharSpecTxt = $('charSpecTxt');
 // V4.1
@@ -248,10 +251,16 @@ const mirrorRTState = { rendered: 0 };
 // ------------------------------------------------------------------ V3.5 save: wallet / owned cars & parts + billing adapter
 // snowdrift3d.save.v1 holds the money & ownership state; snowdrift3d.garage keeps the fitted parts.
 const save = loadSave();
-const billing = createBilling({ save, persist: () => persistSave(save) });
+// V4.1.4: developer test mode is an OVERLAY — its flag lives in its own key (snowdrift3d.testmode.v1), the
+// real save snowdrift3d.save.v1 and garage key are never written while it is on, and OFF restores the snapshot.
+const TEST_MODE_KEY = 'snowdrift3d.testmode.v1';
+let testMode = false, testSnapshot = null;
+function readTestModePref() { try { return localStorage.getItem(TEST_MODE_KEY) === '1'; } catch (e) { return false; } }
+function writeTestModePref(on) { try { if (on) localStorage.setItem(TEST_MODE_KEY, '1'); else localStorage.removeItem(TEST_MODE_KEY); } catch (e) { /* */ } }
+const billing = createBilling({ save, persist: () => persist() });
 function ownsCar(id) { return saveOwnsCar(save, id); }
 function ownsPart(key, id) { return saveOwnsPart(save, key, id); }
-function persist() { persistSave(save); }
+function persist() { if (testMode) return; persistSave(save); }   // V4.1.4: never write save.v1 from the test overlay
 // free / stock option of every tuning category (fresh save default — only these are free in the shop)
 const FREE_DEFAULT = {
   car: STARTER_CAR_IDS[0], paint: 'factory', caliper: 'red', wheel: 'silver', wing: 'none', tint: 'clear',
@@ -273,7 +282,9 @@ for (const k of Object.keys(FREE_DEFAULT)) {
   if (k === 'plate') { if (!ownsPart('plate', 'custom')) garage.plate = FREE_DEFAULT.plate; continue; }
   if (!ownsPart(k, garage[k])) garage[k] = FREE_DEFAULT[k];
 }
-function saveGarage() { try { localStorage.setItem('snowdrift3d.garage', JSON.stringify(garage)); } catch (e) { /* */ } }
+function saveGarage() { if (testMode) return; try { localStorage.setItem('snowdrift3d.garage', JSON.stringify(garage)); } catch (e) { /* */ } }
+// boot: re-enter the test overlay if the separate flag is still set (save.v1 itself was never touched)
+if (readTestModePref()) { testMode = true; testSnapshot = { save: JSON.parse(JSON.stringify(save)), garage: { ...garage } }; applyTestOverlay(); }
 
 // ------------------------------------------------------------------ hero car (V3.3: 13 selectable cars)
 // 911 = bespoke rig (makePlayerCar). The other 12 are vinish.dev CC BY 4.0 realistic cars built with the
@@ -441,6 +452,8 @@ function carCacheState() {
 }
 function selectCar(id, opts = {}) {
   const spec = findCar(id);
+  // V4.1.4: picking any other car while a free trial is running ends the trial (the player chose something else)
+  if (carTrial && id !== carTrial.carId && !opts.trial && !opts.fromTrial) clearCarTrialState();
   const reqId = ++carReqId;                 // V3.4: every call invalidates older in-flight loads
   const finish = (raw) => {
     if (reqId !== carReqId) return false;   // a newer selection won the race — drop this late response
@@ -455,7 +468,7 @@ function selectCar(id, opts = {}) {
     state.carId = spec.id; state.carSpec = spec;
     carVisits[spec.id] = (carVisits[spec.id] || 0) + 1;
     carBuilds++;
-    garage.car = spec.id; saveGarage(); syncGarageUI();
+    garage.car = spec.id; if (!opts.trial) saveGarage(); syncGarageUI();
     snapCamera();
     if (!opts.silent) { audio.click(opts.initial ? 300 : 460); if (!opts.initial) toast(`${spec.name} — 탑승 완료`); }
     return true;
@@ -1278,6 +1291,9 @@ function snapCamera() {
 function updateCamera(dt, f) {
   const portrait = camera.aspect < 0.82;
   let fovT = 58;
+  // V4.1.4: aspect-aware cockpit FOV — 82° on wide screens, up to 88° on narrow/portrait screens so the sides
+  // of the cabin are not cropped; applied every frame (V4.1.3 computed fovT but never wrote it to the camera).
+  const aspectF = Math.max(0, Math.min(1, (1.35 - camera.aspect) / 0.55));
   const mode = CAM_OVERRIDE && CAM_OVERRIDE !== 'chase' ? CAM_OVERRIDE : state.cameraMode;
   const near = (mode === 'cockpit' || mode === 'hood') ? 0.06 : 0.25;
   if (Math.abs(camera.near - near) > 1e-4) { camera.near = near; camera.updateProjectionMatrix(); }
@@ -1300,7 +1316,9 @@ function updateCamera(dt, f) {
     const dx = -Math.sin(yaw) * Math.cos(pitch), dz = -Math.cos(yaw) * Math.cos(pitch), dy = Math.sin(pitch);
     camera.lookAt(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10);
     camera.rotation.z += car.body.rotation.z * 0.25;
-    fovT = (mode === 'cockpit' ? 74 : 66) + Math.min(1, state.speed / 90) * 3;
+    fovT = (mode === 'cockpit' ? 82 + aspectF * 6 : 70 + aspectF * 4) + Math.min(1, state.speed / 90) * 3;
+    camera.fov += (fovT - camera.fov) * Math.min(1, dt * 6);
+    camera.updateProjectionMatrix();
     camPos.copy(camera.position); camLook.set(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10);
     camera.updateMatrixWorld();
     return;
@@ -1698,6 +1716,7 @@ function autoControl(dt, f, eng, tire) {
 // ------------------------------------------------------------------ simulation step
 function step(dt) {
   state.time += dt; sharedTime.value = state.time;
+  updateCarTrial();   // V4.1.4 free 60 s trial countdown (ends on state.time so advance()/tests drive it)
   // V3.5 photo mode: the sim freezes and a free orbit camera takes over (HUD hidden)
   if (state.photo.on) { updatePhotoCamera(); return; }
   const f = track.sample(state.s, frame);
@@ -2719,7 +2738,7 @@ elJoyBase.addEventListener('pointerup', endJoy);
 elJoyBase.addEventListener('pointercancel', endJoy);
 
 function isUiTarget(e) {
-  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud, #radarWrap, #phonePanel, #propPanel, #homeBtn, #bldgBtn, #interiorUI, #interiorAct, #npcChoices, #phoneBtn, #propTabs, #fsdViewBtn, #fsdHud, #jobMech, #jmViewfinder');
+  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud, #radarWrap, #phonePanel, #propPanel, #homeBtn, #bldgBtn, #interiorUI, #interiorAct, #npcChoices, #phoneBtn, #propTabs, #fsdViewBtn, #fsdHud, #jobMech, #jmViewfinder, #trialHud');
 }
 // walk look drag on the canvas
 window.addEventListener('pointerdown', (e) => {
@@ -2779,6 +2798,106 @@ function gainDiamonds(n) {
   addDiamonds(save, n); persist(); refreshWalletUI();
   return n;
 }
+// ==================================================================================================
+// V4.1.4 — developer TEST MODE (overlay, never writes the real save) + 60 s FREE CAR TRIAL
+// ==================================================================================================
+function applyTestOverlay() {
+  // every car (CARS) and every tuning part unlocked + 999,999 coins shown — everything above lives only in memory
+  for (const c of CARS) if (!save.ownedCars.includes(c.id)) save.ownedCars.push(c.id);
+  for (const k of Object.keys(PART_PRICES)) {
+    if (!save.ownedParts[k]) save.ownedParts[k] = [];
+    for (const id of Object.keys(PART_PRICES[k])) if (!save.ownedParts[k].includes(id)) save.ownedParts[k].push(id);
+  }
+  save.coins = 999999;
+  if (save.diamonds < 999) save.diamonds = 999;
+}
+function refreshTestModeUI() {
+  if (elTestModeTxt) elTestModeTxt.textContent = testMode ? 'ON' : 'OFF';
+  if (elTestModeBtn) { elTestModeBtn.classList.toggle('on', testMode); elTestModeBtn.setAttribute('aria-pressed', testMode ? 'true' : 'false'); }
+  document.body.classList.toggle('test-mode', testMode);
+}
+function setTestMode(on) {
+  on = !!on;
+  if (on === testMode) return testMode;
+  if (on) {
+    testSnapshot = { save: JSON.parse(JSON.stringify(save)), garage: { ...garage } };
+    testMode = true;
+    applyTestOverlay();
+    writeTestModePref(true);
+    refreshTestModeUI(); refreshWalletUI(); syncGarageLocks(); if (elGaragePanel && elGaragePanel.classList.contains('open')) syncGarageUI();
+    if (elShopPanel && elShopPanel.classList.contains('open')) buildShopBody();
+    if (elStampsPanel && elStampsPanel.classList.contains('open')) refreshStampsUI();
+    toast('테스트 모드 ON — 전 차종·전 파츠 무료 해금 · 코인 999,999 (원래 세이브는 저장되지 않음)', 2.6);
+    audio.click(620);
+  } else {
+    testMode = false;
+    writeTestModePref(false);
+    if (testSnapshot) {
+      for (const k of Object.keys(save)) delete save[k];
+      Object.assign(save, JSON.parse(JSON.stringify(testSnapshot.save)));
+      for (const k of Object.keys(garage)) delete garage[k];
+      Object.assign(garage, testSnapshot.garage);
+      testSnapshot = null;
+    }
+    if (carTrial) clearCarTrialState();
+    persistSave(save); saveGarage();
+    if (!ownsCar(state.carId)) { const backCar = ownsCar(garage.car) ? garage.car : ((save.ownedCars && save.ownedCars[0]) || FREE_DEFAULT.car || 'sedan'); selectCar(backCar, { silent: true }); }
+    syncGarageLocks(); if (elGaragePanel && elGaragePanel.classList.contains('open')) syncGarageUI();
+    refreshWalletUI(); buildShopBody(); buildJobsUI(); refreshStampsUI();
+    toast('테스트 모드 OFF — 원래 세이브를 그대로 복원했어요', 2.2);
+    audio.click(360);
+  }
+  refreshTestModeUI();
+  return testMode;
+}
+
+// ---- 60 s free trial of a locked shop car ------------------------------------------------
+const CAR_TRIAL_SECONDS = 60;
+let carTrial = null;   // { carId, prevCarId, endsAt }
+function clearCarTrialState() {
+  carTrial = null;
+  if (elTrialHud) elTrialHud.classList.remove('open');
+}
+function updateCarTrial() {
+  if (!carTrial) return;
+  const left = carTrial.endsAt - state.time;
+  if (left <= 0) { endCarTrial('expire'); return; }
+  if (elTrialName) elTrialName.textContent = findCar(carTrial.carId).name;
+  if (elTrialTxt) elTrialTxt.textContent = `${Math.max(1, Math.ceil(left))}초`;
+  if (elTrialHud && !elTrialHud.classList.contains('open')) elTrialHud.classList.add('open');
+}
+function startCarTrial(id) {
+  const c = findCar(id); if (!c) return { ok: false, reason: 'unknown' };
+  if (ownsCar(id)) return { ok: false, reason: 'owned' };
+  if (jobCtx.active) { toast('미션 중에는 시승할 수 없어요 — 미션을 먼저 끝내 주세요', 1.7); return { ok: false, reason: 'job' }; }
+  if (state.photo.on) togglePhoto(false);
+  if (state.appMode === 'interior') exitInterior();
+  if (state.appMode === 'walk') { state.appMode = 'drive'; refreshModeUI(); snapCamera(); }
+  if (carTrial) clearCarTrialState();
+  const prevCarId = (garage.car && ownsCar(garage.car)) ? garage.car : (save.ownedCars.find((x) => CARS.some((cc) => cc.id === x)) || STARTER_CAR_IDS[0]);
+  carTrial = { carId: id, prevCarId, endsAt: state.time + CAR_TRIAL_SECONDS };
+  closeShop();
+  selectCar(id, { silent: true, trial: true });
+  toast(`무료 시승 ${CAR_TRIAL_SECONDS}초 시작 — ${c.name}`, 1.8);
+  audio.click(560);
+  return { ok: true, carId: id, prevCarId, seconds: CAR_TRIAL_SECONDS };
+}
+function endCarTrial(reason = 'expire') {
+  if (!carTrial) return false;
+  const t = carTrial;
+  clearCarTrialState();
+  if (reason === 'expire' || reason === 'manual' || reason === 'other') {
+    if (state.carId === t.carId) selectCar(ownsCar(t.prevCarId) ? t.prevCarId : (save.ownedCars[0] || STARTER_CAR_IDS[0]), { silent: true, fromTrial: true });
+    if (reason === 'expire') toast(`시승 시간 종료 — ${findCar(t.carId).name}을(를) 구매하면 계속 탑승할 수 있어요`, 2.2);
+    else if (reason === 'manual') toast(`시승 종료 — ${findCar(t.prevCarId).name} 복귀`, 1.7);
+  }
+  return true;
+}
+if (elTestModeBtn) elTestModeBtn.addEventListener('click', (e) => { e.stopPropagation(); setTestMode(!testMode); });
+if (elTrialEnd) elTrialEnd.addEventListener('click', (e) => { e.stopPropagation(); endCarTrial('manual'); });
+if (elTrialHud) elTrialHud.addEventListener('pointerdown', (e) => e.stopPropagation());
+refreshTestModeUI();
+
 // test / dev helper: own every car and every part (keeps coins untouched)
 function debugGrantAll() {
   for (const c of CARS) ownCar(save, c.id);
@@ -2790,6 +2909,7 @@ elWallet.addEventListener('click', (e) => { e.stopPropagation(); openStamps(); }
 
 // reset all progress (wallet, owned cars/parts, stamps, jobs) — back to a fresh save with the starter car
 function resetSave() {
+  if (carTrial) clearCarTrialState();
   const def = defaultSave();
   for (const k of Object.keys(save)) delete save[k];
   Object.assign(save, def);
@@ -2969,6 +3089,13 @@ function buildShopCars() {
         btnD.addEventListener('click', (e) => { e.stopPropagation(); buyCarWithDiamonds(c.id); });
         side.appendChild(btnD);
       }
+      // V4.1.4: 60 s free trial on every locked car card
+      const trialing = !!(carTrial && carTrial.carId === c.id);
+      const btnT = document.createElement('button'); btnT.className = 's-btn trial';
+      btnT.textContent = trialing ? `시승 중 · ${Math.max(1, Math.ceil(carTrial.endsAt - state.time))}초` : `무료 시승 (${CAR_TRIAL_SECONDS}초)`;
+      btnT.disabled = trialing;
+      btnT.addEventListener('click', (e) => { e.stopPropagation(); startCarTrial(c.id); });
+      side.appendChild(btnT);
     }
     card.appendChild(main); card.appendChild(side);
     elShopBody.appendChild(card);
@@ -3074,6 +3201,7 @@ function equipPart(key, id) {
 function buyCarWithCoins(id) {
   const c = findCar(id); if (!c) return { ok: false, reason: 'unknown' };
   if (ownsCar(id)) return { ok: false, reason: 'owned' };
+  if (carTrial && carTrial.carId === id) clearCarTrialState();
   const price = priceOfCar(id);
   if (save.coins < price.coins) {
     toast(`코인 코인이 부족해요 — ${c.name} (${fmtNum(price.coins)}코인 필요)`, 1.8); audio.click(200);
@@ -3088,6 +3216,7 @@ function buyCarWithCoins(id) {
 function buyCarWithDiamonds(id) {
   const c = findCar(id); if (!c) return Promise.resolve({ ok: false, reason: 'unknown' });
   if (ownsCar(id)) return Promise.resolve({ ok: false, reason: 'owned' });
+  if (carTrial && carTrial.carId === id) clearCarTrialState();
   const price = priceOfCar(id);
   const need = price.diamonds || 0;
   if (need > 0 && save.diamonds >= need) {
@@ -3251,13 +3380,15 @@ function startJob(id) {
   if (state.mode !== 'playing') return { ok: false, reason: 'not_playing' };
   if (state.photo.on) togglePhoto(false);
   if (jobCtx.active) clearJob();
+  const trialBack = carTrial ? carTrial.prevCarId : null;
+  if (carTrial) clearCarTrialState();   // V4.1.4: no trial timer may fire while a job holds the car slot
   if (state.appMode === 'walk') { state.appMode = 'drive'; refreshModeUI(); snapCamera(); }
   if (state.auto) setAuto(false);
   let s = state.s; const targets = [];
   for (const leg of def.legs) { s = (((s + leg.dist) % L) + L) % L; targets.push({ s, lat: leg.lat != null ? leg.lat : 5.2, label: leg.label, dist: leg.dist }); }
-  const prevCar = state.carId;
+  const prevCar = trialBack || state.carId;
   const rented = !ownsCar(def.car);
-  const swapped = def.car !== prevCar;
+  const swapped = def.car !== state.carId;
   jobCtx.active = { id, def, leg: 0, targets, timeLeft: def.time, totalTime: def.time, prevCar, rented, swapped, startedAt: state.time };
   state.jobSiren = false;
   // V4.1.2: attach the job's own mechanic (3D props, gauge, minigame, action) — replaces the old plain arrival loop
@@ -4807,6 +4938,11 @@ window.__game = {
   },
   // ---- V3.5 hooks ----------------------------------------------------------------
   save, billing, getSave: () => save, saveKey: SAVE_KEY, BILLING_PENDING_MESSAGE,
+  // ---- V4.1.4 hooks: developer test mode + 60 s free trial
+  testMode: { get: () => testMode, set: setTestMode, toggle: () => setTestMode(!testMode), key: TEST_MODE_KEY, snapshot: () => !!testSnapshot, overlayApplied: () => testSnapshot ? JSON.parse(JSON.stringify(testSnapshot.save)) : null },
+  trial: { start: startCarTrial, end: endCarTrial, clear: clearCarTrialState, seconds: CAR_TRIAL_SECONDS,
+    state: () => (carTrial ? { carId: carTrial.carId, prevCarId: carTrial.prevCarId, endsAt: +carTrial.endsAt.toFixed(2), left: +Math.max(0, carTrial.endsAt - state.time).toFixed(2) } : null) },
+  cameraFov: () => +camera.fov.toFixed(2),
   ownsCar, ownsPart, debugGrantAll, resetSave, gainCoins, gainDiamonds, checkStamps, refreshWalletUI, refreshMuteUI: updateMuteUI, setMenuOpen,
   priceOfCar, priceOfPart, COIN_PRICES, PREMIUM_CARS, PART_PRICES, PART_DIAMONDS, PACKS, JOBS, STAMP_IDS, STAMP_REWARD, PHOTO_FILTERS, STARTER_CAR_IDS, FREE_DEFAULT,
   shop: {

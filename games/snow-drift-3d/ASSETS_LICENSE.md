@@ -329,3 +329,57 @@ V4.1.3은 저폴리 33종(§15 Kenney 18 · §16 rgsdev 13 · §17 OGA 2)을 아
 - `tools/capture_gallery_v413.py` + `tools/gallery_studio.html` — 46종 스튜디오 갤러리 렌더·컨택트 시트 4장
 - `tools/capture_v413.py` — 1인칭 컷 7장 · 직업 현장 컷 2장
 - `assets/cars_realistic_staging/_tooling/{build_all,unktx_run,render_previews,gen_manifest,gen_report}.py` — 원본 다운로드·변환·검증(재현용)
+
+## 21. V4.1.4 Sketchfab CC BY 4.0 클린 모델 10종 편입 (`assets/cars/`, 8 슬롯 교체 + 여분 2종 → 48종)
+
+V4.1.4는 V4.1.3에서 미뤄 둔 **Sketchfab 무료 CC BY 4.0 차량 10종**을 편입했습니다. 전 파일 **glTF 2.0 + meshopt(EXT_meshopt_compression, `gltfpack` 1.3, MIT) + KHR_mesh_quantization + WebP 내장 텍스처**, 정면 +Z · 위 +Y · 바닥 y=0 · 단위 m로 정규화(다운로드·변환·검증 기록: `assets/cars_sketchfab_staging/sketchfab_manifest.json` · `SKETCHFAB_REPORT.md` · `_verify/`). 원본 파일은 손대지 않고 게임 런타임(`src/car.js` `makeRealisticPlayerCar`)에서 재질·실내를 다듬습니다.
+
+### 21-1. 라이선스 요약
+
+| 라이선스 | 수 | 표기 의무 | 프로비넌스 경고 |
+|---|---:|---|---|
+| **CC BY 4.0** (http://creativecommons.org/licenses/by/4.0/) | 10 | **필수** — 작성자·원제목·출처 URL·라이선스·변경 사실 | 없음(클린 검증 통과 10종만 편입) |
+| 제외 (편입 안 함) | 8 | — | `provenance_warning` — BlackSnow02 6종 · desirefx 2종 (아래 21-4) |
+
+- 비상업(NC)·변경금지(ND)·ShareAlike(SA)·출처 불명: **0건**.
+- CC BY 4.0 의무 표기문은 게임 내 `src/car_meta.js` 각 엔트리의 `credit` 필드에 그대로 들어 있으며, 형식은 `"<원제목> by <작성자> (@핸들) — <Sketchfab 페이지 URL> — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (+Z front, y=0, m), simplified & compressed with gltfpack (meshopt+WebP)"` 입니다.
+
+### 21-2. 편입 10종 목록 (전부 CC BY 4.0)
+
+| 게임 슬롯 (`assets/cars/`) | 게임 이름 | 원제목 | 작성자 | 출처 페이지 | 원본 SHA256(변환 후) | 크기 | tris | 원본 대비 |
+|---|---|---|---|---|---|---:|---:|---|
+| `rgs_monster_truck.glb` (교체) | 몬스터 트럭 빅풋 | [Monster Truck Game] Bootleg Bigfoot | Jorma Rysky (@Rysky) | https://sketchfab.com/3d-models/monster-truck-game-bootleg-bigfoot-33098ac994d7437f83c235033b849bc6 | 7df5d0f74550… | 1,092 KB | 9,915(리그 계측) | 21,733 tris → 감면 |
+| `k_race.glb` (교체) | 클래식 F1 레이스카 | McLaren MP4/5 \|\| Formula 1 | dark_igorek (@dark_igorek) | https://sketchfab.com/3d-models/mclaren-mp45-formula-1-3059d4532ecd48ca8da41e1cac971f22 | 82b69a8c1fc0… | 1,388 KB | 44,929 | 실내 FULL · 스티어링 휠 노드 |
+| `k_truck.glb` (교체) | 카고 박스 트럭 | International DuraStar Box Truck 2axle | Nieve5677 (@niev) | https://sketchfab.com/3d-models/international-durastar-box-truck-2axle-07ee7083d8a44c27a8af7cf23fe0666f | 6c3fe8ec5caa… | 379 KB | 54,259 | 실내 없음 → 공용 1p 리그 |
+| `k_truck_flat.glb` (교체) | 빈티지 플랫베드 | 1938 Vairogs V8 flatbed truck (Ford based) | Libau Media (@robinmikart) | https://sketchfab.com/3d-models/1938-vairogs-v8-flatbed-truck-ford-based-1986239266ee44c788fd6effe4055704 | acd83a985eea… | 1,514 KB | 30,619 | 실내 FULL |
+| `k_delivery_flat.glb` (교체) | 픽업 (포드 레인저) | Ford Ranger Next-Gen 2023 Sport | Asadawut.Kaewma (@Asadawut.Kaewma) | https://sketchfab.com/3d-models/ford-ranger-next-gen-2023-sport-e93ac097ee9a46a4a9decca9aceed03c | dadcb9382ce0… | 308 KB | 37,441 | 실내 없음 → 공용 1p 리그 |
+| `rgs_ambulance.glb` (교체) | 구급차 (GAZelle) | 2024 Gazel NEXT Ambulance | Res1n (@Res1n) | https://sketchfab.com/3d-models/2024-gazel-next-ambulance-dc57ce22945a4a3992a9483dbd19824b | 36773ecdc777… | 751 KB | 104,654 | 실내 없음 → 공용 1p 리그 |
+| `k_police.glb` (교체) | 경찰 머스탱 | 2016 \| Ford Mustang Police Barricade | kevin (ケビン) (@sohyalebret) | https://sketchfab.com/3d-models/2016-ford-mustang-police-barricade-d54ad13ac57d41c28479db79009ae71e | d8ad449a1d11… | 533 KB | 53,844 | 실내 없음 → 공용 1p 리그 · 원본 앞뒤 반전(런타임 180° 보정) |
+| `k_race_future.glb` (교체) | 하이퍼카 (세나) | 18' McLaren Senna Crxw Widebody Kit (Animated) | crxw.cgi (@crxwdesign) | https://sketchfab.com/3d-models/18-mclaren-senna-crxw-widebody-kit-animated-5d1f14a4b68b47c8aa65b7a8f1bb4c5a | 0f1cbc9ff90b… | 1,120 KB | 67,653 | 실내 FULL · 원본 앞뒤 반전(런타임 180° 보정) |
+| `ferrari_288_gto.glb` (여분) | 페라리 288 GTO | Ferrari 288 GTO | Randomness (@throwbackthursdaymodels) | https://sketchfab.com/3d-models/ferrari-288-gto-e83da098149746b5a3ba6f1661645b09 | b2835dabf2ff… | 567 KB | 43,849 | 실내 FULL |
+| `lamborghini_centenario.glb` (여분) | 람보르기니 센테나리오 | Lamborghini Centenario LP-770 Interior SDC | SDC PERFORMANCE™️ (@Lambo_SC04) | https://sketchfab.com/3d-models/lamborghini-centenario-lp-770-interior-sdc-d679af35b5694301a185c7454a700c73 | a980a22240af… | 1,196 KB | 64,274 | 실내 FULL · 스티어링 노드 |
+
+- 합계 10종 **8,847 KB (8.64 MB)**, 48종 로스터(911 + vinish 12 + tevy 22 + mint 3 + Sketchfab 10).
+- V4.1.3에서 편입한 8개 슬롯의 구 모델(tevy/mint/Khronos)은 git 이력에 보존됩니다(§20 · V4.1.3 README 참고).
+
+### 21-3. 파생(수정) 내역 — 정직 표기 (CC BY 4.0 "변경 사실" 고지)
+
+1. **공통(10종)** — `gltfpack 1.3`(MIT): meshopt + KHR_mesh_quantization + WebP 재인코딩, 면 감면(`simplify_ratio`), 실차 치수로 정규화(정면 +Z · 바닥 y=0 · 단위 m). 일부 모델의 애니메이션 트랙(서스펜션·도어)과 불필요한 노드는 제거(원제목에 (Animated)/Interior가 있는 2종 포함).
+2. **런타임 방향 보정** — `k_race_future`(세나)와 `k_police`(머스탱)는 원본 GLB가 **뒤를 앞으로** 저작되어, 게임에서 `meta.flip: true`(180° 반전)로 정면을 진행 방향으로 맞춥니다(파일 자체는 다른 모델과 동일하게 +Z 정면 정규화 그대로). `k_police`는 제목이 `2016 | …`로 시작해 파이프 문자가 포함됨.
+3. **런타임 재질 가공 (`src/car.js` `makeRealisticPlayerCar`)** — 원본 파일은 손대지 않고 게임에서 재질을 덮어씁니다: 부위별 paint(클리어코트)·glass·rim·tire·head 역할만 매니페스트 기준으로 안전 지정(애매한 램프는 원본 유지 — 예: `k_police` 램프·`k_truck` redglass·`k_race_future` 휠), `k_truck_flat` 핸들(`white`·`bakelite`)은 다크 톤(#29201c), `k_race_future` 실내 서브트리(interior/seat)는 매트 다크(`cabinMatte`).
+4. **VRAM·전송 최적화** — V4.1.3과 동일한 lazy 로딩(LRU 8) + 전용 압축(gltfpack meshopt+WebP).
+
+### 21-4. 이번 편입에서 **제외**한 8종 (권리 리스크 — 상업 배포 안전 우선)
+
+`sketchfab_manifest.json`에 `provenance_warning`이 찍힌 아래 8종은 **편입하지 않았습니다**(V4.1.3의 구 모델·메타 그대로 유지, 스테이징 폴더에만 보관). 사용자 별도 승인 전까지 손대지 않습니다.
+
+- **BlackSnow02 6종** — `rgs_limousine`(Rolls-Royce Ghost) · `rgs_hatchback` · `k_sedan_sports` · `k_suv_luxury` · `k_sedan` · `rgs_sports`
+- **desirefx.me 2종** — `rgs_muscle` · `rgs_firetruck`
+- **스테이징 파일만 보관(미편입)**: `extra_porsche_911_930_lexyc.glb` · `extra_porsche_911_930_lionsharp.glb` (Porsche 911 930 2종 — 여분 로스터에는 페라리·센타나리오 2종을 택함)
+
+### 21-5. V4.1.4 도구·스크립트
+
+- `tools/gen_car_meta.py` — realistic/sketchfab 매니페스트 병합 → `src/car_meta.js` (eye·pitch·flip·darkMats·cabinMatte·noVirtualMirror 오버라이드 포함)
+- `tools/capture_gallery_v414.py` + `tools/gallery_studio.html` — 교체 8종·여분 2종 스튜디오 렌더 + `shots/car_gallery_v414/` 시트 3장
+- `tools/capture_v414.py` — 테스트 모드·시승 합성 컷 1장 + 1인칭 운전석 컷 4장
+- `assets/cars_sketchfab_staging/` — 원본 다운로드·변환·검증 매니페스트(`sketchfab_manifest.json`)·리포트·검증 시트(`_verify/`) (배포 번들에는 미포함)

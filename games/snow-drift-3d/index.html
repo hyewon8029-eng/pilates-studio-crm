@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.1.3</title>
+<title>SNOW DRIFT 3D — V4.1.4</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -333,6 +333,22 @@
   .s-btn.coin { border-color: rgba(200, 169, 106, 0.55); color: var(--gold-hi); background: rgba(200, 169, 106, 0.08); }
   .s-btn.gem { border-color: rgba(127, 198, 192, 0.5); color: #A7DCD6; background: rgba(127, 198, 192, 0.08); }
   .s-btn.abort { border-color: rgba(217, 80, 63, 0.6); color: #F0A79E; background: rgba(217, 80, 63, 0.1); }
+  .s-btn.trial { border-color: rgba(127, 198, 192, 0.55); color: #BFE6E1; background: rgba(127, 198, 192, 0.08); }
+  .mbtn#testModeBtn.on { background: rgba(217, 80, 63, 0.10); }
+  .mbtn#testModeBtn.on .m-val { color: #F0A79E; }
+  body.test-mode #testModeTag { display: inline-flex; }
+  #testModeTag { display: none; position: absolute; left: max(22px, env(safe-area-inset-left)); top: calc(max(16px, env(safe-area-inset-top)) + 4px); align-items: center; gap: 7px; padding: 4px 10px; z-index: 7; pointer-events: none;
+    font-family: "Inter", var(--sans); font-size: 9px; font-weight: 600; letter-spacing: 0.18em; color: #F0A79E; background: rgba(40, 12, 10, 0.72); border: 1px solid rgba(217, 80, 63, 0.55); }
+  /* V4.1.4 free 60 s trial countdown HUD */
+  #trialHud { position: absolute; top: calc(max(18px, env(safe-area-inset-top)) + 216px); left: max(24px, env(safe-area-inset-left)); display: none; align-items: center; gap: 10px; padding: 9px 12px; z-index: 6; pointer-events: auto;
+    background: linear-gradient(180deg, rgba(14, 16, 22, 0.88) 0%, rgba(10, 12, 16, 0.86) 100%); border: 1px solid rgba(127, 198, 192, 0.5); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+  #trialHud.open { display: flex; }
+  #trialHud .th-tag { font-family: "Inter", var(--sans); font-size: 9px; font-weight: 600; letter-spacing: 0.2em; color: #A7DCD6; text-transform: uppercase; }
+  #trialHud b { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink); white-space: nowrap; }
+  #trialTxt { font-family: "Inter", var(--sans); font-size: 13px; font-weight: 700; color: #BFE6E1; font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; }
+  #trialEnd { padding: 5px 9px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.035); color: var(--ink); font-family: var(--sans); font-size: 10px; font-weight: 600; cursor: pointer; }
+  #trialEnd:active { border-color: var(--gold); }
+  body.photo-mode #trialHud { display: none !important; }
   .s-btn:disabled { opacity: 0.4; cursor: default; }
   .s-tag { font-family: var(--sans); font-size: 9.5px; font-weight: 600; padding: 3px 7px; border: 1px solid rgba(200, 169, 106, 0.5); color: var(--gold-hi); }
   .s-tag.owned { border-color: rgba(127, 198, 192, 0.45); color: #A7DCD6; background: rgba(127, 198, 192, 0.08); }
@@ -710,6 +726,13 @@
         </button>
       </div>
       <div class="mrow">
+        <button id="testModeBtn" class="mbtn" aria-label="테스트 모드 (개발자용)" aria-pressed="false">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3.8h6M10.2 3.8v4.6L5.4 17a2 2 0 0 0 1.8 3h9.6a2 2 0 0 0 1.8-3l-4.8-8.6V3.8"/><path d="M7.6 14.6h8.8"/></svg>
+          <span class="m-txt"><b>테스트 모드 (개발자용)</b><span class="m-en">Test Mode</span></span>
+          <span class="m-val" id="testModeTxt">OFF</span>
+        </button>
+      </div>
+      <div class="mrow">
         <button id="muteBtn" class="mbtn" aria-label="소리">
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3l4.5-3.5v12L7 14.5H4z"/><path class="snd-on" d="M15 9a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11"/><path class="snd-off" d="M15.5 9.5l5 5M20.5 9.5l-5 5" style="display:none"/></svg>
           <span class="m-txt"><b>사운드</b><span class="m-en">Audio</span></span>
@@ -725,6 +748,15 @@
       <span class="w-sep"></span>
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M12 21s6-5.2 6-10.2A6 6 0 0 0 6 10.8C6 15.8 12 21 12 21z"/><circle cx="12" cy="10.6" r="2"/></svg><b id="stampTxt">0/5</b>
     </button>
+
+    <!-- V4.1.4 developer test mode badge + free-trial countdown -->
+    <div id="testModeTag">TEST MODE</div>
+    <div id="trialHud">
+      <span class="th-tag">무료 시승</span>
+      <b id="trialName">—</b>
+      <span id="trialTxt">60초</span>
+      <button id="trialEnd" type="button">시승 종료</button>
+    </div>
 
     <!-- job mission HUD -->
     <div id="missionHud">

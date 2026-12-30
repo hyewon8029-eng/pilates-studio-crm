@@ -45,6 +45,8 @@ export const COIN_PRICES = {
   rgs_ambulance: 2300, rgs_bus: 3600, rgs_firetruck: 3100, rgs_limousine: 3500, rgs_monster_truck: 4200,
   rgs_muscle: 3000, rgs_pickup: 2200, rgs_sedan: 1300, rgs_sports: 2900, rgs_suv: 2200, rgs_truck: 2900,
   rgs_van: 2000, redcar: 800, lyricsz_jeep: 2100,
+  // V4.1.4 Sketchfab CC BY 4.0 extras (48 cars total)
+  ferrari_288_gto: 3600, lamborghini_centenario: 4400,
 };
 
 export const PREMIUM_CARS = {

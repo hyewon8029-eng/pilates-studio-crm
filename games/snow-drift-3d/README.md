@@ -1,3 +1,36 @@
+# SNOW DRIFT 3D — V4.1.4 (개발자 테스트 모드·60초 무료 시승 · 운전석 FOV/아이포인트 · 공용 리그 돌출 박멸 · Sketchfab CC BY 4.0 클린 10종 → 48종)
+
+> **V4.1.4 = 46종 → 48종 로스터(Sketchfab CC BY 4.0 클린 모델 10종 편입: 8 슬롯 교체 + 여분 2종) + `≡` 메뉴의 `테스트 모드 (개발자용)` 토글 + 상점 잠긴 차 카드의 `무료 시승 (60초)` + 1인칭 운전석 FOV(82~88°, 화면비 대응) · 차종별 아이포인트 + V4.1.3에서 차체 밖으로 삐져나오던 공용 1인칭 리그 검은 판 박멸 + 실내 클러스터·룸미러 정리.**
+> `tools/functest.py` **261 체크 (기존 253 + V4.1.3 갱신·V4.1.4 8)** — **260/261 통과 · `errors 0` · `warnings 0`(리로드 순간의 SwiftShader CONTEXT_LOST 경고 제외 — V4.1.3과 동일한 환경 한계, §9 참고).**
+
+### V4.1.4 변경 요약
+1. **테스트 모드 (개발자용)** — `≡` 설정 트레이의 `테스트 모드 (개발자용) / TEST MODE` 토글(`index.html` `#testModeBtn`, `src/main.js` `setTestMode`).
+   - ON: **전 48종 차종 + 전 튜닝 파츠 42종 즉시 해금 + 표시 코인 `999,999` + 다이아 999** (`applyTestOverlay`). ON 동안의 코인 증감·파츠 장착은 **메모리 오버레이에만 반영**되고 `persist()`/`saveGarage()`가 조기 반환되어 **원래 세이브 `snowdrift3d.save.v1`·`snowdrift3d.garage`는 한 바이트도 바뀌지 않는다**(functest가 바이트 동일성 검증).
+   - 별도 플래그 `snowdrift3d.testmode.v1` (배포 기본값 OFF = 키 없음). ON 상태로 새로고침해도 유지, OFF 시 진입 전 스냅샷(세이브+개러지)을 **그 자리에서 복원**하고, 장착 중이던 차가 원래 미보유 차면 보유 차로 자동 복귀. 좌상단 `TEST MODE` 배지 표시.
+   - `__game.testMode { get, set, toggle, key, snapshot, overlayApplied }` 훅 공개(테스트용).
+2. **무료 시승 (60초)** — 상점 `🛒 차량` 탭의 **잠긴 차종 카드마다 `무료 시승 (60초)` 버튼** 추가(보유 차 카드는 `탑승`만). 누르면 60초 카운트다운 HUD(`#trialHud` — 차 이름·남은 초·`시승 종료` 버튼)와 함께 그 차를 몰 수 있고, **타이머 만료·`시승 종료` 시 원래 보유 차로 깔끔히 복귀 + "구매하면 계속 탑승할 수 있어요" 안내 토스트**(소유권·세이브는 그대로).
+   - **미션 충돌 방지**: 미션(직업) 중에는 시승 시작 불가(`reason:'job'`), 시승 중 미션을 시작하면 시승 타이머를 즉시 정리하고 미션 차로 전환(만료 타이머가 미션 중에 터지지 않음) → 미션 중단(abort) 시 원래 보유 차로 복귀. 테스트 모드 ON/OFF·`resetSave` 시에도 시승 상태 정리.
+3. **공용 1인칭 리그 외관 돌출 박멸 (V4.1.3 버그)** — V4.1.3 `sheet_03_mint_khronos_10.png`에서 `k_truck_flat` · `rgs_ambulance` · `rgs_hatchback` · `rgs_limousine` 차체 밖으로 공용 1인칭 리그(`cockpit_rig`)의 검은 지붕/도어 판이 삐져나와 보였다. `makeRealisticPlayerCar`의 리그 그룹을 저장해 두고 **`setCockpitGlass(on)`에서 `rig.visible = on`을 강제** — `cameraMode === 'cockpit'`일 때만 보이고 chase·hood·cinematic·스튜디오 갤러리·전시장에서는 항상 `false`. functest가 5종 리그 차 × (chase·cinematic·hood·cockpit·chase 복귀)로 검증.
+4. **운전석 카메라 확대("실내화면이 왜케 확대되있냐") 수정** — `src/main.js` `updateCamera`: cockpit FOV를 고정 58°(V4.1.3은 fovT를 계산만 하고 카메라에 쓰지 않았음)에서 **화면비 대응 `82° + aspectF×6`(최대 88° — 세로 화면에서 좌우가 잘리지 않게) + 속도 보정**, hood `70° + aspectF×4`. 매 프레임 `camera.fov`에 보간 적용 + `updateProjectionMatrix()`. chase(~58°)는 그대로, cinematic은 `40 + speed/90×5`.
+   - **차종별 아이포인트를 뚫린 공간에 맞춤** (`src/car.js`, `tools/gen_car_meta.py`): 일괄 `+0.74~0.84`가 아니라 **핸들 중심 +0.44~0.56 m**(tevy 풀 실내 기본 `0.50 m` + `headrest/headliner` 모델 메쉬 bbox 클램프로 시트·천장 파묻힘 방지), 실내 리그 기본 피치 `-0.10 → -0.06`.
+   - Sketchfab 실내 FULL 차종의 `meta.eye`(좌표·피치): `k_race`(F1) `[0, 0.88, 0.02] / -0.05` · `k_race_future`(세나) `[-0.35, 0.92, 0.04] / -0.04` · `k_truck_flat`(바이로그스) `[-0.28, 1.58, -0.12] / -0.10`(운전석을 +0.22 m 올려 앞유리·도로·가드레일이 보이게) · `ferrari_288_gto` `[-0.32, 0.90, 0.25] / -0.06` · `lamborghini_centenario` `[-0.35, 1.42, 0.30] / -0.06` · `rgs_monster_truck`(보닛뷰) `[0, 2.95, -0.10] / -0.12`.
+5. **Sketchfab CC BY 4.0 클린 모델 10종 편입 → 48종**
+   - **교체 8 슬롯** (`assets/cars/` 동일 파일명): `rgs_monster_truck`(Bootleg Bigfoot, @Rysky) · `k_race`(McLaren MP4/5 F1, @dark_igorek — 실내 FULL·실제 스티어링 휠 노드) · `k_truck`(International DuraStar Box Truck, @niev) · `k_truck_flat`(1938 Vairogs V8 Flatbed, @robinmikart — 실내 FULL) · `k_delivery_flat`(Ford Ranger Next-Gen 2023, @Asadawut.Kaewma) · `rgs_ambulance`(2024 Gazel NEXT Ambulance, @Res1n) · `k_police`(2016 Ford Mustang Police Barricade, @kevin) · `k_race_future`(McLaren Senna Crxw Widebody, @crxwdesign — 실내 FULL).
+   - **여분 2종 추가(46 → 48종)**: `ferrari_288_gto`(Ferrari 288 GTO, @throwbackthursdaymodels — 실내 FULL) · `lamborghini_centenario`(Lamborghini Centenario LP-770 Interior SDC, @Lambo_SC04 — 실내 FULL·스티어링 노드). `config.js`·`shopdata.js`(가격 3,600 / 4,400 코인)·`assets.js` CAR_GLB·`car_meta.js` 반영. staging의 나머지 Porsche 911 930 2종은 파일만 보관(미편입).
+   - **권리 경고 모델 8종 제외 유지**: `provenance_warning`이 찍힌 BlackSnow02 6종(`rgs_limousine` · `rgs_hatchback` · `k_sedan_sports` · `k_suv_luxury` · `k_sedan` · `rgs_sports`)과 desirefx 2종(`rgs_muscle` · `rgs_firetruck`)은 **상업 배포 안전을 위해 이번에도 미편입**(구 메타 그대로). 별도 승인 전까지 손대지 않는다.
+   - **180° 반전 보정** — `k_race_future`(세나)와 `k_police`(머스탱)는 원본 GLB가 **뒤를 앞으로(−Z 정면)** 저작되어 있어 `meta.flip: true`로 `inner.rotation.y = 0`(나머지 모델은 기존 180° 플립). `functest`가 램프(head) 메쉬 bbox의 차량 로컬 z < −0.8(앞쪽)로 방향을 검증하고, 나머지 6종은 후미가 카메라를 향하는 것을 스크린샷으로 확인.
+   - `ASSETS_LICENSE.md` **§21 신설** — 10종 전부 CC BY 4.0 의무 표기(작가·원제목·출처 URL·라이선스 URL·변경 사실)를 `car_meta.js` `credit`와 라이선스 문서에 수록.
+6. **실내 오버레이 정리 (눈 검수 지적 반영)**
+   - **플로팅 3D 클러스터(`clusterPivot`) 숨김** — 실제 계기판·핸들이 모델에 있는 차(실내 FULL 20종: tevy 15 + F1·세나·바이로그스·페라리·센타나리오)에서는 `clusterPivot.visible = false`. 공용 리그(k_truck 등)·보닛뷰 차는 기존처럼 표시.
+   - **가상 룸미러** — 트럭 등에서 도로 한가운데 뜨던 가상 룸미러를 **윈드실드 최상단(루프 라인)으로 올리고 0.62배 축소**(`eye+0.36 m` 클램프). 모델 자체 룸미러가 있는 `k_truck_flat` · `k_race` · `k_race_future`는 `noVirtualMirror: true`로 가상 룸미러를 아예 숨김.
+   - **바이로그스 트럭** — 뽀얀 분홍빛 핸들 재질 `white`·`bakelite`를 `darkMats`로 다크 톤(#29201c, roughness ≥0.80, env 0.22)으로 억제.
+   - **세나** — 실내 서브트리(interior/seat…) 메쉬를 `cabinMatte`로 매트 다크 처리(과도한 크롬 반사 제거), `noVirtualMirror`.
+7. **검증 도구** — `tools/capture_gallery_v414.py`(교체 8종 `sheet_swapped_8.png` · 여분 2종 `sheet_extras_2.png` · `sheet_v414_summary.png` · `cars/` 10장 · `gallery_meta.json`), `tools/capture_v414.py`(스샷 5장 — 샷마다 별도 브라우저 프로세스: `v414_testmode_shop.png`(4분할 합성: 상점 무료 시승 버튼 · ≡ 메뉴 OFF · ON · 테스트 모드 상점) · `v414_cockpit_f1.png` · `v414_cockpit_senna.png` · `v414_cockpit_flatbed.png` · `v414_cockpit_sedan_zoom.png`), `tools/gen_car_meta.py`(스케치팹 매니페스트 병합 — eye/pitch/flip/darkMats/cabinMatte/noVirtualMirror 오버라이드 포함), functest V4.1.4 체크 8개(테스트 모드 ON/OFF 복원 · 시승 진입/만료/미션 충돌 · FOV · 리그 가시성 · 클러스터/룸미러/재질 · Sketchfab 10종 메타·방향) + 48종·43 lazy GLB·46 잠금 카드 기대값 갱신.
+8. **스크린샷** — `shots/v414_testmode_shop.png` · `shots/v414_cockpit_f1.png` · `shots/v414_cockpit_senna.png` · `shots/v414_cockpit_flatbed.png` · `shots/v414_cockpit_sedan_zoom.png` · `shots/car_gallery_v414/sheet_swapped_8.png` · `shots/car_gallery_v414/sheet_extras_2.png` · `shots/car_gallery_v414/sheet_v414_summary.png` (+`cars/` 10장).
+9. **한계(솔직)** — ① 헤드리스 SwiftShader에서 v35 리로드 순간 `CONTEXT_LOST_WEBGL` 경고가 나와 `console clean(zero warnings)` 체크 1건이 계속 실패한다(V4.1.3과 동일 — 코드 오류 0, `errors []`; 실패한 체크는 이 1건뿐). ② Sketchfab OBJ 유래 차종 8종은 바퀴가 단일 메쉬로 합쳐져 있어 **바퀴 회전이 시각적으로 없다**(k_race만 실제 앞바퀴 노드 부착 1개, 나머지는 폴백 피벗). ③ `rgs_monster_truck`은 공식 tris 21,733 → 게임 리그 계측 9,915(meshopt 후 지오메트리 병합으로 일부 메쉬 공유) — 시각 검수는 통과. ④ 바이로그스 트럭 실내는 1938년형의 높은 대시 때문에 운전석 시야가 여전히 좁다(도로는 보이게 보정했지만 대시가 화면 하단 1/3 이상 차지). ⑤ 세나 실내는 모델 자체가 저해상도 셸·휠이라 매트 처리 후에도 핸들 형상이 각져 보인다. ⑥ 실내 클러스터 숨김은 `makeRealisticPlayerCar`(V4.1.3/4 리그)에만 적용 — 911·vinish 12종 리그는 기존 그대로. ⑦ `ferrari_288_gto`·`lamborghini_centenario`는 스티어링 휠 회전 피벗 부착이 각각 0개/1개(센타나리오만 실제 부착).
+
+---
+
 # SNOW DRIFT 3D — V4.1.3 (실사 33종 전면 교체 · 재질 업그레이드 · 1인칭 실내 마감)
 
 > **V4.1.3 = 저폴리 33종(Kenney 18 · rgsdev 13 · OGA 2)을 검증된 실사형 GLB 33종(tevy.dev 23 · mint.gg 9 · Khronos Car Concept 1, CC0 1.0 / CC BY 4.0)으로 전면 교체한 버전.** `tools/functest.py` 253 체크(기존 245 + V4.1.3 8), 기능 체크 전수 통과 · 콘솔 `errors: []`.
