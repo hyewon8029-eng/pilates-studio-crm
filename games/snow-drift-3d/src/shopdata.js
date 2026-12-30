@@ -158,13 +158,13 @@ export const JOBS = [
     legs: [{ label: '도주 차량 발견', dist: 520, lat: 5.2 }, { label: '검문 지점 봉쇄', dist: 700, lat: 5.2 }],
   },
   {
-    id: 'paramedic', cat: 'public', name: '구급대원', icon: '', car: 'k_ambulance', reward: 480, gem: 1, time: 95, color: 0xff5a5a,
-    desc: '긴급 환자 이송 지점으로 출동합니다.',
-    legs: [{ label: '긴급 출동 지점', dist: 1100, lat: 5.2 }],
+    id: 'paramedic', cat: 'public', name: '구급대원', icon: '', car: 'k_ambulance', reward: 480, gem: 1, time: 120, color: 0xff5a5a,
+    desc: '현장에서 환자를 인수해 골든타임 안에 응급실로 이송합니다.',
+    legs: [{ label: '긴급 출동 지점 · 환자 인수', dist: 560, lat: 5.2 }, { label: '병원 응급실 인계', dist: 760, lat: 5.2 }],
   },
   {
     id: 'fire', cat: 'public', name: '소방관', icon: '', car: 'k_firetruck', reward: 480, gem: 1, time: 85, color: 0xff7a2a,
-    desc: '화재 출동 지점으로 신속히 이동합니다.',
+    desc: '화재 출동 지점으로 신속히 이동해 물대포로 진압합니다.',
     legs: [{ label: '화재 출동 지점', dist: 900, lat: 5.2 }],
   },
   {
@@ -219,8 +219,8 @@ export const JOBS = [
     legs: [{ label: '라운지 1 장비 전달', dist: 230, lat: 5.2 }, { label: '라운지 2 장비 전달', dist: 470, lat: 5.2 }],
   },
   {
-    id: 'racer', cat: 'life', name: '테스트 드라이버', icon: '', car: 'k_race_future', reward: 520, gem: 1, time: 46, color: 0xff4a6a,
-    desc: '타임어택 — 1.4 km 구간을 제한 시간 안에 통과하세요.',
+    id: 'racer', cat: 'life', name: '테스트 드라이버', icon: '', car: 'k_race_future', reward: 520, gem: 1, time: 50, color: 0xff4a6a,
+    desc: '타임어택 — 3-2-1 카운트다운 후 1.4 km 구간을 섹터 스플릿과 함께 질주합니다.',
     legs: [{ label: '타임어택 피니시', dist: 1400, lat: 5.2 }],
   },
 ];

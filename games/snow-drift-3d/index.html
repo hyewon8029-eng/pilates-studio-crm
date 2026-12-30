@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.1.1</title>
+<title>SNOW DRIFT 3D — V4.1.2</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -351,6 +351,7 @@
   .j-top b { font-size: 13px; font-weight: 600; }
   .j-rw { font-family: "Inter", var(--sans); font-size: 10.5px; color: var(--gold-hi); font-weight: 600; white-space: nowrap; letter-spacing: 0.04em; }
   .j-desc { font-size: 10.5px; color: var(--muted); margin: 5px 0; }
+  .j-mech { font-size: 10.5px; font-weight: 600; color: var(--gold-hi); margin: -2px 0 7px; letter-spacing: 0.02em; }
   .j-meta { font-size: 9.5px; color: rgba(127, 198, 192, 0.85); margin-bottom: 8px; font-weight: 600; letter-spacing: 0.03em; }
   .j-start { width: 100%; height: 32px; }
   .st-card { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); margin: 9px 0; background: rgba(255, 255, 255, 0.02); }
@@ -522,6 +523,79 @@
     #fsdCanvas { right: 10px; top: calc(max(12px, env(safe-area-inset-top)) + 190px); width: 196px; height: 222px; }
     #bldgBtn { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 112px); font-size: 11px; }
   }
+
+  /* ---------------- V4.1.2 per-job mechanic panel + camera viewfinder (dark luxury, zero emoji) ---------------- */
+  #jobMech { position: absolute; top: calc(max(18px, env(safe-area-inset-top)) + 336px); left: max(24px, env(safe-area-inset-left)); width: min(290px, 74vw); padding: 11px 13px 12px; display: none; pointer-events: auto; z-index: 6;
+    background: linear-gradient(180deg, rgba(14, 16, 22, 0.88) 0%, rgba(10, 12, 16, 0.86) 100%); border: 1px solid var(--line); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+  #jobMech.open { display: block; }
+  body.auto-mode #jobMech { top: calc(max(18px, env(safe-area-inset-top)) + 384px); }
+  .jm-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .jm-type { font-family: "Inter", var(--sans); font-size: 9px; font-weight: 600; letter-spacing: 0.2em; color: var(--gold-hi); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .jm-tag { font-family: "Inter", var(--sans); font-size: 8.5px; font-weight: 600; letter-spacing: 0.2em; color: rgba(241, 239, 234, 0.5); flex: none; }
+  .jm-valrow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-top: 7px; }
+  #jmValLbl { font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: rgba(241, 239, 234, 0.78); white-space: nowrap; }
+  #jmVal { font-family: "Inter", var(--sans); font-size: 17px; font-weight: 600; letter-spacing: 0.01em; color: #F6F4EF; font-variant-numeric: tabular-nums; text-align: right; }
+  .jm-glabel { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; font-family: "Inter", var(--sans); font-size: 8.5px; font-weight: 600; letter-spacing: 0.12em; color: rgba(241, 239, 234, 0.6); text-transform: uppercase; }
+  #jmGRange { color: rgba(241, 239, 234, 0.86); letter-spacing: 0.04em; text-transform: none; font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
+  .jm-gauge { position: relative; height: 4px; margin-top: 5px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+  #jmGaugeFill { position: absolute; left: 0; top: 0; height: 100%; width: 0%; background: linear-gradient(90deg, rgba(200, 169, 106, 0.65), #E3C98E); transition: width .08s linear; }
+  #jobMech.tone-cyan #jmGaugeFill { background: linear-gradient(90deg, rgba(127, 198, 192, 0.6), #BFE3EA); }
+  #jobMech.tone-red #jmGaugeFill { background: linear-gradient(90deg, #A93A2C, #F07A66); }
+  #jobMech.tone-green #jmGaugeFill { background: linear-gradient(90deg, #4E8F6A, #9FE0B8); }
+  #jmGaugeBand { position: absolute; top: 0; bottom: 0; display: none; background: rgba(127, 198, 192, 0.35); border-left: 1px solid rgba(127, 198, 192, 0.85); border-right: 1px solid rgba(127, 198, 192, 0.85); }
+  .jm-mini { position: relative; height: 14px; margin-top: 9px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); display: none; }
+  .jm-mini.on { display: block; }
+  #jmZone { position: absolute; top: 0; bottom: 0; background: rgba(127, 198, 192, 0.26); border-left: 1px solid #7FC6C0; border-right: 1px solid #7FC6C0; }
+  #jmNeedle { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #F6F4EF; box-shadow: 0 0 8px rgba(246, 244, 239, 0.75); }
+  #jmNeedle.in { background: #E3C98E; box-shadow: 0 0 10px rgba(227, 201, 142, 0.95); }
+  .jm-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 9px; }
+  .jm-chips:empty { display: none; }
+  .jm-chip { flex: 1 1 0; min-width: 56px; height: 30px; padding: 0 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); color: var(--ink); font-family: var(--sans); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; cursor: pointer; white-space: nowrap; }
+  .jm-chip.on { border-color: var(--gold); background: rgba(200, 169, 106, 0.18); color: var(--gold-hi); }
+  .jm-chip.done { background: var(--gold); border-color: var(--gold); color: #0B0C0F; }
+  .jm-chip.next { box-shadow: inset 0 -2px 0 var(--teal); color: #F6F4EF; border-color: rgba(127, 198, 192, 0.6); }
+  .jm-chip[disabled] { opacity: 0.45; }
+  #jmSub { margin-top: 8px; font-size: 10.5px; font-weight: 500; line-height: 1.4; color: rgba(241, 239, 234, 0.72); min-height: 14px; }
+  .jm-actrow { display: flex; gap: 7px; align-items: stretch; margin-top: 10px; }
+  #jmBtn { flex: 1; height: 36px; padding: 0 10px; border: 1px solid rgba(200, 169, 106, 0.78); background: rgba(200, 169, 106, 0.14); color: #F6F4EF; font-family: var(--sans); font-size: 12px; font-weight: 700; letter-spacing: 0.03em; cursor: pointer; touch-action: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #jmBtn.on, #jmBtn.active { background: var(--gold); border-color: var(--gold); color: #0B0C0F; }
+  #jmBtn.hold { background: linear-gradient(180deg, rgba(200, 169, 106, 0.34), rgba(200, 169, 106, 0.12)); }
+  #jmBtn.disabled { opacity: 0.42; pointer-events: none; }
+  #jmBtn.hide { display: none; }
+  #jmHint { flex: none; display: flex; align-items: center; justify-content: center; min-width: 44px; height: 36px; padding: 0 8px; border: 1px solid var(--line); color: rgba(241, 239, 234, 0.72); font-family: "Inter", var(--sans); font-size: 9.5px; font-weight: 600; letter-spacing: 0.1em; }
+  /* viewfinder overlay */
+  #jmViewfinder { position: absolute; left: 50%; top: 46%; width: min(520px, 58vw); aspect-ratio: 3 / 2; transform: translate(-50%, -50%); display: none; pointer-events: none; z-index: 5; }
+  #jmViewfinder.open { display: block; }
+  .vf-frame { position: absolute; inset: 0; border: 1px solid rgba(241, 239, 234, 0.42); box-shadow: 0 0 0 3000px rgba(4, 6, 10, 0.42); }
+  .vf-corner { position: absolute; width: 24px; height: 24px; border: 2px solid rgba(246, 244, 239, 0.92); }
+  .vf-corner.tl { left: -2px; top: -2px; border-right: 0; border-bottom: 0; }
+  .vf-corner.tr { right: -2px; top: -2px; border-left: 0; border-bottom: 0; }
+  .vf-corner.bl { left: -2px; bottom: -2px; border-right: 0; border-top: 0; }
+  .vf-corner.br { right: -2px; bottom: -2px; border-left: 0; border-top: 0; }
+  .vf-third { position: absolute; background: rgba(241, 239, 234, 0.16); }
+  .vf-third.v1 { left: 33.33%; top: 0; bottom: 0; width: 1px; }
+  .vf-third.v2 { left: 66.66%; top: 0; bottom: 0; width: 1px; }
+  .vf-third.h1 { top: 33.33%; left: 0; right: 0; height: 1px; }
+  .vf-third.h2 { top: 66.66%; left: 0; right: 0; height: 1px; }
+  #jmReticle { position: absolute; width: 46px; height: 46px; margin: -23px 0 0 -23px; border: 1.5px solid rgba(246, 244, 239, 0.95); border-radius: 50%; }
+  #jmReticle::before, #jmReticle::after { content: ""; position: absolute; background: rgba(246, 244, 239, 0.9); }
+  #jmReticle::before { left: 50%; top: -9px; bottom: -9px; width: 1px; margin-left: -0.5px; }
+  #jmReticle::after { top: 50%; left: -9px; right: -9px; height: 1px; margin-top: -0.5px; }
+  #jmReticle.hot { border-color: var(--gold-hi); box-shadow: 0 0 18px rgba(227, 201, 142, 0.85); }
+  #jmSubject { position: absolute; width: 38px; height: 38px; margin: -19px 0 0 -19px; border: 1px solid var(--gold-hi); box-shadow: 0 0 12px rgba(227, 201, 142, 0.35); }
+  #jmSubject i { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--gold-hi); }
+  #jmVfScore { position: absolute; left: 0; top: calc(100% + 10px); font-family: "Inter", var(--sans); font-size: 11px; font-weight: 600; letter-spacing: 0.22em; color: var(--gold-hi); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9); }
+  #jmViewfinder .vf-mode { position: absolute; right: 0; top: calc(100% + 10px); font-family: "Inter", var(--sans); font-size: 9px; font-weight: 600; letter-spacing: 0.22em; color: rgba(241, 239, 234, 0.6); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9); }
+  #jmFlash { position: absolute; inset: -3000px; background: #fff; opacity: 0; }
+  #jmFlash.on { animation: vfFlash .34s ease-out; }
+  @keyframes vfFlash { 0% { opacity: 0.82; } 100% { opacity: 0; } }
+  @media (max-width: 760px) {
+    #jobMech { top: calc(max(12px, env(safe-area-inset-top)) + 268px); width: min(238px, 66vw); padding: 9px 10px 10px; }
+    body.auto-mode #jobMech { top: calc(max(10px, env(safe-area-inset-top)) + 276px); }
+    #jmVal { font-size: 14px; }
+    #jmViewfinder { width: 88vw; top: 44%; }
+    .jm-chip { min-width: 48px; font-size: 10px; height: 28px; padding: 0 6px; }
+  }
 </style>
 </head>
 <body>
@@ -658,6 +732,30 @@
       <div id="mObj">승객 픽업</div>
       <div class="m-row"><span id="mDist">0 m</span><span id="mTime">0:00</span></div>
       <div class="m-bar"><i id="mTimeFill"></i></div>
+    </div>
+
+    <!-- V4.1.2 job mechanic panel (gauge · timing bar · chips · action) -->
+    <div id="jobMech">
+      <div class="jm-head"><span class="jm-type" id="jmType">MECHANIC</span><span class="jm-tag" id="jmTag"></span></div>
+      <div class="jm-valrow"><span id="jmValLbl">—</span><span id="jmVal">—</span></div>
+      <div class="jm-glabel"><span id="jmGaugeLbl"></span><span id="jmGRange"></span></div>
+      <div class="jm-gauge" id="jmGauge"><i id="jmGaugeFill"></i><b id="jmGaugeBand"></b></div>
+      <div class="jm-mini" id="jmMinigame"><b id="jmZone"></b><i id="jmNeedle"></i></div>
+      <div class="jm-chips" id="jmChips"></div>
+      <div id="jmSub"></div>
+      <div class="jm-actrow"><button id="jmBtn" class="hide" type="button">ACTION</button><span id="jmHint">Q</span></div>
+    </div>
+
+    <!-- photographer viewfinder overlay -->
+    <div id="jmViewfinder">
+      <div class="vf-frame">
+        <i class="vf-corner tl"></i><i class="vf-corner tr"></i><i class="vf-corner bl"></i><i class="vf-corner br"></i>
+        <i class="vf-third v1"></i><i class="vf-third v2"></i><i class="vf-third h1"></i><i class="vf-third h2"></i>
+        <div id="jmSubject"><i></i></div>
+        <div id="jmReticle"></div>
+      </div>
+      <span id="jmVfScore">FRAMING 0</span><span class="vf-mode">VIEWFINDER · 3:2</span>
+      <div id="jmFlash"></div>
     </div>
 
     <!-- wanted level -->

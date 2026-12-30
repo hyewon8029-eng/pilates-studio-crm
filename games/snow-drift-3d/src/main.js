@@ -26,6 +26,8 @@ import { createProperties, buildPropertyDefs, PROP_TEMPLATES, TEMPLATE_IDS } fro
 import { createFsd } from './fsd.js';
 import { buildBuildingInterior, BUILDING_TEMPLATES } from './building_interiors.js';
 import { loadPlayerCharacter, CHARACTER_OPTIONS, DEFAULT_SPEC, loadCharacterSpec, saveCharacterSpec, CHAR_STORAGE_KEY } from './character.js';
+import { createJobUI } from './job_ui.js';
+import { createJobMechanics, JOB_MECHANICS } from './job_mechanics.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -939,8 +941,11 @@ const state = {
   radar: { expanded: false, filter: 'all' },
   prevS: 0, signalLast: null, tollLast: null, camLast: null, camBest: {}, topSpeedKmh: 0,
   policeActive: 0, sirenOn: false,
+  jobSiren: false,            // V4.1.2: siren from a job (paramedic / police) — OR'ed into the wanted siren state
 };
 
+// V4.1.2: per-job unique mechanic system (created at the bottom once every module helper exists)
+let jobUI = null, jobMech = null;
 const keys = { left: false, right: false, up: false, down: false, nitro: false, sprint: false };
 let touchGas = false, touchBrake = false, touchNitro = false;
 // V3.4 steering scale — ONE angle constant for finger drag, on-screen wheel and the 3D cockpit wheel:
@@ -1813,6 +1818,8 @@ function step(dt) {
   // backfire on throttle lift at high rpm (track exhaust)
   if (garage.exhaust === 'track' && state.prevThrottle > 0.5 && state.throttle === 0 && state.rpm > 0.55 && state.gear === 'D') { emitFlames(0.11); audio.pop(1.0); }
   state.prevThrottle = state.throttle;
+  // V4.1.2: heavy-load / countdown physics hooks from the active job mechanic (truck · dump · tow · racer)
+  if (jobMech) jobMech.physics(dt);
 
   // ---------------- lateral
   const maxLat = tire.latMax * (0.40 + 0.60 * Math.min(1, Math.abs(state.speed) / 52));
@@ -2579,6 +2586,7 @@ window.addEventListener('keydown', (e) => {
   // V3.5 hotkeys: O photo mode · H hazard lights · J interact (NPC on foot / building while driving) · Esc close
   if (c === 'KeyO') togglePhoto();
   if (c === 'KeyH') toggleHazard();
+  if (c === 'KeyQ') { if (jobMech) jobMech.keyDown(); }
   if (c === 'KeyJ') { if (!state.photo.on) { if (state.appMode === 'interior') { if (state.interiorAct) runInteriorAction(); else if (state.interior.kind !== 'building' && state.interior.owned) restAtHome(); }
     else if (state.appMode === 'walk') { if (nearNpc) interactNpc(nearNpc); else if (nearBldg) enterBuilding(nearBldg); else if (nearDoor) enterProperty(nearDoor); } else interactBuilding(); } }
   if (c === 'Escape') {
@@ -2599,6 +2607,7 @@ window.addEventListener('keyup', (e) => {
   if (c === 'ArrowDown' || c === 'KeyS') keys.down = false;
   if (c === 'Space' || c === 'ShiftLeft' || c === 'ShiftRight') keys.nitro = false;
   if (c === 'ShiftLeft' || c === 'ShiftRight') keys.sprint = false;
+  if (c === 'KeyQ' && jobMech) jobMech.keyUp();
 });
 
 // ------------------------------------------------------------------ input: touch pedals & gear
@@ -2707,7 +2716,7 @@ elJoyBase.addEventListener('pointerup', endJoy);
 elJoyBase.addEventListener('pointercancel', endJoy);
 
 function isUiTarget(e) {
-  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud, #radarWrap, #phonePanel, #propPanel, #homeBtn, #bldgBtn, #interiorUI, #interiorAct, #npcChoices, #phoneBtn, #propTabs, #fsdViewBtn, #fsdHud');
+  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud, #radarWrap, #phonePanel, #propPanel, #homeBtn, #bldgBtn, #interiorUI, #interiorAct, #npcChoices, #phoneBtn, #propTabs, #fsdViewBtn, #fsdHud, #jobMech, #jmViewfinder');
 }
 // walk look drag on the canvas
 window.addEventListener('pointerdown', (e) => {
@@ -3212,13 +3221,17 @@ function buildJobsUI() {
       if (jobCtx.active && jobCtx.active.id === j.id) endJob(false); else startJob(j.id);
       buildJobsUI();
     });
-    card.appendChild(top); card.appendChild(ds); card.appendChild(meta); card.appendChild(btn);
+    card.appendChild(top); card.appendChild(ds);
+    if (JOB_MECHANICS[j.id]) { const mc = document.createElement('div'); mc.className = 'j-mech'; mc.textContent = `고유 행동 — ${JOB_MECHANICS[j.id].label}`; card.appendChild(mc); }
+    card.appendChild(meta); card.appendChild(btn);
     elJobsBody.appendChild(card);
   }
 }
 function clearJob() {
   const a = jobCtx.active; if (!a) return null;
   jobCtx.active = null;
+  if (jobMech) jobMech.stop();
+  state.jobSiren = false;
   jobBeacon.group.visible = false;
   elMissionHud.classList.remove('open');
   if (a.swapped && a.prevCar && a.prevCar !== state.carId && ownsCar(a.prevCar)) selectCar(a.prevCar, { silent: true });
@@ -3243,6 +3256,9 @@ function startJob(id) {
   const rented = !ownsCar(def.car);
   const swapped = def.car !== prevCar;
   jobCtx.active = { id, def, leg: 0, targets, timeLeft: def.time, totalTime: def.time, prevCar, rented, swapped, startedAt: state.time };
+  state.jobSiren = false;
+  // V4.1.2: attach the job's own mechanic (3D props, gauge, minigame, action) — replaces the old plain arrival loop
+  if (jobMech) jobMech.start(def, targets);
   state.gear = 'D'; elGearBadge.textContent = state.gear;
   elGearBar.querySelectorAll('.gear-btn').forEach((b) => b.classList.toggle('on', b.dataset.g === state.gear));
   if (swapped) selectCar(def.car, { silent: true });
@@ -3255,33 +3271,58 @@ function startJob(id) {
 function completeJob(a) {
   const def = a.def;
   const first = !save.jobsDone[def.id];
-  gainCoins(def.reward, 'job');
+  // V4.1.2: settle the mechanic's performance bonus / penalty into the job reward
+  const mres = jobMech ? jobMech.result() : null;
+  const bonus = mres ? Math.max(0, Math.round(mres.bonus || 0)) : 0;
+  const penalty = mres ? Math.max(0, Math.round(mres.penalty || 0)) : 0;
+  const total = Math.max(1, def.reward + bonus - penalty);
+  gainCoins(total, 'job');
   save.jobsDone[def.id] = (save.jobsDone[def.id] || 0) + 1; save.stats.jobsDone++;
   let gem = 0;
   if (first) { gem = def.gem || 1; gainDiamonds(gem); }
   persist();
-  toast(`${def.name} 완료! +${fmtNum(def.reward)} 코인${gem ? ` +${gem} 젬` : ''}`, 2.4);
+  const extra = `${bonus ? ` · 보너스 +${fmtNum(bonus)}` : ''}${penalty ? ` · 감점 -${fmtNum(penalty)}` : ''}`;
+  toast(`${def.name} 완료! +${fmtNum(total)} 코인${extra}${gem ? ` +${gem} 젬` : ''}`, 2.6);
   audio.chime();
+  jobLastResult = { job: def.id, base: def.reward, bonus, penalty, total, grade: mres ? mres.grade : '', notes: mres ? mres.notes : '' };
   clearJob();
-  return { ok: true, job: def.id, reward: def.reward, gem, coins: save.coins, diamonds: save.diamonds };
+  return { ok: true, job: def.id, reward: total, base: def.reward, bonus, penalty, grade: jobLastResult.grade, notes: jobLastResult.notes, gem, coins: save.coins, diamonds: save.diamonds };
 }
+let jobLastResult = null;
 function stepJob(dt) {
   const a = jobCtx.active; if (!a) return;
   if (state.mode !== 'playing' || state.appMode !== 'drive' || state.photo.on) return;
   a.timeLeft -= dt;
   if (a.timeLeft <= 0) { toast(`시간 초과! ${a.def.name} 미션 실패`, 2.0); endJob(false, true); return; }
   const t = a.targets[a.leg]; if (!t) return;
-  const ds = Math.abs(wrapDelta(state.s, t.s));
-  if (ds < 15 && Math.abs(state.lat - t.lat) < 8.5) {
-    a.leg++;
-    if (a.leg >= a.targets.length) { completeJob(a); return; }
-    toast(`${t.label} 완료! 다음 — ${a.targets[a.leg].label}`, 1.6);
-    audio.click(620);
+  if (jobMech) {
+    // V4.1.2: the job's own mechanic decides when the current leg's task is complete (3D props, minigame, action)
+    jobMech.update(dt);
+    if (jobMech.consumeLeg()) {
+      const prevT = a.targets[a.leg];
+      a.leg++;
+      if (a.leg >= a.targets.length) { completeJob(a); return; }
+      toast(`${prevT.label} 완료! 다음 — ${a.targets[a.leg].label}`, 1.6);
+      audio.click(620);
+      jobMech.onLeg(a.leg);
+    }
+  } else {
+    const ds = Math.abs(wrapDelta(state.s, t.s));
+    if (ds < 15 && Math.abs(state.lat - t.lat) < 8.5) {
+      a.leg++;
+      if (a.leg >= a.targets.length) { completeJob(a); return; }
+      toast(`${t.label} 완료! 다음 — ${a.targets[a.leg].label}`, 1.6);
+      audio.click(620);
+    }
   }
   const tNow = a.targets[a.leg]; if (!tNow) return;
   const f = track.sample(tNow.s, frameT);
   jobBeacon.group.position.set(f.px + f.rx * tNow.lat, 0.02, f.pz + f.rz * tNow.lat);
   jobBeacon.group.visible = true;
+  // V4.1.2: the tall light beam guides you in from afar, then drops away once you are standing in the target ring
+  // (a beam around the camera washed out the mechanic props and the job panel)
+  const nearT = Math.hypot(wrapDelta(state.s, tNow.s), state.lat - tNow.lat) < 9.5;
+  jobBeacon.beam.visible = !nearT; jobBeacon.core.visible = !nearT; jobBeacon.gem.visible = !nearT;
   const pulse = 0.5 + 0.5 * Math.sin(state.time * 4.2);
   jobBeacon.beamMat.opacity = 0.18 + pulse * 0.16;
   jobBeacon.beamMat.color.setHex(a.def.color); jobBeacon.ringMat.color.setHex(a.def.color); jobBeacon.gemMat.color.setHex(a.def.color);
@@ -3482,6 +3523,18 @@ function savePhoto() {
     return { ok: false, error: String(e) };
   }
 }
+// V4.1.2: the photographer job's viewfinder shutter grabs the real WebGL frame (same path as savePhoto, no download)
+function captureCanvasDataUrl(light = false) {
+  try {
+    if (!light) renderFrame();   // fresh WebGL frame (skipped only by the automated test driver's repeated shots)
+    // V4.1.2: a viewfinder snapshot is kept at 720 px wide — a full-res readback + PNG encode under SwiftShader
+    // was heavy enough to push the software GL context over its watchdog during rapid job runs
+    const W = Math.min(canvas.width, 720), H = Math.max(1, Math.round(W * canvas.height / canvas.width));
+    const c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
+    const ctx2 = c2.getContext('2d'); ctx2.drawImage(canvas, 0, 0, W, H);
+    return c2.toDataURL('image/png');
+  } catch (e) { return ''; }
+}
 PHOTO_FILTERS.forEach((f) => {
   const b = document.createElement('button'); b.className = 'p-filter' + (f.id === PHOTO.filter ? ' on' : ''); b.dataset.f = f.id; b.textContent = f.name;
   b.addEventListener('click', (e) => { e.stopPropagation(); setPhotoFilter(f.id); });
@@ -3664,7 +3717,7 @@ function updateWanted(dt) {
       else { toast(` 수배 레벨 ${state.wanted}(으)로 하락`, 1.3); if (state.policeActive > state.wanted) { const p = policePool.find((x) => x && x.active); if (p) { p.active = false; p.group.visible = false; } } }
     }
   }
-  setSiren(state.wanted > 0 && state.policeActive > 0 && state.appMode !== 'interior');
+  setSiren((state.wanted > 0 && state.policeActive > 0 && state.appMode !== 'interior') || !!state.jobSiren);
   updateWantedUI();
 }
 
@@ -4602,6 +4655,19 @@ function loop() {
   renderFrame();
 }
 
+// ------------------------------------------------------------------ V4.1.2 job mechanics (25 unique mechanics)
+jobUI = createJobUI();
+jobMech = createJobMechanics({
+  scene, camera, track, L, state, getCar: () => car, save, persist, refreshWalletUI, gainCoins,
+  toast, fmtNum, fmtDist, wrapDelta, audio, ui: jobUI, keys,
+  getTraffic: () => trafficPool, getProperties: () => props.list, setSiren, getSiren: () => sirenState,
+  setSteer: (v) => { wheelSteer = clamp(v, -1, 1); },
+  emit: (x, y, z, vx, vy, vz, life, size, r, g, b, grow = 2.4, fade = 1.4, peak = 1) => emitPS(spray, { x, y, z }, tmpV3.set(vx, vy, vz), life, size, r, g, b, grow, fade, peak, Math.random() * 6.28, 0),
+  sparks: (x, y, z, n, k) => spawnSparks(x, y, z, n, k),
+  captureCanvas: (light) => captureCanvasDataUrl(!!light),
+  advance: (sec) => { const n = Math.max(1, Math.round(sec * 60)); for (let i = 0; i < n; i++) step(1 / 60); },
+});
+
 // ------------------------------------------------------------------ debug / capture API
 window.__game = {
   state, garage, FX, FX_KEYS, applyFX, applyAll, toggleAll, startGame, step, renderFrame,
@@ -4623,6 +4689,7 @@ window.__game = {
   hideUi(v) { $('hud').style.display = v ? 'none' : ''; },
   // V3 control hooks
   setAuto, setAutoProfile, setCamera, cycleCamera, setGear, exitCar, enterCar, canExit, setDestIdx,
+  setSteer: (v) => { wheelSteer = clamp(v, -1, 1); },
   setGarageValue, setGarageAll, resetGarage, setPlate: (t) => setGarageValue('plate', t),
   trailMat, trailL, trailR, clearTrails, isTextEntry, applyCarLighting, LIGHT_ENV,
   warp(chunkFrac) { // teleport to s = chunkFrac * L
@@ -4684,6 +4751,7 @@ window.__game = {
       shop: { open: elShopPanel.classList.contains('open'), tab: shopTab, carFilter: shopCarFilter, cards: elShopBody.querySelectorAll('.s-card').length, opts: elShopBody.querySelectorAll('.s-opt').length },
       job: jobCtx.active ? { id: jobCtx.active.id, leg: jobCtx.active.leg, legs: jobCtx.active.targets.length, timeLeft: +jobCtx.active.timeLeft.toFixed(1), target: Math.round(jobCtx.active.targets[jobCtx.active.leg] ? jobCtx.active.targets[jobCtx.active.leg].s : -1), targetLat: jobCtx.active.targets[jobCtx.active.leg] ? jobCtx.active.targets[jobCtx.active.leg].lat : 0, rented: jobCtx.active.rented, swapped: jobCtx.active.swapped, prevCar: jobCtx.active.prevCar } : null,
       jobHudOpen: elMissionHud.classList.contains('open'), missionText: `${elMTitle.textContent} | ${elMObj.textContent} | ${elMDist.textContent} | ${elMTime.textContent}`,
+      jobMech: jobMech ? jobMech.state() : null, jobMechUI: jobUI ? jobUI.state() : null, jobLastResult,
       beacon: { visible: jobBeacon.group.visible, pos: jobBeacon.group.position.toArray().map((x) => +x.toFixed(1)) },
       photo: { on: PHOTO.on, filter: PHOTO.filter, yaw: +PHOTO.yaw.toFixed(2), pitch: +PHOTO.pitch.toFixed(2), dist: +PHOTO.dist.toFixed(2), canvasFilter: canvas.style.filter, hudHidden: getComputedStyle(elDriveHud).display === 'none' && getComputedStyle(elWallet).display === 'none', barOpen: elPhotoBar.classList.contains('open'), bodyClass: document.body.classList.contains('photo-mode'), camPos: camera.position.toArray().map((x) => +x.toFixed(2)) },
       wiper: { active: wiper.active, visible: wiper.group.visible, angle: +wiper.angle.toFixed(3), sweep: +wiper.sweep.toFixed(3), parentIsCamera: wiper.group.parent === camera },
@@ -4747,7 +4815,16 @@ window.__game = {
     open: openJobs, close: closeJobs, start: startJob, abort: () => endJob(false),
     completeActive: () => { const a = jobCtx.active; return a ? completeJob(a) : null; },
     state: () => (jobCtx.active ? { ...jobCtx.active, targets: jobCtx.active.targets.map((t) => ({ ...t })) } : null),
-    beacon: jobBeacon,
+    beacon: jobBeacon, lastResult: () => jobLastResult,
+  },
+  // V4.1.2 job mechanics API (same paths the HUD button / Q key use)
+  jobMech: {
+    meta: JOB_MECHANICS,
+    action: () => jobMech.action(), hold: (on) => jobMech.hold(on), chip: (id) => jobMech.chip(id),
+    keyDown: () => jobMech.keyDown(), keyUp: () => jobMech.keyUp(),
+    state: () => jobMech.state(), result: () => jobMech.result(), stats: () => jobMech.stats(),
+    autoSolve: () => jobMech.solve(),
+    ui: () => jobUI.state(),
   },
   stamps: { open: openStamps, close: closeStamps, check: checkStamps, refresh: refreshStampsUI },
   photo: { toggle: togglePhoto, setFilter: setPhotoFilter, save: savePhoto, state: () => PHOTO, updateCamera: updatePhotoCamera },

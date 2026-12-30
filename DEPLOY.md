@@ -1,4 +1,11 @@
-# snow-drift-3d V4.1.1 배포 안내 (정적 빌드 20.56 MB / 초기 번들 11.90 MB + 지연 로딩 차종 8.66 MB · 캐릭터 남/여 1.50 MB)
+# snow-drift-3d V4.1.2 배포 안내 (직업 25종 고유 행동·미니게임 — 정적 빌드 · 초기 번들 11.9 MB + 지연 로딩 차종 8.66 MB + 캐릭터 1.50 MB)
+
+**V4.1.2 (2026-12-30)** — 직업 25종 공통 체크포인트 루프 제거 → 25종 전부 개별 고유 메카닉:
+- `src/job_mechanics.js`(신규): 25종 고유 `type` 상태머신 + 3D 프롭(박스카·승객·눈더미·불길 콘·글로우·부표·뷰파인더 피사체 등) + 파티클 + `heavyPhysics`(화물·덤프·견인) + `disposeObj` 정리.
+- `src/job_ui.js`(신규): `#jobMech` 패널(제목/태그/큰 수치/밴드 게이지/미니게임 바늘·그린존/재료 칩/홀드·프레스 버튼) + `#jmViewfinder` 뷰파인더(황금비율·레티클·프레이밍 스코어) — 이모지 0.
+- `src/main.js`: `startJob`/`stepJob`/`completeJob`/`clearJob` 연결, `bonus/penalty` 정산(`reward = max(1, base + bonus − penalty)`), `Q` 홀드, `state.jobSiren`, 미션 비콘 근접 시 페이드, 720 px 캔버스 스냅샷.
+- `src/shopdata.js`: 구급대원 2구간(인수→응급실 인계, 120 s), 레이서 50 s. `index.html`: `<title>` V4.1.2 + 패널 CSS/DOM.
+- 검증: `tools/functest.py` 245 체크(기존 215 + V4.1.2 30) · 스크린샷 11장 `shots/v412_*.png`(`tools/capture_v412.py all`). 도심 보행 기본 좌표를 보도 중앙(lat 10.2)으로 이동.
 
 이 폴더는 `games/snow-drift-3d/`의 배포용 정적 파일만 추린 **V4.1** 빌드입니다 (index.html, src/, vendor/, assets/, README.md, ASSETS_LICENSE.md, .nojekyll). `hyewon8029-eng/pilates-studio-crm` 레포 `snow-drift-3d` 브랜치 루트 아래 `games/snow-drift-3d/` 경로로 올라갑니다. `main` 브랜치는 건드리지 않습니다.
 
