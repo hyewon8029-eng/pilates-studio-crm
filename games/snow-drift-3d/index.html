@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.1.4</title>
+<title>SNOW DRIFT 3D — V4.1.5</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -507,6 +507,31 @@
     .seg-btn#camBtn .hide-m { display: none; }
   }
 
+  /* ---------------- V4.1.5 virtual brand emblems · group tuning (garage + shop) · credits row ---------------- */
+  .sd-emblem, .car-emblem { flex: none; display: block; }
+  .car-chip .car-emblem { width: 20px; height: 20px; }
+  .s-card .car-emblem { width: 30px; height: 30px; }
+  .s-main { flex-direction: row; align-items: center; gap: 9px; }
+  .s-main-txt { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+  .g-tune { padding: 16px 0 20px; }
+  .g-tune .g-head { margin-bottom: 6px; }
+  .g-tune .g-head b { color: var(--gold-hi); }
+  .g-tune-desc { font-size: 10.5px; line-height: 1.55; color: rgba(241, 239, 234, 0.66); margin-bottom: 7px; }
+  .g-tune-sum { font-family: "Inter", var(--sans); font-size: 9.5px; font-weight: 600; letter-spacing: 0.03em; color: var(--gold-hi); line-height: 1.55; padding: 7px 9px; border: 1px solid rgba(200, 169, 106, 0.28); background: rgba(200, 169, 106, 0.055); margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+  .g-tune-slot { display: flex; align-items: flex-start; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+  .g-tune-slot:last-child { border-bottom: none; }
+  .g-tune-slot-name { flex: none; width: 78px; padding-top: 8px; font-size: 10px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted); }
+  .g-tune-chips { flex: 1; min-width: 0; }
+  .g-tchip { padding: 6px 9px; font-size: 10.5px; }
+  .g-tchip .t-tier { font-family: "Inter", sans-serif; font-size: 8px; font-weight: 700; letter-spacing: 0.06em; opacity: 0.62; }
+  .g-tchip.on .t-tier { opacity: 0.8; }
+  .t-group-chips { padding: 2px 0 8px; }
+  .t-group-chip { font-size: 10.5px; padding: 6px 10px; }
+  .s-topt .s-opt-nm { flex-wrap: wrap; gap: 4px 6px; }
+  .t-slot-tag { flex: none; font-style: normal; font-family: "Inter", var(--sans); font-size: 8px; font-weight: 700; letter-spacing: 0.1em; padding: 2px 5px; border: 1px solid rgba(200, 169, 106, 0.4); color: var(--gold-hi); text-transform: uppercase; }
+  .t-eff { font-size: 9.5px; color: var(--muted); font-weight: 500; }
+  #creditsBtn .ic { width: 18px; height: 18px; }
+
   /* ---------------- V4.1 FSD auto HUD · vector view · ENTER / interior action · jobs filter ---------------- */
   #fsdHud { position: absolute; left: 50%; transform: translateX(-50%); top: max(14px, env(safe-area-inset-top)); display: none; align-items: center; gap: 12px; padding: 8px 16px; z-index: 7; pointer-events: none;
     background: rgba(10, 12, 16, 0.66); border: 1px solid rgba(88, 200, 255, 0.42); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
@@ -737,6 +762,12 @@
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3l4.5-3.5v12L7 14.5H4z"/><path class="snd-on" d="M15 9a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11"/><path class="snd-off" d="M15.5 9.5l5 5M20.5 9.5l-5 5" style="display:none"/></svg>
           <span class="m-txt"><b>사운드</b><span class="m-en">Audio</span></span>
           <span class="m-val" id="muteTxt">ON</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="creditsBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.5h9l4 4v11H6z"/><path d="M9 12h7M9 15.5h5"/></svg>
+          <span class="m-txt"><b>라이선스 · 크레딧</b><span class="m-en">Licenses &amp; Credits</span></span>
         </button>
       </div>
     </div>

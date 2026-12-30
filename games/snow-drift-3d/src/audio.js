@@ -30,6 +30,9 @@ export class GameAudio {
     this.master = null; this.nodes = {};
     this.tunnelAmt = 0;
     this.log = [];
+    // V4.1.5: when the per-car engine voice (audio_profiles.js) is attached it replaces the legacy
+    // two-oscillator engine synth — the legacy engine gain is held at 0 so the two never play together.
+    this.engineVoiceAttached = false;
     // V3.3 radio state (channel/volume survive before unlock; scheduler starts once the context is running)
     this.radio = { channel: 'off', volume: 0.6, step: 0, bar: 0, nextTime: 0, notes: 0, bars: 0, timer: null, log: [], outside: 0, distFactor: 1 };
     this.radioBus = null; this.radioComp = null; this.radioAnalyser = null; this.radioDelayIn = null; this.radioLP = null;
@@ -177,11 +180,16 @@ export class GameAudio {
     const e = this.nodes.engine;
     const loud = exhaust === 'track' ? 1.25 : exhaust === 'sport' ? 1.05 : 0.82;
     const bright = exhaust === 'track' ? 1.5 : exhaust === 'sport' ? 1.15 : 0.8;
-    const f = 40 + rpm * 165 + nitro * 22 + (gear - 1) * 5;
-    e.o1.frequency.setTargetAtTime(f, t, 0.035);
-    e.o2.frequency.setTargetAtTime(f * 0.5, t, 0.035);
-    e.filter.frequency.setTargetAtTime((300 + rpm * 1500 + throttle * 500 + nitro * 900) * bright, t, 0.05);
-    e.gain.gain.setTargetAtTime((0.030 + throttle * 0.05 + rpm * 0.045 + nitro * 0.02) * loud, t, 0.06);
+    if (this.engineVoiceAttached) {
+      // V4.1.5: the per-car engine voice owns the engine sound — keep the legacy 2-osc synth silent
+      e.gain.gain.setTargetAtTime(0, t, 0.05);
+    } else {
+      const f = 40 + rpm * 165 + nitro * 22 + (gear - 1) * 5;
+      e.o1.frequency.setTargetAtTime(f, t, 0.035);
+      e.o2.frequency.setTargetAtTime(f * 0.5, t, 0.035);
+      e.filter.frequency.setTargetAtTime((300 + rpm * 1500 + throttle * 500 + nitro * 900) * bright, t, 0.05);
+      e.gain.gain.setTargetAtTime((0.030 + throttle * 0.05 + rpm * 0.045 + nitro * 0.02) * loud, t, 0.06);
+    }
     this.nodes.rumble.gain.gain.setTargetAtTime(0.015 + speedNorm * 0.105, t, 0.08);
     this.nodes.rumble.filter.frequency.setTargetAtTime(380 + speedNorm * 380, t, 0.08);
     this.nodes.hiss.gain.gain.setTargetAtTime(slip * 0.085 + braking * 0.02, t, 0.05);

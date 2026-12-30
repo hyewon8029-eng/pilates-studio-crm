@@ -1,0 +1,546 @@
+// SNOW DRIFT 3D — V4.1.5 STAGING MODULE (standalone ES module, zero dependencies)
+// credits_view.js — 인앱 CC BY 4.0 라이선스·크레딧 모달 컴포넌트
+//
+//   · CAR_META(각 차량의 credit 문자열)를 읽어 파싱(제목/작가/출처/라이선스/수정 사실)하고 다크 모던 모달로 렌더링.
+//   · 모든 DOM 은 createElement + textContent 로만 생성한다(HTML 문자열 주입 없음).
+//   · ESC · 닫기 버튼 · 배경 클릭으로 닫기, 포커스 트랩, 열기 전 포커스 복원.
+//   · CC BY 4.0 표기 요건(원 제목·작가·출처 링크·라이선스 링크·변경 표시)과 CC0 안내, 가상 브랜드 고지를 포함.
+//   · CSS 는 자체 <style> 로 1회 주입(게임 테마 변수 --obsidian/--gold/--ink 등이 있으면 자동으로 맞춤).
+//
+// 주의: 스테이징 전용. 통합 시 src/credits_view.js 로 이동하고 main.js 에서
+//   const credits = createCreditsModal({ carMeta: CAR_META, cars: CARS }); credits.open();
+//   (main.js 는 이미 CAR_META 와 CARS 를 import 하고 있다.)
+
+export const CC_BY_URL = 'https://creativecommons.org/licenses/by/4.0/';
+export const CC0_URL = 'https://creativecommons.org/publicdomain/zero/1.0/';
+
+// ------------------------------------------------------------------ supplemental credits (13 cars not in CAR_META — all CC BY 4.0)
+// src/car_meta.js 의 CAR_META(35종: tevy.dev·mint.gg·Sketchfab)에는 빠져 있지만 실제로 게임에 번들된
+// 911(Ddiaz Design) + vinish.dev 실사 12종은 CC BY 4.0 이라 표기 의무가 있다 → ASSETS_LICENSE.md §1·§2·§14·§21 기준 표기.
+const VINISH_MOD = 'modified: normalized (+Z front, y=0, m), clearcoat repaint, glass tint, procedural lights/plate, gltfpack (meshopt+WebP)';
+const vinishCredit = (title, slug) => `"${title}" by vinish.dev (https://vinish.dev/free-3d-models/) — https://models.vinish.dev/realistic-cars/${slug}.glb — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — ${VINISH_MOD}`;
+
+export const SUPPLEMENTAL_CREDITS = {
+  '911': '2018 Porsche 911 Carrera GTS by Ddiaz Design (@ddiaz-design) — https://sketchfab.com/3d-models/2018-porsche-911-carrera-gts-5c5f8627e7d443fbbf2288429d5afad6 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: de-branded (crest emblem textures painted out, 3D lettering & badges stripped), clearcoat repaint, glass tint, rim/caliper re-material, gltfpack (meshopt+WebP)',
+  'sport': vinishCredit('Sport Sedan', 'sport-sedan'),
+  'sedan': vinishCredit('Executive Sedan', 'executive-sedan'),
+  'suv': vinishCredit('Luxury SUV', 'luxury-suv'),
+  'hatch': vinishCredit('Hot Hatchback', 'hot-hatchback'),
+  'limo': vinishCredit('Luxury Limousine', 'luxury-limousine'),
+  'offroader': vinishCredit('Boxy Off-Roader', 'boxy-off-roader'),
+  'coupe': vinishCredit('Rear-Engine Sports Coupe', 'rear-engine-sports-coupe'),
+  'gt': vinishCredit('Grand Tourer', 'grand-tourer'),
+  'muscle': vinishCredit('Muscle Coupe', 'muscle-coupe'),
+  'city': vinishCredit('Retro City Car', 'retro-city-car'),
+  'ev': vinishCredit('Electric Fastback', 'electric-fastback'),
+  'supercar': vinishCredit('Mid-Engine Supercar', 'mid-engine-supercar'),
+};
+
+// ------------------------------------------------------------------ credit string parser
+// 지원 형식:
+//   CC0  : "\"Ambulance\" by tevy.dev (https://tevy.dev/models/ambulance), CC0 1.0"
+//   CC BY: "2016 | Ford Mustang Police Barricade by kevin (ケビン) (@sohyalebret) — https://sketchfab.com/... — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (...), simplified & compressed ..."
+export function parseCredit(credit) {
+  const raw = String(credit == null ? '' : credit).trim();
+  const isCCBY = /CC BY 4\.0/i.test(raw);
+  const isCC0 = /CC0 1\.0/i.test(raw);
+  const license = isCCBY ? 'CC BY 4.0' : isCC0 ? 'CC0 1.0' : raw ? 'UNKNOWN' : 'ORIGINAL';
+  const licenseUrl = isCCBY ? CC_BY_URL : isCC0 ? CC0_URL : '';
+
+  const urls = raw.match(/https?:\/\/[^\s),]+/g) || [];
+  const sourceUrl = urls.find((u) => !/creativecommons\.org/i.test(u)) || '';
+
+  const segments = raw.split(/\s+[—–]\s+/).map((s) => s.trim()).filter(Boolean);
+  let head = segments[0] || raw;
+  let modifications = '';
+  for (let i = 1; i < segments.length; i++) {
+    if (/^modified\s*:/i.test(segments[i])) modifications = segments[i].replace(/^modified\s*:\s*/i, '').trim();
+  }
+  if (!modifications) {
+    const mm = raw.match(/modified\s*:\s*(.+)$/i);
+    if (mm) modifications = mm[1].trim();
+  }
+
+  head = head.replace(/,?\s*CC0 1\.0\s*$/i, '').replace(/,?\s*CC BY 4\.0.*$/i, '').trim();
+  const byIdx = head.lastIndexOf(' by ');
+  const titleRaw = byIdx >= 0 ? head.slice(0, byIdx).trim() : head;
+  const authorRaw = byIdx >= 0 ? head.slice(byIdx + 4).trim() : '';
+
+  const title = titleRaw.replace(/^["“”'‘’]+|["“”'‘’]+$/g, '').trim();
+  const titleDisplay = title.replace(/^\d{4}\s*\|\s*/, '').trim();
+
+  const handleMatch = authorRaw.match(/\((@[^)]+)\)/);
+  const authorHandle = handleMatch ? handleMatch[1].trim() : '';
+  const authorUrlMatch = authorRaw.match(/\((https?:\/\/[^)]+)\)/);
+  const authorUrl = authorUrlMatch ? authorUrlMatch[1] : '';
+  let author = authorRaw.replace(/\s*\([^)]*\)/g, '').trim();
+  author = author.replace(/[,;]+\s*$/, '').trim();
+
+  return {
+    raw, title, titleDisplay, author, authorFull: authorRaw, authorHandle, authorUrl, sourceUrl,
+    license, licenseUrl, licenseKind: isCCBY ? 'ccby' : isCC0 ? 'cc0' : 'other',
+    isCCBY, isCC0, modifications,
+  };
+}
+
+// CAR_META(35종) + SUPPLEMENTAL_CREDITS(13종) → 48종 크레딧 소스 병합
+function collectCreditIds(carMeta, cars, extraCredits) {
+  const ids = new Set(Object.keys(carMeta || {}));
+  for (const id of Object.keys(extraCredits || {})) ids.add(id);
+  if (Array.isArray(cars)) for (const c of cars) if (c && c.id) ids.add(c.id);
+  return [...ids];
+}
+
+// 전체 요약: { total, ccby, cc0, other, providers: { sketchfab: n, ... } }
+export function summarizeCredits(carMeta, cars = null, extraCredits = SUPPLEMENTAL_CREDITS) {
+  const meta = carMeta || {};
+  const extra = extraCredits || {};
+  const out = { total: 0, ccby: 0, cc0: 0, other: 0, providers: {} };
+  for (const id of collectCreditIds(meta, cars, extra)) {
+    const credit = (meta[id] && meta[id].credit) || extra[id] || '';
+    const p = parseCredit(credit);
+    out.total++;
+    if (p.isCCBY) out.ccby++; else if (p.isCC0) out.cc0++; else out.other++;
+    const prov = (meta[id] && meta[id].provider) || (extra[id] ? 'vinish.dev / Ddiaz Design' : 'unknown');
+    out.providers[prov] = (out.providers[prov] || 0) + 1;
+  }
+  return out;
+}
+
+// 행 모델 생성(48종): CAR_META + SUPPLEMENTAL_CREDITS + cars 목록의 합집합. CC BY 4.0(표기가 엄격한 라이선스) 먼저, 그 다음 id 순.
+export function buildCreditRows(carMeta, cars = null, extraCredits = SUPPLEMENTAL_CREDITS) {
+  const meta = carMeta || {};
+  const extra = extraCredits || {};
+  const nameById = new Map();
+  if (Array.isArray(cars)) for (const c of cars) if (c && c.id) nameById.set(c.id, c.name || c.id);
+  const rows = collectCreditIds(meta, cars, extra).map((carId) => {
+    const m = meta[carId] || {};
+    const credit = m.credit || extra[carId] || '';
+    const parsed = parseCredit(credit);
+    return {
+      carId,
+      name: nameById.get(carId) || m.title || parsed.titleDisplay || carId,
+      title: m.title || parsed.titleDisplay || carId,
+      provider: m.provider || (extra[carId] ? 'supplemental' : ''),
+      license: m.license || parsed.license,
+      parsed,
+    };
+  });
+  rows.sort((a, b) => {
+    const la = a.parsed.isCCBY ? 0 : a.parsed.isCC0 ? 1 : 2;
+    const lb = b.parsed.isCCBY ? 0 : b.parsed.isCC0 ? 1 : 2;
+    if (la !== lb) return la - lb;
+    return String(a.carId).localeCompare(String(b.carId));
+  });
+  return rows;
+}
+
+// ------------------------------------------------------------------ styles (injected once via textContent)
+const STYLE_ID = 'sd-credits-style';
+const CREDITS_CSS = `
+.sd-credits-overlay { position: fixed; inset: 0; z-index: 80; display: none; align-items: center; justify-content: center; padding: 18px;
+  background: rgba(3, 4, 7, 0.72); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  font-family: var(--sans, "Inter", "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  color: var(--ink, #F1EFEA); font-weight: 500; letter-spacing: -0.01em; text-align: left; }
+.sd-credits-overlay.open { display: flex; }
+.sd-credits-modal { width: min(720px, 96vw); max-height: min(88vh, 860px); display: flex; flex-direction: column; outline: none;
+  background: linear-gradient(180deg, rgba(18, 20, 27, 0.98), rgba(9, 11, 15, 0.98));
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.10)); box-shadow: 0 30px 90px rgba(0, 0, 0, 0.62); }
+.sd-credits-head { position: relative; padding: 22px 24px 14px; border-bottom: 1px solid var(--line-soft, rgba(255, 255, 255, 0.06)); flex: none; }
+.sd-credits-eyebrow { font-size: 9px; letter-spacing: 0.3em; font-weight: 600; color: var(--gold-hi, #E3C98E); text-transform: uppercase; }
+.sd-credits-title { margin: 8px 0 0; font-size: 19px; font-weight: 600; letter-spacing: 0.01em; }
+.sd-credits-lead { margin: 8px 0 0; padding-right: 42px; font-size: 11.5px; line-height: 1.65; color: var(--muted, rgba(241, 239, 234, 0.55)); }
+.sd-credits-close { position: absolute; top: 16px; right: 16px; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line, rgba(255, 255, 255, 0.12)); color: var(--ink, #F1EFEA);
+  font-size: 18px; line-height: 1; cursor: pointer; font-family: inherit; }
+.sd-credits-close:hover, .sd-credits-close:focus-visible { border-color: var(--gold, #C8A96A); color: var(--gold-hi, #E3C98E); outline: none; }
+.sd-credits-notice { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; padding: 14px 24px 4px; }
+.sd-credits-card { border: 1px solid var(--line-soft, rgba(255, 255, 255, 0.07)); background: rgba(255, 255, 255, 0.02); padding: 10px 12px; }
+.sd-credits-card b { display: block; font-size: 10px; letter-spacing: 0.2em; color: var(--gold-hi, #E3C98E); font-weight: 600; text-transform: uppercase; }
+.sd-credits-card.cc0 b { color: var(--teal, #7FC6C0); }
+.sd-credits-card p { margin: 6px 0 0; font-size: 10.5px; line-height: 1.6; color: rgba(241, 239, 234, 0.72); }
+.sd-credits-card a { color: var(--gold-hi, #E3C98E); text-decoration: none; border-bottom: 1px solid rgba(200, 169, 106, 0.45); }
+.sd-credits-card.cc0 a { color: var(--teal, #7FC6C0); border-bottom-color: rgba(127, 198, 192, 0.45); }
+.sd-credits-tabs { flex: none; display: flex; align-items: center; gap: 4px; padding: 12px 24px 8px; flex-wrap: wrap; }
+.sd-credits-tab { height: 28px; padding: 0 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line, rgba(255, 255, 255, 0.10));
+  color: rgba(241, 239, 234, 0.78); font-family: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0.12em; cursor: pointer; }
+.sd-credits-tab.on { background: var(--gold, #C8A96A); border-color: var(--gold, #C8A96A); color: #0B0C0F; }
+.sd-credits-count { margin-left: auto; font-size: 9.5px; letter-spacing: 0.16em; color: var(--muted, rgba(241, 239, 234, 0.52)); }
+.sd-credits-list { flex: 1 1 auto; min-height: 120px; margin: 0; padding: 2px 24px 14px; list-style: none; overflow-y: auto; scrollbar-width: thin; }
+.sd-credits-row { border-bottom: 1px solid var(--line-soft, rgba(255, 255, 255, 0.06)); }
+.sd-credits-row[hidden] { display: none; }
+.sd-credits-row-btn { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 2px; background: none; border: none; color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
+.sd-credits-row-btn:hover, .sd-credits-row-btn:focus-visible { background: rgba(255, 255, 255, 0.03); outline: none; }
+.sd-credits-badge { flex: none; min-width: 62px; text-align: center; padding: 3px 6px; font-size: 8px; font-weight: 600; letter-spacing: 0.14em; border: 1px solid; }
+.sd-credits-badge.ccby { color: var(--gold-hi, #E3C98E); border-color: rgba(200, 169, 106, 0.6); background: rgba(200, 169, 106, 0.08); }
+.sd-credits-badge.cc0 { color: var(--teal, #7FC6C0); border-color: rgba(127, 198, 192, 0.5); background: rgba(127, 198, 192, 0.06); }
+.sd-credits-badge.other { color: var(--muted, rgba(241, 239, 234, 0.55)); border-color: rgba(255, 255, 255, 0.2); }
+.sd-credits-row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sd-credits-row-main b { font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-credits-row-main span { font-size: 10.5px; color: var(--muted, rgba(241, 239, 234, 0.55)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-credits-chev { flex: none; width: 18px; text-align: center; font-size: 12px; color: var(--muted, rgba(241, 239, 234, 0.55)); transition: transform 0.15s; }
+.sd-credits-row.open .sd-credits-chev { transform: rotate(180deg); color: var(--gold-hi, #E3C98E); }
+.sd-credits-detail { display: grid; grid-template-columns: 78px 1fr; gap: 5px 12px; padding: 2px 2px 12px 2px; font-size: 11px; line-height: 1.55; }
+.sd-credits-detail[hidden] { display: none; }
+.sd-credits-detail dt { color: var(--muted, rgba(241, 239, 234, 0.52)); font-size: 9px; letter-spacing: 0.18em; font-weight: 600; padding-top: 2px; }
+.sd-credits-detail dd { margin: 0; color: rgba(241, 239, 234, 0.88); overflow-wrap: anywhere; }
+.sd-credits-detail a { color: var(--gold-hi, #E3C98E); text-decoration: none; border-bottom: 1px solid rgba(200, 169, 106, 0.45); }
+.sd-credits-mods { color: rgba(241, 239, 234, 0.66); }
+.sd-credits-copy { grid-column: 1 / -1; justify-self: start; margin-top: 4px; height: 28px; padding: 0 12px; background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.12)); color: var(--ink, #F1EFEA); font-family: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0.14em; cursor: pointer; }
+.sd-credits-copy:hover, .sd-credits-copy:focus-visible { border-color: var(--gold, #C8A96A); color: var(--gold-hi, #E3C98E); outline: none; }
+.sd-credits-foot { flex: none; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 14px; padding: 10px 24px;
+  border-top: 1px solid var(--line-soft, rgba(255, 255, 255, 0.06)); font-size: 9px; letter-spacing: 0.14em; color: var(--muted, rgba(241, 239, 234, 0.52)); }
+.sd-credits-foot a { color: var(--gold-hi, #E3C98E); text-decoration: none; border-bottom: 1px solid rgba(200, 169, 106, 0.45); }
+.sd-credits-empty { padding: 24px 0; text-align: center; font-size: 11px; color: var(--muted, rgba(241, 239, 234, 0.52)); }
+@media (max-width: 560px) {
+  .sd-credits-overlay { padding: 0; align-items: stretch; }
+  .sd-credits-modal { width: 100vw; max-height: 100vh; height: 100%; border-left: none; border-right: none; }
+  .sd-credits-head, .sd-credits-tabs, .sd-credits-foot { padding-left: 16px; padding-right: 16px; }
+  .sd-credits-notice { padding-left: 16px; padding-right: 16px; }
+  .sd-credits-list { padding-left: 16px; padding-right: 16px; }
+}
+`;
+
+export function injectCreditsStyles(doc) {
+  const d = doc || (typeof document !== 'undefined' ? document : null);
+  if (!d) return null;
+  const old = d.getElementById(STYLE_ID);
+  if (old) return old;
+  const style = d.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = CREDITS_CSS;
+  (d.head || d.documentElement).appendChild(style);
+  return style;
+}
+
+// 작은 DOM 헬퍼 (textContent 만 사용)
+function el(doc, tag, className, text) {
+  const n = doc.createElement(tag);
+  if (className) n.className = className;
+  if (text !== undefined && text !== null) n.textContent = String(text);
+  return n;
+}
+function link(doc, href, text) {
+  const a = doc.createElement('a');
+  a.href = href;
+  a.textContent = text;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
+}
+
+// ------------------------------------------------------------------ modal component
+// options: { carMeta (필수), cars (선택: CARS 배열 — 한국어 차명 표시), mount (기본 body), title, version, onOpen, onClose }
+export function createCreditsModal(options = {}) {
+  const doc = options.document || (typeof document !== 'undefined' ? document : null);
+  if (!doc) throw new Error('createCreditsModal: document is required');
+  if (!options.carMeta || typeof options.carMeta !== 'object') throw new Error('createCreditsModal: options.carMeta is required');
+  injectCreditsStyles(doc);
+
+  let carMeta = options.carMeta;
+  let cars = options.cars || null;
+  let extraCredits = options.extraCredits === undefined ? SUPPLEMENTAL_CREDITS : (options.extraCredits || {});
+  let rows = buildCreditRows(carMeta, cars, extraCredits);
+  let summary = summarizeCredits(carMeta, cars, extraCredits);
+  let filter = 'all';
+  let opened = false;
+  let lastFocus = null;
+  const rowNodes = new Map();
+  const tabButtons = new Map();
+
+  // ---- overlay / modal skeleton
+  const overlay = el(doc, 'div', 'sd-credits-overlay');
+  overlay.setAttribute('data-sd-credits', '1');
+  const modal = el(doc, 'div', 'sd-credits-modal');
+  modal.setAttribute('role', 'dialog');
+  modal.setAttribute('aria-modal', 'true');
+  modal.setAttribute('aria-labelledby', 'sd-credits-title');
+  modal.setAttribute('tabindex', '-1');
+  overlay.appendChild(modal);
+
+  // header
+  const head = el(doc, 'header', 'sd-credits-head');
+  head.appendChild(el(doc, 'div', 'sd-credits-eyebrow', 'SNOW DRIFT 3D · LICENSE & CREDITS'));
+  const titleEl = el(doc, 'h2', 'sd-credits-title', options.title || '라이선스 및 크레딧');
+  titleEl.id = 'sd-credits-title';
+  head.appendChild(titleEl);
+  head.appendChild(el(doc, 'p', 'sd-credits-lead',
+    '이 게임의 모든 3D 차량 에셋은 원작자가 CC BY 4.0 또는 CC0 1.0 으로 공개한 모델을 사용합니다. CC BY 4.0 에셋은 원 제목 · 작가 · 출처 · 라이선스 링크와 수정 사실을 함께 표기합니다.'));
+  const closeBtn = el(doc, 'button', 'sd-credits-close', '×');
+  closeBtn.type = 'button';
+  closeBtn.setAttribute('aria-label', '라이선스 및 크레딧 닫기');
+  head.appendChild(closeBtn);
+  modal.appendChild(head);
+
+  // notice cards
+  const notice = el(doc, 'section', 'sd-credits-notice');
+
+  const cardBy = el(doc, 'div', 'sd-credits-card ccby');
+  cardBy.appendChild(el(doc, 'b', null, 'CC BY 4.0 — 출처 표시'));
+  const pBy = el(doc, 'p', null, '원작자 표기 · 출처 링크 · 라이선스 링크 · 수정 여부를 표시해야 하는 라이선스입니다. 아래 목록의 각 모델은 gltfpack(meshopt + WebP)로 정규화·경량화되었습니다. ');
+  pBy.appendChild(link(doc, CC_BY_URL, 'CC BY 4.0 전문'));
+  cardBy.appendChild(pBy);
+  notice.appendChild(cardBy);
+
+  const card0 = el(doc, 'div', 'sd-credits-card cc0');
+  card0.appendChild(el(doc, 'b', null, 'CC0 1.0 — 퍼블릭 도메인'));
+  const p0 = el(doc, 'p', null, '저작권자가 권리를 포기해 자유롭게 사용할 수 있는 에셋입니다. 원작자와 출처를 함께 표기합니다. ');
+  p0.appendChild(link(doc, CC0_URL, 'CC0 1.0 전문'));
+  card0.appendChild(p0);
+  notice.appendChild(card0);
+
+  const cardBrand = el(doc, 'div', 'sd-credits-card');
+  cardBrand.appendChild(el(doc, 'b', null, '가상 브랜드 고지'));
+  cardBrand.appendChild(el(doc, 'p', null,
+    '차량의 브랜드명과 엠블럼(KORSEN · MARVELLA · VALENTE · AEROX · IRONCREST · VALKEN · APEXON · VANGUARD)은 본 게임이 독자적으로 창작한 가상 브랜드이며 실제 제조사·상표와 무관합니다. 라이선스 표기의 원 제목·작가명은 원작자 표기를 위한 것입니다.'));
+  notice.appendChild(cardBrand);
+  modal.appendChild(notice);
+
+  // tabs
+  const tabs = el(doc, 'div', 'sd-credits-tabs');
+  tabs.setAttribute('role', 'tablist');
+  const tabDefs = [
+    { id: 'all', label: '전체' },
+    { id: 'ccby', label: 'CC BY 4.0' },
+    { id: 'cc0', label: 'CC0 1.0' },
+  ];
+  for (const t of tabDefs) {
+    const b = el(doc, 'button', 'sd-credits-tab', t.label);
+    b.type = 'button';
+    b.setAttribute('role', 'tab');
+    b.dataset.filter = t.id;
+    b.addEventListener('click', () => setFilter(t.id));
+    tabs.appendChild(b);
+    tabButtons.set(t.id, b);
+  }
+  const countEl = el(doc, 'span', 'sd-credits-count');
+  tabs.appendChild(countEl);
+  modal.appendChild(tabs);
+
+  // list
+  const list = el(doc, 'ul', 'sd-credits-list');
+  list.setAttribute('aria-label', '차량 에셋 크레딧 목록');
+  modal.appendChild(list);
+
+  // footer
+  const foot = el(doc, 'footer', 'sd-credits-foot');
+  foot.appendChild(el(doc, 'span', null, options.version || 'SNOW DRIFT 3D · V4.1.5'));
+  const footLink = link(doc, CC_BY_URL, 'creativecommons.org/licenses/by/4.0');
+  foot.appendChild(footLink);
+  foot.appendChild(el(doc, 'span', null, '48 VEHICLES · 3D ASSETS LICENSED CC BY 4.0 / CC0'));
+  modal.appendChild(foot);
+
+  // ---- row construction
+  function buildRows() {
+    while (list.firstChild) list.removeChild(list.firstChild);
+    rowNodes.clear();
+    for (const row of rows) {
+      const li = el(doc, 'li', 'sd-credits-row');
+      li.dataset.car = row.carId;
+      li.dataset.license = row.parsed.licenseKind;
+
+      const btn = el(doc, 'button', 'sd-credits-row-btn');
+      btn.type = 'button';
+      btn.setAttribute('aria-expanded', 'false');
+      const badge = el(doc, 'span', 'sd-credits-badge ' + row.parsed.licenseKind, row.parsed.license);
+      btn.appendChild(badge);
+      const main = el(doc, 'span', 'sd-credits-row-main');
+      main.appendChild(el(doc, 'b', null, row.name));
+      const sub = row.parsed.author
+        ? `${row.title}${row.parsed.authorHandle ? ' · ' + row.parsed.authorHandle : ' · ' + row.parsed.author}`
+        : row.title;
+      main.appendChild(el(doc, 'span', null, sub));
+      btn.appendChild(main);
+      btn.appendChild(el(doc, 'span', 'sd-credits-chev', '▾'));
+      li.appendChild(btn);
+
+      const detail = el(doc, 'dl', 'sd-credits-detail');
+      detail.hidden = true;
+      detail.appendChild(el(doc, 'dt', null, '원 제목'));
+      detail.appendChild(el(doc, 'dd', null, row.parsed.title || row.title));
+      detail.appendChild(el(doc, 'dt', null, '작가'));
+      const authorText = row.parsed.author + (row.parsed.authorHandle ? ` ${row.parsed.authorHandle}` : '');
+      detail.appendChild(el(doc, 'dd', null, authorText || '—'));
+      detail.appendChild(el(doc, 'dt', null, '출처'));
+      const ddSrc = el(doc, 'dd');
+      if (row.parsed.sourceUrl) ddSrc.appendChild(link(doc, row.parsed.sourceUrl, row.parsed.sourceUrl));
+      else ddSrc.textContent = '—';
+      detail.appendChild(ddSrc);
+      detail.appendChild(el(doc, 'dt', null, '라이선스'));
+      const ddLic = el(doc, 'dd');
+      if (row.parsed.licenseUrl) ddLic.appendChild(link(doc, row.parsed.licenseUrl, row.parsed.license));
+      else ddLic.textContent = row.parsed.license;
+      detail.appendChild(ddLic);
+      if (row.parsed.modifications) {
+        detail.appendChild(el(doc, 'dt', null, '수정 사항'));
+        detail.appendChild(el(doc, 'dd', 'sd-credits-mods', row.parsed.modifications));
+      }
+      const copyBtn = el(doc, 'button', 'sd-credits-copy', '크레딧 원문 복사');
+      copyBtn.type = 'button';
+      copyBtn.addEventListener('click', (ev) => { ev.stopPropagation(); copyCredit(row, copyBtn); });
+      detail.appendChild(copyBtn);
+      li.appendChild(detail);
+
+      btn.addEventListener('click', () => toggleRow(row.carId));
+      list.appendChild(li);
+      rowNodes.set(row.carId, { li, btn, detail, row, copyBtn });
+    }
+    applyFilter();
+  }
+
+  function applyFilter() {
+    let shown = 0;
+    for (const { li, row } of rowNodes.values()) {
+      const show = filter === 'all' || row.parsed.licenseKind === filter;
+      li.hidden = !show;
+      if (show) shown++;
+    }
+    for (const [id, b] of tabButtons) {
+      b.classList.toggle('on', id === filter);
+      b.setAttribute('aria-selected', id === filter ? 'true' : 'false');
+    }
+    for (const t of tabDefs) {
+      const b = tabButtons.get(t.id);
+      b.textContent = t.id === 'all' ? `전체 ${summary.total}` : t.id === 'ccby' ? `CC BY 4.0 ${summary.ccby}` : `CC0 1.0 ${summary.cc0}`;
+    }
+    countEl.textContent = `${shown} / ${summary.total} MODELS`;
+    let empty = list.querySelector('.sd-credits-empty');
+    if (shown === 0) {
+      if (!empty) { empty = el(doc, 'li', 'sd-credits-empty', '해당 라이선스의 에셋이 없습니다.'); list.appendChild(empty); }
+    } else if (empty) empty.remove();
+  }
+
+  function setFilter(id) {
+    filter = id === 'ccby' || id === 'cc0' ? id : 'all';
+    applyFilter();
+    return filter;
+  }
+
+  function toggleRow(carId, force) {
+    const n = rowNodes.get(carId);
+    if (!n) return;
+    const open = force === undefined ? n.detail.hidden : !!force;
+    n.detail.hidden = !open;
+    n.btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    n.li.classList.toggle('open', open);
+  }
+
+  function copyCredit(row, btn) {
+    const text = row.parsed.raw;
+    const done = (ok) => {
+      if (!btn) return;
+      btn.textContent = ok ? '복사됨' : '복사 실패 — 길게 눌러 선택하세요';
+      clearTimeout(btn._sdCopyTimer);
+      btn._sdCopyTimer = setTimeout(() => { btn.textContent = '크레딧 원문 복사'; }, 1600);
+    };
+    const clip = typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText;
+    if (clip) {
+      navigator.clipboard.writeText(text).then(() => done(true)).catch(() => done(fallbackCopy(text)));
+    } else done(fallbackCopy(text));
+  }
+  function fallbackCopy(text) {
+    try {
+      const ta = doc.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      doc.body.appendChild(ta);
+      ta.select();
+      const ok = doc.execCommand && doc.execCommand('copy');
+      doc.body.removeChild(ta);
+      return !!ok;
+    } catch (e) { return false; }
+  }
+
+  // ---- keyboard: ESC to close + Tab focus trap
+  function onKeyDown(ev) {
+    if (!opened) return;
+    if (ev.key === 'Escape') { ev.preventDefault(); close(); return; }
+    if (ev.key === 'Tab') {
+      const focusables = Array.from(modal.querySelectorAll('button, a[href]')).filter((n) => n.offsetParent !== null && !n.closest('[hidden]'));
+      if (focusables.length === 0) return;
+      const first = focusables[0], last = focusables[focusables.length - 1];
+      if (ev.shiftKey && doc.activeElement === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && doc.activeElement === last) { ev.preventDefault(); first.focus(); }
+    }
+  }
+  function onOverlayClick(ev) { if (ev.target === overlay) close(); }
+  closeBtn.addEventListener('click', () => close());
+  overlay.addEventListener('click', onOverlayClick);
+  modal.addEventListener('click', (ev) => ev.stopPropagation());
+  doc.addEventListener('keydown', onKeyDown);
+
+  const host = options.mount || doc.body;
+  host.appendChild(overlay);
+  buildRows();
+
+  // ---- controller
+  const controller = {
+    element: overlay,
+    modal,
+    get isOpen() { return opened; },
+    get filter() { return filter; },
+    get summary() { return summary; },
+    rows,
+    open,
+    close,
+    toggle() { if (opened) close(); else open(); },
+    setFilter,
+    toggleRow,
+    refresh(nextMeta, nextCars) {
+      if (nextMeta) carMeta = nextMeta;
+      if (nextCars) cars = nextCars;
+      rows = buildCreditRows(carMeta, cars, extraCredits);
+      summary = summarizeCredits(carMeta, cars, extraCredits);
+      controller.rows = rows;
+      buildRows();
+      return rows.length;
+    },
+    destroy() {
+      close();
+      doc.removeEventListener('keydown', onKeyDown);
+      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    },
+  };
+
+  function open() {
+    if (opened) return controller;
+    opened = true;
+    lastFocus = doc.activeElement;
+    overlay.classList.add('open');
+    overlay.setAttribute('aria-hidden', 'false');
+    try { closeBtn.focus(); } catch (e) { /* noop */ }
+    if (typeof options.onOpen === 'function') options.onOpen(controller);
+    return controller;
+  }
+  function close() {
+    if (!opened) return controller;
+    opened = false;
+    overlay.classList.remove('open');
+    overlay.setAttribute('aria-hidden', 'true');
+    if (lastFocus && typeof lastFocus.focus === 'function') { try { lastFocus.focus(); } catch (e) { /* noop */ } }
+    lastFocus = null;
+    if (typeof options.onClose === 'function') options.onClose(controller);
+    return controller;
+  }
+
+  overlay.setAttribute('aria-hidden', 'true');
+  return controller;
+}
+
+// 간편 함수: 문서당 싱글턴 모달을 만들어 열기
+const _singletons = new WeakMap();
+export function openCreditsModal(options = {}) {
+  const doc = options.document || (typeof document !== 'undefined' ? document : null);
+  if (!doc) throw new Error('openCreditsModal: document is required');
+  let ctrl = _singletons.get(doc);
+  if (ctrl && options.carMeta) {
+    ctrl.refresh(options.carMeta, options.cars);
+  } else if (!ctrl) {
+    ctrl = createCreditsModal(options);
+    _singletons.set(doc, ctrl);
+  }
+  return ctrl.open();
+}

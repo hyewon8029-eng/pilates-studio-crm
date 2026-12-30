@@ -25,6 +25,9 @@ export function defaultSave() {
     diamonds: 0,
     ownedCars: STARTER_CARS.slice(),
     ownedParts: starterParts(),
+    // V4.1.5: group tuning parts (partId → true, owned per group) and per-car fitted loadouts (carId → [partId])
+    tuningOwned: {},
+    carTuning: {},
     stamps: { alpine: false, rest: false, tunnel: false, coast: false, city: false },
     jobsDone: {},
     packs: { ad_remove: false, starter_pack: false, supercar_pack: false },
@@ -55,6 +58,20 @@ export function migrateSave(raw) {
       const list = Array.isArray(raw.ownedParts[k]) ? raw.ownedParts[k] : [];
       const seen = new Set(out.ownedParts[k]);
       for (const id of list) if (typeof id === 'string' && !seen.has(id)) { seen.add(id); out.ownedParts[k].push(id); }
+    }
+  }
+  // V4.1.5: group tuning ownership + per-car loadouts (older saves without these fields start empty)
+  out.tuningOwned = {};
+  if (raw.tuningOwned && typeof raw.tuningOwned === 'object' && !Array.isArray(raw.tuningOwned)) {
+    for (const id of Object.keys(raw.tuningOwned)) if (raw.tuningOwned[id] === true) out.tuningOwned[id] = true;
+  }
+  out.carTuning = {};
+  if (raw.carTuning && typeof raw.carTuning === 'object' && !Array.isArray(raw.carTuning)) {
+    for (const carId of Object.keys(raw.carTuning)) {
+      const list = Array.isArray(raw.carTuning[carId]) ? raw.carTuning[carId] : [];
+      const cleaned = [];
+      for (const id of list) if (typeof id === 'string' && !cleaned.includes(id)) cleaned.push(id);
+      if (cleaned.length) out.carTuning[carId] = cleaned;
     }
   }
   if (raw.stamps && typeof raw.stamps === 'object') {

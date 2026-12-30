@@ -1,4 +1,13 @@
-# snow-drift-3d V4.1.3 배포 안내 (실사 33종 전면 교체 · 재질 업그레이드 · 1인칭 실내 마감 — 초기 번들 11.9 MB + 지연 로딩 차종 23.8 MB + 캐릭터 1.50 MB)
+# snow-drift-3d V4.1.5 배포 안내 (배기음 6프로파일 · 차급별 맞춤 튜닝 59파츠 · 가상 브랜드 8종·SVG 엠블럼 · 인앱 라이선스·크레딧 — 총 39 MB, 초기 번들 + 지연 로딩 차종 구조 동일)
+
+**V4.1.5 (2026-12-31)** — 4개 스테이징 모듈(`src/audio_profiles.js` · `tuning_profiles.js` · `brand_map.js` · `credits_view.js`)을 본체에 통합:
+- **배기음**: 48차종 → 6 프로파일(flat6 3 · v10_v12 6 · v8_muscle 12 · turbo_i4 13 · ev_whine 3 · diesel_heavy 11). `selectCar`·첫 제스처에서 `createEngineVoice(ctx, audio.master, carId)` 재생성, 프레임 루프 `voice.update(...)`, `audio.engineVoiceAttached`로 기존 2오실 엔진음 게인 0(이중 재생 차단). 시프트/팝/다운시프트는 보이스로 라우팅(EV 무변속 · 터보 blowoff · 디젤 airBrake).
+- **맞춤 튜닝**: 5그룹 59파츠(supercar 12 · muscle 11 · luxury_sedan 12 · suv_offroad 11 · commercial_special 13), `save.tuningOwned` / `save.carTuning` 스키마(구세이브 자동 마이그레이션), `carPhysics()` = `applyTuningToPhysics(base, computeTuningStats(...))` + 제동 배수 3곳 반영. 차고 맨 아래 `#garageTuning` 섹션(기존 14 `.g-sec` 보존) + 상점 튜닝 탭 `#shopTuning`(5그룹 칩). 테스트 모드 ON 시 59파츠 해금·OFF 복원.
+- **가상 브랜드**: 8개 독자 브랜드 + SVG 엠블럼(DOMParser, innerHTML 0) — 차고 차종 칩 48 · 상점 카드 48 · carNote · 시승 HUD · 직업 카드 표시명 교체. `c.id` 키·`CAR_META.credit` 원문 불변.
+- **크레딧**: `≡` 메뉴 `라이선스 · 크레딧`(`#creditsBtn`) → `createCreditsModal({carMeta: CAR_META, cars: CARS})` — 48행(CC BY 4.0 23 · CC0 1.0 25), 탭 필터·행 펼침·ESC·포커스 트랩.
+- **검증**: `tools/functest.py` 277 체크(V4.1.5 +16) → **276/277 통과 · errors 0** (실패 1건은 SwiftShader CONTEXT_LOST 경고 — V4.1.4와 동일). 스크린샷 `shots/v415_{shop_brands,tuning_supercar,tuning_suv_or_truck,credits_modal}.png` (`tools/capture_v415.py all`).
+- **한계**: 실청취 QA 미실시 · 튜닝 파츠 3D 메쉬 없음 · 엠블럼 UI 전용(차체 텍스처 미교체).
+
 **V4.1.3 (2026-12-30)** — 저폴리 33종 → 실사형 GLB 33종 전면 교체:
 - `assets/cars/*.glb` 33개 교체(tevy.dev 23 · mint.gg 9 · Khronos Car Concept 1, 15.1 MB · meshopt+WebP). `src/car_meta.js` 신규(재질 역할·interior/atlas·실측 치수), `src/car.js` `makeRealisticPlayerCar` 신규(클리어코트 도장·반사 유리·메탈릭 휠·고무 타이어·발광 램프, 소문자 휠/핸들 매칭, 1인칭 실내 마감).
 - `src/config.js` 33종 실측 len/width·제공처 sub. `PAINTS`에 `factory`(공장 기본색) 추가 → `FREE_DEFAULT.paint='factory'`. 1인칭: 풀 실내 17 · 공용 매트 차콜 리그 13 · 보닛뷰 3.

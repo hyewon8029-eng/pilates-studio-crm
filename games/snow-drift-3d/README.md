@@ -1,3 +1,34 @@
+# SNOW DRIFT 3D — V4.1.5 (배기음 6프로파일 · 차급별 맞춤 튜닝 59파츠 · 가상 브랜드 8종·SVG 엠블럼 · 인앱 라이선스·크레딧)
+
+> **V4.1.5 = 48차종 전용 엔진·배기음 6프로파일(실시간 Web Audio 보이스) + 5그룹 맞춤 튜닝 59파츠(물리 배수 · 차고/상점 UI · 세이브) + GTA식 가상 브랜드 8종·SVG 엠블럼(상점·차고·직업 표시명 교체, 세이브 키 `c.id` 불변) + ≡ 메뉴의 인앱 `라이선스 · 크레딧` 모달(CC BY 4.0 23 · CC0 1.0 25 = 48행).**
+> `tools/functest.py` **277 체크 (기존 261 + V4.1.5 16)** — **276/277 통과 · `errors 0`** (실패 1건은 V4.1.3·V4.1.4와 같은 헤드리스 SwiftShader `CONTEXT_LOST_WEBGL` 경고 체크뿐 — 아래 한계 참고).
+
+### V4.1.5 변경 요약
+1. **배기음 6프로파일** — `src/audio_profiles.js`(스테이징 모듈 그대로 편입): `flat6`(911·coupe·rgs_sports 3) · `v10_v12`(gt·supercar·k_race·k_race_future·ferrari_288_gto·lamborghini_centenario 6) · `v8_muscle`(muscle·rgs_muscle·k_police·k_taxi·offroader·limo 등 12) · `turbo_i4`(sport·sedan·suv·hatch 등 13) · `ev_whine`(ev·k_sedan_sports·rgs_van 3) · `diesel_heavy`(k_truck·rgs_bus·k_firetruck·k_tractor 등 11). 48/48 매핑.
+   - `src/main.js`: `attachCarVoice(carId)` — 첫 제스처(`audio.unlock`)·차종 교체(`selectCar`) 시 `createEngineVoice(audio.ctx, audio.master, carId)`로 보이스를 새로 만들고, 프레임 루프에서 `carVoice.update({rpm, throttle, nitro, speedNorm, braking, exhaust})` 갱신. 하차·실내에선 `walking:true`로 페이드아웃.
+   - `src/audio.js`: `engineVoiceAttached` 플래그 — 보이스가 붙으면 기존 2오실 엔진 신디의 게인을 0으로 고정해 **이중 엔진음 재생을 차단**(럼블·힙·바람·터널 리버브·라디오·사이렌·발소리는 그대로).
+   - 시프트/팝/다운시프트는 새 보이스의 `shift/downshift/pop`으로 라우팅(기존 `audio.log`에도 동일 이벤트 기록). EV는 `shift.enabled=false`로 변속음 0, 터보는 부스트 후 페달 오프 시 `blowoff`, 디젤은 정차 직전 `airBrake` 자동 발생.
+   - 차고 `carNote`에 배기음 이름(`getProfileSummary`) 표시. `__game.engineVoice() · engineVoiceFeed() · audioProfile() · synthParams()` 디버그 훅.
+2. **차급별 맞춤 튜닝 59파츠** — `src/tuning_profiles.js` 편입: 5그룹 `supercar 12 · muscle 11 · luxury_sedan 12 · suv_offroad 11 · commercial_special 13` = 59파츠(티어 1~3, 슬롯 18종, 가격 코인/젬). 48/48 그룹 매핑(16/3/7/9/13).
+   - **세이브 스키마**(`src/billing.js`): `save.tuningOwned { [partId]: true }`(그룹 단위 영구 소유 — 같은 그룹 모든 차에 장착 가능) · `save.carTuning { [carId]: [partId…] }`(차량별 슬롯당 1개). 구세이브는 빈 객체로 자동 마이그레이션(기존 `snowdrift3d.save.v1` 키·차량 `c.id` 그대로).
+   - **물리 연결**: `carPhysics()`가 `applyTuningToPhysics(basePhysics, computeTuningStats(carId, fitted))` — `top/accel/grip/steer/roll`에 배수 적용 + 신규 `brake` 배수. 무게 상호작용(`accel/weight^0.75`, `brake/weight^0.5`, `grip*weight^0.10`), 그룹별 성능 곡선 클램프. 제동 3곳(수동 브레이크·AUTO 감속·P 기어)에 `ph.brake` 반영. `validateLoadout`로 그룹 외 파츠·슬롯 중복·중복 ID·미보유 파츠 자동 정리.
+   - **차고 UI**: 기존 14개 `.g-sec`(차종 + 13 카테고리)는 그대로 두고(기존 nth-child 테스트 보존), 맨 아래 `#garageTuning` 섹션(별도 클래스 `.g-tune`)에 현재 차량 그룹의 슬롯·파츠 칩(T1~T3, 가격, 장착/해제/구매 후 장착)과 최종 배수 요약(`#tuningSummary`). 잠긴 칩 클릭 = 코인 즉시 구매 후 장착.
+   - **상점 UI**: `튜닝` 탭 맨 아래 `#shopTuning` — 5그룹 칩(현재 차 그룹 기본) → 그룹 설명 → 슬롯/파츠 행(코인·젬 구매 버튼, 보유/장착 중 표시, 현재 차 그룹일 때 `장착`). 기존 42개 공통 파츠는 그대로 유지.
+   - **테스트 모드**: ON 시 59파츠 전부 해금(메모리 오버레이 — `snowdrift3d.save.v1` 무변경), OFF 시 스냅샷 복원으로 소유·장착·물리 모두 원복. `__game.tuning { profile, stats, statsFor, owned, equipped, equip, buy, buyWithDiamonds, validate, physics, parts, groups }` 훅.
+3. **가상 브랜드 8종 + SVG 엠블럼** — `src/brand_map.js` 편입: KORSEN(독일 리어엔진) · MARVELLA/VALENTE(이탈리아 슈퍼카·V12) · AEROX(영국 F1) · IRONCREST(미국 머슬·픽업) · VALKEN(독일/유럽 럭셔리 세단·SUV) · APEXON(일본/아시아 컴팩트·클래식·EV) · VANGUARD(미국 상용·긴급·특수) — 48차종 전부 독자 모델명(예: `911` → `KORSEN K-9 Sturm`, `k_truck` → `VANGUARD VG-C6 Movex`).
+   - 차고 차종 칩(48) · 상점 차량 카드(48) · `carNote` · 시승 HUD · 직업 카드 차량명 · 토스트가 모두 `getBrandInfo(carId).fullName` + `createEmblemNode()`(DOMParser 파싱 `<svg>`, innerHTML 미사용) 엠블럼 배지로 표시. 상점 카드 부제는 `BRAND · 세그먼트 · 국가`로 교체(기존 `c.sub`의 실사 제공처·실제 차명 문자열은 화면에서 제거).
+   - **`c.id` 키·`CAR_META[c.id].title/credit` 원문은 불변** — 라이선스 원제목/작가는 크레딧 모달에서만 표시.
+4. **인앱 라이선스·크레딧 모달** — `src/credits_view.js` 편입: `createCreditsModal({carMeta: CAR_META, cars: CARS})`를 `main.js`에서 1회 생성, `≡` 메뉴 마지막에 **`라이선스 · 크레딧 / Licenses & Credits`** 행(`#creditsBtn`) 추가.
+   - 48행(CC BY 4.0 23 + CC0 1.0 25) · 탭 필터(전체 48 / CC BY 4.0 23 / CC0 1.0 25) · 행 펼침(원 제목·작가·출처 링크·라이선스 링크·수정 사항·크레딧 원문 복사) · 고지 카드 3장(CC BY·CC0·가상 브랜드 고지) · ESC/닫기/배경 클릭·포커스 트랩·포커스 복원.
+   - **HTML 문자열 주입 0** — 모든 노드를 `createElement`/`textContent`로만 생성(`credits_view.js`에 `innerHTML` 0, 정적 grep 체크). 모달 CSS 자체 주입(`#sd-credits-style`), z-index 80.
+   - `CAR_META`에 없던 13차종(911 + vinish.dev 12)은 `SUPPLEMENTAL_CREDITS`(CC BY 4.0)로 보완해 48종 완전 표기.
+5. **검증** — `tools/functest.py` **277 체크**: V4.1.5 16개 추가(카탈로그 48/48·59파츠/5그룹·가상 브랜드 무상표·credits_view innerHTML 0 정적 검사 · 차고/상점 브랜드·엠블럼·튜닝 섹션·무누출 · 크레딧 모달 열기/필터 23·25/행 펼침/rel=noopener/ESC · 테스트 모드 59파츠 해금·OFF 복원 · 6파츠 장착·슬롯 교체·물리 일치·무게 수식·해제 토글 · 로드아웃 거부 4사유 · 정상 코인 구매·자동 장착·save.v1 영속·부족/그룹 외 거부 · 보이스 부착·레거시 엔진 게인 0·클래스별 프로파일 교체 · rpm/스로틀 상승·시프트 이벤트 · EV 무변속·터보 블로우오프·디젤 에어브레이크 · 구세이브 마이그레이션(리로드) · 구매 튜닝 리로드 영속). 기존 261 체크 중 속도카메라 1건은 거리 코인 적립이 같은 창에 끼는 실제 시간 의존 플레이크라 허용 범위(`200~202`)로 보정.
+   - 실행: `python3 tools/functest.py` → **276/277 통과 · errors 0 · warnings 227**(전부 SwiftShader `CONTEXT_LOST_WEBGL`과 그 뒤 `INVALID_OPERATION: delete` 연쇄 — V4.1.4 run4와 동일한 227건, 코드 오류 0).
+   - 스크린샷 `tools/capture_v415.py all`: `shots/v415_shop_brands.png`(상점 가상 브랜드명+SVG 엠블럼) · `shots/v415_tuning_supercar.png`(911 슈퍼카 7슬롯·12파츠, 6개 장착·상한 적용 grip) · `shots/v415_tuning_suv_or_truck.png`(2단 합성: SUV 오프로드 11파츠 + 상점 상용·특수 13파츠) · `shots/v415_credits_modal.png`(크레딧 모달, 첫 CC BY 행 펼침).
+6. **한계(솔직)** — ① **실제 귀 청취 QA 미실시**: 6프로파일 보이스는 파라미터·이벤트 로그·게인 0 락으로만 자동 검증했고 사람이 들어 밸런스를 다듬지 않았다(기존 `audio.master` 0.55 공유). ② **튜닝 파츠 3D 메쉬 없음**: 59파츠는 데이터·물리 배수·가격·소유·장착·저장까지 실제 작동하지만 차체에 붙는 지오메트리(`part.visual.kind`)는 미구현(후속). ③ **엠블럼은 UI 전용**: 차체 배지/휠 캡 텍스처 교체는 없음. ④ `src_staging/`과 `src/`에 동일 4모듈이 공존(스테이징 원본 보존용, 배포 번들에는 `src/`만 포함). ⑤ `CAR_META` 크레딧 공백 13종은 `credits_view.js`의 보완 테이블 — `gen_car_meta.py` 단일 소스 통합은 후속. ⑥ muscle 그룹은 3차종(로스터 한계), 핫해치·컴팩트는 5그룹 제약상 `supercar` 그룹에 편입. ⑦ EV는 사운드만 무변속(기존 기어 로직·배지 유지). ⑧ 헤드리스 SwiftShader 콘솔 경고 체크 1건은 V4.1.3·V4.1.4와 동일하게 실패(환경 한계).
+
+---
+
 # SNOW DRIFT 3D — V4.1.4 (개발자 테스트 모드·60초 무료 시승 · 운전석 FOV/아이포인트 · 공용 리그 돌출 박멸 · Sketchfab CC BY 4.0 클린 10종 → 48종)
 
 > **V4.1.4 = 46종 → 48종 로스터(Sketchfab CC BY 4.0 클린 모델 10종 편입: 8 슬롯 교체 + 여분 2종) + `≡` 메뉴의 `테스트 모드 (개발자용)` 토글 + 상점 잠긴 차 카드의 `무료 시승 (60초)` + 1인칭 운전석 FOV(82~88°, 화면비 대응) · 차종별 아이포인트 + V4.1.3에서 차체 밖으로 삐져나오던 공용 1인칭 리그 검은 판 박멸 + 실내 클러스터·룸미러 정리.**

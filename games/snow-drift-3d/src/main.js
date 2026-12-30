@@ -29,6 +29,14 @@ import { buildBuildingInterior, BUILDING_TEMPLATES } from './building_interiors.
 import { loadPlayerCharacter, CHARACTER_OPTIONS, DEFAULT_SPEC, loadCharacterSpec, saveCharacterSpec, CHAR_STORAGE_KEY } from './character.js';
 import { createJobUI } from './job_ui.js';
 import { createJobMechanics, JOB_MECHANICS } from './job_mechanics.js';
+// V4.1.5: per-group engine/exhaust voices · group tuning parts · virtual brands · in-app credits modal
+import { createEngineVoice, getAudioProfile, getProfileSummary, getEngineSynthParams } from './audio_profiles.js';
+import {
+  computeTuningStats, applyTuningToPhysics, getTuningProfile, priceOfPart as tuningPriceOfPart,
+  describePart as describeTuningPart, describeMultiplier as describeMultiplierTuning, validateLoadout, getAllParts as getAllTuningParts, TUNING_SLOT_NAMES, TUNING_GROUPS, GROUP_INFO,
+} from './tuning_profiles.js';
+import { getBrandInfo, createEmblemNode } from './brand_map.js';
+import { createCreditsModal } from './credits_view.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -79,6 +87,8 @@ const elFlash = $('flash'), elNpcChoices = $('npcChoices');
 const elMenuBtn = $('menuBtn'), elMenuTray = $('menuTray'), elMuteTxt = $('muteTxt');
 // V4.1.4 developer test mode + 60 s free car trial
 const elTestModeBtn = $('testModeBtn'), elTestModeTxt = $('testModeTxt');
+// V4.1.5 in-app license & credits modal trigger (≡ menu)
+const elCreditsBtn = $('creditsBtn');
 const elTrialHud = $('trialHud'), elTrialName = $('trialName'), elTrialTxt = $('trialTxt'), elTrialEnd = $('trialEnd');
 // V4.1.1 character customisation
 const elCharBtn = $('charBtn'), elCharPanel = $('charPanel'), elCharBody = $('charBody'), elCharClose = $('charClose'), elCharReset = $('charReset'), elCharSpecTxt = $('charSpecTxt');
@@ -95,6 +105,9 @@ function setMenuOpen(on) {
 }
 elMenuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(!elMenuTray.classList.contains('open')); });
 elMenuTray.addEventListener('pointerdown', (e) => e.stopPropagation());
+// V4.1.5: in-app CC BY 4.0 / CC0 1.0 license & credits modal (credits_view.js injects its own CSS, zero innerHTML)
+const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, version: 'SNOW DRIFT 3D · V4.1.5' });
+if (elCreditsBtn) elCreditsBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); creditsModal.open(); audio.click(520); });
 const STAR_PATH = 'M12 3.4l2.55 5.4 5.9.75-4.35 4.15 1.1 5.9L12 16.75 6.8 19.6l1.1-5.9L3.55 9.55l5.9-.75z';
 function setWantedStars(n) { if (elWantedStars) elWantedStars.innerHTML = [0, 1, 2].map((i) => `<svg class="${i < n ? 'lit' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`).join(''); }
 function updateMuteUI() {
@@ -458,7 +471,7 @@ function selectCar(id, opts = {}) {
   const finish = (raw) => {
     if (reqId !== carReqId) return false;   // a newer selection won the race — drop this late response
     let next;
-    try { next = buildCarRig(spec, raw); } catch (e) { console.warn('car build failed', e); toast('차량 생성 실패 — ' + spec.name, 1.5); return false; }
+    try { next = buildCarRig(spec, raw); } catch (e) { console.warn('car build failed', e); toast('차량 생성 실패 — ' + getBrandInfo(spec.id).fullName, 1.5); return false; }
     next.applyGarage(garage);
     next.setBlinkers(false, false);
     disposeCarRig(car);
@@ -469,8 +482,10 @@ function selectCar(id, opts = {}) {
     carVisits[spec.id] = (carVisits[spec.id] || 0) + 1;
     carBuilds++;
     garage.car = spec.id; if (!opts.trial) saveGarage(); syncGarageUI();
+    // V4.1.5: swap the engine voice (6 profiles) to the new car; legacy synth is muted while attached
+    attachCarVoice(spec.id);
     snapCamera();
-    if (!opts.silent) { audio.click(opts.initial ? 300 : 460); if (!opts.initial) toast(`${spec.name} — 탑승 완료`); }
+    if (!opts.silent) { audio.click(opts.initial ? 300 : 460); if (!opts.initial) toast(`${getBrandInfo(spec.id).fullName} — 탑승 완료`); }
     return true;
   };
   if (spec.source === '911') return Promise.resolve(finish(null));
@@ -485,7 +500,7 @@ function selectCar(id, opts = {}) {
   return (async () => {
     carPending[key] = (carPending[key] || 0) + 1;
     try {
-      toast('차량 불러오는 중… ' + spec.name, 1.4);
+      toast('차량 불러오는 중… ' + getBrandInfo(spec.id).fullName, 1.4);
       const raw = await loadCarGltf(key);
       if (reqId !== carReqId) return false; // V3.4: stale response — the last selection wins
       loadedGlb[key] = raw; touchLoadedGlb(key);
@@ -495,7 +510,7 @@ function selectCar(id, opts = {}) {
     } catch (e) {
       if (reqId !== carReqId) return false;
       console.warn('car lazy load failed', e);
-      toast('차량 로드 실패 — ' + spec.name, 1.5);
+      toast('차량 로드 실패 — ' + getBrandInfo(spec.id).fullName, 1.5);
       garage.car = state.carId; saveGarage(); syncGarageUI();
       return false;
     } finally {
@@ -911,8 +926,80 @@ function setRadioVolume(v) {
 // ------------------------------------------------------------------ audio
 const audio = new GameAudio();
 
+// ------------------------------------------------------------------ V4.1.5: per-car engine voice (audio_profiles.js)
+// createEngineVoice() builds the 6-profile Web Audio graph (flat6 · v10_v12 · v8_muscle · turbo_i4 · ev_whine · diesel_heavy)
+// on top of audio.master. While it is attached the legacy 2-oscillator engine synth is held silent (engineVoiceAttached).
+let carVoice = null;
+function pushAudioLog(entry) { audio.log.push(entry); if (audio.log.length > 60) audio.log.shift(); }
+function attachCarVoice(carId) {
+  if (!audio.ready || !audio.ctx || !audio.master) return null;
+  if (carVoice) { try { carVoice.dispose(); } catch (e) { /* already gone */ } carVoice = null; }
+  try { carVoice = createEngineVoice(audio.ctx, audio.master, carId, { volume: 1 }); } catch (e) { carVoice = null; return null; }
+  audio.engineVoiceAttached = true;
+  state.isEV = getAudioProfile(carId).profileId === 'ev_whine';
+  // mirror the voice's shift / pop / blowoff / airBrake events into audio.log (same shape as the legacy synth log)
+  const v = carVoice;
+  const wrap = (name, logFn) => {
+    const orig = v[name].bind(v);
+    v[name] = (...args) => { const r = orig(...args); if (r) logFn(r, args); return r; };
+  };
+  wrap('shift', (r, a) => pushAudioLog({ e: 'shift', profile: a[1] ? 'SPORT' : 'NORMAL', up: !!a[0] }));
+  wrap('downshift', (r, a) => pushAudioLog({ e: 'downshift', sport: !!a[0] }));
+  wrap('pop', (r, a) => pushAudioLog({ e: 'pop', intensity: a[0] }));
+  wrap('blowoff', (r, a) => pushAudioLog({ e: 'blowoff', intensity: a[0] }));
+  wrap('airBrake', (r, a) => pushAudioLog({ e: 'airBrake', intensity: a[0] }));
+  return carVoice;
+}
+function updateEngineVoice(dt) {
+  if (!carVoice) return;
+  if (state.appMode === 'walk' || state.appMode === 'interior') { carVoice.update({ walking: true }, dt); return; }
+  carVoice.update({
+    rpm: state.rpm,
+    throttle: state.mode === 'playing' ? state.throttle : 0,
+    nitro: state.nitroActive ? 1 : 0,
+    speedNorm: Math.min(1, Math.abs(state.speed) / 90),
+    braking: state.braking ? 1 : 0,
+    exhaust: garage.exhaust,
+  }, dt);
+}
+// V4.1.5: shift / pop sounds through the engine voice (falls back to the legacy synth before audio is unlocked)
+function playShiftSound(profile, up, speedNorm) { if (carVoice) { carVoice.shift(!!up, profile === 'SPORT'); return; } audio.shift(profile, up, speedNorm); }
+function playDownshiftSound(sport) { if (carVoice) { carVoice.downshift(!!sport); return; } audio.downshift(!!sport); }
+function playPopSound(intensity) { if (carVoice) { carVoice.pop(intensity); return; } audio.pop(intensity); }
+
+// ------------------------------------------------------------------ V4.1.5: group tuning (tuning_profiles.js)
+// save.tuningOwned: { [partId]: true } (owned per group · works on every car of that group)
+// save.carTuning:  { [carId]: [partId, …] } (one part per slot; validated against the car's group)
+let tuningCache = { key: '', stats: null };
+let tunedPhysicsCache = { key: '', ph: null };
+function resetTuningCaches() { tuningCache = { key: '', stats: null }; tunedPhysicsCache = { key: '', ph: null }; }
+function tuningStatsFor(carId) {
+  const raw = (save.carTuning && Array.isArray(save.carTuning[carId])) ? save.carTuning[carId] : [];
+  const applied = validateLoadout(carId, raw).applied;
+  const valid = applied.filter((p) => save.tuningOwned && save.tuningOwned[p.id] === true).map((p) => p.id);
+  return { stats: computeTuningStats(carId, valid), valid, raw };
+}
+function currentTuningStats() {
+  const carId = state.carId;
+  const rawList = (save.carTuning && Array.isArray(save.carTuning[carId])) ? save.carTuning[carId] : [];
+  const rawKey = carId + '|' + rawList.join(',');
+  if (tuningCache.key !== rawKey) {
+    const { stats, valid } = tuningStatsFor(carId);
+    if (valid.length !== rawList.length) { if (!save.carTuning) save.carTuning = {}; save.carTuning[carId] = valid.slice(); }
+    tuningCache = { key: carId + '|' + valid.join(','), stats };
+  }
+  return tuningCache.stats;
+}
+
 // V3.3: engine/tire values scaled per selected car class (top speed, acceleration, lateral grip)
-function carPhysics() { return (state.carSpec && state.carSpec.physics) || CARS[0].physics; }
+// V4.1.5: multiplied by the fitted group-tuning parts (applyTuningToPhysics → top/accel/grip/steer/roll + brake)
+function baseCarPhysics() { return (state.carSpec && state.carSpec.physics) || CARS[0].physics; }
+function carPhysics() {
+  const stats = currentTuningStats();
+  const key = state.carId + '|' + stats.equipped.join(',');
+  if (tunedPhysicsCache.key !== key) tunedPhysicsCache = { key, ph: applyTuningToPhysics(baseCarPhysics(), stats) };
+  return tunedPhysicsCache.ph;
+}
 
 // ------------------------------------------------------------------ game state
 const state = {
@@ -1025,12 +1112,17 @@ function buildGarageUI() {
       // V3.5: owned cars are listed first in the garage (locked shop cars follow in catalogue order)
       for (const c of [...CARS].sort((a, b) => (ownsCar(b.id) ? 1 : 0) - (ownsCar(a.id) ? 1 : 0))) {
         const owned = ownsCar(c.id);
+        const bi = getBrandInfo(c.id);
         const b = document.createElement('button'); b.className = 'g-chip car-chip' + (owned ? '' : ' locked'); b.dataset.v = c.id; b.dataset.cat = c.cat;
-        b.innerHTML = `<span class="car-name">${owned ? '' : ''}${c.name}</span>${owned ? '' : `<span class="g-lock-tag">${carPriceText(c.id)}</span>`}`;
-        b.title = `${c.sub} · ${c.len.toFixed(2)}m${owned ? '' : ' · 상점에서 잠금 해제'}`;
+        // V4.1.5: virtual brand emblem (DOMParser SVG node) + virtual brand display name — c.id stays the save key
+        const em = createEmblemNode(c.id, { size: 22, className: 'car-emblem' });
+        if (em) b.appendChild(em);
+        const nmEl = document.createElement('span'); nmEl.className = 'car-name'; nmEl.textContent = bi.fullName; b.appendChild(nmEl);
+        if (!owned) { const lt = document.createElement('span'); lt.className = 'g-lock-tag'; lt.textContent = carPriceText(c.id); b.appendChild(lt); }
+        b.title = `${bi.brand} ${bi.modelName} · ${bi.segment} · ${bi.countryKo} · ${c.len.toFixed(2)}m${owned ? '' : ' · 상점에서 잠금 해제'}`;
         b.addEventListener('click', (e) => {
           e.stopPropagation();
-          if (!ownsCar(c.id)) { toast(`상점에서 잠금 해제 — ${c.name}`, 1.4); openShop('cars'); return; }
+          if (!ownsCar(c.id)) { toast(`상점에서 잠금 해제 — ${bi.fullName}`, 1.4); openShop('cars'); return; }
           setGarageValue('car', c.id);
         });
         opts.appendChild(b); garageChips.car.push(b);
@@ -1071,15 +1163,75 @@ function buildGarageUI() {
     }
     elGarageBody.appendChild(sec);
   }
+  // V4.1.5: group-specific tuning section (own class — not .g-sec, so the legacy 14-section layout & nth-child tests stay intact)
+  const tsec = document.createElement('div'); tsec.className = 'g-tune'; tsec.id = 'garageTuning';
+  elGarageBody.appendChild(tsec);
   syncGarageUI();
+}
+// V4.1.5: group tuning section — slots & parts exclusive to the current car's group (supercar / muscle / luxury_sedan / suv_offroad / commercial_special)
+function tuningModsText(p) {
+  const L = { top: '최고속', accel: '가속', grip: '그립', weight: '무게', brake: '제동' };
+  return Object.keys(L).map((k) => `${L[k]} ${describeMultiplierTuning(p.mods[k])}`).join(' · ');
+}
+function renderGarageTuning() {
+  const host = $('garageTuning'); if (!host) return;
+  while (host.firstChild) host.removeChild(host.firstChild);
+  const carId = garage.car;
+  const prof = getTuningProfile(carId);
+  const ts = tuningStatsFor(carId);
+  const eff = ts.stats.effective;
+  const equipped = ts.valid;
+  const head = document.createElement('div'); head.className = 'g-head';
+  const hb = document.createElement('b'); hb.textContent = '차급별 맞춤 튜닝';
+  const hs = document.createElement('span'); hs.textContent = `${prof.nameEn || prof.name} · ${prof.parts.length} PARTS`;
+  head.appendChild(hb); head.appendChild(hs); host.appendChild(head);
+  const desc = document.createElement('div'); desc.className = 'g-tune-desc';
+  desc.textContent = `${prof.name} — ${prof.desc}`;
+  host.appendChild(desc);
+  const sum = document.createElement('div'); sum.className = 'g-tune-sum'; sum.id = 'tuningSummary';
+  sum.textContent = `장착 ${equipped.length}/${prof.slots.length} · 최종 배수 최고속 ×${eff.top.toFixed(3)} · 가속 ×${eff.accel.toFixed(3)} · 그립 ×${eff.grip.toFixed(3)} · 무게 ×${eff.weight.toFixed(3)} · 제동 ×${eff.brake.toFixed(3)}${ts.stats.clamped.length ? ' · 상한 적용: ' + ts.stats.clamped.join(', ') : ''}`;
+  host.appendChild(sum);
+  for (const slot of prof.slots) {
+    const parts = prof.parts.filter((p) => p.slot === slot);
+    const row = document.createElement('div'); row.className = 'g-tune-slot'; row.dataset.slot = slot;
+    const lbl = document.createElement('div'); lbl.className = 'g-tune-slot-name'; lbl.textContent = TUNING_SLOT_NAMES[slot] || slot;
+    row.appendChild(lbl);
+    const wrap = document.createElement('div'); wrap.className = 'g-opts g-tune-chips';
+    for (const p of parts) {
+      const owned = !!(save.tuningOwned && save.tuningOwned[p.id] === true);
+      const on = equipped.includes(p.id);
+      const b = document.createElement('button');
+      b.className = 'g-chip g-tchip' + (on ? ' on' : '') + (owned ? '' : ' locked');
+      b.dataset.part = p.id; b.dataset.slot = slot; b.dataset.tier = String(p.tier);
+      const nm = document.createElement('span'); nm.className = 't-name'; nm.textContent = p.name; b.appendChild(nm);
+      if (!owned) {
+        const pr = tuningPriceOfPart(p); const tag = document.createElement('span'); tag.className = 'g-lock-tag';
+        tag.textContent = pr.coins ? fmtNum(pr.coins) + ' 코인' : (pr.diamonds ? '젬 ' + pr.diamonds : '상점'); b.appendChild(tag);
+      } else {
+        const tg = document.createElement('span'); tg.className = 't-tier'; tg.textContent = 'T' + p.tier; b.appendChild(tg);
+      }
+      b.title = `${p.name} — ${p.desc} · ${p.effect} · ${tuningModsText(p)}${owned ? (on ? ' · 클릭: 해제' : ' · 클릭: 장착') : ' · 클릭: 구매 후 장착'}`;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!owned) { const r = buyTuningPart(p.id, { carId }); if (r && r.ok) toast(`구매 완료 · ${p.name} 장착`, 1.5); }
+        else equipTuningPart(p.id, carId);
+      });
+      wrap.appendChild(b);
+    }
+    row.appendChild(wrap);
+    host.appendChild(row);
+  }
 }
 function syncGarageUI() {
   for (const k of Object.keys(garageChips)) for (const b of garageChips[k]) b.classList.toggle('on', b.dataset.v === garage[k]);
   const inp = $('plateInput'); if (inp && inp.value !== garage.plate) inp.value = garage.plate;
   const note = $('carNote');
   if (note) {
-    const sp = findCar(garage.car); const ph = sp.physics;
-    note.textContent = `${sp.sub} · 길이 ${sp.len.toFixed(2)} m · 최고속 ×${ph.top.toFixed(2)} · 가속 ×${ph.accel.toFixed(2)} · 조향 ×${ph.steer.toFixed(2)} · 롤 ×${ph.roll.toFixed(2)}${loadedGlb[sp.source.replace(/^car:/, '')] || sp.source !== 'car:' ? '' : ' · 첫 선택 시 로드'}`;
+    const sp = findCar(garage.car);
+    const bi = getBrandInfo(sp.id); const ps = getProfileSummary(sp.id);
+    const ts = tuningStatsFor(sp.id).stats.effective;
+    const ph = applyTuningToPhysics(sp.physics, tuningStatsFor(sp.id).stats);
+    note.textContent = `${bi.fullName} · ${bi.countryKo} · 길이 ${sp.len.toFixed(2)} m · 최고속 ×${ph.top.toFixed(3)} · 가속 ×${ph.accel.toFixed(3)} · 조향 ×${ph.steer.toFixed(3)} · 롤 ×${ph.roll.toFixed(3)} · 제동 ×${ph.brake.toFixed(3)} · 배기음 ${ps.name} · 튜닝 최고속×${ts.top.toFixed(3)} 가속×${ts.accel.toFixed(3)} 그립×${ts.grip.toFixed(3)} 무게×${ts.weight.toFixed(3)} 제동×${ts.brake.toFixed(3)}${loadedGlb[sp.source.replace(/^car:/, '')] || sp.source !== 'car:' ? '' : ' · 첫 선택 시 로드'}`;
   }
   syncGarageLocks();
 }
@@ -1089,7 +1241,7 @@ function syncGarageLocks() {
     const b = (garageChips.car || []).find((x) => x.dataset.v === c.id); if (!b) continue;
     const owned = ownsCar(c.id);
     b.classList.toggle('locked', !owned);
-    const nm = b.querySelector('.car-name'); if (nm) nm.textContent = (owned ? '' : '') + c.name;
+    const nm = b.querySelector('.car-name'); if (nm) nm.textContent = getBrandInfo(c.id).fullName;
     let tag = b.querySelector('.g-lock-tag');
     if (!owned) { if (!tag) { tag = document.createElement('span'); tag.className = 'g-lock-tag'; b.appendChild(tag); } tag.textContent = carPriceText(c.id); }
     else if (tag) tag.remove();
@@ -1113,6 +1265,7 @@ function syncGarageLocks() {
     inp.placeholder = okP ? '번호판 문구 (예: 12가 3456)' : '상점에서 해금 — 커스텀 번호판 (100 코인)';
   }
   const cnt = $('garageOwned'); if (cnt) cnt.textContent = `보유 차량 ${save.ownedCars.length} / ${CARS.length}대`;
+  renderGarageTuning();
 }
 function setGarageValue(key, val) {
   if (key === 'car') {
@@ -1536,6 +1689,7 @@ function clearParticles() {
 }
 function startGame() {
   audio.unlock();
+  if (audio.ready && !carVoice) attachCarVoice(state.carId);   // V4.1.5: engine voice on after the first gesture
   resetGame();
   state.mode = 'playing';
   startOverlay.classList.add('hidden');
@@ -1572,11 +1726,11 @@ function shiftEvent(up, profile, eng) {
   state.lastShift = { up, profile, cut: +state.shiftCut.toFixed(3), s: Math.round(state.s), gear: state.gearIdx, t: +state.time.toFixed(2) };
   const ex = garage.exhaust;
   if (up) {
-    audio.shift(profile === 'SPORT' ? 'SPORT' : 'NORMAL', true, Math.min(1, state.speed / eng.top));
+    playShiftSound(profile === 'SPORT' ? 'SPORT' : 'NORMAL', true, Math.min(1, state.speed / eng.top));
     if (ex === 'track') emitFlames(0.16);
-    else if (ex === 'sport' && profile === 'SPORT' && Math.random() < 0.6) audio.pop(0.6);
+    else if (ex === 'sport' && profile === 'SPORT' && Math.random() < 0.6) playPopSound(0.6);
   } else {
-    audio.downshift(profile === 'SPORT');
+    playDownshiftSound(profile === 'SPORT');
     if (ex === 'track') emitFlames(0.10);
   }
 }
@@ -1761,6 +1915,7 @@ function step(dt) {
     updateRadioEnv(state.walk.carDist);
     updateFsd(dt);
     audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: state.tunnel, walking: true, walkMoving: !!(joy.active ? Math.hypot(joy.x, joy.y) > 0.08 : (keys.left || keys.right || keys.up || keys.down)), walkSpeed: 4.6 });
+    if (carVoice) carVoice.update({ walking: true }, dt);
     return;
   }
 
@@ -1777,6 +1932,7 @@ function step(dt) {
     updateCarVisual(dt, f);
     updateCamera(dt, f);
     updateBiome(dt);
+    updateEngineVoice(dt);
     return;
   }
 
@@ -1801,7 +1957,7 @@ function step(dt) {
   if (state.shiftCut > 0) throttle = 0;
 
   if (state.gear === 'P') {
-    state.speed = Math.max(0, state.speed - 42 * dt);
+    state.speed = Math.max(0, state.speed - 42 * ph.brake * dt);
     if (state.speed < 0.05) state.speed = 0;
     state.throttle = 0; state.braking = true;
   } else if (state.gear === 'R') {
@@ -1817,7 +1973,7 @@ function step(dt) {
         const acc = 7.6 * eng.accel * (1.15 - 0.72 * Math.pow(sn, 1.4));
         state.speed = Math.min(speedTarget, state.speed + Math.min(dv, acc * dt));
       } else {
-        state.speed = Math.max(speedTarget, state.speed - Math.min(30, 3 + Math.abs(dv) * 2.4) * dt);
+        state.speed = Math.max(speedTarget, state.speed - Math.min(30, 3 + Math.abs(dv) * 2.4) * ph.brake * dt);
       }
     }
     state.throttle = (throttle > 0 && state.shiftCut <= 0) ? 1 : 0;
@@ -1826,7 +1982,7 @@ function step(dt) {
     // manual D
     const sn = clamp(state.speed / top, 0, 1.2);
     if (brake) {
-      state.speed = Math.max(0, state.speed - (30 + sn * 10) * dt);
+      state.speed = Math.max(0, state.speed - (30 + sn * 10) * ph.brake * dt);
     } else if (throttle > 0) {
       const acc = 8.8 * eng.accel * (1.18 - 0.78 * Math.pow(sn, 1.4)) * (nitroIn ? 1.45 : 1.0);
       state.speed += acc * dt;
@@ -1838,7 +1994,7 @@ function step(dt) {
   }
 
   // backfire on throttle lift at high rpm (track exhaust)
-  if (garage.exhaust === 'track' && state.prevThrottle > 0.5 && state.throttle === 0 && state.rpm > 0.55 && state.gear === 'D') { emitFlames(0.11); audio.pop(1.0); }
+  if (garage.exhaust === 'track' && state.prevThrottle > 0.5 && state.throttle === 0 && state.rpm > 0.55 && state.gear === 'D') { emitFlames(0.11); playPopSound(1.0); }
   state.prevThrottle = state.throttle;
   // V4.1.2: heavy-load / countdown physics hooks from the active job mechanic (truck · dump · tow · racer)
   if (jobMech) jobMech.physics(dt);
@@ -1970,6 +2126,9 @@ function step(dt) {
     nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
     gear: state.gearIdx, exhaust: garage.exhaust, tunnel: state.tunnel,
   });
+  // V4.1.5: per-car engine voice — lazily attach as soon as the audio context exists (first gesture)
+  if (audio.ready && !carVoice) attachCarVoice(state.carId);
+  updateEngineVoice(dt);
 }
 
 function updateCameraEffectsDecay(dt) {
@@ -2578,6 +2737,7 @@ function isTextEntry(e) {
 }
 window.addEventListener('keydown', (e) => {
   if (isTextEntry(e)) return;
+  if (creditsModal && creditsModal.isOpen) return;   // V4.1.5: modal owns ESC / Tab while open
   const c = e.code;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(c)) e.preventDefault();
   if (c === 'ArrowLeft' || c === 'KeyA') keys.left = true;
@@ -2738,7 +2898,7 @@ elJoyBase.addEventListener('pointerup', endJoy);
 elJoyBase.addEventListener('pointercancel', endJoy);
 
 function isUiTarget(e) {
-  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud, #radarWrap, #phonePanel, #propPanel, #homeBtn, #bldgBtn, #interiorUI, #interiorAct, #npcChoices, #phoneBtn, #propTabs, #fsdViewBtn, #fsdHud, #jobMech, #jmViewfinder, #trialHud');
+  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud, #radarWrap, #phonePanel, #propPanel, #homeBtn, #bldgBtn, #interiorUI, #interiorAct, #npcChoices, #phoneBtn, #propTabs, #fsdViewBtn, #fsdHud, #jobMech, #jmViewfinder, #trialHud, .sd-credits-overlay');
 }
 // walk look drag on the canvas
 window.addEventListener('pointerdown', (e) => {
@@ -2808,8 +2968,12 @@ function applyTestOverlay() {
     if (!save.ownedParts[k]) save.ownedParts[k] = [];
     for (const id of Object.keys(PART_PRICES[k])) if (!save.ownedParts[k].includes(id)) save.ownedParts[k].push(id);
   }
+  // V4.1.5: unlock all 59 group-tuning parts too (memory overlay only)
+  if (!save.tuningOwned) save.tuningOwned = {};
+  for (const p of getAllTuningParts()) save.tuningOwned[p.id] = true;
   save.coins = 999999;
   if (save.diamonds < 999) save.diamonds = 999;
+  resetTuningCaches();
 }
 function refreshTestModeUI() {
   if (elTestModeTxt) elTestModeTxt.textContent = testMode ? 'ON' : 'OFF';
@@ -2847,6 +3011,9 @@ function setTestMode(on) {
     toast('테스트 모드 OFF — 원래 세이브를 그대로 복원했어요', 2.2);
     audio.click(360);
   }
+  resetTuningCaches();
+  if (elGaragePanel && elGaragePanel.classList.contains('open')) syncGarageUI();
+  if (elShopPanel && elShopPanel.classList.contains('open') && shopTab === 'parts') buildShopBody();
   refreshTestModeUI();
   return testMode;
 }
@@ -2862,7 +3029,7 @@ function updateCarTrial() {
   if (!carTrial) return;
   const left = carTrial.endsAt - state.time;
   if (left <= 0) { endCarTrial('expire'); return; }
-  if (elTrialName) elTrialName.textContent = findCar(carTrial.carId).name;
+  if (elTrialName) elTrialName.textContent = getBrandInfo(carTrial.carId).fullName;
   if (elTrialTxt) elTrialTxt.textContent = `${Math.max(1, Math.ceil(left))}초`;
   if (elTrialHud && !elTrialHud.classList.contains('open')) elTrialHud.classList.add('open');
 }
@@ -2878,7 +3045,7 @@ function startCarTrial(id) {
   carTrial = { carId: id, prevCarId, endsAt: state.time + CAR_TRIAL_SECONDS };
   closeShop();
   selectCar(id, { silent: true, trial: true });
-  toast(`무료 시승 ${CAR_TRIAL_SECONDS}초 시작 — ${c.name}`, 1.8);
+  toast(`무료 시승 ${CAR_TRIAL_SECONDS}초 시작 — ${getBrandInfo(c.id).fullName}`, 1.8);
   audio.click(560);
   return { ok: true, carId: id, prevCarId, seconds: CAR_TRIAL_SECONDS };
 }
@@ -2888,8 +3055,8 @@ function endCarTrial(reason = 'expire') {
   clearCarTrialState();
   if (reason === 'expire' || reason === 'manual' || reason === 'other') {
     if (state.carId === t.carId) selectCar(ownsCar(t.prevCarId) ? t.prevCarId : (save.ownedCars[0] || STARTER_CAR_IDS[0]), { silent: true, fromTrial: true });
-    if (reason === 'expire') toast(`시승 시간 종료 — ${findCar(t.carId).name}을(를) 구매하면 계속 탑승할 수 있어요`, 2.2);
-    else if (reason === 'manual') toast(`시승 종료 — ${findCar(t.prevCarId).name} 복귀`, 1.7);
+    if (reason === 'expire') toast(`시승 시간 종료 — ${getBrandInfo(t.carId).fullName}을(를) 구매하면 계속 탑승할 수 있어요`, 2.2);
+    else if (reason === 'manual') toast(`시승 종료 — ${getBrandInfo(t.prevCarId).fullName} 복귀`, 1.7);
   }
   return true;
 }
@@ -2902,8 +3069,10 @@ refreshTestModeUI();
 function debugGrantAll() {
   for (const c of CARS) ownCar(save, c.id);
   for (const k of Object.keys(PART_PRICES)) for (const id of Object.keys(PART_PRICES[k])) ownPart(save, k, id);
-  persist(); refreshWalletUI(); syncGarageLocks();
-  return { cars: save.ownedCars.length, parts: Object.fromEntries(Object.keys(save.ownedParts).map((k) => [k, save.ownedParts[k].length])) };
+  if (!save.tuningOwned) save.tuningOwned = {};
+  for (const p of getAllTuningParts()) save.tuningOwned[p.id] = true;   // V4.1.5: group tuning parts too
+  persist(); refreshWalletUI(); resetTuningCaches(); syncGarageLocks();
+  return { cars: save.ownedCars.length, parts: Object.fromEntries(Object.keys(save.ownedParts).map((k) => [k, save.ownedParts[k].length])), tuningParts: Object.keys(save.tuningOwned).length };
 }
 elWallet.addEventListener('click', (e) => { e.stopPropagation(); openStamps(); });
 
@@ -2919,6 +3088,7 @@ function resetSave() {
   for (const k of Object.keys(garage)) delete garage[k];
   Object.assign(garage, freshGarage);
   saveGarage();
+  resetTuningCaches();
   syncGarageUI();
   selectCar(FREE_DEFAULT.car, { silent: true });
   refreshWalletUI(); refreshStampsUI(); buildShopBody(); buildJobsUI();
@@ -2937,6 +3107,7 @@ elPremiumModal.addEventListener('click', (e) => { if (e.target === elPremiumModa
 // ---------------------------------------------------------------- shop UI
 let shopTab = 'cars';
 let shopCarFilter = 'all';
+let shopTuningGroup = null;   // V4.1.5: group tuning tab in the shop parts list (defaults to the current car's group)
 function partName(key, id) {
   if (key === 'plate') return '커스텀 번호판';
   const spec = GARAGE_SPEC.find((s) => s.key === key);
@@ -2945,6 +3116,7 @@ function partName(key, id) {
 }
 function openShop(tab) {
   if (tab) shopTab = tab;
+  shopTuningGroup = null;   // V4.1.5: the shop group-tuning tab follows the current car's group when the shop opens
   setMenuOpen(false);
   if (elCharPanel) { elCharPanel.classList.remove('open'); charPreviewOn = false; }
   elShopPanel.classList.add('open');
@@ -3069,10 +3241,16 @@ function buildShopCars() {
     const owned = ownsCar(c.id);
     const price = priceOfCar(c.id);
     const card = document.createElement('div'); card.className = 's-card' + (owned ? ' owned' : ''); card.dataset.car = c.id;
+    // V4.1.5: virtual brand emblem + display name on shop cards (license strings stay in CAR_META.credit / credits modal only)
+    const bi = getBrandInfo(c.id);
     const main = document.createElement('div'); main.className = 's-main';
-    const b1 = document.createElement('b'); b1.textContent = c.name;
-    const sp = document.createElement('span'); sp.textContent = c.sub;
-    main.appendChild(b1); main.appendChild(sp);
+    const em = createEmblemNode(c.id, { size: 26, className: 'car-emblem s-emblem' });
+    if (em) main.appendChild(em);
+    const mtx = document.createElement('div'); mtx.className = 's-main-txt';
+    const b1 = document.createElement('b'); b1.textContent = bi.fullName;
+    const sp = document.createElement('span'); sp.textContent = `${bi.brand} · ${bi.segment} · ${bi.countryKo}`;
+    mtx.appendChild(b1); mtx.appendChild(sp);
+    main.appendChild(mtx);
     const side = document.createElement('div'); side.className = 's-side';
     if (owned) {
       const tag = document.createElement('span'); tag.className = 's-tag owned'; tag.textContent = '보유 중'; side.appendChild(tag);
@@ -3163,6 +3341,73 @@ function buildShopParts() {
     }
     elShopBody.appendChild(sec);
   }
+  // V4.1.5: group-specific tuning parts (59 parts across 5 groups) appended after the legacy 13 categories
+  buildShopTuningSection();
+}
+// V4.1.5: shop '차급별 맞춤 튜닝' — 5 group chips → slots → parts, bought with coins/gems and fitted to the current car
+function buildShopTuningSection() {
+  const curCar = garage.car;
+  const curProf = getTuningProfile(curCar);
+  if (!shopTuningGroup || !TUNING_GROUPS.includes(shopTuningGroup)) shopTuningGroup = curProf.group;
+  const allParts = getAllTuningParts();
+  const sec = document.createElement('div'); sec.className = 's-sec s-tune-sec'; sec.id = 'shopTuning';
+  const head = document.createElement('div'); head.className = 's-sec-head';
+  const hb = document.createElement('b'); hb.textContent = '차급별 맞춤 튜닝';
+  const hs = document.createElement('span'); hs.textContent = 'GROUP TUNING · 5 GROUPS · 59 PARTS';
+  head.appendChild(hb); head.appendChild(hs); sec.appendChild(head);
+  const gchips = document.createElement('div'); gchips.className = 'g-opts t-group-chips'; gchips.id = 'shopTuningGroups';
+  for (const gid of TUNING_GROUPS) {
+    const g = GROUP_INFO[gid];
+    const cnt = allParts.filter((p) => p.group === gid).length;
+    const chip = document.createElement('button'); chip.className = 'g-chip t-group-chip' + (gid === shopTuningGroup ? ' on' : ''); chip.dataset.group = gid;
+    chip.textContent = `${g.name} ${cnt}`; chip.title = g.desc;
+    chip.addEventListener('click', (e) => { e.stopPropagation(); shopTuningGroup = gid; buildShopBody(); });
+    gchips.appendChild(chip);
+  }
+  sec.appendChild(gchips);
+  const ginfo = GROUP_INFO[shopTuningGroup];
+  const desc = document.createElement('div'); desc.className = 'g-tune-desc';
+  desc.textContent = `${ginfo.name} — ${ginfo.desc}`; sec.appendChild(desc);
+  const note = document.createElement('div'); note.className = 'g-car-note';
+  note.textContent = `파츠는 같은 차급의 모든 차량에 장착됩니다 · 현재 탑승 차량: ${getBrandInfo(curCar).fullName} (${curProf.name})`; sec.appendChild(note);
+  const parts = allParts.filter((p) => p.group === shopTuningGroup);
+  const slots = [...new Set(parts.map((p) => p.slot))];
+  const inCurGroup = shopTuningGroup === curProf.group;
+  const equippedNow = equippedTuning(curCar);
+  for (const slot of slots) {
+    for (const p of parts.filter((x) => x.slot === slot)) {
+      const owned = ownsTuningPart(p.id);
+      const row = document.createElement('div'); row.className = 's-opt s-topt' + (owned ? '' : ' locked');
+      row.dataset.key = 'tuning'; row.dataset.v = p.id; row.dataset.group = p.group; row.dataset.slot = p.slot;
+      const nm = document.createElement('span'); nm.className = 's-opt-nm';
+      const slotTag = document.createElement('em'); slotTag.className = 't-slot-tag'; slotTag.textContent = TUNING_SLOT_NAMES[p.slot] || p.slot; nm.appendChild(slotTag);
+      nm.appendChild(document.createTextNode(p.name));
+      const ef = document.createElement('span'); ef.className = 't-eff'; ef.textContent = p.effect; nm.appendChild(ef);
+      row.appendChild(nm);
+      const rt = document.createElement('span'); rt.className = 's-opt-r';
+      const isEq = inCurGroup && equippedNow.includes(p.id);
+      if (owned) {
+        const t = document.createElement('span'); t.className = 's-tag owned'; t.textContent = isEq ? '장착 중' : '보유'; rt.appendChild(t);
+        if (inCurGroup && !isEq) {
+          const be = document.createElement('button'); be.className = 's-btn'; be.textContent = '장착';
+          be.addEventListener('click', (e) => { e.stopPropagation(); equipTuningPart(p.id, curCar); });
+          rt.appendChild(be);
+        }
+      } else {
+        const price = tuningPriceOfPart(p);
+        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = `코인 ${fmtNum(price.coins)}`;
+        bc.addEventListener('click', (e) => { e.stopPropagation(); buyTuningPart(p.id, { carId: curCar }); });
+        rt.appendChild(bc);
+        if (price.diamonds) {
+          const bd = document.createElement('button'); bd.className = 's-btn gem'; bd.textContent = `젬 ${price.diamonds}`;
+          bd.addEventListener('click', (e) => { e.stopPropagation(); buyTuningPartWithDiamonds(p.id, curCar); });
+          rt.appendChild(bd);
+        }
+      }
+      row.appendChild(rt); sec.appendChild(row);
+    }
+  }
+  elShopBody.appendChild(sec);
 }
 function buildShopPacks() {
   for (const pk of PACKS) {
@@ -3204,11 +3449,11 @@ function buyCarWithCoins(id) {
   if (carTrial && carTrial.carId === id) clearCarTrialState();
   const price = priceOfCar(id);
   if (save.coins < price.coins) {
-    toast(`코인 코인이 부족해요 — ${c.name} (${fmtNum(price.coins)}코인 필요)`, 1.8); audio.click(200);
+    toast(`코인 코인이 부족해요 — ${getBrandInfo(id).fullName} (${fmtNum(price.coins)}코인 필요)`, 1.8); audio.click(200);
     return { ok: false, reason: 'coins', need: price.coins, have: save.coins };
   }
   spendCoins(save, price.coins); ownCar(save, id); persist(); refreshWalletUI();
-  toast(`구매 완료! ${c.name}`, 1.5); audio.chime();
+  toast(`구매 완료! ${getBrandInfo(id).fullName}`, 1.5); audio.chime();
   selectCar(id);
   buildShopBody(); syncGarageLocks(); refreshStampsUI();
   return { ok: true, carId: id, coins: save.coins };
@@ -3221,11 +3466,11 @@ function buyCarWithDiamonds(id) {
   const need = price.diamonds || 0;
   if (need > 0 && save.diamonds >= need) {
     spendDiamonds(save, need); ownCar(save, id); persist(); refreshWalletUI();
-    toast(`젬 다이아로 구매 완료! ${c.name}`, 1.5); audio.chime();
+    toast(`젬 다이아로 구매 완료! ${getBrandInfo(id).fullName}`, 1.5); audio.chime();
     selectCar(id); buildShopBody(); syncGarageLocks();
     return Promise.resolve({ ok: true, carId: id, diamonds: save.diamonds });
   }
-  return billing.purchase(`snowdrift3d.car.${id}.gem`, { title: c.name, diamonds: need }).then((r) => {
+  return billing.purchase(`snowdrift3d.car.${id}.gem`, { title: getBrandInfo(id).fullName, diamonds: need }).then((r) => {
     showPremiumModal((r && r.message) || BILLING_PENDING_MESSAGE);
     return r;
   });
@@ -3255,6 +3500,90 @@ function buyPartWithDiamonds(key, id) {
     return Promise.resolve({ ok: true, key, id, diamonds: save.diamonds });
   }
   return billing.purchase(`snowdrift3d.part.${key}.${id}.gem`, { title: partName(key, id), diamonds: need }).then((r) => {
+    showPremiumModal((r && r.message) || BILLING_PENDING_MESSAGE);
+    return r;
+  });
+}
+
+// ---------------------------------------------------------------- V4.1.5 group tuning ownership / fitting
+function tuningPartById(partId) { return getAllTuningParts().find((p) => p.id === partId) || null; }
+function ownsTuningPart(partId) { return !!(save.tuningOwned && save.tuningOwned[partId] === true); }
+function equippedTuning(carId) { return (save.carTuning && Array.isArray(save.carTuning[carId])) ? save.carTuning[carId].slice() : []; }
+function refreshTuningViews() {
+  resetTuningCaches();
+  if (elGaragePanel && elGaragePanel.classList.contains('open')) syncGarageUI();
+  if (elShopPanel && elShopPanel.classList.contains('open') && shopTab === 'parts') buildShopBody();
+  refreshWalletUI();
+}
+function equipTuningPart(partId, carId = state.carId) {
+  const prof = getTuningProfile(carId);
+  const part = prof.parts.find((p) => p.id === partId);
+  if (!part) return { ok: false, reason: 'not_in_group' };
+  if (!ownsTuningPart(partId)) return { ok: false, reason: 'locked' };
+  if (!save.carTuning) save.carTuning = {};
+  let list = equippedTuning(carId);
+  const had = list.includes(partId);
+  if (had) list = list.filter((id) => id !== partId);
+  else {
+    // one part per slot: drop any other part fitted in the same slot first
+    list = list.filter((id) => { const q = prof.parts.find((x) => x.id === id); return !q || q.slot !== part.slot; });
+    list.push(partId);
+  }
+  list = validateLoadout(carId, list).applied.map((p) => p.id);
+  save.carTuning[carId] = list;
+  persist();
+  refreshTuningViews();
+  const st = tuningStatsFor(carId).stats;
+  return { ok: true, carId, partId, equipped: list.slice(), removed: had ? partId : null, effective: { ...st.effective } };
+}
+function buyTuningPart(partId, opts = {}) {
+  const part = tuningPartById(partId);
+  if (!part) return { ok: false, reason: 'unknown' };
+  if (ownsTuningPart(partId)) return { ok: false, reason: 'owned' };
+  const price = tuningPriceOfPart(part);
+  const carId = opts.carId || state.carId;
+  if (save.coins < price.coins) {
+    toast(`코인이 부족해요 — ${part.name} (${fmtNum(price.coins)}코인 필요)`, 1.8); audio.click(200);
+    return { ok: false, reason: 'coins', need: price.coins, have: save.coins };
+  }
+  spendCoins(save, price.coins);
+  if (!save.tuningOwned) save.tuningOwned = {};
+  save.tuningOwned[partId] = true;
+  persist(); refreshWalletUI();
+  const inGroup = getTuningProfile(carId).parts.some((p) => p.id === partId);
+  let eq = null;
+  if (inGroup && opts.equip !== false) eq = equipTuningPart(partId, carId);
+  else resetTuningCaches();
+  if (elShopPanel.classList.contains('open') && shopTab === 'parts') buildShopBody();
+  if (elGaragePanel.classList.contains('open')) syncGarageUI();
+  refreshWalletUI();
+  audio.chime();
+  toast(`구매 완료 · ${part.name}${eq && eq.ok ? ' 장착' : ''}`, 1.5);
+  return { ok: true, partId, group: part.group, coins: save.coins, equipped: equippedTuning(carId) };
+}
+function buyTuningPartWithDiamonds(partId, carId = state.carId) {
+  const part = tuningPartById(partId);
+  if (!part) return Promise.resolve({ ok: false, reason: 'unknown' });
+  if (ownsTuningPart(partId)) return Promise.resolve({ ok: false, reason: 'owned' });
+  const price = tuningPriceOfPart(part);
+  const need = price.diamonds || 0;
+  if (need > 0 && save.diamonds >= need) {
+    spendDiamonds(save, need);
+    if (!save.tuningOwned) save.tuningOwned = {};
+    save.tuningOwned[partId] = true;
+    persist(); refreshWalletUI();
+    const inGroup = getTuningProfile(carId).parts.some((p) => p.id === partId);
+    let eq = null;
+    if (inGroup) eq = equipTuningPart(partId, carId);
+    else resetTuningCaches();
+    if (elShopPanel.classList.contains('open') && shopTab === 'parts') buildShopBody();
+    if (elGaragePanel.classList.contains('open')) syncGarageUI();
+    refreshWalletUI();
+    audio.chime();
+    toast(`젬 다이아로 구매 완료! ${part.name}${eq && eq.ok ? ' 장착' : ''}`, 1.5);
+    return Promise.resolve({ ok: true, partId, group: part.group, diamonds: save.diamonds, equipped: equippedTuning(carId) });
+  }
+  return billing.purchase(`snowdrift3d.tuning.${partId}.gem`, { title: part.name, diamonds: need }).then((r) => {
     showPremiumModal((r && r.message) || BILLING_PENDING_MESSAGE);
     return r;
   });
@@ -3345,7 +3674,7 @@ function buildJobsUI() {
     const ds = document.createElement('div'); ds.className = 'j-desc'; ds.textContent = j.desc;
     const meta = document.createElement('div'); meta.className = 'j-meta';
     const car = findCar(j.car);
-    meta.textContent = `차량 ${car ? car.name : j.car}${ownsCar(j.car) ? ' (보유)' : ' (대여)'} · 제한 ${j.time}초 · ${j.legs.length}개 지점${done ? ` · 완료 ${done}회` : ''}`;
+    meta.textContent = `차량 ${car ? getBrandInfo(car.id).fullName : j.car}${ownsCar(j.car) ? ' (보유)' : ' (대여)'} · 제한 ${j.time}초 · ${j.legs.length}개 지점${done ? ` · 완료 ${done}회` : ''}`;
     const btn = document.createElement('button'); btn.className = 's-btn j-start' + (active ? ' abort' : '');
     btn.textContent = active ? '미션 포기' : '미션 시작';
     btn.addEventListener('click', (e) => {
@@ -4464,6 +4793,7 @@ function stepInterior(dt) {
   if (FX.hdri) scene.environmentIntensity = (isB ? 1.15 : 0.55) * ambS;
   if (FX.particles) { snowfall.pts.visible = false; rainfall.pts.visible = false; }   // no indoor weather flurries
   audio.update({ rpm: 0.12, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: 0, walking: true, walkMoving: moved > 0.05, walkSpeed: 2.7 });
+  if (carVoice) carVoice.update({ walking: true }, dt);
   updateRadioEnv(40);
   updateTolls(dt); updateWanted(dt);
   world.updateTrafficLights(state.time);
@@ -4925,6 +5255,12 @@ window.__game = {
       skid: { emitted: state.skid.emitted, count: state.skid.count, cursor: state.skid.cursor, max: SKID_MAX, smoke: state.skid.smoke, drawCount: skidGeo.drawRange.count, sameGeo: skidMesh.geometry === skidGeo },
       autoTime: { phase: +state.autoTimePhase.toFixed(3), label: autoTimeLabel(state.autoTimePhase), weight: +(state.autoTimeW || 0).toFixed(2), mode: state.timeOfDay },
       radioOut: { outside: +audio.radio.outside.toFixed(2), distFactor: +audio.radio.distFactor.toFixed(2), lpFreq: audio.radioLP ? Math.round(audio.radioLP.frequency.value) : null, lpTarget: audio.radioLPFreqTarget != null ? Math.round(audio.radioLPFreqTarget) : null, steps: audio.walk.steps, wind: +audio.walk.wind.toFixed(3) },
+      // ---- V4.1.5: virtual brand · group tuning · engine voice · credits modal
+      carDisplayName: getBrandInfo(state.carId).fullName, carBrand: getBrandInfo(state.carId).brand,
+      tuning: { group: getTuningProfile(state.carId).group, equipped: equippedTuning(state.carId), effective: { ...currentTuningStats().effective } },
+      engineVoice: carVoice ? { profileId: carVoice.profileId, attached: audio.engineVoiceAttached, events: carVoice.log.length, lastEvents: carVoice.log.slice(-8).map((e) => e.e) } : null,
+      engineGain: audio.nodes && audio.nodes.engine ? +audio.nodes.engine.gain.gain.value.toFixed(4) : null,
+      creditsOpen: creditsModal.isOpen,
     };
   },
   getStats() {
@@ -4940,6 +5276,21 @@ window.__game = {
   save, billing, getSave: () => save, saveKey: SAVE_KEY, BILLING_PENDING_MESSAGE,
   // ---- V4.1.4 hooks: developer test mode + 60 s free trial
   testMode: { get: () => testMode, set: setTestMode, toggle: () => setTestMode(!testMode), key: TEST_MODE_KEY, snapshot: () => !!testSnapshot, overlayApplied: () => testSnapshot ? JSON.parse(JSON.stringify(testSnapshot.save)) : null },
+  // ---- V4.1.5 hooks: engine voice · group tuning · virtual brands · credits modal
+  engineVoice: () => (carVoice ? { profileId: carVoice.profileId, carId: carVoice.carId, params: carVoice.lastParams, log: carVoice.log.slice(-30), attached: audio.engineVoiceAttached, engineGain: audio.nodes && audio.nodes.engine ? +audio.nodes.engine.gain.gain.value.toFixed(4) : null } : null),
+  engineVoiceFeed: (st, dt) => { if (!carVoice) return null; carVoice.update(st, dt); return carVoice.lastParams; },
+  synthParams: (carId, st) => getEngineSynthParams(carId, st),
+  audioProfile: (carId) => getAudioProfile(carId), audioSummary: (carId) => getProfileSummary(carId),
+  tuning: {
+    profile: (carId) => getTuningProfile(carId), parts: getAllTuningParts(), groups: TUNING_GROUPS.slice(), groupInfo: GROUP_INFO, slotNames: TUNING_SLOT_NAMES,
+    stats: (carId, ids) => computeTuningStats(carId, ids), statsFor: (carId) => tuningStatsFor(carId).stats, currentStats: () => currentTuningStats(),
+    owned: () => Object.keys(save.tuningOwned || {}).filter((k) => save.tuningOwned[k] === true), equipped: (carId) => equippedTuning(carId || state.carId),
+    equip: (partId, carId) => equipTuningPart(partId, carId), buy: (partId, opts) => buyTuningPart(partId, opts), buyWithDiamonds: (partId, carId) => buyTuningPartWithDiamonds(partId, carId),
+    price: (partId) => { const p = tuningPartById(partId); return p ? tuningPriceOfPart(p) : null; }, describe: (partId) => { const p = tuningPartById(partId); return p ? describeTuningPart(p) : ''; },
+    validate: (carId, ids) => validateLoadout(carId, ids), physics: (carId, ids) => applyTuningToPhysics(findCar(carId).physics, computeTuningStats(carId, ids)),
+  },
+  brand: (carId) => getBrandInfo(carId), displayName: (carId) => getBrandInfo(carId).fullName,
+  credits: { modal: creditsModal, open: () => creditsModal.open(), close: () => creditsModal.close(), isOpen: () => creditsModal.isOpen, setFilter: (f) => creditsModal.setFilter(f), toggleRow: (id, f) => creditsModal.toggleRow(id, f) },
   trial: { start: startCarTrial, end: endCarTrial, clear: clearCarTrialState, seconds: CAR_TRIAL_SECONDS,
     state: () => (carTrial ? { carId: carTrial.carId, prevCarId: carTrial.prevCarId, endsAt: +carTrial.endsAt.toFixed(2), left: +Math.max(0, carTrial.endsAt - state.time).toFixed(2) } : null) },
   cameraFov: () => +camera.fov.toFixed(2),
