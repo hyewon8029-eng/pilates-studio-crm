@@ -1,10 +1,12 @@
-// SNOW DRIFT 3D V4.1.1 — customisable third-person player character (CC0).
-// Base models: Quaternius "Ultimate Animated Character Pack" — Casual_Male.glb / Casual_Female.glb
-// (CC0 1.0, mirrored by Cinevva CDN). Same 23-bone humanoid rig, 17 clips each (incl. Idle / Walk / Run),
-// 6 separate materials (Skin · Shirt · Pants · Belt · Face · Hair) → skin tone, hair style/colour and
-// top/bottom colours are pure data. Hairstyles: short (male hair), bob / medium / long (female hair,
-// length-scaled around the crown). Spec JSON: { gender, skin, hairStyle, hairColor, topColor, bottomColor }
-// persisted in localStorage `snowdrift3d.character.v1` (ready for V4.2 multiplayer sync).
+// SNOW DRIFT 3D V4.1.2 — realistic-proportion (adult) customisable third-person character (CC0).
+// Base models (Quaternius, CC0 1.0, served by the Morpheo CC0 library — see ASSETS_LICENSE.md):
+//   male   assets/character/character_m.glb = "salaryman-commuter" (dark suit + shirt + tie, 1.84 m, 31 bones)
+//   female assets/character/character_f.glb = "riverside-jogger"    (tank top + leggings,   1.91 m, 22 bones)
+// Both carry baked Idle / Walk / Run clips and are flat-coloured through COLOR_0 vertex colours with separate
+// skinned meshes per garment (body · hair · coat/top · bottom · feet), so the look is pure data:
+//   skin tone · hair colour · top colour · bottom colour are vertex-colour remaps (no textures, ~0.4 MB each).
+// Spec JSON: { gender, skin, hairStyle, hairColor, topColor, bottomColor } → localStorage `snowdrift3d.character.v1`
+// (ready for V4.2 multiplayer sync). hairStyle has one baked style per gender (no modular hair meshes available).
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 
@@ -24,10 +26,7 @@ export const CHARACTER_OPTIONS = {
     { name: '딥 브라운', color: 0x6f4933 },
   ],
   hairStyle: [
-    { id: 'short', name: '숏' },
-    { id: 'bob', name: '보브' },
-    { id: 'medium', name: '미디엄' },
-    { id: 'long', name: '롱' },
+    { id: 'default', name: '기본' },
   ],
   hairColor: [
     { name: '블랙', color: 0x14110f },
@@ -58,7 +57,7 @@ export const DEFAULT_SPEC = { gender: 'm', skin: 2, hairStyle: 0, hairColor: 1, 
 function clampIdx(v, n) { const i = Math.round(Number(v)); return Number.isFinite(i) ? Math.max(0, Math.min(n - 1, i)) : 0; }
 export function normalizeSpec(raw) {
   const s = { ...DEFAULT_SPEC, ...(raw || {}) };
-  const out = {
+  return {
     gender: s.gender === 'f' ? 'f' : 'm',
     skin: clampIdx(s.skin, CHARACTER_OPTIONS.skin.length),
     hairStyle: clampIdx(s.hairStyle, CHARACTER_OPTIONS.hairStyle.length),
@@ -66,11 +65,6 @@ export function normalizeSpec(raw) {
     topColor: clampIdx(s.topColor, CHARACTER_OPTIONS.topColor.length),
     bottomColor: clampIdx(s.bottomColor, CHARACTER_OPTIONS.bottomColor.length),
   };
-  if (typeof s.hairStyle === 'string') {
-    const i = CHARACTER_OPTIONS.hairStyle.findIndex((h) => h.id === s.hairStyle);
-    if (i >= 0) out.hairStyle = i;
-  }
-  return out;
 }
 
 export function loadCharacterSpec() {
@@ -88,44 +82,89 @@ export function characterGltfUrl(gender) {
   return o.file;
 }
 
-// ------------------------------------------------------------------ hair geometry per style (cached, shared)
-// male hair = short · female hair scaled around the crown = bob (0.60) / medium (0.80) / long (1.0)
-const HAIR_SCALE = { short: 1, bob: 0.6, medium: 0.8, long: 1 };
-const hairSource = { short: 'm', long: 'f', bob: 'f', medium: 'f' };
-const hairGeoCache = {};
-function buildHairGeometry(styleId, localGltf) {
-  if (hairGeoCache[styleId]) return hairGeoCache[styleId];
-  const gkey = hairSource[styleId] || 'f';
-  const gltf = localGltf[gkey];
-  if (!gltf) return null;
-  let src = null;
-  gltf.scene.traverse((o) => { if (o.isSkinnedMesh && o.material && o.material.name === 'Hair') src = o; });
-  if (!src) return null;
-  const geo = src.geometry.clone();
-  const pos = geo.attributes.position;
-  geo.computeBoundingBox(); const bb = geo.boundingBox;
-  const top = bb.max.y, cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2;
-  const k = HAIR_SCALE[styleId] || 1;
-  if (k !== 1) {
-    for (let i = 0; i < pos.count; i++) {
-      pos.setXYZ(i,
-        cx + (pos.getX(i) - cx) * 0.985,
-        top - (top - pos.getY(i)) * k,
-        cz + (pos.getZ(i) - cz) * 0.985);
-    }
-    pos.needsUpdate = true;
-    geo.computeVertexNormals();
-    geo.computeBoundingSphere();
+// ------------------------------------------------------------------ vertex-colour remap helpers
+// COLORS are stored as normalised uint8 (0..1) in COLOR_0; the authored palette values are used as-is so the
+// recoloured parts keep the model's original shading steps (multiplied by relative luminance).
+function dominantColor(orig, item, scale) {
+  const map = new Map();
+  const n = Math.floor(orig.length / item);
+  for (let i = 0; i < n; i++) {
+    const r = orig[i * item] / scale, g = orig[i * item + 1] / scale, b = orig[i * item + 2] / scale;
+    const key = (Math.round(r * 31) << 10) | (Math.round(g * 31) << 5) | Math.round(b * 31);
+    let rec = map.get(key);
+    if (!rec) { rec = { n: 0, r: 0, g: 0, b: 0 }; map.set(key, rec); }
+    rec.n++; rec.r += r; rec.g += g; rec.b += b;
   }
-  geo.userData.sharedHair = true;
-  hairGeoCache[styleId] = geo;
-  return geo;
+  let best = null;
+  for (const rec of map.values()) if (!best || rec.n > best.n) best = rec;
+  return { r: best.r / best.n, g: best.g / best.n, b: best.b / best.n, n: best.n };
+}
+function plainColorAttribute(geo) {
+  const c = geo.attributes && geo.attributes.color;
+  if (!c) return null;
+  const isInterleaved = !!c.isInterleavedBufferAttribute || !!c.data;
+  if (!isInterleaved && !c.normalized) return c;         // plain float attribute — use as is
+  if (!isInterleaved && c.normalized && c.array instanceof Uint8Array) return c;
+  // interleaved / normalized: rebuild as a plain normalized uint8 attribute (COLOR_0 only, nothing else touched)
+  const n = c.count, arr = new Uint8Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    arr[i * 3] = Math.round(Math.max(0, Math.min(1, c.getX(i))) * 255);
+    arr[i * 3 + 1] = Math.round(Math.max(0, Math.min(1, c.getY(i))) * 255);
+    arr[i * 3 + 2] = Math.round(Math.max(0, Math.min(1, c.getZ(i))) * 255);
+  }
+  const plain = new THREE.BufferAttribute(arr, 3, true);
+  geo.setAttribute('color', plain);
+  return plain;
+}
+function remapColors(mesh, hex, tol, all) {
+  const geo = mesh.geometry;
+  const col = plainColorAttribute(geo);
+  if (!col) return false;
+  const n = col.count;
+  if (!mesh.userData.origColor) {
+    const o = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { o[i * 3] = col.getX(i); o[i * 3 + 1] = col.getY(i); o[i * 3 + 2] = col.getZ(i); }
+    mesh.userData.origColor = o;
+  }
+  const orig = mesh.userData.origColor;
+  const isByte = col.normalized;
+  const arr = col.array;
+  // COLOR_0 is linear RGB — convert the sRGB palette pick to linear so the look matches the swatch on screen
+  const toLin = (v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  const tr = toLin(((hex >> 16) & 255) / 255), tg = toLin(((hex >> 8) & 255) / 255), tb = toLin((hex & 255) / 255);
+  const dom = dominantColor(orig, 3, 1);
+  const dL = Math.max(0.004, dom.r * 0.2126 + dom.g * 0.7152 + dom.b * 0.0722);
+  const cl = (v) => Math.max(0, Math.min(1, v));
+  const q = isByte ? 255 : 1;
+  for (let i = 0; i < n; i++) {
+    let r = orig[i * 3], g = orig[i * 3 + 1], b = orig[i * 3 + 2];
+    const inside = all || (Math.abs(r - dom.r) + Math.abs(g - dom.g) + Math.abs(b - dom.b) <= tol);
+    if (inside) {
+      const L = r * 0.2126 + g * 0.7152 + b * 0.0722;
+      const k = Math.max(0.45, Math.min(1.35, L / dL));
+      r = cl(tr * k); g = cl(tg * k); b = cl(tb * k);
+    }
+    arr[i * 3] = isByte ? Math.round(r * q) : r;
+    arr[i * 3 + 1] = isByte ? Math.round(g * q) : g;
+    arr[i * 3 + 2] = isByte ? Math.round(b * q) : b;
+  }
+  col.needsUpdate = true;
+  return true;
+}
+// mesh role from node name: hair · top (coat / tank / shirt) · bottom (trousers / leggings) · body (skin)
+function meshRole(name) {
+  const n = String(name || '').toLowerCase();
+  if (/hair/.test(n)) return 'hair';
+  if (/coat|tank|top/.test(n)) return 'top';
+  if (/bottom|leggings|trouser|pants/.test(n)) return 'bottom';
+  if (n === 'body') return 'body';
+  return 'other';
 }
 
 // ------------------------------------------------------------------ character controller
 export async function loadPlayerCharacter(scene, opts = {}) {
   let spec = normalizeSpec(opts.spec || loadCharacterSpec());
-  const localGltf = {};              // per-instance GLB scenes (never shared between two characters)
+  const localGltf = {};
   const pending = {};
   const assetsState = { loaded: [], pending: [] };
 
@@ -133,11 +172,9 @@ export async function loadPlayerCharacter(scene, opts = {}) {
     const g = gender === 'f' ? 'f' : 'm';
     if (localGltf[g]) return Promise.resolve(localGltf[g]);
     if (pending[g]) return pending[g];
-    assetsState.pending = Object.keys(pending).concat([g]).filter((v, i, a) => a.indexOf(v) === i);
     pending[g] = new GLTFLoader().loadAsync(characterGltfUrl(g)).then((gltf) => {
       localGltf[g] = gltf; delete pending[g];
-      assetsState.loaded = Object.keys(localGltf);
-      assetsState.pending = Object.keys(pending);
+      assetsState.loaded = Object.keys(localGltf); assetsState.pending = Object.keys(pending);
       return gltf;
     }).catch((e) => { delete pending[g]; assetsState.pending = Object.keys(pending); throw e; });
     return pending[g];
@@ -151,57 +188,40 @@ export async function loadPlayerCharacter(scene, opts = {}) {
 
   const ctrl = {
     group, state, get root() { return root; }, get mixer() { return mixer; }, get actions() { return actions; },
-    get spec() { return { ...spec }; }, height: 1.86, get clipNames() { return state.clipNames; },
+    get spec() { return { ...spec }; }, height: 1.84, get clipNames() { return state.clipNames; },
     setMode, update, setSpec, apply, dispose, assets: () => ({ loaded: assetsState.loaded.slice(), pending: assetsState.pending.slice() }),
   };
+
+  function applyLook(rt, sp) {
+    const O = CHARACTER_OPTIONS;
+    rt.traverse((o) => {
+      if (!o.isSkinnedMesh && !o.isMesh) return;
+      o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+      if (o.material) { o.material.side = THREE.FrontSide; if ('metalness' in o.material) o.material.metalness = 0.0; }
+      const role = meshRole(o.name);
+      if (role === 'hair') remapColors(o, O.hairColor[sp.hairColor].color, 99, true);
+      else if (role === 'top') remapColors(o, O.topColor[sp.topColor].color, 0.09, false);
+      else if (role === 'bottom') remapColors(o, O.bottomColor[sp.bottomColor].color, 0.12, false);
+      else if (role === 'body') remapColors(o, O.skin[sp.skin].color, 0.14, false);
+    });
+  }
 
   function buildAvatar(sp) {
     const gltf = localGltf[sp.gender] || localGltf.m;
     if (!gltf) return null;
     const rt = gltf.scene;
-    // remove the hair mesh of the previous look (if this same scene was used before) and dispose old materials
-    if (rt.userData.charHairMesh) { rt.remove(rt.userData.charHairMesh); rt.userData.charHairMesh = null; }
-    const O = CHARACTER_OPTIONS;
-    const mats = {};
+    applyLook(rt, sp);
+    // grounding: put the soles exactly on y = 0 (rest-pose bounding box of the skinned parts in root space),
+    // whatever the export offset is — feet never sink into the pavement.
+    rt.position.set(0, 0, 0); rt.updateMatrixWorld(true);
+    const bb = new THREE.Box3();
     rt.traverse((o) => {
-      if (!o.isSkinnedMesh) return;
-      if (!o.userData.origMaterial) o.userData.origMaterial = o.material;
-      const base = o.userData.origMaterial;
-      const nm = base.name;
-      if (!mats[nm]) {
-        const m = base.clone();
-        m.metalness = 0; m.roughness = 0.8; m.side = THREE.FrontSide;
-        if (nm === 'Skin') { m.color.setHex(O.skin[sp.skin].color); m.roughness = 0.62; }
-        else if (nm === 'Shirt') { m.color.setHex(O.topColor[sp.topColor].color); m.roughness = 0.84; }
-        else if (nm === 'Pants') { m.color.setHex(O.bottomColor[sp.bottomColor].color); m.roughness = 0.88; }
-        else if (nm === 'Belt') { m.color.setHex(0x1a1512); m.roughness = 0.6; }
-        else if (nm === 'Face') { m.color.setHex(0xf3f1ea); m.roughness = 0.7; }
-        else if (nm === 'Hair') { m.color.setHex(O.hairColor[sp.hairColor].color); m.roughness = 0.78; }
-        m.userData.charOwn = true;
-        mats[nm] = m;
+      if (o.isSkinnedMesh && o.geometry) {
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        bb.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
       }
-      if (o.userData.charMat && o.userData.charMat !== mats[nm]) o.userData.charMat.dispose();
-      o.material = mats[nm]; o.userData.charMat = mats[nm];
-      o.visible = true;
-      o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
     });
-    rt.userData.charMats = mats;
-
-    // hairstyle mesh: own hair hidden, chosen style geometry bound to this scene's skeleton (identity bind —
-    // same rest space as the exported hair meshes, verified across both genders)
-    let ownHair = null, anySkinned = null;
-    rt.traverse((o) => { if (o.isSkinnedMesh) { if (!anySkinned) anySkinned = o; if (o.material && o.material.name === 'Hair') ownHair = o; } });
-    const styleId = O.hairStyle[sp.hairStyle].id;
-    if (ownHair) ownHair.visible = false;
-    const hg = buildHairGeometry(styleId, localGltf);
-    if (hg && anySkinned && mats.Hair) {
-      const hairMesh = new THREE.SkinnedMesh(hg, mats.Hair);
-      hairMesh.bind(anySkinned.skeleton, new THREE.Matrix4());
-      hairMesh.name = 'hair_' + styleId;
-      hairMesh.frustumCulled = false;
-      rt.add(hairMesh);
-      rt.userData.charHairMesh = hairMesh;
-    }
+    if (isFinite(bb.min.y)) rt.position.y = -bb.min.y;
     return rt;
   }
 
@@ -243,8 +263,6 @@ export async function loadPlayerCharacter(scene, opts = {}) {
     const next = normalizeSpec({ ...spec, ...(patch || {}) });
     spec = next;
     try { await ensure(spec.gender); } catch (e) { /* keep current rig */ }
-    const hs = hairSource[CHARACTER_OPTIONS.hairStyle[spec.hairStyle].id] || 'f';
-    try { await ensure(hs); } catch (e) { /* keep */ }
     mount();
     if (o.persist !== false) saveCharacterSpec(spec);
     return { ...spec };
@@ -252,10 +270,7 @@ export async function loadPlayerCharacter(scene, opts = {}) {
   async function apply() { return setSpec(spec); }
   function dispose() { if (root) { group.remove(root); root = null; } scene.remove(group); }
 
-  // first load: the look's own gender rig + the hair source rig (female hair for bob/medium/long)
   await ensure(spec.gender);
-  const hs0 = hairSource[CHARACTER_OPTIONS.hairStyle[spec.hairStyle].id] || 'f';
-  if (!localGltf[hs0]) { try { await ensure(hs0); } catch (e) { /* keep */ } }
   mount();
   return ctrl;
 }

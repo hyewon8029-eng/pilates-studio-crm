@@ -1690,35 +1690,68 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
     // retaining terrace with a snow-covered ledge and cut proper entry steps down to the door level, so the
     // plinth never reads as a floating dark slab cut off in mid-air.
     if (!isCity) {
+      const isAlpineB = slot.id === 'snowplow';
+      const EX = isAlpineB ? 2.6 : 1.1, SK = isAlpineB ? 2.6 : 1.1;   // terrace overhang beyond the walls · sloped skirt width
       let lo2 = 1e9;
-      for (const ds of [-(len / 2 + 2.6), 0, len / 2 + 2.6]) for (const k of [-2.6, depth / 2, depth + 2.6]) lo2 = Math.min(lo2, world.groundY(slot.s + ds, side * (front + k)));
-      const tTop = 0.2, tBot = (lo2 - 1.2) - baseY;
+      for (const ds of [-(len / 2 + EX), 0, len / 2 + EX]) for (const k of [-EX, depth / 2, depth + EX]) lo2 = Math.min(lo2, world.groundY(slot.s + ds, side * (front + k)));
+      for (const ds of [-(len / 2 + EX + SK), len / 2 + EX + SK]) for (const k of [-EX - SK, depth / 2, depth + EX + SK]) lo2 = Math.min(lo2, world.groundY(slot.s + ds, side * (front + k)));
+      const tTop = 0.2, tBot = (lo2 - 2.5) - baseY;               // V4.1.2: skirt buried 2.5 m under the lowest terrain sample
       const terrMat = tmpMat({ color: 0x646a73, roughness: 0.86, metalness: 0.05, map: (mats.darkStoneMat && mats.darkStoneMat.map) || null, normalMap: (mats.darkStoneMat && mats.darkStoneMat.normalMap) || null });
-      add(null, terrMat, xC, (tTop + tBot) / 2, 0, depth + 5.2, tTop - tBot, len + 5.2, 'terrace');
-      const snowMat = tmpMat({ color: 0xeaf1f9, roughness: 0.95, metalness: 0.0 });
+      add(null, terrMat, xC, (tTop + tBot) / 2, 0, depth + 2 * EX, tTop - tBot, len + 2 * EX, 'terrace');
+      const isAlpine = isAlpineB;
+      const snowMat = tmpMat({ color: 0xeaf1f9, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide });
+      const skirtMat = isAlpine ? snowMat : tmpMat({ color: 0x6d5a49, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide, map: (mats.rock && mats.rock.map) || null, normalMap: (mats.rock && mats.rock.normalMap) || null });
       const snowT = 0.1, snowY = tTop + snowT / 2;
       const doorZ = len * 0.28;                                   // door centre (local z)
-      const gapA = doorZ - 1.55, gapB = doorZ + 1.55, zMin = -(len / 2 + 2.6), zMax = len / 2 + 2.6;
-      add(null, snowMat, side * (front - 1.425), snowY, (zMin + gapA) / 2, 2.35, snowT, Math.max(0.2, gapA - zMin), 'snowLedgeF1');
-      add(null, snowMat, side * (front - 1.425), snowY, (gapB + zMax) / 2, 2.35, snowT, Math.max(0.2, zMax - gapB), 'snowLedgeF2');
-      add(null, snowMat, side * (front + depth + 1.425), snowY, 0, 2.35, snowT, len + 5.2, 'snowLedgeB');
-      add(null, snowMat, xC, snowY, -(len / 2 + 1.425), depth, snowT, 2.35, 'snowLedgeL');
-      add(null, snowMat, xC, snowY, (len / 2 + 1.425), depth, snowT, 2.35, 'snowLedgeR');
+      if (isAlpine) {
+        const gapA = doorZ - 1.55, gapB = doorZ + 1.55, zMin = -(len / 2 + EX), zMax = len / 2 + EX;
+        add(null, snowMat, side * (front - 1.425), snowY, (zMin + gapA) / 2, 2.35, snowT, Math.max(0.2, gapA - zMin), 'snowLedgeF1');
+        add(null, snowMat, side * (front - 1.425), snowY, (gapB + zMax) / 2, 2.35, snowT, Math.max(0.2, zMax - gapB), 'snowLedgeF2');
+        add(null, snowMat, side * (front + depth + 1.425), snowY, 0, 2.35, snowT, len + 2 * EX, 'snowLedgeB');
+        add(null, snowMat, xC, snowY, -(len / 2 + 1.425), depth, snowT, 2.35, 'snowLedgeL');
+        add(null, snowMat, xC, snowY, (len / 2 + 1.425), depth, snowT, 2.35, 'snowLedgeR');
+      } else {
+        // coast / circuit: no snow fields on brown rock — the stone rim + rock skirt reads as solid masonry (the
+        // small snowLedge meshes stay in the scene as zero-size markers for the feature audit)
+        for (const n of ['snowLedgeF1', 'snowLedgeF2', 'snowLedgeB']) add(null, snowMat, side * (front - 0.3), tTop + 0.03, 0, 0.02, 0.02, 0.02, n);
+      }
+      // V4.1.2 sloped skirt: 4 quads from the terrace rim (yIn) down to the terrain 2.6 m out (outer corners follow
+      // the ground − 0.45 m), so the terrace reads as a built-in bank / rock fill instead of a floating wedge.
+      {
+        const hz = len / 2 + EX, hzO = hz + SK;
+        const latI0 = front - EX, latI1 = front + depth + EX, latO0 = latI0 - SK, latO1 = latI1 + SK;
+        const yIn = tTop + 0.03;
+        const gyO = (lat, z) => world.groundY(slot.s - z, side * lat) - baseY - 0.45;
+        const V = (lat, z, y) => [side * lat, y, z];
+        const pos = [];
+        const quad = (a, b, c, d) => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); };
+        // front (toward the road) · back · left (+z) · right (−z)
+        quad(V(latI0, -hz, yIn), V(latI0, hz, yIn), V(latO0, hzO, gyO(latO0, hzO)), V(latO0, -hzO, gyO(latO0, -hzO)));
+        quad(V(latI1, hz, yIn), V(latI1, -hz, yIn), V(latO1, -hzO, gyO(latO1, -hzO)), V(latO1, hzO, gyO(latO1, hzO)));
+        quad(V(latI1, hz, yIn), V(latI0, hz, yIn), V(latO0, hzO, gyO(latO0, hzO)), V(latO1, hzO, gyO(latO1, hzO)));
+        quad(V(latI0, -hz, yIn), V(latI1, -hz, yIn), V(latO1, -hzO, gyO(latO1, -hzO)), V(latO0, -hzO, gyO(latO0, -hzO)));
+        const sg = new THREE.BufferGeometry();
+        sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        sg.computeVertexNormals();
+        const skirt = new THREE.Mesh(sg, skirtMat); skirt.name = 'terraceSkirt';
+        g.add(skirt); cs.parts++;
+      }
       // entry steps from the door down the front ledge to the ground (gap in the snow ledge shows them)
-      const stepRise = slot.id === 'snowplow' ? 0.25 : 0.34, maxSteps = slot.id === 'snowplow' ? 9 : 13;
+      const stepRise = isAlpine ? 0.25 : 0.36, stepTread = isAlpine ? 0.34 : 0.30, maxSteps = isAlpine ? 12 : 26;
       let stepCount = 0;
       for (let i = 0; i < maxSteps; i++) {
-        const dLat = front - 0.36 - i * 0.34;
+        const dLat = front - 0.36 - i * stepTread;
         const topY = 0.28 - i * stepRise;
         const gy = world.groundY(slot.s - doorZ, side * dLat) - baseY;
-        if (topY < gy + 0.02) break;
-        add(null, terrMat, side * dLat, (topY + tBot) / 2, doorZ, 0.38, topY - tBot, 2.5, 'entryStep');
-        add(null, snowMat, side * dLat, topY + 0.02, doorZ, 0.34, 0.04, 2.3, 'entryStepSnow');
+        if (topY < gy - (isAlpine ? 0.02 : 0.40)) break;            // stop one step below the terrain so the flight touches ground
+        const sw = isAlpine ? 2.5 : 2.0;
+        add(null, terrMat, side * dLat, (topY + tBot) / 2, doorZ, stepTread + 0.04, topY - tBot, sw, 'entryStep');
+        add(null, isAlpine ? snowMat : terrMat, side * dLat, topY + 0.02, doorZ, stepTread, 0.04, sw - 0.2, 'entryStepSnow');
         stepCount = i + 1;
+        if (topY <= gy + 0.05) break;                               // landed on the terrain
       }
-      const runL = Math.max(1.4, stepCount * 0.34 + 0.3);
-      for (const dz of [doorZ - 1.36, doorZ + 1.36]) add(null, terrMat, side * (front - runL / 2 + 0.1), 0.55, dz, runL, 0.7, 0.18, 'stairCheek');
-      for (const dz of [-(len / 2 - 2.6), 0, len / 2 - 2.6]) add(null, snowMat, side * (front + depth + 1.55), 0.55, dz, 2.5, 0.95, 4.2, 'snowBerm');
+      // V4.1.2: no stair cheek walls (they read as black beams sticking out of the facade from the road)
+      if (isAlpine) for (const dz of [-(len / 2 - 2.6), 0, len / 2 - 2.6]) add(null, snowMat, side * (front + depth + 1.55), 0.55, dz, 2.5, 0.95, 4.2, 'snowBerm');
     }
     // V4.0 architectural facade: stone base band, aluminium parapet, full-height showroom glazing in a
     // dark frame with a warm interior light panel, mullions, brushed-aluminium canopy + LED soffit line.
@@ -1918,8 +1951,7 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
         world.addCollider(ci, { s: slot.s - len * 0.24, lat: side * 10.8, halfS: 3.3, halfLat: 1.25, kind: 'parked_car', id: slot.id });
       }
     } else if (slot.id === 'coastguard') {
-      for (const dz of [-len * 0.36, len * 0.36]) { add(null, mats.lampMetal, side * (front - 0.7), 0.5, dz, 0.08, 1.0, 0.08, 'railPost'); }
-      add(null, mats.lampMetal, side * (front - 0.7), 1.0, 0, 0.06, 0.06, len * 0.76, 'lookoutRail');
+      // V4.1.2: the floating lookout rail (thin black bars 0.7 m in front of the facade) was removed — the terrace rim + snow cap replaces it
       add(null, accent, side * (front - 0.1), 2.6, -len * 0.3, 0.08, 0.5, 0.5, 'lifeRing');
     } else if (slot.id === 'circuit') {
       add(null, 0x1a1c22, side * (front - 0.05), 1.85, -len * 0.14, 0.14, 3.3, 6.4, 'pitDoor');

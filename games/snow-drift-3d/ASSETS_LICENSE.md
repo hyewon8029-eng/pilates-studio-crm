@@ -9,13 +9,13 @@ V2에서 추가된 모든 외부 에셋은 **상업 이용·수정·재배포가
 
 | 항목 | 내용 |
 |---|---|
-| 원본 제목 | **Casual_Male.glb / Casual_Female.glb** — Quaternius *Ultimate Animated Character Pack* (2019) |
-| 출처 | https://cdn.cinevva.com/assets/packs/quaternius/ultimate-animated-characters/Casual_Male.glb · `Casual_Female.glb` (Cinevva가 호스팅하는 Quaternius CC0 팩 미러, 계정·가입 없이 다운로드) · 원 제작자 https://quaternius.com/packs/ultimatedanimatedcharacter.html (CC0 표기) |
-| 라이선스 | **CC0 1.0 Universal (Quaternius)** — 개인·상업 이용·수정·재배포 자유, 출처 표기 의무 없음 |
-| 구성(원본) | 각 1.75 MB · 6.6k 트라이앵글 · 23본 휴머노이드 리그(양 성별 동일 조인트 순서 `Bone·FootL·Hips·Abdomen·Torso·Neck·Head·…`) · 17개 애니메이션 클립 · 6개 파츠 메시(Skin · Shirt · Pants · Belt · Face · Hair — 텍스처 없는 단색 재질) |
-| 수정 | `tools/prep_v411_character.py` — 인게임에 쓰는 **Idle · Walk · Run 3클립만 남기고** 나머지 14클립과 해당 accessor/bufferView를 제거(1.75 MB → 745 KB 남 / 753 KB 여, 두 파일 합 1.50 MB — V4.1 단일 1.44 MB와 동일 수준). `src/character.js`에서 파츠 재질 색상(피부 6단계·헤어 3스타일+6색·상의 6색·하의 4색)을 데이터로 덮어쓰고, 여성 헤어 지오메트리를 정수리 기준으로 길이 스케일(0.60 보브 / 0.80 미디엄 / 1.0 롱)해 스킨 메시로 재바인딩 |
-| 사용처 | `src/character.js` — 도보 3인칭 플레이어(성별·피부·헤어·상/하의 커스터마이징, `localStorage snowdrift3d.character.v1`), 직업 건물 리셉션 NPC(고정 외형, 첫 건물 진입 시 지연 로드) |
-| 비고 | V4.1의 `anime-gamer-girl.glb`(mintdotgg, CC0)는 사용자 피드백으로 교체·삭제했습니다 |
+| 원본 모델 | **salaryman-commuter**(남성 · 짙은 수트+셔츠+넥타이) · **riverside-jogger**(여성 · 민소매+레깅스+헤드밴드) — Quaternius 성인 비율 타운스포크 캐릭터(현실 성인 비율) |
+| 출처 | Morpheo CC0 라이브러리 엔드포인트: https://www.morpheoai.com/api/platform/assets/characters/townsfolk/salaryman-commuter.glb · `riverside-jogger.glb` (Quaternius 에셋을 호스팅) · 원 제작 https://quaternius.com (CC0) |
+| 라이선스 | **CC0 1.0 Universal (Quaternius)** — 상업 이용·수정·재배포 자유, 표기 의무 없음. Morpheo 라이브러리는 CC0·CC-BY 모델만 제공 함께 표기 |
+| 구성 | 남 347 KB(31본, 1.84 m) · 여 432 KB(22본, 1.91 m) · 각 6 스킨 메시(body · hair · coat/top · bottom · feet) · **Idle · Walk · Run 클립 내장** · 텍스처 0(전부 `COLOR_0` 정점 색) · `KHR_mesh_quantization` |
+| 수정 | `src/character.js` — ① 정점 색 재맵: 피부 6단계 · 헤어 6색 · 상의 6색 · 하의 4색 팔레트(파츠 메시별 주색을 sRGB→linear 변환 후 명도비 유지 재기록, 눈·눈썹·셔츠·넥타이 색은 보존) ② 발 접지: 휴식 자세 스킨 메시 bbox `min.y`를 0으로 오프셋 ③ `COLOR_0` 인터리브드 속성을 일반 정규화 uint8 속성으로 분리(다른 속성 불변). 지오메트리 자체는 원본 그대로 |
+| 사용처 | 도보 3인칭 플레이어(성별·피부·헤어색·상/하의 커스터마이징, `localStorage snowdrift3d.character.v1`), 직업 건물 리셉션 NPC(고정 외형, 첫 진입 시 지연 로드) |
+| 한계(솔직) | 모델당 헤어 스타일 1종(모듈 헤어 미확보 → 헤어 스타일 선택은 '기본' 1개) · 얼굴 모프 없음 · 저폴리(수백~수천 트라이앵글) 성인 비율 스타일. 이전 V4.1.1-초안의 Quaternius Casual(치비 비율)와 V4.1 anime-gamer-girl은 사용자 지시로 삭제 |
 
 ---
 
