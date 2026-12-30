@@ -1,4 +1,4 @@
-# snow-drift-3d V4.0 배포 안내 (정적 빌드 18.87 MB / 초기 번들 10.21 MB + 지연 로딩 차종 8.66 MB)
+# snow-drift-3d V4.0 배포 안내 (정적 빌드 18.97 MB / 초기 번들 10.31 MB + 지연 로딩 차종 8.66 MB)
 
 이 폴더는 `games/snow-drift-3d/`의 배포용 정적 파일만 추린 **V4.0** 빌드입니다 (index.html, src/, vendor/, assets/, README.md, ASSETS_LICENSE.md, .nojekyll). git 저장소이며 `snow-drift-3d` 브랜치에 V4.0 커밋이 올라가 있습니다 (루트 아래 `games/snow-drift-3d/` 경로).
 
