@@ -1,3 +1,15 @@
+# snow-drift-3d V4.2.2 배포 안내 (2D 바이시클 핸들링 물리 리뉴얼 · 리얼 ↔ 아케이드 비교 모드 — 배포 총 55.71 MB · 146파일 (V4.2.1 55.66 MB · 145파일 + src/vehicle_dynamics.js 1파일 · main/index/README 증가))
+
+**V4.2.2 (2026-12-31)** — 1D 레일 조향을 2D 다이내믹 바이시클 모델로 교체(껍데기 없음 — 물리 수치·테스트·인게임 캡처로 입증):
+- **`src/vehicle_dynamics.js` 신규(18.8 KB, 335줄)**: 240 Hz 서브스텝 · Pacejka 간이 타이어 곡선(B 14.5 · C 1.45 · 하중 민감도 0.16) · 마찰 타원 · 하중 이동(FzF/FzR · 좌우 dFzLat) · 속도 감응 조향비 `δmax = steerLock/(1+(v/5.9)²)` · 셀프 얼라이닝 토크(τ 0.20→0.085 s) · 카운터스티어 권한(+1.25·|β|, 기구학 슬립 초과 시에만) · 핸드브레이크 후륜 그립 0.26× · 스핀 어시스트 0.22 · 롤/피치 2차 스프링-댐퍼 · 퓨어 슈트(FSD).
+- **`src/main.js`**: `v422BuildParams`(차급 6종 질량·CG·롤/피치 강성 + 튜닝 하중 배수 + `v420GripNow()` 그립 → μ · 타이어 드리프트 → 후륜 한계) · `v422Step` 적분 결과를 레일 좌표(`state.s`/`state.lat`/`state.latVel`/`state.speed`)로 사상(멀티 계약 유지) · `rotation.y = yaw − θ` · 차체 롤/피치 · `K` 키·`DRIFT` 페달 핸드브레이크 · 텔레메트리 HUD(`#physHud`) · `≡ → 주행 물리` 패널(`#physPanel`) · `__game.v422` API · `mp.localState()` 노출 · 첫 프레임 dt=0 NaN 가드 · `shiftCut` 정지 시 감쇠 버그 수정.
+- **`src/billing.js`**: `save.drivePhysics` 기본 `'real'`, 구세이브는 `'arcade'` 명시 시에만 arcade.
+- **`index.html`**: `#physPanel`(리얼/아케이드 카드 + 실시간 텔레메트리) · `#physHud`(2D BICYCLE MODEL) · `#pedalHand`(DRIFT) · 메뉴 행 `주행 물리` · title V4.2.2.
+- **검증**: `tools/functest.py` **313 체크**(302 + V4.2.2 11) → **312/313 통과 · errors 0** (실패 1건: 헤드리스 SwiftShader `CONTEXT_LOST_WEBGL` 콘솔 경고 — V4.2.0·V4.2.1과 동일). 기존 302 체크는 아케이드 토글로 회귀 검증, V4.2.2 11 체크는 리얼 모드에서 하중 이동·속도 감응 조향·SAT·트레일 브레이크·핸드브레이크 드리프트+카운터스티어·타이어×노면 6조 µ/횡G/슬립각·FSD/플로팅 오리진/멀티 계약·인제/직업 25·새로고침 영속을 실측. 스크린샷 `shots/v422_drift_countersteer.png` · `v422_latg_chart.png` · `v422_menu_physics_toggle.png`(+`v422_physics_panel_arcade.png`) · `v422_telemetry_sheet.png` (`tools/capture_v422.py`).
+- **한계**: 리얼 모드는 핸들을 꺾지 않으면 도로 곡률을 따라가지 않는다(실제 물리 · 아케이드로 전환 가능) · 조향비 보정으로 일반 노면 최대 횡G가 ~0.8 g 근처(스노우 타이어 건조/젖음/눈 0.73/0.69/0.67 g, 슬릭 0.75/0.57/0.21 g) · 카운터스티어를 0.4 s 넘게 놓치면 스핀 가능 · SwiftShader context-loss 경고 227건(오류 0).
+
+---
+
 # snow-drift-3d V4.2.1 배포 안내 (30 km Floating-Origin 월드 · 5권역 구역 · Cloudflare 실시간 멀티클라이언트 — 배포 총 55.66 MB · 145파일 (V4.2.0 55.52 MB · 141파일 + src 신규 4파일, 초기 번들 증가 거의 없음))
 
 **V4.2.1 (2026-12-31)** — 독립 검증된 `world30_staging/`(53/53) · `server/`(125/125)를 본체 `src/`에 연동(껍데기 없음 — 모든 좌표·네트워크 상태·오프라인 폴백이 실제 동작):

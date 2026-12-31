@@ -42,6 +42,8 @@ export function defaultSave() {
     livery: {},               // carId → livery spec (schema snowdrift3d.livery/1)
     dynoBest: {},             // carId → { wheelHp, peakHp, peakTorque, zeroTo100, etSec, trapKmh, topSpeedKmh }
     injeBest: { lapSec: null, driftScore: 0, bestCombo: 0, zones: {}, runs: 0 },
+    // ---- V4.2.2: driving physics model — 'real' (2D bicycle, default) | 'arcade' (legacy 1D rail)
+    drivePhysics: 'real',
   };
 }
 
@@ -147,6 +149,8 @@ export function migrateSave(raw) {
     out.injeBest.driftScore = num(b.driftScore, 0); out.injeBest.bestCombo = num(b.bestCombo, 0); out.injeBest.runs = num(b.runs, 0);
     if (v420PlainObj(b.zones)) for (const k of Object.keys(b.zones)) if (/^inje_dz_[1-6]$/.test(k)) out.injeBest.zones[k] = num(b.zones[k], 0);
   }
+  // V4.2.2: driving physics model (anything but the explicit 'arcade' value falls back to the real 2D bicycle)
+  out.drivePhysics = raw.drivePhysics === 'arcade' ? 'arcade' : 'real';
   out.v = SAVE_VERSION;
   return out;
 }

@@ -48,6 +48,8 @@ import { createV420UI } from './v420_ui.js';
 import { WORLD30, ZONES, ZONE_BY_ID, zoneOfS, zoneOfChunk, generateWorld30Layout, layoutSummary } from './world30_layout.js';
 import { FloatingOrigin, ChunkLodPool } from './floating_origin.js';
 import { createMpUI } from './mp_ui.js';
+// V4.2.2: 2D dynamic bicycle handling model (slip angles → Pacejka lateral force → yaw rate & body lateral speed)
+import { V422, v422CreateState, v422ResetState, v422BuildParams, v422Step, v422PurePursuit, v422SteerLimit } from './vehicle_dynamics.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -70,7 +72,7 @@ const elNavDests = $('navDests'), elNavNormal = $('navNormal'), elNavSport = $('
 const elAutoBtn = $('autoBtn'), elAutoBtnTxt = $('autoBtnTxt'), elCamBtn = $('camBtn'), elCamTxt = $('camTxt');
 const elGarageBtn = $('garageBtn'), elGaragePanel = $('garagePanel'), elGarageBody = $('garageBody'), elGarageClose = $('garageClose');
 const elDriveManual = $('driveManual'), elDriveHud = $('driveHud'), elWalkUI = $('walkUI'), elExitBtn = $('exitBtn'), elEnterBtn = $('enterBtn');
-const elWheel = $('steerWheel'), elWheelSpin = $('wheelSpin'), elGearBar = $('gearBar'), elPedalBrake = $('pedalBrake'), elPedalGas = $('pedalGas');
+const elWheel = $('steerWheel'), elWheelSpin = $('wheelSpin'), elGearBar = $('gearBar'), elPedalBrake = $('pedalBrake'), elPedalGas = $('pedalGas'), elPedalHand = $('pedalHand');
 const elJoyBase = $('joyBase'), elJoyKnob = $('joyKnob');
 const elEnvBtn = $('envBtn'), elEnvPanel = $('envPanel'), elEnvSummary = $('envSummary');
 const elEnvTime = $('envTime'), elEnvWeather = $('envWeather'), elEnvRadio = $('envRadio');
@@ -117,7 +119,7 @@ function setMenuOpen(on) {
 elMenuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(!elMenuTray.classList.contains('open')); });
 elMenuTray.addEventListener('pointerdown', (e) => e.stopPropagation());
 // V4.1.5: in-app CC BY 4.0 / CC0 1.0 license & credits modal (credits_view.js injects its own CSS, zero innerHTML)
-const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: 'SNOW DRIFT 3D · V4.2.1' });
+const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: 'SNOW DRIFT 3D · V4.2.2' });
 if (elCreditsBtn) elCreditsBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); creditsModal.open(); audio.click(520); });
 const STAR_PATH = 'M12 3.4l2.55 5.4 5.9.75-4.35 4.15 1.1 5.9L12 16.75 6.8 19.6l1.1-5.9L3.55 9.55l5.9-.75z';
 function setWantedStars(n) { if (elWantedStars) elWantedStars.innerHTML = [0, 1, 2].map((i) => `<svg class="${i < n ? 'lit' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`).join(''); }
@@ -1057,6 +1059,8 @@ const state = {
   camKick: 0,
   s: 0, lat: 0, latVel: 0, speed: 0, steer: 0, steerVis: 0,
   throttle: 0, braking: false, nitro: 1, nitroActive: false,
+  v422Assist: V422.SPIN_ASSIST,   // V4.2.2: counter-steer stability assist (0 = raw, 1 = max)
+  v422Hud: true,                  // V4.2.2: handling telemetry HUD visibility (real mode)
   dist: 0, shake: 0, time: 0, slip: 0, fovKick: 0,
   destIdx: 3, tunnel: 0, biome: 0, snowAmt: 1, airFrac: 0.5,
   hitCd: 0, lap: 0,
@@ -1091,8 +1095,8 @@ const state = {
 
 // V4.1.2: per-job unique mechanic system (created at the bottom once every module helper exists)
 let jobUI = null, jobMech = null;
-const keys = { left: false, right: false, up: false, down: false, nitro: false, sprint: false };
-let touchGas = false, touchBrake = false, touchNitro = false;
+const keys = { left: false, right: false, up: false, down: false, nitro: false, sprint: false, handbrake: false };
+let touchGas = false, touchBrake = false, touchNitro = false, touchHandbrake = false;
 // V3.4 steering scale — ONE angle constant for finger drag, on-screen wheel and the 3D cockpit wheel:
 // dragging the touch wheel by MAX_WHEEL_DEG (=135°) is full lock, and the screen wheel turns by the
 // exact same angle as the finger (1:1).
@@ -1105,6 +1109,15 @@ let wheelSteer = 0;        // -1..1 from the on-screen steering wheel
 let wheelAngle = 0;        // radians accumulated while dragging the wheel (springs back to 0 on release)
 let wheelAngleVel = 0;     // spring velocity for the speed-proportional self-centring
 let dragLookId = null, lookLastX = 0, lookLastY = 0;
+
+// ------------------------------------------------------------------ V4.2.2 2D bicycle model (handling physics)
+const vd = v422CreateState();               // bicycle state (θ heading offset · r yaw rate · v lateral velocity · δ steer · roll/pitch)
+let v422CurParams = null;                   // params for the current frame (car class · tuning · tyres · surface)
+let v422LastParams = null;                  // last params handed to the step (for inspection / tests)
+let v422UPrev = 0;                          // state.speed before the longitudinal update (→ a_long for weight transfer)
+let v422LastRes = null;                     // last v422Step result
+let v422LastImpacts = 0;
+function v422Real() { return save.drivePhysics !== 'arcade'; }
 
 const frame = {}, frameT = {}, frameW = {};
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpV3 = new THREE.Vector3();
@@ -1707,6 +1720,7 @@ elGearBar.querySelectorAll('.gear-btn').forEach((b) => {
 // ------------------------------------------------------------------ game reset / start
 function resetGame() {
   state.s = 0; state.lat = 0; state.latVel = 0; state.speed = 0; state.steer = 0; state.steerVis = 0;
+  v422ResetState(vd);   // V4.2.2: clear the bicycle state (θ · r · v · δ · roll/pitch)
   wheelAngle = 0; wheelAngleVel = 0; wheelSteer = 0; wheelDragId = null;
   state.nitro = 1; state.nitroActive = false; state.shake = 0; state.fovKick = 0; state.camKick = 0;
   state.gear = 'P'; state.gearIdx = 1; state.rpm = 0.12; state.shiftCut = 0;
@@ -1790,6 +1804,7 @@ function shiftEvent(up, profile, eng) {
 function updateGearbox(dt, eng, throttle, brake) {
   if (state.shiftCd > 0) state.shiftCd -= dt;
   if (state.gear !== 'D' || Math.abs(state.speed) < 0.6) {
+    if (state.shiftCut > 0) state.shiftCut = Math.max(0, state.shiftCut - dt);   // V4.2.2 fix: a shift-cut left open while stopped locked the throttle forever
     state.gearIdx = 1; state.rpm += ((0.12 + throttle * 0.28) - state.rpm) * Math.min(1, dt * 8);
     return;
   }
@@ -1908,12 +1923,18 @@ function autoControl(dt, f, eng, tire) {
     }
   }
   // lane-centering lateral command → steering input
-  const maxLat = tire.latMax * (0.40 + 0.60 * Math.min(1, Math.abs(state.speed) / 52));
-  const laneErr = LANES[state.autoLane] - state.lat;
-  let latCmd = clamp(laneErr * 1.25, -maxLat * 0.62, maxLat * 0.62);
-  if (Math.abs(laneErr) < 0.05) latCmd = 0;
-  const ff = f.k * state.speed * 0.55;  // curvature feed-forward keeps the wheel turning gently with the road
-  const steer = clamp(latCmd / Math.max(1, maxLat) + ff, -1, 1);
+  let steer;
+  if (v422Real() && v422CurParams) {
+    // V4.2.2: pure pursuit on the 2D bicycle model (look-ahead target on the lane centre → desired wheel angle / lock)
+    steer = v422PurePursuit(state, vd, track, LANES[state.autoLane], v422CurParams);
+  } else {
+    const maxLat = tire.latMax * (0.40 + 0.60 * Math.min(1, Math.abs(state.speed) / 52));
+    const laneErr = LANES[state.autoLane] - state.lat;
+    let latCmd = clamp(laneErr * 1.25, -maxLat * 0.62, maxLat * 0.62);
+    if (Math.abs(laneErr) < 0.05) latCmd = 0;
+    const ff = f.k * state.speed * 0.55;  // curvature feed-forward keeps the wheel turning gently with the road
+    steer = clamp(latCmd / Math.max(1, maxLat) + ff, -1, 1);
+  }
   speedTarget = Math.min(Math.max(0, speedTarget), eng.top * 0.97);
   // living throttle breathing on top of every limit (corner / camera / lead) so the number keeps moving
   if (speedTarget > 1.5) speedTarget *= 1 + (sport ? 0.035 : 0.05) * Math.sin(state.time * (sport ? 0.55 : 0.47) + 0.7);
@@ -1983,7 +2004,10 @@ function step(dt) {
   const eng = { ...engBase, top: engBase.top * ph.top, accel: engBase.accel * ph.accel * comb.powerMul };
   const tire = { ...legacyTire, latMax: legacyTire.latMax * gr.grip * ph.grip, grip: gr.grip };
   const top = eng.top;
-  v420LastPhysics = { surface: gr.surface, surfName: gr.surfName, grip: +gr.grip.toFixed(4), latMax: +tire.latMax.toFixed(3), powerMul: comb.powerMul, accelMul: +ph.accel.toFixed(4), fuelId: v420EnsureFuelTank().fuelId, knock: !!comb.knock, tireId: gr.tset.tireId, compoundGrip: gr.gi.grip, surfGrip: gr.surfGrip, mode: inje.active ? 'inje' : 'main' };
+  // V4.2.2: 2D bicycle-model parameters for this frame (car class geometry · tuning weight · tyre×surface grip · garage drift tyre)
+  v422CurParams = v422Real() ? v422BuildParams({ spec: state.carSpec, ph, gripRebased: gr.grip, weightMul: currentTuningStats().effective.weight, legacyDrift: legacyTire.drift, assist: state.v422Assist }) : null;
+  if (v422CurParams) v422LastParams = v422CurParams;
+  v420LastPhysics = { surface: gr.surface, surfName: gr.surfName, grip: +gr.grip.toFixed(4), latMax: +tire.latMax.toFixed(3), powerMul: comb.powerMul, accelMul: +ph.accel.toFixed(4), fuelId: v420EnsureFuelTank().fuelId, knock: !!comb.knock, tireId: gr.tset.tireId, compoundGrip: gr.gi.grip, surfGrip: gr.surfGrip, mode: inje.active ? 'inje' : 'main', model: v422Real() ? 'real' : 'arcade', mu: v422CurParams ? +v422CurParams.mu.toFixed(3) : null, mass: v422CurParams ? Math.round(v422CurParams.mass) : null, wheelbase: v422CurParams ? +v422CurParams.wheelbase.toFixed(3) : null };
 
   if (state.mode !== 'playing') {
     // ready screen: keep the world alive around the parked car
@@ -1998,7 +2022,7 @@ function step(dt) {
   if (state.hitCd > 0) state.hitCd -= dt;
 
   // ---------------- inputs
-  let steerIn = 0, throttle = 0, brake = false, nitroIn = false, speedTarget = null;
+  let steerIn = 0, throttle = 0, brake = false, nitroIn = false, speedTarget = null, handbrake = false;
   if (state.auto) {
     state.gear = 'D';
     const a = autoControl(dt, f, eng, tire);
@@ -2007,11 +2031,13 @@ function step(dt) {
     steerIn = clamp(((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) + wheelSteer, -1, 1);
     throttle = (keys.up || touchGas) ? 1 : 0;
     brake = !!(keys.down || touchBrake);
-    nitroIn = !!(keys.nitro || touchNitro) && state.nitro > 0.02 && !brake && state.gear === 'D';
+    handbrake = !!(keys.handbrake || touchHandbrake);
+    nitroIn = !!(keys.nitro || touchNitro) && state.nitro > 0.02 && !brake && !handbrake && state.gear === 'D';
   }
-  if (inje.active && inje.countdown && inje.countdown.t < 3) { steerIn = 0; throttle = 0; brake = true; state.speed = 0; state.latVel = 0; }
+  if (inje.active && inje.countdown && inje.countdown.t < 3) { steerIn = 0; throttle = 0; brake = true; handbrake = false; state.speed = 0; state.latVel = 0; }
 
   // ---------------- longitudinal
+  v422UPrev = state.speed;        // V4.2.2: before the engine/brake update → a_long drives the weight transfer
   state.nitroActive = nitroIn;
   if (nitroIn) state.nitro = Math.max(0, state.nitro - 0.22 * dt); else state.nitro = Math.min(1, state.nitro + 0.03 * dt);
   if (state.shiftCut > 0) throttle = 0;
@@ -2041,16 +2067,21 @@ function step(dt) {
   } else {
     // manual D
     const sn = clamp(state.speed / top, 0, 1.2);
-    if (brake) {
+    if (handbrake) {
+      // V4.2.2 handbrake: rear axle locks — speed bleeds off and the rear lateral capacity drops to hbRear
+      state.speed = Math.max(0, state.speed - (8.5 + sn * 4.0) * ph.brake * dt);
+    } else if (brake) {
       state.speed = Math.max(0, state.speed - (30 + sn * 10) * ph.brake * dt);
     } else if (throttle > 0) {
       const acc = 8.8 * eng.accel * (1.18 - 0.78 * Math.pow(sn, 1.4)) * (nitroIn ? 1.45 : 1.0);
       state.speed += acc * dt;
     } else {
-      state.speed = Math.max(0, state.speed - (3.2 + 0.012 * state.speed * state.speed) * dt);
+      // V4.2.2: in the real model the coast drag is physical (aero + rolling) so lift-off never mimics a 2 g brake dive
+      const drag = v422Real() ? (0.30 + 0.0006 * state.speed * state.speed) : (3.2 + 0.012 * state.speed * state.speed);
+      state.speed = Math.max(0, state.speed - drag * dt);
     }
     state.speed = Math.min(state.speed, top * (nitroIn ? 1.14 : 1.0));
-    state.throttle = throttle; state.braking = brake;
+    state.throttle = throttle; state.braking = brake || (handbrake && state.speed > 0.1);
   }
 
   // backfire on throttle lift at high rpm (track exhaust)
@@ -2059,11 +2090,25 @@ function step(dt) {
   // V4.1.2: heavy-load / countdown physics hooks from the active job mechanic (truck · dump · tow · racer)
   if (jobMech) jobMech.physics(dt);
 
-  // ---------------- lateral
-  const maxLat = tire.latMax * (0.40 + 0.60 * Math.min(1, Math.abs(state.speed) / 52));
-  state.latVel += (steerIn * maxLat - state.latVel) * Math.min(1, dt * 7.0 * tire.grip * ph.steer);
-  state.latVel += -f.k * state.speed * state.speed * 0.13 * dt;
-  state.lat += state.latVel * dt;
+  // ---------------- lateral — V4.2.2: REAL (2D bicycle model) vs ARCADE (legacy 1D rail)
+  let dspeed = state.speed;
+  if (v422Real() && v422CurParams) {
+    const res422 = v422Step(vd, { steerIn, uPrev: v422UPrev, latVelExternal: state.latVel, handbrake, throttle, brake, k: f.k, lat: state.lat, assist: state.v422Assist }, v422CurParams, Math.max(dt, 1e-4), state.speed);
+    v422LastRes = res422;
+    state.lat += res422.dlatdt * dt;
+    dspeed = res422.dsdt;
+    state.speed = res422.u;          // body-frame longitudinal speed (energy-preserving coupling during slides)
+    state.latVel = vd.latVel;
+  } else {
+    const maxLat = tire.latMax * (0.40 + 0.60 * Math.min(1, Math.abs(state.speed) / 52));
+    state.latVel += (steerIn * maxLat - state.latVel) * Math.min(1, dt * 7.0 * tire.grip * ph.steer);
+    state.latVel += -f.k * state.speed * state.speed * 0.13 * dt;
+    state.lat += state.latVel * dt;
+    dspeed = state.speed;
+    // keep the bicycle state parked while the arcade rail is active
+    vd.theta = 0; vd.r = 0; vd.v = 0; vd.steer = 0; vd.ay = 0; vd.aLong = 0; vd.roll = 0; vd.rollVel = 0; vd.pitch = 0; vd.pitchVel = 0; vd.rollTarget = 0; vd.pitchTarget = 0;
+    vd.latVel = state.latVel; vd.derivedLat = state.latVel; vd.steerDeg = 0; vd.yawRateDeg = 0; vd.driftDeg = Math.atan2(state.latVel, Math.max(4, Math.abs(state.speed))) * 180 / Math.PI;
+  }
   const lim = inje.active ? { min: -11.5, max: 11.5 } : world.latLimits(state.s);
   if (state.lat < lim.min || state.lat > lim.max) {
     const side = state.lat < lim.min ? -1 : 1;
@@ -2076,11 +2121,13 @@ function step(dt) {
       damageCar(1.5, 'scrape');
     }
     state.latVel = -side * Math.abs(state.latVel) * 0.3;
+    // V4.2.2: scraping the barrier straightens the heading & kills yaw rate (the car aligns with the wall)
+    if (v422Real()) { vd.theta *= 0.72; vd.r *= -0.25; }
   }
   state.steerVis += (steerIn - state.steerVis) * Math.min(1, dt * 8.5);
 
   // ---------------- progress
-  state.s += state.speed * dt;
+  state.s += dspeed * dt;
   if (state.s >= L) { state.s -= L; state.lap++; if (inje.active) v420OnLapCross(); }
   if (state.s < 0) state.s += L;
   state.dist += Math.abs(state.speed) * dt;
@@ -2148,8 +2195,11 @@ function step(dt) {
   // ---------------- gearbox
   updateGearbox(dt, eng, state.throttle, state.braking);
 
-  // ---------------- slip
-  state.slip = Math.min(1.4 * tire.drift, Math.abs(state.latVel) / 13 * tire.drift + (state.braking ? 0.55 : 0) + Math.abs(f.k) * state.speed * state.speed * 0.012);
+  // ---------------- slip (V4.2.2: real mode also reads the rear/front tyre slip angles & handbrake lock)
+  const slipBase = Math.min(1.4 * tire.drift, Math.abs(state.latVel) / 13 * tire.drift + (state.braking ? 0.55 : 0) + Math.abs(f.k) * state.speed * state.speed * 0.012);
+  state.slip = v422Real()
+    ? Math.min(1.4 * Math.max(0.7, tire.drift), Math.max(slipBase, Math.abs(vd.alphaR) / 0.20 * Math.min(1.3, tire.drift), Math.abs(vd.alphaF) / 0.26, handbrake ? 0.75 : 0))
+    : slipBase;
   state.nitroActive = nitroIn;
 
   // ---------------- traffic
@@ -2205,17 +2255,25 @@ function updateCameraEffectsDecay(dt) {
 function updateCarVisual(dt, f) {
   const f2 = track.sample(state.s, frame);
   const tire = findOpt(TIRES, garage.tires);
-  const cy = Math.atan2(state.latVel, Math.max(Math.abs(state.speed), 6)) * 0.6 * tire.drift * (state.appMode === 'drive' && state.mode === 'playing' ? 1 : 0);
+  const real422 = v422Real() && state.appMode === 'drive' && state.mode === 'playing';
+  const cy = real422 ? 0 : Math.atan2(state.latVel, Math.max(Math.abs(state.speed), 6)) * 0.6 * tire.drift * (state.appMode === 'drive' && state.mode === 'playing' ? 1 : 0);
   const yOff = inje.active ? (f2.y || 0) + 0.015 + Math.max(-7.15, Math.min(7.15, state.lat)) * (f2.bank || 0) : 0.015;
   car.group.position.set(f2.px + f2.rx * state.lat, yOff, f2.pz + f2.rz * state.lat);
-  car.group.rotation.y = f2.yaw - cy;
+  // V4.2.2: real mode → the body really points where the bicycle model says (heading offset θ from the road tangent)
+  car.group.rotation.y = f2.yaw - (real422 ? vd.theta : cy);
   if (inje.active) { car.group.rotation.x = -(f2.grade || 0); car.group.rotation.z += (-(f2.bank || 0) - car.group.rotation.z) * Math.min(1, dt * 6); }
   car.updateWheels(state.speed * dt, -state.steerVis * 0.34);
   const leanT = state.steerVis * (0.25 + 0.5 * Math.min(1, Math.abs(state.speed) / 60)) * tire.drift;
   const phC = carPhysics();
   const accelT = state.nitroActive ? 0.022 : state.throttle ? 0.014 : state.braking ? -0.045 : -0.004;
-  car.body.rotation.z += (leanT * 0.065 * phC.roll - car.body.rotation.z) * Math.min(1, dt * 6);
-  car.body.rotation.x += (accelT * (0.7 + 0.3 * phC.roll) - car.body.rotation.x) * Math.min(1, dt * 5);
+  if (real422) {
+    // suspension roll & pitch come from the bicycle model's spring-dampers (driven by lateral G & longitudinal G)
+    car.body.rotation.z = vd.roll;
+    car.body.rotation.x = vd.pitch;
+  } else {
+    car.body.rotation.z += (leanT * 0.065 * phC.roll - car.body.rotation.z) * Math.min(1, dt * 6);
+    car.body.rotation.x += (accelT * (0.7 + 0.3 * phC.roll) - car.body.rotation.x) * Math.min(1, dt * 5);
+  }
   // steering wheel 3D rotation (manual + auto overtake / lane change) — same 135° full-lock scale as the HUD wheel
   const steerAngle = -state.steerVis * MAX_WHEEL_RAD;
   car.steerPivot.quaternion.setFromAxisAngle(car.steerAxis, steerAngle);
@@ -2815,6 +2873,7 @@ function updateHud() {
       elWantedInfo.innerHTML = `벌금 <b>${fmtNum(w * FINE_PER_STAR)}</b> 코인 · ${Math.max(0, Math.ceil(WANTED_ESCAPE_SEC - state.wantedEscape))}s`;
     }
   }
+  updatePhysHud();
 }
 
 // ------------------------------------------------------------------ input: keyboard
@@ -2832,6 +2891,7 @@ window.addEventListener('keydown', (e) => {
   if (c === 'ArrowRight' || c === 'KeyD') keys.right = true; // KeyD = steer right ONLY (never a gear key)
   if (c === 'ArrowUp' || c === 'KeyW') keys.up = true;
   if (c === 'ArrowDown' || c === 'KeyS') keys.down = true;
+  if (c === 'KeyK') keys.handbrake = true;   // V4.2.2: handbrake / drift lever (rears lock → oversteer)
   if (c === 'Space' || c === 'ShiftLeft' || c === 'ShiftRight') keys.nitro = true;
   if (c === 'ShiftLeft' || c === 'ShiftRight') keys.sprint = true;
   if (e.repeat) return;
@@ -2864,7 +2924,7 @@ window.addEventListener('keydown', (e) => {
     else if (elPremiumModal.classList.contains('open')) closePremiumModal();
     else if (state.phone.open) closePhone();
     else if (elPropPanel.classList.contains('open')) closeProperties();
-    else { closeShop(); closeJobs(); elGaragePanel.classList.remove('open'); closeStamps(); }
+    else { closeShop(); closeJobs(); elGaragePanel.classList.remove('open'); closeStamps(); v422ClosePanel(); }
   }
   if (c === 'Enter') { if (state.mode === 'ready') startGame(); }
 });
@@ -2875,6 +2935,7 @@ window.addEventListener('keyup', (e) => {
   if (c === 'ArrowRight' || c === 'KeyD') keys.right = false;
   if (c === 'ArrowUp' || c === 'KeyW') keys.up = false;
   if (c === 'ArrowDown' || c === 'KeyS') keys.down = false;
+  if (c === 'KeyK') keys.handbrake = false;
   if (c === 'Space' || c === 'ShiftLeft' || c === 'ShiftRight') keys.nitro = false;
   if (c === 'ShiftLeft' || c === 'ShiftRight') keys.sprint = false;
   if (c === 'KeyQ' && jobMech) jobMech.keyUp();
@@ -2903,6 +2964,7 @@ function bindHold(el, on, off) {
 }
 bindHold(elPedalGas, () => { touchGas = true; }, () => { touchGas = false; });
 bindHold(elPedalBrake, () => { touchBrake = true; }, () => { touchBrake = false; });
+if (elPedalHand) bindHold(elPedalHand, () => { touchHandbrake = true; }, () => { touchHandbrake = false; });   // V4.2.2 handbrake
 
 // steering wheel: drag to rotate (V3.4)
 let wheelDragId = null, wheelPrevAng = 0, wheelPrevX = 0, wheelPrevValid = false;
@@ -5196,6 +5258,10 @@ const elInjeHud = $('injeHud'), ihLap = $('ihLap'), ihBest = $('ihBest'), ihLaps
 const elFuelMenuVal = $('fuelMenuVal'), elLiveryMenuVal = $('liveryMenuVal'), elBayMenuVal = $('bayMenuVal'), elInjeMenuVal = $('injeMenuVal');
 const elFuelBtn = $('fuelBtn'), elLiveryBtn = $('liveryBtn'), elBayBtn = $('bayBtn'), elInjeBtn = $('injeBtn');
 const elMpBtn = $('mpBtn'), elMpMenuVal = $('mpMenuVal');
+// V4.2.2 driving physics (2D bicycle model) UI
+const elPhysicsBtn = $('physicsBtn'), elPhysicsMenuVal = $('physicsMenuVal');
+const elPhysPanel = $('physPanel'), elPhysClose = $('physClose'), elPhysRealBtn = $('physRealBtn'), elPhysArcadeBtn = $('physArcadeBtn'), elPhysNote = $('physNote'), elPhysPanelMode = $('physPanelMode'), elPhysLive = $('physLive');
+const elPhysHud = $('physHud'), phAlphaF = $('phAlphaF'), phAlphaR = $('phAlphaR'), phYaw = $('phYaw'), phSteer = $('phSteer'), phLoad = $('phLoad'), phG = $('phG'), phBeta = $('phBeta'), phDrift = $('phDrift'), phRoll = $('phRoll'), phPitch = $('phPitch'), phMode = $('phMode');
 
 // ------------------------------------------------------------------ fuel tank / tyres / wash state helpers
 function v420FuelIdFor(carId) {
@@ -5854,6 +5920,7 @@ function v420UpdateMenuVals() {
   }
   if (elLiveryMenuVal) elLiveryMenuVal.textContent = v420LiveryState.applied ? '적용 중' : '기본';
   if (elBayMenuVal) { const g = v420WashDerived().gloss; elBayMenuVal.textContent = `광택 ${g.toFixed(0)}%`; }
+  v422UpdateMenuVal();
 }
 
 // ------------------------------------------------------------------ V4.2.0 UI wiring
@@ -5977,6 +6044,76 @@ mpUI = createMpUI({
 });
 if (elMpBtn) elMpBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); mpUI.open(); });
 
+// ------------------------------------------------------------------ V4.2.2 handling physics (2D bicycle model vs arcade rail)
+function v422UpdateMenuVal() {
+  const real = v422Real();
+  if (elPhysicsMenuVal) elPhysicsMenuVal.textContent = real ? '리얼 2D' : '아케이드';
+  if (elPhysPanelMode) elPhysPanelMode.textContent = real ? '리얼 2D' : '아케이드';
+  if (elPhysRealBtn) elPhysRealBtn.classList.toggle('on', real);
+  if (elPhysArcadeBtn) elPhysArcadeBtn.classList.toggle('on', !real);
+  if (elPhysNote) elPhysNote.textContent = `현재: ${real ? '리얼 (2D 바이시클)' : '아케이드 (기존 레일)'} · 선택은 자동 저장됩니다.`;
+}
+function v422SetMode(m, opts = {}) {
+  const next = m === 'arcade' ? 'arcade' : 'real';
+  const prev = v422Real() ? 'real' : 'arcade';
+  save.drivePhysics = next;
+  // seed / clear the bicycle state so the switch is continuous (no jump in the car's heading)
+  v422ResetState(vd);
+  if (next === 'real' && Math.abs(state.speed) > 2) {
+    vd.theta = clamp(Math.atan2(state.latVel, Math.max(Math.abs(state.speed), 5)) * 0.6, -0.5, 0.5);
+    vd.v = 0; vd.r = clamp(state.latVel * 0.05, -0.4, 0.4); vd.u = state.speed;
+  }
+  if (!opts.silent) { persist(); if (prev !== next) toast(next === 'real' ? '주행 물리: 리얼 (2D 바이시클)' : '주행 물리: 아케이드 (기존 레일)', 1.4); }
+  v422UpdateMenuVal();
+  return next;
+}
+function v422OpenPanel() { if (!elPhysPanel) return; setMenuOpen(false); elPhysPanel.classList.add('open'); v422UpdateMenuVal(); audio.click(520); }
+function v422ClosePanel() { if (elPhysPanel) elPhysPanel.classList.remove('open'); }
+function v422SetTelemetry(on) { state.v422Hud = on !== false; return state.v422Hud; }
+function v422SetAssist(a) { state.v422Assist = clamp(Number(a) || 0, 0, 1); return state.v422Assist; }
+function v422Telemetry() {
+  const P = v422LastParams;
+  return {
+    mode: v422Real() ? 'real' : 'arcade', assist: state.v422Assist, hud: !!state.v422Hud,
+    thetaDeg: +(vd.theta * 180 / Math.PI).toFixed(3), yawRateDeg: +vd.yawRateDeg.toFixed(3), yawRateRad: +(vd.r).toFixed(4),
+    vBody: +(vd.v).toFixed(3), steerDeg: +vd.steerDeg.toFixed(3), steerLimitDeg: +vd.steerLimitDeg.toFixed(3), steerRatio: +vd.steerRatio.toFixed(3), steerMax: +vd.steerMax.toFixed(4),
+    alphaFDeg: +(vd.alphaF * 180 / Math.PI).toFixed(3), alphaRDeg: +(vd.alphaR * 180 / Math.PI).toFixed(3), slipDeg: +vd.slipDeg.toFixed(3), driftDeg: +vd.driftDeg.toFixed(3), understeerDeg: +vd.understeerDeg.toFixed(3),
+    Fyf: Math.round(vd.Fyf), Fyr: Math.round(vd.Fyr), Fzf: Math.round(vd.Fzf), Fzr: Math.round(vd.Fzr), dFzLat: Math.round(vd.dFzLat), loadRatio: +vd.loadRatio.toFixed(4), dFzLatG: +vd.dFzLatG.toFixed(4),
+    capF: Math.round(vd.capF), capR: Math.round(vd.capR), Df: Math.round(vd.Df), Dr: Math.round(vd.Dr),
+    ayG: +vd.ayG.toFixed(4), axG: +vd.axG.toFixed(4), rollDeg: +(vd.roll * 180 / Math.PI).toFixed(3), pitchDeg: +(vd.pitch * 180 / Math.PI).toFixed(3),
+    rollTargetDeg: +(vd.rollTarget * 180 / Math.PI).toFixed(3), pitchTargetDeg: +(vd.pitchTarget * 180 / Math.PI).toFixed(3),
+    satTorque: +vd.satTorque.toFixed(2), substeps: vd.substeps, impulses: vd.impulses, handbrake: !!vd.handbrake,
+    grip: +vd.grip.toFixed(4), muRear: +vd.muRear.toFixed(4), mass: Math.round(vd.mass), classId: vd.classId, latVel: +state.latVel.toFixed(3),
+    params: P ? { mu: +P.mu.toFixed(4), muRear: +P.muRear.toFixed(4), mass: Math.round(P.mass), wheelbase: +P.wheelbase.toFixed(3), trackWidth: +P.trackWidth.toFixed(3), a: +P.a.toFixed(3), b: +P.b.toFixed(3), cgH: P.cgH, Iz: Math.round(P.Iz), Fzf0: Math.round(P.Fzf0), Fzr0: Math.round(P.Fzr0), steerLock: +P.steerLock.toFixed(3), rollK: +P.rollK.toFixed(4), pitchK: P.pitchK, assist: P.assist, cls: P.cls } : null,
+  };
+}
+function updatePhysHud() {
+  if (!elPhysHud) return;
+  const show = v422Real() && state.v422Hud && state.appMode === 'drive' && state.mode === 'playing' && !state.auto && !state.photo.on;
+  elPhysHud.classList.toggle('show', show);
+  if (!show) return;
+  phAlphaF.textContent = (vd.alphaF * 180 / Math.PI).toFixed(1) + '°';
+  phAlphaR.textContent = (vd.alphaR * 180 / Math.PI).toFixed(1) + '°';
+  phYaw.textContent = vd.yawRateDeg.toFixed(0) + '°/s';
+  phSteer.textContent = vd.steerDeg.toFixed(2) + '°';
+  const tot = Math.max(1, vd.Fzf + vd.Fzr);
+  phLoad.textContent = Math.round(100 * vd.Fzf / tot) + ' : ' + Math.round(100 * vd.Fzr / tot);
+  phG.textContent = vd.ayG.toFixed(2) + ' g';
+  phBeta.textContent = vd.slipDeg.toFixed(1) + '°';
+  phDrift.textContent = vd.driftDeg.toFixed(1) + '°';
+  phRoll.textContent = (vd.roll * 180 / Math.PI).toFixed(1) + '°';
+  phPitch.textContent = (vd.pitch * 180 / Math.PI).toFixed(1) + '°';
+  if (phMode) phMode.textContent = 'REAL 2D';
+  if (elPhysLive && elPhysPanel && elPhysPanel.classList.contains('open')) {
+    elPhysLive.textContent = `αf ${(vd.alphaF * 180 / Math.PI).toFixed(1)}° · αr ${(vd.alphaR * 180 / Math.PI).toFixed(1)}° · r ${vd.yawRateDeg.toFixed(0)}°/s · δ ${vd.steerDeg.toFixed(2)}° · FzF/FzR ${Math.round(100 * vd.Fzf / tot)}/${Math.round(100 * vd.Fzr / tot)} · LAT ${vd.ayG.toFixed(2)}g · β ${vd.slipDeg.toFixed(1)}° · μ ${vd.grip.toFixed(2)}`;
+  }
+}
+if (elPhysicsBtn) elPhysicsBtn.addEventListener('click', (e) => { e.stopPropagation(); v422OpenPanel(); });
+if (elPhysClose) elPhysClose.addEventListener('click', (e) => { e.stopPropagation(); v422ClosePanel(); });
+if (elPhysRealBtn) elPhysRealBtn.addEventListener('click', (e) => { e.stopPropagation(); v422SetMode('real'); });
+if (elPhysArcadeBtn) elPhysArcadeBtn.addEventListener('click', (e) => { e.stopPropagation(); v422SetMode('arcade'); });
+v422UpdateMenuVal();
+
 
 // ------------------------------------------------------------------ boot
 buildEnvUI();
@@ -6046,12 +6183,13 @@ window.__game = {
   trailMat, trailL, trailR, clearTrails, isTextEntry, applyCarLighting, LIGHT_ENV,
   warp(chunkFrac) { // teleport to s = chunkFrac * L
     state.s = ((chunkFrac % 1) + 1) % 1 * L; state.lat = 0; state.latVel = 0;
+    v422ResetState(vd);
     state.prevS = state.s;
     if (!inje.active) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); }
     clearSkids();
     snapCamera();
   },
-  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; state.prevS = state.s; if (!inje.active) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); } clearSkids(); snapCamera(); },
+  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; v422ResetState(vd); state.prevS = state.s; if (!inje.active) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); } clearSkids(); snapCamera(); },
   info() {
     const b = BIOMES[state.biome];
     const w = state.walk;
@@ -6155,6 +6293,7 @@ window.__game = {
         activeChunks: world.activeChunks ? world.activeChunks.slice() : [...world.chunks.keys()].sort((a, b2) => a - b2),
         landmarks: world.landmarkStats ? { ...world.landmarkStats } : null, fuel: world.fuelStats ? { ...world.fuelStats } : null,
         streamer: world.streaming ? world.streaming() : null },
+      handling: v422Telemetry(),
     };
   },
   getStats() {
@@ -6277,6 +6416,20 @@ window.__game = {
     tick: (dt) => { if (mpUI) mpUI.update(dt == null ? 0.016 : dt); },
     normalizeWsUrl: (u) => (mpUI ? mpUI.normalizeWsUrl(u) : null),
     characterToWire: (spec) => (mpUI ? mpUI.characterToWire(spec) : null),
+    localState: () => mpLocalState(),   // V4.2.2: contract check (speed · latVel → driftAngle) in the active handling mode
+  },
+  // ---- V4.2.2 hooks: 2D bicycle handling physics + real ↔ arcade comparison toggle
+  v422: {
+    mode: () => (v422Real() ? 'real' : 'arcade'),
+    setMode: (m) => v422SetMode(m), toggle: () => v422SetMode(v422Real() ? 'arcade' : 'real'),
+    state: () => v422Telemetry(), params: () => ({ ...(v422LastParams || {}) }),
+    reset: () => v422ResetState(vd),
+    openPanel: v422OpenPanel, closePanel: v422ClosePanel, panelOpen: () => !!(elPhysPanel && elPhysPanel.classList.contains('open')),
+    telemetry: (on) => v422SetTelemetry(on), setAssist: (a) => v422SetAssist(a),
+    setHandbrake: (on) => { keys.handbrake = !!on; },
+    input: (o = {}) => { if (o.steer != null) wheelSteer = clamp(o.steer, -1, 1); if (o.handbrake != null) keys.handbrake = !!o.handbrake; },
+    constants: V422,
+    stepLimit: (v) => v422SteerLimit(v, v422LastParams || v422CurParams || v422BuildParams({ spec: state.carSpec, ph: carPhysics(), gripRebased: 1, weightMul: 1 })),
   },
 };
 
