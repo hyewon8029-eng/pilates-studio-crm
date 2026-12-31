@@ -59,6 +59,12 @@ import { createPursuitSystem, createPursuitSiren, CHECKPOINT_DEFS as V44_CHECKPO
 import { createUsedMarket, MARKET_STORAGE_KEY, MARKET_LIMITS } from './used_market.js';
 import { createAudioRhythm, RHYTHM_TRACKS, RHYTHM_MOODS, moodHex } from './audio_rhythm.js';
 import { createRestStop, REST_STOPS as V44_REST_STOPS, PHOTO_SPOTS as V44_PHOTO_SPOTS, FOOD_MENU as V44_FOOD_MENU, foodById as v44FoodById, spotById as v44SpotById, stopById as v44StopById, buildPhotoDataUrl as v44BuildPhotoDataUrl, REST_STOP_DEFAULTS as V44_REST_DEFAULTS } from './rest_stop.js';
+// V4.5: season/road physics & chains · showroom · winding ghost · crew · car camping + interior props
+import * as SP from './season_physics.js';
+import { createShowroom, SHOWROOM_SLOTS, SHOWROOM_LIGHTS, SHOWROOM_FLOORS, SHOWROOM_CAMERAS, SHOWROOM_ROOM, LIFT as SR_LIFT, lightById as srLightById, floorById as srFloorById, cameraById as srCameraById } from './showroom.js';
+import { buildWindingTrack, WINDING_COURSE_ID, WINDING_NAME, WINDING_EN, WINDING_HALF_WIDTH, WINDING_GRID_S, WINDING_START_S, WINDING_LENGTH, GHOST_STORAGE_KEY, GHOST_DEFAULTS, createGhostBook, createGhostRecorder, createGhostPlayer, formatLap } from './winding_ghost.js';
+import { createCrewSystem, CREW_STORAGE_KEY, CREW_LIMITS, CREW_ACCENTS, CREW_AJIT, formatTag as crewFormatTag, accentById as crewAccentById } from './crew_system.js';
+import { createCamping, createInteriorCustom, CAMP_ZONES, CAMP, campZoneById, INTERIOR_SLOTS, INTERIOR_SLOT_IDS, INTERIOR_ITEMS, interiorItemById } from './camping_interior.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -115,7 +121,18 @@ const elRestBtn = $('restBtn'), elRestMenuVal = $('restMenuVal'), elRestPanel = 
 const elPursuitHud = $('pursuitHud'), elPuRole = $('puRole'), elPuStars = $('puStars'), elPuPhase = $('puPhase'), elPuRoleBtn = $('puRoleBtn'), elPuBustFill = $('puBustFill'), elPuDist = $('puDist'), elPuBustTxt = $('puBustTxt'), elPuEscapeTxt = $('puEscapeTxt');
 const elRhythmHud = $('rhythmHud'), elRhTrack = $('rhTrack'), elRhBass = $('rhBass'), elRhBars = $('rhBars'), elRhMoodDots = $('rhMoodDots');
 const elRestHud = $('restHud'), elRestHudName = $('restHudName'), elRestHudInfo = $('restHudInfo'), elRestHudRow = $('restHudRow'), elRestEatFill = $('restEatFill'), elRestPrompt = $('restPrompt');
+// V4.5 DOM: season/road · showroom · winding ghost · crew · camping & interior props
+const elSeasonBtn = $('seasonBtn'), elSeasonMenuVal = $('seasonMenuVal'), elSeasonPanel = $('seasonPanel'), elSeasonBody = $('seasonBody'), elSeasonClose = $('seasonClose'), elSeasonNote = $('seasonNote');
+const elShowroomBtn = $('showroomBtn'), elShowroomMenuVal = $('showroomMenuVal'), elShowroomPanel = $('showroomPanel'), elShowroomBody = $('showroomBody'), elShowroomClose = $('showroomClose'), elShowroomNote = $('showroomNote');
+const elWindingBtn = $('windingBtn'), elWindingMenuVal = $('windingMenuVal'), elWindingPanel = $('windingPanel'), elWindingBody = $('windingBody'), elWindingClose = $('windingClose'), elWindingNote = $('windingNote');
+const elCrewBtn = $('crewBtn'), elCrewMenuVal = $('crewMenuVal'), elCrewPanel = $('crewPanel'), elCrewBody = $('crewBody'), elCrewClose = $('crewClose'), elCrewNote = $('crewNote');
+const elCampBtn = $('campBtn'), elCampMenuVal = $('campMenuVal'), elCampPanel = $('campPanel'), elCampBody = $('campBody'), elCampClose = $('campClose'), elCampNote = $('campNote');
+const elSeasonHud = $('seasonHud'), elShSeason = $('shSeason'), elShGrip = $('shGrip'), elShHydro = $('shHydro');
+const elGhostHud = $('ghostHud'), elGhTitle = $('ghTitle'), elGhLap = $('ghLap'), elGhBest = $('ghBest'), elGhGhost = $('ghGhost');
+const elShowroomHud = $('showroomHud'), elSrhTitle = $('srhTitle'), elSrhInfo = $('srhInfo');
+const elCampPrompt = $('campPrompt'), elCampHud = $('campHud'), elChName = $('chName'), elChInfo = $('chInfo'), elChFill = $('chFill'), elChRest = $('chRest'), elChFold = $('chFold');
 let v44 = null;   // V4.4 runtime (assigned at the bottom, before boot)
+let v45 = null;   // V4.5 runtime (assigned at the bottom, before boot)
 const elWanted = $('wanted'), elWantedStars = $('wantedStars'), elWantedInfo = $('wantedInfo');
 const elHealthFill = $('healthFill'), elFuelFill = $('fuelFill');
 const elPhoneBtn = $('phoneBtn'), elPhonePanel = $('phonePanel'), elPhoneBody = $('phoneBody'), elPhoneClose = $('phoneClose'), elPhoneClock = $('phoneClock'), elPhoneApps = $('phoneApps');
@@ -1103,6 +1120,7 @@ const state = {
   // ---- V3.6
   wanted: 0, wantedEscape: 0, fine: 0, lastCrime: null, wrongWayT: 0, lastWrongWay: -99,
   health: 100, fuel: 100, smoke: false, limping: false, lowFuel: false, headlightsOn: false, ambientK: 1.1,
+  fatigue: 18,             // V4.5: driver fatigue 0..100 (rises with real driving, camp rest resets it)
   autoTimePhase: 0,
   interior: { active: false, kind: null, propId: null, bldgId: null, x: 0, z: 0, yaw: 0, pitch: -0.05, bob: 0, owned: false,
     lightPreset: 0, tvOn: true, tvCh: 0, sitting: false, showerT: 0, coffeeCd: -99, curtainOpen: false },
@@ -1654,7 +1672,9 @@ function updateWalkCamera(dt) {
   // ---- character placement + Idle/Walk/Run cross-fade
   if (playerChar && dt > 0) {
     const ms = w.moveSpeed || 0, moving = ms > 0.1;
-    playerChar.group.position.set(px, gy + 0.015, pz);
+    // V4.5: the avatar group is a direct child of `scene` (not worldRoot), while px/pz are floating-origin track
+    // coordinates → convert to rendered world coordinates so the on-foot character stands where the camera looks.
+    playerChar.group.position.set(px - w30Origin.ox, gy + 0.015, pz - w30Origin.oz);
     let faceYaw = moving && w.moveYaw != null ? w.moveYaw : w.yaw + Math.PI;
     if (charPreviewOn && !moving) { charSpin += dt * 0.5; faceYaw = w.yaw + charSpin; }   // character panel preview: face the camera, slow turntable
     let dy = faceYaw - playerChar.group.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
@@ -1770,6 +1790,8 @@ elGearBar.querySelectorAll('.gear-btn').forEach((b) => {
 function resetGame() {
   // V4.4: clear pursuit heat / patrol cars / rest-zone state before the reset
   try { if (v44) v44ResetGame(); } catch (e) { /* */ }
+  // V4.5: leave the showroom / winding course, retract the camp, reset fatigue
+  try { if (v45) v45ResetGame(); } catch (e) { /* */ }
   // V4.3: close car meet / passenger / drone / body panels before the state reset
   try { if (state.meet && state.meet.active) v43ExitMeet(''); } catch (e) { /* */ }
   try { if (state.passenger && state.passenger.mode) v43PassengerExit(false); } catch (e) { /* */ }
@@ -2029,12 +2051,13 @@ function step(dt) {
     updateFsd(dt);
     return;
   }
+  if (v45 && v45.showroom.active) { v45ShowroomStep(dt); return; }
   if (state.appMode === 'walk') {
     stepWalk(dt);
     stepTraffic(dt, false);
     updateCarVisual(dt, f);
     updateWalkCamera(dt);
-    if (!inje.active) w30Recenter(f.px + f.rx * state.walk.lat, f.pz + f.rz * state.walk.lat);
+    if (!altWorld()) w30Recenter(f.px + f.rx * state.walk.lat, f.pz + f.rz * state.walk.lat);
     updateBiome(dt);
     updateParticles(dt, f, true);
     updateCameraEffectsDecay(dt);
@@ -2057,22 +2080,22 @@ function step(dt) {
   const engBase = findOpt(ENGINES, garage.engine);
   // V4.2.0: octane combustion (knock / high-octane map) + tyre compound × surface grip (fuel_tires.js)
   const comb = v420Combustion();
-  const gr = v44GripMod(v420GripNow());   // V4.4: ramen drift-focus buff multiplies the lateral grip (×1.10, 45 s)
+  const gr = v45GripMod(v44GripMod(v420GripNow()));   // V4.5: season/road friction · hydroplaning · snow chains on top of the V4.4 ramen buff
   const legacyTire = findOpt(TIRES, garage.tires);
   // V3.3 car class scaling: top speed, acceleration, lateral grip/max lateral speed
-  const eng = { ...engBase, top: engBase.top * ph.top, accel: engBase.accel * ph.accel * comb.powerMul };
+  const eng = { ...engBase, top: engBase.top * ph.top * v45TopMul(), accel: engBase.accel * ph.accel * comb.powerMul };   // V4.5: chains cost a little top speed on dry asphalt
   const tire = { ...legacyTire, latMax: legacyTire.latMax * gr.grip * ph.grip, grip: gr.grip };
   const top = eng.top;
   // V4.2.2: 2D bicycle-model parameters for this frame (car class geometry · tuning weight · tyre×surface grip · garage drift tyre)
   v422CurParams = v422Real() ? v422BuildParams({ spec: state.carSpec, ph, gripRebased: gr.grip, weightMul: currentTuningStats().effective.weight, legacyDrift: legacyTire.drift, assist: state.v422Assist }) : null;
   if (v422CurParams) v422LastParams = v422CurParams;
-  v420LastPhysics = { surface: gr.surface, surfName: gr.surfName, grip: +gr.grip.toFixed(4), latMax: +tire.latMax.toFixed(3), powerMul: comb.powerMul, accelMul: +ph.accel.toFixed(4), fuelId: v420EnsureFuelTank().fuelId, knock: !!comb.knock, tireId: gr.tset.tireId, compoundGrip: gr.gi.grip, surfGrip: gr.surfGrip, mode: inje.active ? 'inje' : 'main', model: v422Real() ? 'real' : 'arcade', mu: v422CurParams ? +v422CurParams.mu.toFixed(3) : null, mass: v422CurParams ? Math.round(v422CurParams.mass) : null, wheelbase: v422CurParams ? +v422CurParams.wheelbase.toFixed(3) : null };
+  v420LastPhysics = { surface: gr.surface, surfName: gr.surfName, grip: +gr.grip.toFixed(4), latMax: +tire.latMax.toFixed(3), powerMul: comb.powerMul, accelMul: +ph.accel.toFixed(4), fuelId: v420EnsureFuelTank().fuelId, knock: !!comb.knock, tireId: gr.tset.tireId, compoundGrip: gr.gi.grip, surfGrip: gr.surfGrip, mode: inje.active ? 'inje' : (v45 && v45.winding.active ? 'winding' : 'main'), model: v422Real() ? 'real' : 'arcade', mu: v422CurParams ? +v422CurParams.mu.toFixed(3) : null, mass: v422CurParams ? Math.round(v422CurParams.mass) : null, wheelbase: v422CurParams ? +v422CurParams.wheelbase.toFixed(3) : null };
 
   if (state.mode !== 'playing') {
     // ready screen: keep the world alive around the parked car
     updateCarVisual(dt, f);
     updateCamera(dt, f);
-    if (!inje.active) w30Recenter(f.px + f.rx * state.lat, f.pz + f.rz * state.lat);
+    if (!altWorld()) w30Recenter(f.px + f.rx * state.lat, f.pz + f.rz * state.lat);
     updateBiome(dt);
     updateEngineVoice(dt);
     return;
@@ -2170,7 +2193,7 @@ function step(dt) {
     vd.theta = 0; vd.r = 0; vd.v = 0; vd.steer = 0; vd.ay = 0; vd.aLong = 0; vd.roll = 0; vd.rollVel = 0; vd.pitch = 0; vd.pitchVel = 0; vd.rollTarget = 0; vd.pitchTarget = 0;
     vd.latVel = state.latVel; vd.derivedLat = state.latVel; vd.steerDeg = 0; vd.yawRateDeg = 0; vd.driftDeg = Math.atan2(state.latVel, Math.max(4, Math.abs(state.speed))) * 180 / Math.PI;
   }
-  const lim = inje.active ? { min: -11.5, max: 11.5 } : world.latLimits(state.s);
+  const lim = inje.active ? { min: -11.5, max: 11.5 } : ((v45 && v45.winding.active) ? { min: -v45.winding.track.latLimit, max: v45.winding.track.latLimit } : world.latLimits(state.s));
   if (state.lat < lim.min || state.lat > lim.max) {
     const side = state.lat < lim.min ? -1 : 1;
     state.lat = side < 0 ? lim.min : lim.max;
@@ -2197,7 +2220,7 @@ function step(dt) {
   // V3.6: forward crossings — traffic-light stop line, toll gate, speed camera
   {
     const dsFrame = state.s - state.prevS;
-    if (!inje.active && dsFrame >= 0 && dsFrame < 25) updateCrossings(dsFrame);
+    if (!altWorld() && dsFrame >= 0 && dsFrame < 25) updateCrossings(dsFrame);
     state.prevS = state.s;
   }
   // V3.6: wrong-way detection (reversing in R gear at speed)
@@ -2211,7 +2234,7 @@ function step(dt) {
   if (!state.auto) state.autoBlink = 0;
   {
     const he = car.halfExtents;
-    const hit = inje.active ? null : world.collide(state.s, state.lat, he.collideS, he.collideLat);
+    const hit = altWorld() ? null : world.collide(state.s, state.lat, he.collideS, he.collideLat);
     if (hit) {
       const lateral = hit.penLat <= hit.penS;
       const n = lateral ? (hit.dl >= 0 ? 1 : -1) : (hit.ds >= 0 ? 1 : -1);
@@ -2244,7 +2267,7 @@ function step(dt) {
   }
 
   // destination arrival (auto tour continues to the next biome)
-  const rem = inje.active ? 1e9 : remainToDest();
+  const rem = altWorld() ? 1e9 : remainToDest();
   if (rem < 28 && rem > 0 && state.speed > 0) {
     const arrived = BIOMES[state.destIdx];
     if (state.auto) {
@@ -2264,20 +2287,20 @@ function step(dt) {
   state.nitroActive = nitroIn;
 
   // ---------------- traffic
-  if (!inje.active) stepTraffic(dt, true);
+  if (!altWorld()) stepTraffic(dt, true);
 
   // ---------------- car visual & world
   updateCarVisual(dt, f);
   if (state.droneOn) v43DroneTick(dt);   // V4.3: fly the spectator drone BEFORE the camera is placed (same-frame camera == drone)
   updateCamera(dt, f);
-  if (!inje.active) w30Recenter(f.px + f.rx * state.lat, f.pz + f.rz * state.lat);
+  if (!altWorld()) w30Recenter(f.px + f.rx * state.lat, f.pz + f.rz * state.lat);
   updateBiome(dt);
-  if (!inje.active) world.update(state.s);
+  if (!altWorld()) world.update(state.s);
   // V3.5: stamps, job mission, coin earning, building prompts, NPCs, wiper
   checkStamps();
   stepJob(dt);
   earnDrive(dt);
-  if (!inje.active) { checkBuildingProximity(); npcCrew.update(dt, npcCtx()); updateNpcPrompt(); }
+  if (!altWorld()) { checkBuildingProximity(); npcCrew.update(dt, npcCtx()); updateNpcPrompt(); }
   else { nearBuilding = null; elNearbyBtn.classList.remove('open'); if (nearNpc) { nearNpc = null; elNpcBox.classList.remove('open'); } }
   updateWiper(dt);
   updateParticles(dt, f, false);
@@ -2286,22 +2309,24 @@ function step(dt) {
   updateCameraEffectsDecay(dt);
   // V3.6: vehicle health/fuel, wanted chase, toll arms & camera flashes, property streaming, car radio env
   updateVehicle(dt);
-  if (!inje.active) { updateWanted(dt); updateTolls(dt); props.update(state.s); }
+  if (!altWorld()) { updateWanted(dt); updateTolls(dt); props.update(state.s); }
   updateRadioEnv(0);
 
   // ---------------- V4.1 FSD ribbon / perception / vector view (main world only)
-  if (!inje.active) updateFsd(dt);
+  if (!altWorld()) updateFsd(dt);
   // ---------------- V4.2.0 Inje circuit race logic + car-wash machine
   if (inje.active) v420StepInje(dt);
   v420WashTick(dt);
   // V4.2.0: the 5 Poly Haven street props load lazily the first time the car comes near the rest deck (keeps boot light)
-  if (!inje.active && !v420StreetStarted && Math.abs(((state.s - (world.parkS0 + 136) + L * 1.5) % L) - L * 0.5) < 450) { v420StreetStarted = true; v420PlaceStreetProps(); }
+  if (!altWorld() && !v420StreetStarted && Math.abs(((state.s - (world.parkS0 + 136) + L * 1.5) % L) - L * 0.5) < 450) { v420StreetStarted = true; v420PlaceStreetProps(); }
 
   // ---------------- audio
   // V4.3: car meet / panels / drone / passenger / leaderboard per-frame hook (rev showcase overrides rpm+throttle first)
   v43Step(dt, f);
   // V4.4: pursuit · checkpoints · rest stop foods/photo · audio rhythm energy + cabin light sync · used-market auction tick
   v44Step(dt, f);
+  // V4.5: season/road HUD · camp zones & rest · crew accumulation · interior props · winding lap/ghost
+  v45Step(dt, f);
   audio.update({
     rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
     nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
@@ -2326,11 +2351,11 @@ function updateCarVisual(dt, f) {
   const tire = findOpt(TIRES, garage.tires);
   const real422 = v422Real() && state.appMode === 'drive' && state.mode === 'playing';
   const cy = real422 ? 0 : Math.atan2(state.latVel, Math.max(Math.abs(state.speed), 6)) * 0.6 * tire.drift * (state.appMode === 'drive' && state.mode === 'playing' ? 1 : 0);
-  const yOff = inje.active ? (f2.y || 0) + 0.015 + Math.max(-7.15, Math.min(7.15, state.lat)) * (f2.bank || 0) : 0.015;
+  const yOff = altWorld() ? (f2.y || 0) + 0.015 + Math.max(-7.15, Math.min(7.15, state.lat)) * (f2.bank || 0) : 0.015;
   car.group.position.set(f2.px + f2.rx * state.lat, yOff, f2.pz + f2.rz * state.lat);
   // V4.2.2: real mode → the body really points where the bicycle model says (heading offset θ from the road tangent)
   car.group.rotation.y = f2.yaw - (real422 ? vd.theta : cy);
-  if (inje.active) { car.group.rotation.x = -(f2.grade || 0); car.group.rotation.z += (-(f2.bank || 0) - car.group.rotation.z) * Math.min(1, dt * 6); }
+  if (altWorld()) { car.group.rotation.x = -(f2.grade || 0); car.group.rotation.z += (-(f2.bank || 0) - car.group.rotation.z) * Math.min(1, dt * 6); }
   car.updateWheels(state.speed * dt, -state.steerVis * 0.34);
   const leanT = state.steerVis * (0.25 + 0.5 * Math.min(1, Math.abs(state.speed) / 60)) * tire.drift;
   const phC = carPhysics();
@@ -2507,7 +2532,7 @@ function autoCycleVis(p) {
 }
 function autoTimeLabel(p) { p = ((p % 1) + 1) % 1; return p < 0.55 ? '낮' : p < 0.78 ? '노을' : p < 0.95 ? '밤' : '새벽'; }
 function updateBiome(dt) {
-  const bs = inje.active ? 0 : state.s;      // V4.2.0: the circuit always uses the alpine look (biome 0)
+  const bs = altWorld() ? 0 : state.s;      // V4.2.0/V4.5: both circuits use the alpine look (biome 0)
   const { a, b, t } = world.smoothstepBlend(bs);
   const va = BIOME_VIS[a], vb = BIOME_VIS[b];
   const T = TIME_VIS[state.timeOfDay] || null;   // V3.3 time-of-day override (null = auto → biome default)
@@ -2566,6 +2591,21 @@ function updateBiome(dt) {
     lampK = Math.max(lampK, W.lamp);
     if (W.rain > 0.05 || W.snow > 1.0) lightK = Math.max(lightK, 0.58);   // headlights on in rain / blizzard
   }
+  // V4.5 season + road overlay — real environment switch: sun/hemisphere tone · fog colour & density · sky tint ·
+  // rain/snow particle amounts · road wetness/gloss shader (uWet). Terrain texture itself is unchanged (stated honestly).
+  if (v45 && v45.envOverlay) {
+    const ov = v45.envOverlay();   // null when both season & road are 'auto' → exact V4.4 baseline
+    if (ov) {
+      sun.intensity *= ov.sunMul; hemi.intensity *= ov.hemiMul;
+      if (ov.fog != null) { cFogA.setHex(ov.fog); fog.color.lerp(cFogA, 0.55); }
+      fogMul *= ov.fogMul;
+      if (ov.skyTint) skyTint = [skyTint[0] * ov.skyTint[0], skyTint[1] * ov.skyTint[1], skyTint[2] * ov.skyTint[2]];
+      if (ov.snow != null) snowAmt = ov.snow;
+      if (ov.rain != null) rainAmt = ov.rain;
+      if (ov.wet != null) wetVal = ov.wet;
+      if (snowAmt > 1.0 || rainAmt > 0.05) lightK = Math.max(lightK, 0.5);
+    }
+  }
   fog.density *= fogMul;
   shared.uWet.value = wetVal;
   shared.uSss.value = FX.sss ? 1 : 0;
@@ -2603,7 +2643,7 @@ function updateBiome(dt) {
   state.biome = t < 0.5 ? a : b;
 
   // tunnel amount (echo + lights)
-  const inTun = (!inje.active && world.inTunnel(state.s)) ? 1 : 0;
+  const inTun = (!altWorld() && world.inTunnel(state.s)) ? 1 : 0;
   state.tunnel += (inTun - state.tunnel) * Math.min(1, dt * (inTun ? 3.2 : 2.2));
   if (Math.abs(state.tunnel) < 0.002) state.tunnel = 0;
 
@@ -2852,7 +2892,7 @@ function buildMinimapBase() {
   };
   for (let i = 0; i < pts.length; i++) seg(i, 7, 'rgba(0,0,0,0.55)');
   // V4.2.1 30 km overview: each of the 5 zones is drawn in its zone colour (zones from world30_layout ZONES)
-  if (inje.active) {
+  if (altWorld()) {
     for (let i = 0; i < pts.length; i++) seg(i, 3, 'rgba(214,218,224,0.82)');
   } else {
     for (let i = 0; i < pts.length; i++) {
@@ -3000,6 +3040,7 @@ window.addEventListener('keydown', (e) => {
     else if (state.passenger.mode) v43PassengerExit();
     else if (elMeetPanel && elMeetPanel.classList.contains('open')) v43CloseMeet();
     else if (elBoardPanel && elBoardPanel.classList.contains('open')) v43CloseBoard();
+    else if (v45AnyPanelOpen && v45AnyPanelOpen()) v45CloseAllPanels();
     else if (v44AnyPanelOpen()) v44CloseAllPanels();
     else if (elPremiumModal.classList.contains('open')) closePremiumModal();
     else if (state.phone.open) closePhone();
@@ -4515,7 +4556,7 @@ function updateSkids(dt, f) {
     if (d < 0.5) continue;
     if (d > 12) { skidTrail[key] = { x: wx, z: wz }; continue; }
     const nx = -dz / d * 0.11, nz = dx / d * 0.11;
-    const i = state.skid.cursor, base = i * 12; const sy = 0.027 + (inje.active ? (f.y || 0) : 0);
+    const i = state.skid.cursor, base = i * 12; const sy = 0.027 + (altWorld() ? (f.y || 0) : 0);
     skidPos[base] = last.x - nx; skidPos[base + 1] = sy; skidPos[base + 2] = last.z - nz;
     skidPos[base + 3] = last.x + nx; skidPos[base + 4] = sy; skidPos[base + 5] = last.z + nz;
     skidPos[base + 6] = wx - nx; skidPos[base + 7] = sy; skidPos[base + 8] = wz - nz;
@@ -5410,6 +5451,7 @@ function v420Combustion() {
 }
 function v420SurfaceNow() {
   if (inje.active) return 'asphalt';
+  if (v45 && v45.winding.active) return v45RoadSurface();   // V4.5: the winding course surface follows the chosen road state
   return FUEL.detectSurface({ biome: state.biome, snowAmt: state.snowAmt, rainAmt: state.rainAmt, wetVal: state.wetVal, tunnel: state.tunnel > 0.5, offRoad: false });
 }
 function v420GripNow() {
@@ -5422,6 +5464,8 @@ function v420GripNow() {
     const x = f.px + f.rx * state.lat, z = f.pz + f.rz * state.lat;
     const inf = INJE.getSurfaceInfo(x, z);
     surfGrip = inf.grip; surfName = inf.surface;
+  } else if (v45 && v45.winding.active) {
+    surfName = v45RoadSurface(); surfGrip = 1;
   }
   // The V4.1.6 handling was calibrated around traction 1.0. The module's snow-tyre-on-snow traction is 0.7076, so the
   // absolute traction is re-based on that reference: snow-on-snow = 1.00 (legacy feel), slick on dry asphalt = 1.65,
@@ -5430,7 +5474,7 @@ function v420GripNow() {
 }
 function v420DriveWear(dkm, gr) {
   const tset = gr.tset;
-  const wearSurface = inje.active ? (gr.surfName === 'gravel' ? 'gravel' : 'asphalt') : gr.surface;
+  const wearSurface = altWorld() ? (gr.surfName === 'gravel' ? 'gravel' : (gr.surface === 'wet' ? 'wet' : 'asphalt')) : gr.surface;
   const ev = FUEL.updateTires(tset, { km: dkm, speedKmh: Math.abs(state.speed) * 3.6, slip: Math.min(1.2, state.slip || 0), throttle: state.throttle || 0, braking: state.braking ? 1 : 0, surface: wearSurface });
   for (const e of ev.events) {
     if (e.type === 'worn') toast(`타이어 마모 ${Math.round(e.tread)}% (${e.corner}) — 젖은 노면·눈 그립 저하`, 1.4);
@@ -5795,6 +5839,7 @@ async function v420AttachNoncarInterior(bi, slot) {
 // ------------------------------------------------------------------ Inje mountain circuit
 function v420EnterInje() {
   if (inje.active || inje.building) return false;
+  if (v45 && v45.winding.active) v45ExitWinding();
   inje.building = true;
   try {
     inje.saved = { s: state.s, lat: state.lat, biome: state.biome, destIdx: state.destIdx, weather: state.weather, speed: state.speed, latVel: state.latVel };
@@ -6127,7 +6172,7 @@ v420OnCarChange();
 
 // ------------------------------------------------------------------ V4.2.1 multiplayer (Cloudflare Workers + Durable Objects protocol)
 function mpLocalState() {
-  if (inje.active || state.appMode === 'interior' || state.photo.on) return null;
+  if (inje.active || (v45 && (v45.winding.active || v45.showroom.active)) || state.appMode === 'interior' || state.photo.on) return null;
   const f = track.sample(state.s, frameW);
   const x = f.px + f.rx * state.lat, z = f.pz + f.rz * state.lat;
   const yaw = Math.atan2(-f.tx, -f.tz);
@@ -6408,7 +6453,7 @@ function v43NearestSpot(allowInje) {
   const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
   let near = null, nearD = 1e9;
   for (const spot of V43_SPOTS) {
-    if (!!spot.inje !== !!inje.active) continue;
+    if (!!spot.inje !== !!inje.active || (v45 && v45.winding.active)) continue;
     const c = v43Spot3D[spot.id];
     const d = Math.hypot(c.x - cx, c.z - cz);
     if (d < nearD) { nearD = d; near = { spot, d }; }
@@ -6713,7 +6758,7 @@ function v43DroneTargetPose() {
   }
   const f = track.sample(state.s, frame);
   const x = f.px + f.rx * state.lat, z = f.pz + f.rz * state.lat;
-  const y = inje.active ? (f.y || 0) : 0.02;
+  const y = altWorld() ? (f.y || 0) : 0.02;
   return { x, y, z, yaw: f.yaw };
 }
 function droneEnter() {
@@ -6816,8 +6861,9 @@ function v43OnLeaderboard(snap) {
 function v43ClosePanelsExcept(which) {
   if (which !== 'meet' && elMeetPanel) { elMeetPanel.classList.remove('open'); v43MeetUi.open = false; }
   if (which !== 'board' && elBoardPanel) { elBoardPanel.classList.remove('open'); v43BoardUI.open = false; }
-  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel', 'pursuitPanel', 'marketPanel', 'audioPanel', 'restPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
+  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel', 'pursuitPanel', 'marketPanel', 'audioPanel', 'restPanel', 'seasonPanel', 'showroomPanel', 'windingPanel', 'crewPanel', 'campPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
   if (v44 && v44.panels) { if (which !== 'pursuit') v44.panels.pursuit = false; if (which !== 'market') v44.panels.market = false; if (which !== 'audio') v44.panels.audio = false; if (which !== 'rest') v44.panels.rest = false; }
+  if (v45) { const cur = String(which || '').startsWith('v45-') ? String(which).slice(4) : ''; for (const k of Object.keys(v45.panels)) if (k !== cur) v45.panels[k] = false; }
 }
 function v43OpenMeet() { if (!elMeetPanel) return; setMenuOpen(false); v43ClosePanelsExcept('meet'); elMeetPanel.classList.add('open'); v43MeetUi.open = true; v43RenderMeetPanel(); audio.click(520); }
 function v43CloseMeet() { if (elMeetPanel) elMeetPanel.classList.remove('open'); v43MeetUi.open = false; }
@@ -6847,7 +6893,7 @@ function v43RenderMeetPanel() {
       sec.appendChild(row);
       const btns = v43El('div', 'v4-row');
       const go = v43El('button', 'v4-chip', sp.inje ? '인제 패독으로 이동' : '이동');
-      go.addEventListener('click', (e) => { e.stopPropagation(); if (sp.inje) { if (!inje.active) v420EnterInje(); state.s = sp.s; state.lat = sp.lat; state.latVel = 0; state.speed = 0; state.prevS = state.s; snapCamera(); } else { if (inje.active) v420ExitInje(); teleportS(sp.s); state.lat = sp.lat; snapCamera(); } toast(`${sp.name}으로 이동 — 카밋 입장 버튼을 누르세요`, 1.6); v43RenderMeetPanel(); });
+      go.addEventListener('click', (e) => { e.stopPropagation(); if (sp.inje) { if (!inje.active) v420EnterInje(); state.s = sp.s; state.lat = sp.lat; state.latVel = 0; state.speed = 0; state.prevS = state.s; snapCamera(); } else { v45ExitAnyCourse(); teleportS(sp.s); state.lat = sp.lat; snapCamera(); } toast(`${sp.name}으로 이동 — 카밋 입장 버튼을 누르세요`, 1.6); v43RenderMeetPanel(); });
       const enter = v43El('button', 'v4-btn', state.meet.active && state.meet.spotId === sp.id ? '카밋 종료' : '카밋 입장');
       enter.addEventListener('click', (e) => { e.stopPropagation(); if (state.meet.active && state.meet.spotId === sp.id) v43ExitMeet('종료'); else v43EnterMeet(sp.id); v43RenderMeetPanel(); });
       btns.appendChild(go); btns.appendChild(enter); sec.appendChild(btns);
@@ -7075,7 +7121,7 @@ function v44MakeSignTexture(title, sub, accent = '#E3C98E', lines = null) {
 
 function v44TeleportS(s) {
   state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; v422ResetState(vd); state.prevS = state.s; v44P.prevS = state.s;
-  if (!inje.active) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); }
+  if (!altWorld()) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); }
   clearSkids(); snapCamera();
 }
 function v44BuildCheckpoints() {
@@ -7222,7 +7268,7 @@ function v44HandlePursuitEvent(ev) {
   v44Rt.evenT = 1;
   if (ev.type === 'heat') {
     toast(`수배도 ${ev.heat}성 — ${ev.reason || '경찰 주의'}`, 1.8); audio.click(240);
-    if (v44P.role === 'civilian' && !v44P.patrol.active && !inje.active) v44SpawnPatrol();
+    if (v44P.role === 'civilian' && !v44P.patrol.active && !altWorld()) v44SpawnPatrol();
     if (ev.heat >= 1) v44MpSendPursuitState();
   } else if (ev.type === 'busted') {
     if (ev.role === 'civilian') {
@@ -7362,9 +7408,12 @@ function v44BuildCabin() {
   const stripMat2 = mkMat(0.40);
   const haloMat = mkMat(0.10);
   const haloMat2 = mkMat(0.07);
-  // dashboard fibre line right on the dash-top seam (thin: 5 mm)
-  const dash = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.005, 0.008), stripMat); dash.position.set(-0.185, -0.088, -1.02); dash.renderOrder = 71; group.add(dash);
-  const dashHalo = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.022, 0.008), haloMat); dashHalo.position.set(-0.185, -0.088, -1.021); dashHalo.renderOrder = 70; group.add(dashHalo);
+  // dashboard fibre line right on the dash-top seam (thin: 5 mm) — V4.5: SPLIT into a left + short right segment
+  // so the instrument cluster dial (camera-local x −0.215 … +0.215) is never crossed again (계기판 가림 0).
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.005, 0.008), stripMat); dash.position.set(-0.435, -0.088, -1.02); dash.renderOrder = 71; dash.name = 'v44_dash_line_L'; group.add(dash);
+  const dashHalo = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.022, 0.008), haloMat); dashHalo.position.set(-0.435, -0.088, -1.021); dashHalo.renderOrder = 70; group.add(dashHalo);
+  const dashR = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.005, 0.008), stripMat); dashR.position.set(0.35, -0.088, -1.02); dashR.renderOrder = 71; dashR.name = 'v44_dash_line_R'; group.add(dashR);
+  const dashRHalo = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.022, 0.008), haloMat); dashRHalo.position.set(0.35, -0.088, -1.021); dashRHalo.renderOrder = 70; group.add(dashRHalo);
   // door seam fibre lines (thin: 4 mm) along the A-pillar / door trim inner edge
   const doorL = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.24, 0.008), stripMat2); doorL.position.set(-0.63, -0.02, -0.66); doorL.rotation.y = 0.55; doorL.renderOrder = 71; group.add(doorL);
   const doorR = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.24, 0.008), stripMat2); doorR.position.set(0.63, -0.02, -0.66); doorR.rotation.y = -0.55; doorR.renderOrder = 71; group.add(doorR);
@@ -7378,7 +7427,7 @@ function v44BuildCabin() {
   const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.060, 0.0018, 8, 28), ringMat); ring2.renderOrder = 72; woofer.add(ring2);
   const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.010, 0.018, 22, 1, true), coneMat); cone.rotation.x = Math.PI / 2; cone.renderOrder = 72; woofer.add(cone);
   group.add(woofer); camera.add(group);
-  return { group, stripMat, stripMat2, haloMat, haloMat2, ringMat, coneMat, dash, doorL, doorR, woofer, ring, cone, base: new THREE.Color(0xa855f7), runtime: { level: 0, pulses: 0, mood: 'violet', visible: false, brightness: 0.3 } };
+  return { group, stripMat, stripMat2, haloMat, haloMat2, ringMat, coneMat, dash, dashR, doorL, doorR, woofer, ring, cone, base: new THREE.Color(0xa855f7), runtime: { level: 0, pulses: 0, mood: 'violet', visible: false, brightness: 0.3 } };
 }
 const v44Cabin = v44BuildCabin();
 function v44CabinSync(dt, en) {
@@ -7538,7 +7587,7 @@ function v44NearPhotoId() {
   const pw = v44PlayerWorld();
   let best = null, bd = 1e9;
   for (const sp of V44_PHOTO_SPOTS) {
-    if (!!sp.inje !== !!inje.active) continue;
+    if (!!sp.inje !== !!inje.active || (v45 && v45.winding.active)) continue;
     let c = v44Photo3D[sp.id];
     if (!c) { if (sp.inje) continue; c = v44Stop3D[sp.stopId]; }
     if (!c) continue;
@@ -7594,13 +7643,13 @@ function v44RestMenu() {
 function v44RestHudSync() {
   const rst = v44Rest.snapshot();
   const playing = state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on;
-  const showHud = playing && !inje.active && (!!rst.inZoneStopId || !!rst.eating);
+  const showHud = playing && !altWorld() && (!!rst.inZoneStopId || !!rst.eating);
   if (elRestHud) elRestHud.classList.toggle('open', showHud);
   if (elRestPrompt) {
     const photoNear = v44NearPhotoId();
     let show = false, text = '';
     if (playing && photoNear) { const sp = v44SpotById(photoNear); show = true; text = `포토스팟 촬영 — ${sp ? sp.name : ''} (P)`; }
-    else if (playing && !inje.active && rst.nearStopId && !rst.inZoneStopId) { show = true; text = `휴게소 메뉴 — ${(v44StopById(rst.nearStopId) || {}).name || ''} (20 km/h 이하 정차)`; }
+    else if (playing && !altWorld() && rst.nearStopId && !rst.inZoneStopId) { show = true; text = `휴게소 메뉴 — ${(v44StopById(rst.nearStopId) || {}).name || ''} (20 km/h 이하 정차)`; }
     elRestPrompt.classList.toggle('open', show); if (show) elRestPrompt.textContent = text;
   }
   if (showHud && elRestHud) {
@@ -7725,7 +7774,7 @@ function v44Step(dt, f) {
   // (b) pursuit
   if (playing) {
     const kmh = Math.abs(state.speed) * 3.6;
-    if (!inje.active && dt > 0 && dt < 0.12) {
+    if (!altWorld() && dt > 0 && dt < 0.12) {
       const prevS = v44P.prevS;
       for (const cp of v44P.checkpoints) {
         const dsCp = Math.abs(wrapDelta(state.s, cp.def.s));
@@ -7770,11 +7819,11 @@ function v44Step(dt, f) {
     v44P.prevS = state.s;
     // nearest checkpoint for HUD/panel
     let ncp = null, ncd = 1e9;
-    if (!inje.active) for (const cp of v44P.checkpoints) { const d = Math.abs(wrapDelta(state.s, cp.def.s)); if (d < ncd) { ncd = d; ncp = d < 260 ? { id: cp.def.id, name: cp.def.name, dist: Math.round(d) } : null; } }
+    if (!altWorld()) for (const cp of v44P.checkpoints) { const d = Math.abs(wrapDelta(state.s, cp.def.s)); if (d < ncd) { ncd = d; ncp = d < 260 ? { id: cp.def.id, name: cp.def.name, dist: Math.round(d) } : null; } }
     v44P.nearCp = ncp;
     // solo AI chase logic
     if (v44P.role === 'civilian') {
-      if (v44Pursuit._st.heat > 0 && !inje.active) {
+      if (v44Pursuit._st.heat > 0 && !altWorld()) {
         if (!v44P.patrol.active) v44SpawnPatrol();
         const dist = v44UpdatePatrolMesh(dt);
         v44P.lastDist = dist;
@@ -7796,7 +7845,7 @@ function v44Step(dt, f) {
     const shouldSiren = (v44P.role === 'civilian' && v44P.patrol.active && v44Pursuit._st.heat > 0 && state.tunnel <= 0.5) || (v44P.role === 'patrol' && v44P.runner.active && v44P.lastDist != null && v44P.lastDist < 90);
     v44Siren.setOn(shouldSiren);
     // (c) rest stops & photo spots (main world only)
-    if (!inje.active) {
+    if (!altWorld()) {
       const pw = v44PlayerWorld();
       let nearStop = null, nsd = 1e9, zoneStop = null, zd = 1e9;
       for (const def of V44_REST_STOPS) {
@@ -7925,7 +7974,7 @@ function v44RenderPursuitPanel() {
       card.appendChild(v44El('div', 'c-desc', `개방 차선(lat −0.15~3.15) 45 km/h 이하 = 정검 통과 · 45 km/h 초과 = 돌파 수배 +1 · 왼쪽 차단기 차선(lat −5.2~−0.5) 충돌 = +1 · 스파이크(lat 3.2~5.6) = 타이어 감속`));
       const row = v44El('div', 'v4-row');
       const go = v44El('button', 'v4-chip', '검문소 앞으로 이동');
-      go.addEventListener('click', (e) => { e.stopPropagation(); if (inje.active) v420ExitInje(); v44TeleportS((cp.def.s - 40 + L) % L); state.lat = 0; state.latVel = 0; state.speed = 0; snapCamera(); toast(`${cp.def.name} 접근 — 속도를 45 km/h 이하로`, 1.8); v44RenderPursuitPanel(); });
+      go.addEventListener('click', (e) => { e.stopPropagation(); v45ExitAnyCourse(); v44TeleportS((cp.def.s - 40 + L) % L); state.lat = 0; state.latVel = 0; state.speed = 0; snapCamera(); toast(`${cp.def.name} 접근 — 속도를 45 km/h 이하로`, 1.8); v44RenderPursuitPanel(); });
       row.appendChild(go);
       card.appendChild(row); sec.appendChild(card);
     }
@@ -8158,7 +8207,7 @@ function v44RenderRestPanel() {
       card.appendChild(v44El('div', 'c-desc', `정차 존 반경 ${def.radius} m · 20 km/h 이하로 진입하면 메뉴 주문 가능 · 따뜻한 텅스텐 조명 · 메뉴 보드 ${rst.inZoneStopId === def.id ? '· 현재 정차 중!' : ''}`));
       const row = v44El('div', 'v4-row');
       const go = v44El('button', 'v4-chip', '휴게소로 이동'); go.dataset.stop = def.id;
-      go.addEventListener('click', (e) => { e.stopPropagation(); if (inje.active) v420ExitInje(); if (c) { v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); toast(`${def.name} 도착 — 20 km/h 이하 정차 존`, 1.6); v44RenderRestPanel(); } });
+      go.addEventListener('click', (e) => { e.stopPropagation(); v45ExitAnyCourse(); if (c) { v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); toast(`${def.name} 도착 — 20 km/h 이하 정차 존`, 1.6); v44RenderRestPanel(); } });
       row.appendChild(go); card.appendChild(row); sec.appendChild(card);
     }
     elRestBody.appendChild(sec); }
@@ -8189,7 +8238,7 @@ function v44RenderRestPanel() {
       card.appendChild(v44El('div', 'c-desc', `포토스팟 프레임 좌표 s ${p.s} m · lat ${p.lat}${p.inje ? ' · 인제 서킷 (서킷 입장 필요)' : ''}${near ? ' · 현재 이 스팟 앞!' : ''}${p.stamped ? ' · 재촬영 시 보상 없음(사진만 갱신)' : ' · 첫 촬영 +200 코인'}`));
       const row = v44El('div', 'v4-row');
       if (!p.inje) { const c = v44Stop3D[p.stopId]; const go = v44El('button', 'v4-chip', '이동'); go.dataset.gotoSpot = p.id;
-        go.addEventListener('click', (e) => { e.stopPropagation(); if (inje.active) v420ExitInje(); if (c) { v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); toast(`${p.name} 포토스팟 도착 — P 키 또는 [촬영] 버튼`, 1.6); v44RenderRestPanel(); } }); row.appendChild(go); }
+        go.addEventListener('click', (e) => { e.stopPropagation(); v45ExitAnyCourse(); if (c) { v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); toast(`${p.name} 포토스팟 도착 — P 키 또는 [촬영] 버튼`, 1.6); v44RenderRestPanel(); } }); row.appendChild(go); }
       const snap = v44El('button', 'v4-btn', near ? '촬영 (P) · PNG 저장' : '스팟 앞에서 촬영 가능'); snap.dataset.shoot = p.id; snap.disabled = !near;
       snap.addEventListener('click', async (e) => { e.stopPropagation(); await v44TakePhoto(p.id); }); row.appendChild(snap);
       card.appendChild(row); sec.appendChild(card);
@@ -8237,7 +8286,7 @@ v44MarketMenu(); v44RhythmMenu(); v44RestMenu(); v44HudSync(true);
 const v44DebugApi = {
   pursuit: {
     state: () => ({ ...v44Pursuit.state(), role: v44P.role, patrol: v44PatrolInfo(), runner: v44RunnerInfo(), siren: v44Siren.stats(), nearCp: v44P.nearCp, lastDist: v44P.lastDist == null ? null : +v44P.lastDist.toFixed(2), lastCheckpoint: v44P.lastCheckpoint, lastBust: v44P.lastBust, lastEscape: v44P.lastEscape, onlineRoles: { ...v44P.online.roles }, onlineStates: Object.keys(v44P.online.states).length }),
-    setRole: (r) => v44SetRole(r), raiseHeat: (n, reason) => { const r = v44Pursuit.raiseHeat(n == null ? 1 : n, reason || '테스트'); if (v44P.role === 'civilian' && !v44P.patrol.active && !inje.active && r.heat > 0) v44SpawnPatrol(); v44HudSync(true); return r; },
+    setRole: (r) => v44SetRole(r), raiseHeat: (n, reason) => { const r = v44Pursuit.raiseHeat(n == null ? 1 : n, reason || '테스트'); if (v44P.role === 'civilian' && !v44P.patrol.active && !altWorld() && r.heat > 0) v44SpawnPatrol(); v44HudSync(true); return r; },
     clearHeat: () => { v44Pursuit.clearHeat('테스트'); v44StopPatrol(); v44StopRunner(); v44HudSync(true); return true; },
     checkpoints: () => v44P.checkpoints.map((c) => ({ id: c.def.id, name: c.def.name, s: c.def.s, x: +c.x.toFixed(1), z: +c.z.toFixed(1), meshes: c.group.children.length, arm: !!c.armPivot, lightIntensity: +c.light.intensity.toFixed(2), armAngle: +c.armPivot.rotation.z.toFixed(3) })),
     spawnPatrol: (o) => { v44SpawnPatrol(o || {}); return v44PatrolInfo(); }, stopPatrol: () => { v44StopPatrol(); return true; },
@@ -8276,8 +8325,8 @@ const v44DebugApi = {
     spots: () => V44_PHOTO_SPOTS.map((p) => { const c = v44Photo3D[p.id] || v44Stop3D[p.stopId || ''] || null; return { id: p.id, no: p.no, name: p.name, s: c && c.s != null ? Math.round(c.s) : p.s, lat: p.lat, inje: !!p.inje, x: c ? +c.x.toFixed(1) : null, z: c ? +c.z.toFixed(1) : null, radius: p.radius }; }),
     menu: () => V44_FOOD_MENU.map((f) => ({ ...f, buff: { ...f.buff } })), nearPhoto: () => v44NearPhotoId(), photo2D: () => ({ ...v44Photo3D, 'photo-inje': v44Photo3D['photo-inje'] ? { visible: v44Photo3D['photo-inje'].group.visible } : null }),
     buy: (id) => v44BuyFood(id), takePhoto: (id) => v44TakePhoto(id), lastPhoto: () => (v44PhotoLast ? { ...v44PhotoLast } : null),
-    moveToStop: (id) => { const c = v44Stop3D[id]; if (!c) return null; if (inje.active) v420ExitInje(); v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); return { s: c.s, lat: c.lat }; },
-    moveToSpot: (id) => { const sp = V44_PHOTO_SPOTS.find((p) => p.id === id); if (!sp) return null; if (sp.inje) { if (!inje.active) v420EnterInje(); state.s = sp.s; state.lat = sp.lat; state.latVel = 0; state.speed = 0; snapCamera(); return { s: sp.s, lat: sp.lat, inje: true }; } const c = v44Stop3D[sp.stopId]; if (!c) return null; if (inje.active) v420ExitInje(); v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); return { s: c.s, lat: c.lat }; },
+    moveToStop: (id) => { const c = v44Stop3D[id]; if (!c) return null; v45ExitAnyCourse(); v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); return { s: c.s, lat: c.lat }; },
+    moveToSpot: (id) => { const sp = V44_PHOTO_SPOTS.find((p) => p.id === id); if (!sp) return null; if (sp.inje) { if (!inje.active) v420EnterInje(); state.s = sp.s; state.lat = sp.lat; state.latVel = 0; state.speed = 0; snapCamera(); return { s: sp.s, lat: sp.lat, inje: true }; } const c = v44Stop3D[sp.stopId]; if (!c) return null; v45ExitAnyCourse(); v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); return { s: c.s, lat: c.lat }; },
     buffActive: (id) => v44Rest.buffActive(id), activeBuffs: () => v44Rest.activeBuffs(),
     hud: () => ({ open: !!(elRestHud && elRestHud.classList.contains('open')), name: elRestHudName ? elRestHudName.textContent : '', info: elRestHudInfo ? elRestHudInfo.textContent : '', promptOpen: !!(elRestPrompt && elRestPrompt.classList.contains('open')), prompt: elRestPrompt ? elRestPrompt.textContent : '', buttons: elRestHudRow ? elRestHudRow.children.length : 0, eatFill: elRestEatFill ? elRestEatFill.style.width : '', menuVal: elRestMenuVal ? elRestMenuVal.textContent : '' }),
     open: () => v44OpenPanel('rest'), close: () => v44ClosePanel('rest'),
@@ -8286,6 +8335,1362 @@ const v44DebugApi = {
   },
   panelsOpen: () => ({ ...v44Panels }),
 };
+
+// ==================================================================================================
+// V4.5 — 계절·노면 진짜 물리 · 개인 차고 쇼룸 · 북악 와인딩 + 고스트 타임어택 · 크루 · 차박 + 실내 소품
+// ==================================================================================================
+const v45El = v44El, v45Clear = v44Clear;
+const v45Panels = { season: false, showroom: false, winding: false, crew: false, camp: false };
+const v45Rt = { hudT: 0, campT: 0, crewT: 0, lastDist: 0, lastCrewFlush: 0, windHudT: 0 };
+
+// ---- 1) season / road physics · snow chains ---------------------------------------------------------------
+function altWorld() { return inje.active || !!(v45 && v45.winding && v45.winding.active); }
+function v45SeasonId() { return SP.SEASON_IDS.includes(save.v45 && save.v45.season) ? save.v45.season : 'auto'; }
+function v45RoadId() { const r = save.v45 && save.v45.road; return SP.ROAD_IDS.includes(r) ? r : 'auto'; }
+function v45AutoPhys() { return SP.autoPhysics(state.carSpec && state.carSpec.tireId ? state.carSpec.tireId : 'snow'); }
+function v45RefreshPhys() { const rid = v45RoadId(); v45.lastPhys = rid === 'auto' ? v45AutoPhys() : SP.roadPhysics(rid, { chains: v45ChainsOn(), kmh: Math.abs(state.speed) * 3.6 }); return v45.lastPhys; }
+function v45PhysNow() { const rid = v45RoadId(); return rid === 'auto' ? v45AutoPhys() : SP.roadPhysics(rid, { chains: v45ChainsOn(), kmh: Math.abs(state.speed) * 3.6 }); }
+function v45ChainsOn() { return !!(save.v45 && save.v45.chainsOwned && save.v45.chainsOn); }
+function v45TopMul() { return v45 && v45.lastPhys ? v45.lastPhys.topMul : 1; }
+function v45RoadSurface() { const r = SP.roadById(v45RoadId()); return r.auto ? 'asphalt' : r.tireSurface; }
+function v45GripMod(gr) {
+  if (v45RoadId() === 'auto') { const p = v45AutoPhys(); if (v45) v45.lastPhys = p; return { ...gr, grip: gr.grip, v45: p }; }
+  const p = SP.roadPhysics(v45RoadId(), { chains: v45ChainsOn(), kmh: Math.abs(state.speed) * 3.6, tireId: gr.tset ? gr.tset.tireId : 'snow' });
+  if (v45) v45.lastPhys = p;
+  return { ...gr, grip: gr.grip * p.gripMul, v45: p };
+}
+function v45SetSeason(id) {
+  if (!SP.SEASON_IDS.includes(id)) return null;
+  save.v45.season = id; persist(); v45RefreshPhys(); v45SyncHud(true);
+  if (v45Panels.season) v45RenderSeasonPanel();
+  toast(`계절 · ${SP.seasonById(id).name} — 하늘·안개·광원 톤이 바뀝니다`, 1.6);
+  return SP.seasonById(id);
+}
+function v45SetRoad(id) {
+  if (!SP.ROAD_IDS.includes(id)) return null;
+  save.v45.road = id; persist(); v45RefreshPhys(); v45SyncHud(true);
+  if (v45Panels.season) v45RenderSeasonPanel();
+  toast(`노면 · ${SP.roadById(id).name} (마찰 ×${SP.roadById(id).mu.toFixed(2)})`, 1.6);
+  return SP.roadById(id);
+}
+function v45BuyChains() {
+  if (save.v45.chainsOwned) return { ok: false, reason: 'owned' };
+  if (!spendCoins(save, SP.CHAINS.price)) { toast(`코인이 부족합니다 — 스노우체인 ${fmtNum(SP.CHAINS.price)}코인`, 1.6); return { ok: false, reason: 'coins', need: SP.CHAINS.price }; }
+  save.v45.chainsOwned = true; save.v45.chainsOn = true; persist(); refreshWalletUI(); v45RefreshPhys(); v45SyncHud(true);
+  if (v45Panels.season) v45RenderSeasonPanel();
+  toast('스노우체인 구매 · 장착 완료 — 결빙/폭설 그립 대폭 회복', 2.0); audio.chime();
+  return { ok: true, price: SP.CHAINS.price };
+}
+function v45SetChains(on) {
+  if (on && !save.v45.chainsOwned) return { ok: false, reason: 'need_buy' };
+  save.v45.chainsOn = !!on && !!save.v45.chainsOwned; persist(); v45RefreshPhys(); v45SyncHud(true);
+  if (v45Panels.season) v45RenderSeasonPanel();
+  toast(save.v45.chainsOn ? '스노우체인 장착 — 건조 아스팔트 최고속 −4% · 소음 ↑' : '스노우체인 해제', 1.5);
+  return { ok: true, on: save.v45.chainsOn };
+}
+function v45SeasonMenu() {
+  if (elSeasonMenuVal) elSeasonMenuVal.textContent = `${SP.seasonById(v45SeasonId()).name} · ${SP.roadById(v45RoadId()).name}`;
+  if (elSeasonNote) { elSeasonNote.textContent = v45ChainsOn() ? '체인 ON' : (save.v45.chainsOwned ? '체인 OFF' : '체인 미보유'); elSeasonNote.dataset.state = v45ChainsOn() ? 'on' : 'off'; }
+  if (elCampNote) { const c = v45.camp.state(); elCampNote.textContent = c.buffActive ? '휴식 중' : (c.deployed ? '전개' : '대기'); elCampNote.dataset.state = c.deployed ? 'on' : 'off'; }
+  if (elCrewNote) { const cs = v45Crew.state(); elCrewNote.textContent = cs.joined ? cs.honest : '미가입'; elCrewNote.dataset.state = cs.joined ? 'on' : 'off'; }
+  if (elShowroomNote) { const sr = v45Showroom.state(); elShowroomNote.textContent = v45.showroom.active ? '전시 중' : `전시 ${sr.count}/${sr.max}`; elShowroomNote.dataset.state = v45.showroom.active ? 'on' : 'off'; }
+  if (elWindingNote) { const b = v45.winding.book.get(); elWindingNote.textContent = b ? formatLap(b.time) : '기록 없음'; elWindingNote.dataset.state = b ? 'ok' : 'off'; }
+}
+function v45SyncMenuVals() {
+  v45SeasonMenu();
+  if (elShowroomMenuVal) elShowroomMenuVal.textContent = v45.showroom.active ? '전시 중' : `전시 ${v45Showroom.state().count}대`;
+  if (elWindingMenuVal) elWindingMenuVal.textContent = v45.winding.active ? '주행 중' : `BEST ${formatLap(v45.winding.book.get() ? v45.winding.book.get().time : 0)}`;
+  if (elCrewMenuVal) { const cs = v45Crew.state(); elCrewMenuVal.textContent = cs.joined ? crewFormatTag(cs.tag) : '미가입'; }
+  if (elCampMenuVal) { const cs = v45.camp.state(); const eq = v45Interior.state().equippedCount; elCampMenuVal.textContent = `${cs.deployed ? '차박 ON' : '캠프 OFF'} · 소품 ${eq}/3`; }
+  if (elCampNote) { const c = v45.camp.state(); elCampNote.textContent = c.buffActive ? '휴식 중' : (c.deployed ? '전개' : '대기'); elCampNote.dataset.state = c.deployed ? 'on' : 'off'; }
+  if (elCrewNote) { const cs = v45Crew.state(); elCrewNote.textContent = cs.joined ? cs.honest : '미가입'; elCrewNote.dataset.state = cs.joined ? 'on' : 'off'; }
+  if (elShowroomNote) { const sr = v45Showroom.state(); elShowroomNote.textContent = v45.showroom.active ? '전시 중' : `전시 ${sr.count}/${sr.max}`; elShowroomNote.dataset.state = v45.showroom.active ? 'on' : 'off'; }
+  if (elWindingNote) { const b = v45.winding.book.get(); elWindingNote.textContent = b ? formatLap(b.time) : '기록 없음'; elWindingNote.dataset.state = b ? 'ok' : 'off'; }
+}
+function v45SyncHud(force) {
+  v45SyncMenuVals();
+  const p = v45PhysNow();
+  const sName = SP.seasonById(v45SeasonId()).name, rName = SP.roadById(v45RoadId()).name;
+  if (elShSeason) elShSeason.textContent = `${sName} · ${rName}`;
+  if (elShGrip) elShGrip.textContent = `GRIP ×${p.gripMul.toFixed(2)}${v45ChainsOn() ? ' · 체인' : ''}`;
+  if (elShHydro) {
+    let msg = '건조 노면';
+    if (p.auto) msg = '표준 노면 — 기존 날씨·지형 물리 그대로';
+    else if (p.hydroplaning) msg = `수막현상 — 전륜 그립 −${Math.round((1 - p.hydroF) * 100)}%`;
+    else if (p.road === 'wet') msg = p.hydroF < 1 ? `빗길 · 수막 ${Math.round((1 - p.hydroF) * 100)}%` : '빗길 · 85 km/h↑ 수막 주의';
+    else if (p.road === 'ice') msg = v45ChainsOn() ? '결빙 · 체인 장착' : '결빙 — 체인 권장';
+    else if (p.road === 'snow') msg = v45ChainsOn() ? '폭설 · 체인 장착' : '폭설 — 체인 권장';
+    elShHydro.textContent = msg;
+    elShHydro.classList.toggle('warn', !!p.hydroplaning);
+  }
+  if (elSeasonHud) { elSeasonHud.classList.toggle('hydro', !!p.hydroplaning); elSeasonHud.classList.toggle('open', state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on && !(v45 && v45.showroom.active)); }
+}
+
+// ---- 2) personal garage showroom ------------------------------------------------------------------------
+const v45Showroom = createShowroom({ save, persist, lockedIds: () => v44Market.lockedCarIds() });
+function v45ShowroomFloorTexture(floorDef) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 512;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#' + floorDef.color.toString(16).padStart(6, '0'); c.fillRect(0, 0, 512, 512);
+  if (floorDef.tile) {
+    c.strokeStyle = floorDef.id === 'marble' ? 'rgba(120,116,110,0.55)' : 'rgba(255,255,255,0.10)'; c.lineWidth = 3;
+    for (let i = 0; i <= 4; i += 1) { c.beginPath(); c.moveTo(i * 128, 0); c.lineTo(i * 128, 512); c.stroke(); c.beginPath(); c.moveTo(0, i * 128); c.lineTo(512, i * 128); c.stroke(); }
+    if (floorDef.id === 'marble') {
+      c.strokeStyle = 'rgba(90,86,80,0.28)'; c.lineWidth = 1.5;
+      for (let k = 0; k < 14; k += 1) { c.beginPath(); let x = (k * 97) % 512, y = 0; c.moveTo(x, y); for (let j = 0; j < 6; j += 1) { x += ((k * 37 + j * 53) % 60) - 30; y += 90; c.lineTo(x, y); } c.stroke(); }
+    }
+  } else {
+    for (let k = 0; k < 260; k += 1) { const x = (k * 131) % 512, y = (k * 73) % 512; c.fillStyle = k % 2 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.09)'; c.fillRect(x, y, 46, 2); }
+  }
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(4, 3.2); tex.anisotropy = 4;
+  return tex;
+}
+function v45ShowroomSignTexture() {
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 192;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#0a0c11'; c.fillRect(0, 0, 1024, 192);
+  c.strokeStyle = 'rgba(200,169,106,0.85)'; c.lineWidth = 4; c.strokeRect(14, 14, 996, 164);
+  c.fillStyle = '#E3C98E'; c.font = '600 64px Inter, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('P R I V A T E   S H O W R O O M', 512, 92);
+  c.font = '500 24px Inter, system-ui, sans-serif'; c.fillStyle = 'rgba(241,239,234,0.55)'; c.fillText('S N O W   D R I F T   3 D   ·   V 4 . 5', 512, 148);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; return tex;
+}
+function v45BuildShowroom() {
+  const sr = v45.showroom;
+  if (sr.built) return;
+  const g = new THREE.Group(); g.name = 'v45_showroom'; g.visible = false;
+  const W = SHOWROOM_ROOM.w, D = SHOWROOM_ROOM.d, H = SHOWROOM_ROOM.h;
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x101319, roughness: 0.86, metalness: 0.08 });
+  const wallMat2 = new THREE.MeshStandardMaterial({ color: 0x171b23, roughness: 0.7, metalness: 0.18 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xC8A96A, roughness: 0.32, metalness: 0.75, emissive: 0xC8A96A, emissiveIntensity: 0.22 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x15181e, roughness: 0.42, metalness: 0.72 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x8d949e, roughness: 0.35, metalness: 0.85 });
+  // floor (material updated by the staging preset)
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x0c0f15, roughness: 0.16, metalness: 0.62, envMapIntensity: 1.0 });
+  const floorTex = v45ShowroomFloorTexture(srFloorById('obsidian'));
+  floorMat.map = floorTex;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat); floor.rotation.x = -Math.PI / 2; floor.position.y = SHOWROOM_ROOM.floorY; g.add(floor);
+  // ceiling + walls (enclosed room so the world sky never shows)
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0x07080b, roughness: 0.95 })); ceil.rotation.x = Math.PI / 2; ceil.position.y = H; g.add(ceil);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(W, H), wallMat); back.position.set(0, H / 2, -D / 2); g.add(back);
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(W, H), wallMat); front.position.set(0, H / 2, D / 2); front.rotation.y = Math.PI; g.add(front);
+  const left = new THREE.Mesh(new THREE.PlaneGeometry(D, H), wallMat); left.position.set(-W / 2, H / 2, 0); left.rotation.y = Math.PI / 2; g.add(left);
+  const right = new THREE.Mesh(new THREE.PlaneGeometry(D, H), wallMat); right.position.set(W / 2, H / 2, 0); right.rotation.y = -Math.PI / 2; g.add(right);
+  // back feature wall: charcoal slat panels + gold trim + sign
+  for (let i = 0; i < 19; i += 1) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.34, H - 0.5, 0.08), wallMat2); slat.position.set(-8.6 + i * 0.955, (H - 0.5) / 2, -D / 2 + 0.06); g.add(slat);
+  }
+  const signMat = new THREE.MeshBasicMaterial({ map: v45ShowroomSignTexture(), toneMapped: false });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.35), signMat); sign.position.set(0, H - 1.05, -D / 2 + 0.14); g.add(sign);
+  for (const sgn of [-1, 1]) { const line = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, D - 0.6), trimMat); line.position.set(sgn * (W / 2 - 0.25), 0.09, 0); g.add(line); }
+  const ceilStrip = new THREE.Mesh(new THREE.BoxGeometry(W - 2.4, 0.035, 0.07), new THREE.MeshBasicMaterial({ color: 0xe8dfc8, toneMapped: false })); ceilStrip.position.set(0, H - 0.08, 0.4); g.add(ceilStrip);
+  // spotlight rigs — 3 colour-temperature spots + hero pin spot + rim point
+  const mkSpot = (x, y, z, tx, ty, tz, angle, pen) => { const l = new THREE.SpotLight(0xfff0dc, pen, 30, angle, 0.55, 1.2); l.position.set(x, y, z); l.target.position.set(tx, ty, tz); g.add(l); g.add(l.target); return l; };
+  const spots = [mkSpot(0, H - 0.35, 0.6, 0, 0.4, -2.9, 0.42, 150), mkSpot(-4.7, H - 0.35, 0.9, -4.7, 0.4, -2.2, 0.40, 95), mkSpot(4.7, H - 0.35, 0.9, 4.7, 0.4, -2.2, 0.40, 95), mkSpot(-6.8, H - 0.4, 3.2, -7.5, 0.4, 0.9, 0.42, 80), mkSpot(6.8, H - 0.4, 3.2, 7.5, 0.4, 0.9, 0.42, 80)];
+  const fill = new THREE.HemisphereLight(0x9aa6bd, 0x101218, 0.42); g.add(fill);
+  const rim = new THREE.PointLight(0x5b5f6b, 26, 16, 1.8); rim.position.set(0, 4.4, -5.6); g.add(rim);
+  // fixtures (emissive cans above each spot)
+  for (const sp of spots) { const can = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.22, 12), darkMat); can.position.copy(sp.position); can.lookAt(sp.target.position); g.add(can); }
+  // hydraulic lift (two posts · top beam · platform · arms) — raises the hero car in slot 0
+  const lift = new THREE.Group(); lift.name = 'v45_lift';
+  const postGeo = new THREE.BoxGeometry(0.30, 2.9, 0.30);
+  for (const sgn of [-1, 1]) { const post = new THREE.Mesh(postGeo, steelMat); post.position.set(sgn * 1.32, 1.45, -2.9); lift.add(post); const base = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.55), darkMat); base.position.set(sgn * 1.32, 0.04, -2.9); lift.add(base); }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(2.94, 0.22, 0.30), darkMat); beam.position.set(0, 2.9, -2.9); lift.add(beam);
+  const platform = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.12, 4.9), darkMat); platform.position.set(0, 0.08, -2.9); lift.add(platform);
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.17, 0.02, 0.16), trimMat); stripe.position.set(0, 0.15, 0.5); platform.add(stripe);
+  const armGeo = new THREE.BoxGeometry(0.16, 0.16, 4.4);
+  for (const sgn of [-1, 1]) { const arm = new THREE.Mesh(armGeo, steelMat); arm.position.set(sgn * 1.32, 0.5, 0); platform.add(arm); }
+  g.add(lift);
+  // display pins/tape markers for the 6 slots
+  for (const s of SHOWROOM_SLOTS) { const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.62, 28), new THREE.MeshBasicMaterial({ color: 0x2a2f3a, toneMapped: false, side: THREE.DoubleSide, transparent: true, opacity: 0.5 })); ring.rotation.x = -Math.PI / 2; ring.position.set(s.x, 0.035, s.z); g.add(ring); }
+  scene.add(g);
+  Object.assign(sr, { group: g, built: true, floorMat, spots, fill, rim, lift, platform, beam, cars: [], hidden: [], camSaved: null, liftT: 0, dirtyFloor: false });
+}
+function v45ShowroomSyncCars() {
+  const sr = v45.showroom; if (!sr.built) return; const layout = v45Showroom.layout();
+  // reuse / rebuild car meshes (cheap traffic prototypes created from owned car classes)
+  const used = new Set();
+  for (let i = 0; i < layout.length; i += 1) {
+    const def = layout[i];
+    let slot = sr.cars[i];
+    if (!slot) { const g = mpMakeRemoteCar(def.carId, i + 1); g.name = 'v45_showroom_car_' + i; sr.group.add(g); slot = sr.cars[i] = { group: g, carId: def.carId }; }
+    else if (slot.carId !== def.carId) {
+      sr.group.remove(slot.group); const g = mpMakeRemoteCar(def.carId, i + 1); g.name = 'v45_showroom_car_' + i; sr.group.add(g); slot.group = g; slot.carId = def.carId;
+    }
+    slot.group.visible = true; slot.group.position.set(def.x, SHOWROOM_ROOM.floorY, def.z); slot.group.rotation.y = def.rot;
+    slot.def = def; used.add(slot);
+  }
+  for (const slot of sr.cars) if (slot && !used.has(slot)) slot.group.visible = false;
+  // hero car rides on the lift platform when lifted
+  const hero = sr.cars[0];
+  sr.hero = hero && layout[0] && layout[0].lift ? hero : null;
+}
+function v45ShowroomApplyStage() {
+  const sr = v45.showroom; if (!sr.built) return;
+  const st = v45Showroom.state();
+  const L = srLightById(st.light), F = srFloorById(st.floor);
+  for (const sp of sr.spots) { sp.color.setHex(L.color); sp.intensity = (sp === sr.spots[0] ? 150 : (sp === sr.spots[1] || sp === sr.spots[2] ? 95 : 80)) * (L.intensity / 1.12); }
+  sr.rim.color.setHex(L.rim); sr.fill.color.setHex(L.color).lerp(new THREE.Color(0x8fa3c8), 0.55);
+  sr.floorMat.color.setHex(F.color); sr.floorMat.roughness = F.roughness; sr.floorMat.metalness = F.metalness; sr.floorMat.envMapIntensity = F.reflect;
+  if (sr.floorMat.map) sr.floorMat.map.dispose();
+  sr.floorMat.map = v45ShowroomFloorTexture(F); sr.floorMat.needsUpdate = true;
+  sr.rim.intensity = 18 + F.reflect * 10;
+}
+function v45ShowroomApplyCamera() {
+  const sr = v45.showroom; if (!sr.built || !sr.active) return;
+  const def = srCameraById(v45Showroom.state().camera);
+  // camera is a child of worldRoot (rendered world pos = local − origin) → local = showroom world pos + origin
+  camera.position.set(def.pos[0] + w30Origin.ox, def.pos[1], def.pos[2] + w30Origin.oz);
+  // the showroom lives under `scene` at rendered-world origin → three's camera.lookAt takes the rendered world target directly
+  camera.lookAt(def.look[0], def.look[1], def.look[2]);
+  camera.fov = 46; camera.near = 0.15; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+  sr.camDef = def;
+}
+function v45EnterShowroom() {
+  if (v45.showroom.active) return false;
+  if (inje.active) v420ExitInje();
+  if (v45.winding.active) v45ExitWinding();
+  if (state.photo.on) togglePhoto(false);
+  if (state.auto) setAuto(false);
+  if (state.appMode !== 'drive') { state.appMode = 'drive'; state.walk.moveSpeed = 0; refreshModeUI(); }
+  if (jobCtx.active) endJob(false);
+  closePhone(); closeProperties(); closeShop(); closeJobs(); closeStamps();
+  v45BuildShowroom();
+  const sr = v45.showroom;
+  // hide the main world (all visible worldRoot children except camera/lights) — the showroom lives under `scene`
+  sr.hidden = [];
+  for (const o of worldRoot.children) {
+    if (o === camera || o.isLight || o === sun || o === hemi) continue;
+    if (o.visible) { sr.hidden.push(o); o.visible = false; }
+  }
+  sr.savedLights = { sun: sun.intensity, hemi: hemi.intensity, env: scene.environmentIntensity };
+  sun.intensity = 0.04; hemi.intensity = 0.12;
+  state.speed = 0; state.latVel = 0; state.gear = 'P'; state.throttle = 0; state.braking = true;
+  sr.group.visible = true; sr.active = true; sr.liftT = v45Showroom.state().lift ? 1 : 0;
+  v45ShowroomSyncCars(); v45ShowroomApplyStage(); v45ShowroomApplyCamera(); v45ShowroomApplyLift(0);
+  document.body.classList.add('showroom-mode');
+  v45ShowroomStep(0.16);
+  v45SyncHud(true); if (v45Panels.showroom) v45RenderShowroomPanel();
+  audio.click(520);
+  const st = v45Showroom.state();
+  toast(`개인 차고 쇼룸 — 보유 ${st.count}대 전시${st.shortfall ? ` (최소 ${st.min}대 권장 · 상점에서 차량 추가)` : ''}`, 2.0);
+  return true;
+}
+function v45ExitShowroom() {
+  const sr = v45.showroom; if (!sr.active) return false;
+  sr.active = false;
+  if (sr.group) sr.group.visible = false;
+  for (const o of sr.hidden) o.visible = true; sr.hidden = [];
+  if (sr.savedLights) { sun.intensity = sr.savedLights.sun; hemi.intensity = sr.savedLights.hemi; scene.environmentIntensity = sr.savedLights.env; sr.savedLights = null; }
+  document.body.classList.remove('showroom-mode');
+  if (elShowroomHud) elShowroomHud.classList.remove('open');
+  camera.fov = 58; camera.near = 0.25; camera.updateProjectionMatrix();
+  state.gear = 'P';
+  snapCamera(); v45SyncHud(true); if (v45Panels.showroom) v45RenderShowroomPanel();
+  toast('쇼룸에서 나왔습니다', 1.4);
+  return true;
+}
+function v45ShowroomApplyLift(dt) {
+  const sr = v45.showroom; if (!sr.built) return;
+  const target = v45Showroom.state().lift ? 1 : 0;
+  if (dt > 0) sr.liftT = Math.max(0, Math.min(1, sr.liftT + (target > sr.liftT ? 1 : -1) * dt / SR_LIFT.raiseSec));
+  const e = sr.liftT * sr.liftT * (3 - 2 * sr.liftT);             // smoothstep
+  const h = e * SR_LIFT.maxHeight;
+  if (sr.platform) { sr.platform.position.y = 0.08 + h; sr.platform.position.z = -2.9; }
+  if (sr.hero) {
+    const d = sr.hero.def || SHOWROOM_SLOTS[0];
+    sr.hero.group.position.set(d.x, SHOWROOM_ROOM.floorY + h, d.z); sr.hero.group.rotation.y = d.rot;
+  }
+  sr.liftHeight = h;
+}
+function v45ShowroomStep(dt) {
+  v45ShowroomApplyLift(dt);
+  v45ShowroomApplyCamera();
+  v45Rt.hudT += dt;
+  if (v45Rt.hudT > 0.15) {
+    v45Rt.hudT = 0;
+    const st = v45Showroom.state();
+    if (elShowroomHud) elShowroomHud.classList.add('open');
+    if (elSrhTitle) elSrhTitle.textContent = `PRIVATE SHOWROOM · ${st.count}대 전시 · ${st.lightName} ${st.kelvin}K · ${st.floorName}`;
+    if (elSrhInfo) elSrhInfo.textContent = `리프트 ${v45.showroom.liftT >= 0.99 ? 'UP ' + SR_LIFT.maxHeight.toFixed(2) + ' m' : (v45.showroom.liftT <= 0.01 ? 'DOWN' : '이동 ' + Math.round(v45.showroom.liftT * 100) + '%')} · 카메라 ${st.cameraName} · 슬롯 ${st.count}/${st.max}`;
+  }
+}
+
+// ---- 3) winding course + ghost time attack ---------------------------------------------------------------
+function v45BuildWinding() {
+  const w = v45.winding; if (w.group) return;
+  const t = buildWindingTrack(); w.track = t;
+  const g = new THREE.Group(); g.name = 'v45_winding'; g.visible = false;
+  const rnd = mulberry32(4515);
+  const M = t.M, HW = t.halfWidth;
+  let cx = 0, cz = 0; for (let i = 0; i < M; i += 1) { cx += t.px[i]; cz += t.pz[i]; } cx /= M; cz /= M; w.center = { x: cx, z: cz };
+  // ----- road surface ribbon (every 2 m)
+  const ribbon = (latC, width, y, mat, dash) => {
+    const pos = [], idx = []; let n = 0; const stepI = 2;
+    for (let s = 0; s < M; s += stepI) { if (dash && (s % dash.period) > dash.len) continue; const f = t.sample(s, {}); if (n > 0) { /* noop */ } const a = s; void a; const f2 = f; pos.push(f2.px + f2.rx * (latC - width / 2), y, f2.pz + f2.rz * (latC - width / 2), f2.px + f2.rx * (latC + width / 2), y, f2.pz + f2.rz * (latC + width / 2)); }
+    // build contiguous strips only for non-dashed; dashed built as quads per segment below
+    if (dash) {
+      const p2 = [], i2 = []; let v = 0; let prevEnd = -1;
+      for (let s = 0; s < M - dash.len; s += dash.period) {
+        const f0 = t.sample(s, {}), f1 = t.sample(s + dash.len, {});
+        p2.push(f0.px + f0.rx * (latC - width / 2), y, f0.pz + f0.rz * (latC - width / 2), f0.px + f0.rx * (latC + width / 2), y, f0.pz + f0.rz * (latC + width / 2));
+        p2.push(f1.px + f1.rx * (latC - width / 2), y, f1.pz + f1.rz * (latC - width / 2), f1.px + f1.rx * (latC + width / 2), y, f1.pz + f1.rz * (latC + width / 2));
+        i2.push(v, v + 1, v + 2, v + 1, v + 3, v + 2); v += 4; prevEnd = s;
+      }
+      void prevEnd;
+      const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(p2, 3)); gg.setIndex(i2); gg.computeVertexNormals();
+      const m = new THREE.Mesh(gg, mat); m.renderOrder = 2; return m;
+    }
+    for (let k = 0; k < n / 2; k += 1) { const a = k * 2, b = a + 1, c = a + 2, d = a + 3; idx.push(a, b, c, b, d, c); }
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); gg.setIndex(idx); gg.computeVertexNormals();
+    return new THREE.Mesh(gg, mat);
+  };
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0x181b21, roughness: 0.72, metalness: 0.18 });
+  const whiteMat = new THREE.MeshBasicMaterial({ color: 0xd9dce2, toneMapped: false });
+  const yellowMat = new THREE.MeshBasicMaterial({ color: 0xd8b25a, toneMapped: false });
+  const roadMesh = ribbon(0, HW * 2, 0.02, roadMat, null); g.add(roadMesh);
+  g.add(ribbon(-(HW - 0.35), 0.14, 0.035, whiteMat, null));
+  g.add(ribbon((HW - 0.35), 0.14, 0.035, whiteMat, null));
+  g.add(ribbon(0, 0.14, 0.036, yellowMat, { period: 12, len: 4 }));
+  // ----- ground plane + guard rails + posts
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1300, 1100), new THREE.MeshStandardMaterial({ color: 0x121a20, roughness: 0.95, metalness: 0.02 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(cx, -0.06, cz); g.add(ground);
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x9aa2ad, roughness: 0.34, metalness: 0.8 });
+  const railGeo = new THREE.BoxGeometry(0.09, 0.30, 2.2);
+  const POST_STEP = 8; const posts = [];
+  for (const side of [-1, 1]) {
+    const postLat = side * (HW + 0.75);
+    for (let s = 0; s < M; s += POST_STEP) {
+      const f = t.sample(s, {});
+      const px = f.px + f.rx * postLat, pz = f.pz + f.rz * postLat;
+      posts.push([px, pz, f.yaw]);
+    }
+  }
+  const postMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.11, 0.72, 0.11), railMat, posts.length);
+  const railMesh = new THREE.InstancedMesh(railGeo, railMat, posts.length);
+  const mtx = new THREE.Matrix4(), quat = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < posts.length; i += 1) {
+    const [px, pz, yaw] = posts[i];
+    quat.setFromAxisAngle(up, yaw); mtx.compose(new THREE.Vector3(px, 0.36, pz), quat, new THREE.Vector3(1, 1, 1)); postMesh.setMatrixAt(i, mtx);
+    mtx.compose(new THREE.Vector3(px, 0.68, pz), quat, new THREE.Vector3(1, 1, 1)); railMesh.setMatrixAt(i, mtx);
+  }
+  postMesh.instanceMatrix.needsUpdate = true; railMesh.instanceMatrix.needsUpdate = true;
+  g.add(postMesh); g.add(railMesh);
+  // ----- hairpin chevron boards (yellow/black arrows on the outside of each switchback)
+  const chevCv = document.createElement('canvas'); chevCv.width = 256; chevCv.height = 128; const cc = chevCv.getContext('2d');
+  cc.fillStyle = '#f0c419'; cc.fillRect(0, 0, 256, 128); cc.strokeStyle = '#0b0c0e'; cc.lineWidth = 22;
+  for (let k = 0; k < 3; k += 1) { cc.beginPath(); cc.moveTo(40 + k * 62, 22); cc.lineTo(92 + k * 62, 64); cc.lineTo(40 + k * 62, 106); cc.stroke(); }
+  const chevTex = new THREE.CanvasTexture(chevCv); chevTex.colorSpace = THREE.SRGBColorSpace;
+  const chevMat = new THREE.MeshStandardMaterial({ map: chevTex, roughness: 0.55, metalness: 0.1, emissive: 0x3a2e00, emissiveMap: chevTex, emissiveIntensity: 0.6, side: THREE.DoubleSide });
+  let boards = 0;
+  for (const hp of t.hairpins) {
+    const outerLat = hp.dir === 'right' ? -(HW + 1.1) : (HW + 1.1);
+    const span = hp.to - hp.from; const cnt = 5;
+    for (let k = 0; k < cnt; k += 1) {
+      const s = hp.from + (span * (k + 0.5)) / cnt;
+      const f = t.sample(s, {});
+      const px = f.px + f.rx * outerLat, pz = f.pz + f.rz * outerLat;
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.75), chevMat);
+      board.position.set(px, 1.05, pz);
+      const face = Math.atan2(-f.rx * Math.sign(outerLat) * 1.0, -f.rz * Math.sign(outerLat) * 1.0);
+      board.rotation.y = Math.atan2(Math.cos(face), Math.sin(face)) - Math.PI / 2 + (hp.dir === 'right' ? Math.PI : 0);
+      board.rotation.y = Math.atan2(-(-f.rx * Math.sign(outerLat)), -(-f.rz * Math.sign(outerLat)));
+      g.add(board); boards += 1;
+      for (const dx of [-0.55, 0.55]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.0, 0.07), railMat); post.position.set(px + f.tx * dx, 0.5, pz + f.tz * dx); g.add(post); }
+    }
+  }
+  // ----- street lamps (emissive bulbs + a few real point lights near the hairpins and straights)
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x21252c, roughness: 0.5, metalness: 0.7 });
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffd08a, toneMapped: false });
+  const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, 5.2, 8), armGeo = new THREE.BoxGeometry(0.08, 0.08, 1.7), bulbGeo = new THREE.SphereGeometry(0.15, 10, 8);
+  let lampCount = 0, lampLights = 0;
+  for (let s = 20, k = 0; s < M; s += 52, k += 1) {
+    const side = k % 2 ? 1 : -1; const f = t.sample(s, {});
+    const lat = side * (HW + 1.3); const px = f.px + f.rx * lat, pz = f.pz + f.rz * lat;
+    const pole = new THREE.Mesh(poleGeo, poleMat); pole.position.set(px, 2.6, pz); g.add(pole);
+    const arm = new THREE.Mesh(armGeo, poleMat); arm.position.set(px - f.rx * side * 0.75, 5.05, pz - f.rz * side * 0.75); arm.rotation.y = f.yaw; g.add(arm);
+    const bulb = new THREE.Mesh(bulbGeo, bulbMat); bulb.position.set(px - f.rx * side * 1.5, 4.95, pz - f.rz * side * 1.5); g.add(bulb);
+    lampCount += 1;
+    if (k % 4 === 0) { const pl = new THREE.PointLight(0xffc07a, 16, 26, 1.8); pl.position.copy(bulb.position); g.add(pl); lampLights += 1; }
+  }
+  // ----- trees (instanced cones + trunks) and boulders on the outer slopes
+  const treeN = 150; const coneGeo = new THREE.ConeGeometry(0.95, 3.4, 6), trunkGeo = new THREE.CylinderGeometry(0.12, 0.16, 1.1, 5);
+  const coneMesh = new THREE.InstancedMesh(coneGeo, new THREE.MeshStandardMaterial({ color: 0x1a3527, roughness: 0.9 }), treeN);
+  const trunkMesh = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x2f241a, roughness: 0.9 }), treeN);
+  let ti = 0, guard = 0;
+  while (ti < treeN && guard < 4000) {
+    guard += 1; const s = rnd() * M; const side = rnd() < 0.5 ? -1 : 1; const off = side * (HW + 4 + rnd() * 26); const f = t.sample(s, {});
+    const px = f.px + f.rx * off, pz = f.pz + f.rz * off;
+    // keep trees off other parts of the road
+    let ok = true; for (let j = 0; j < M; j += 24) { if (Math.hypot(px - t.px[j], pz - t.pz[j]) < HW + 4.2) { ok = false; break; } }
+    if (!ok) continue;
+    const sc = 0.8 + rnd() * 0.9;
+    mtx.compose(new THREE.Vector3(px, 1.1 * sc + 1.6 * sc, pz), quat.identity(), new THREE.Vector3(sc, sc, sc)); coneMesh.setMatrixAt(ti, mtx);
+    mtx.compose(new THREE.Vector3(px, 0.55 * sc, pz), quat.identity(), new THREE.Vector3(sc, sc, sc)); trunkMesh.setMatrixAt(ti, mtx);
+    ti += 1;
+  }
+  coneMesh.count = ti; trunkMesh.count = ti; coneMesh.instanceMatrix.needsUpdate = true; trunkMesh.instanceMatrix.needsUpdate = true; g.add(coneMesh); g.add(trunkMesh);
+  // mountain silhouettes around the course
+  const mountMat = new THREE.MeshStandardMaterial({ color: 0x0e151c, roughness: 1.0 });
+  for (let k = 0; k < 14; k += 1) {
+    const ang = (k / 14) * Math.PI * 2 + 0.4; const rad = 330 + (k % 3) * 70; const mh = 90 + (k % 4) * 45;
+    const mx = cx + Math.cos(ang) * rad, mz = cz + Math.sin(ang) * rad;
+    if (mz < cz - 180 && Math.abs(mx - (cx - 30)) < 300) continue;   // keep the northern horizon open for the Seoul skyline
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(120 + (k % 3) * 40, mh, 6), mountMat); cone.position.set(mx, mh / 2 - 6, mz); cone.rotation.y = k * 0.7; g.add(cone);
+  }
+  // ----- Seoul night skyline silhouette (north of the top sweep) — lit window boxes + N-tower-like silhouette
+  const sky = new THREE.Group(); sky.name = 'v45_seoul_skyline';
+  const winCv = document.createElement('canvas'); winCv.width = 64; winCv.height = 128; const wc = winCv.getContext('2d');
+  wc.fillStyle = '#0b1322'; wc.fillRect(0, 0, 64, 128);
+  for (let yy = 4; yy < 128; yy += 9) for (let xx = 2; xx < 64; xx += 7) if ((xx * 7 + yy * 13) % 5 < 2) { wc.fillStyle = (xx + yy) % 3 ? '#e8c684' : '#a9c8e6'; wc.fillRect(xx, yy, 3, 4); }
+  const winTex = new THREE.CanvasTexture(winCv); winTex.colorSpace = THREE.SRGBColorSpace; winTex.wrapS = winTex.wrapT = THREE.RepeatWrapping;
+  const skyMat = new THREE.MeshBasicMaterial({ map: winTex, toneMapped: false });
+  const baseX = cx - 30, baseZ = cz - 330;
+  for (let k = 0; k < 26; k += 1) {
+    const wdt = 13 + (k % 5) * 4.2, hgt = 30 + ((k * 37) % 66), dpt = 12 + (k % 3) * 3;
+    const mat = k % 3 === 0 ? skyMat : skyMat.clone(); if (mat.map) { mat.map = winTex; }
+    const b = new THREE.Mesh(new THREE.BoxGeometry(wdt, hgt, dpt), skyMat);
+    b.position.set(baseX - 160 + k * 13.0, hgt / 2, baseZ - (k % 4) * 20);
+    const uv = b.geometry.attributes.uv; for (let u = 0; u < uv.count; u += 1) uv.setXY(u, uv.getX(u) * (wdt / 9), uv.getY(u) * (hgt / 26)); uv.needsUpdate = true;
+    sky.add(b);
+  }
+  const towMat = new THREE.MeshBasicMaterial({ color: 0x1b2534, toneMapped: false });
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 2.9, 74, 10), new THREE.MeshBasicMaterial({ color: 0x1b2940, toneMapped: false })); tower.position.set(baseX - 44, 37, baseZ - 18); sky.add(tower);
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(6.2, 4.8, 6, 12), new THREE.MeshBasicMaterial({ color: 0x243550, toneMapped: false })); deck.position.set(baseX - 44, 74, baseZ - 18); sky.add(deck);
+  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.5, 30, 6), new THREE.MeshBasicMaterial({ color: 0x1b2940, toneMapped: false })); ant.position.set(baseX - 44, 92, baseZ - 18); sky.add(ant);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.3, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff4a3a, toneMapped: false })); beacon.position.set(baseX - 44, 108, baseZ - 18); sky.add(beacon);
+  // warm city-glow band behind the skyline so the horizon reads as a lit city at night
+  const glowCv = document.createElement('canvas'); glowCv.width = 4; glowCv.height = 64; const gc = glowCv.getContext('2d');
+  const gGrad = gc.createLinearGradient(0, 0, 0, 64); gGrad.addColorStop(0, 'rgba(255,170,90,0)'); gGrad.addColorStop(0.72, 'rgba(255,160,80,0.38)'); gGrad.addColorStop(1, 'rgba(255,190,120,0)'); gc.fillStyle = gGrad; gc.fillRect(0, 0, 4, 64);
+  const glowTex2 = new THREE.CanvasTexture(glowCv); glowTex2.colorSpace = THREE.SRGBColorSpace;
+  const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(420, 90), new THREE.MeshBasicMaterial({ map: glowTex2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, opacity: 0.8 }));
+  glowPlane.position.set(baseX + 10, 30, baseZ - 30); sky.add(glowPlane);
+  g.add(sky); w.sky = sky;
+  // ----- cloud sea (동해 운해) to the east of the course
+  const cloudMat = new THREE.MeshBasicMaterial({ color: 0xdbe5f2, transparent: true, opacity: 0.5, depthWrite: false, toneMapped: false });
+  const clouds = new THREE.Group(); clouds.name = 'v45_cloud_sea';
+  for (let k = 0; k < 8; k += 1) { const p = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), cloudMat); p.rotation.x = -Math.PI / 2; p.position.set(cx + 190 + (k % 3) * 58, 3.5 + (k % 2) * 2.2, cz - 120 - k * 38); clouds.add(p); }
+  g.add(clouds); w.clouds = clouds;
+  // ----- ghost car (translucent — only shown while replaying a real recorded best lap)
+  const ghost = mpMakeRemoteCar('sport', 90); ghost.name = 'v45_ghost_car'; ghost.visible = false;
+  ghost.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.34; o.material.depthWrite = false; if (o.material.color) o.material.color.setHex(0x8fdcff); if (o.material.emissive) { o.material.emissive.setHex(0x2f8fff); o.material.emissiveIntensity = 0.9; } o.renderOrder = 6; } });
+  g.add(ghost); w.ghostMesh = ghost;
+  scene.add(g); w.group = g; w.meshCount = 0; g.traverse(() => { w.meshCount += 1; });
+  w.stats = { meshes: w.meshCount, hairpins: t.hairpins.length, boards, lamps: lampCount, lampLights, trees: ti };
+}
+function v45WindingResetGrid() {
+  const w = v45.winding; if (!w.active) return false;
+  state.s = WINDING_GRID_S; state.lat = 0; state.latVel = 0; state.speed = 0; state.prevS = state.s; v422ResetState(vd);
+  state.gear = 'D'; w.prevS = state.s; w.lap = { running: false, t0: 0, t: 0, u: 0, completed: w.lap.completed, last: w.lap.last, best: w.lap.best };
+  w.ghostPose = null; if (w.ghostMesh) w.ghostMesh.visible = false;
+  snapCamera(); return true;
+}
+function v45EnterWinding() {
+  const w = v45.winding;
+  if (w.active) return false;
+  if (inje.active) v420ExitInje();
+  if (v45.showroom.active) v45ExitShowroom();
+  if (state.photo.on) togglePhoto(false);
+  if (state.auto) setAuto(false);
+  if (state.appMode !== 'drive') { state.appMode = 'drive'; state.walk.moveSpeed = 0; refreshModeUI(); }
+  if (jobCtx.active) endJob(false);
+  closePhone(); closeProperties(); closeShop(); closeJobs(); closeStamps();
+  v45BuildWinding();
+  w.saved = { s: state.s, lat: state.lat, biome: state.biome, destIdx: state.destIdx, speed: state.speed, latVel: state.latVel, weather: state.weather, origin: { ox: w30Origin.ox, oz: w30Origin.oz, recenters: w30Origin.recenters, maxRenderDist: w30Origin.maxRenderDist } };
+  w.hidden = [];
+  { const keep = new Set([car.group, skyDome, sun, hemi, sunHaze, camera, snowfall.pts, rainfall.pts, skidMesh]);
+    for (const o of worldRoot.children) { if (keep.has(o) || o.isLight) continue; if (o.visible) { w.hidden.push(o); o.visible = false; } } }
+  w30Origin.ox = 0; w30Origin.oz = 0; w30Origin.applyRoot(worldRoot); state.w30 = { ox: 0, oz: 0, recenters: w30Origin.recenters };
+  track = w.track; L = w.track.L; mmBase = null; mmMap = null;
+  state.s = WINDING_GRID_S; state.lat = 0; state.latVel = 0; state.speed = 0; state.prevS = state.s; w.prevS = state.s;
+  state.biome = 0; state.tunnel = 0; state.gear = 'D'; state.gearIdx = 1; state.rpm = 0.12; state.dist = 0; state.slip = 0;
+  clearSkids(); clearTrails(); resetTraffic(); clearPolice();
+  if (fsd && fsd.ribbon) fsd.ribbon.visible = false;
+  w.group.visible = true; w.active = true;
+  w.book = w.book || createGhostBook();
+  const best = w.book.get();
+  w.player = best ? createGhostPlayer(best) : null;
+  w.lap = { running: false, t0: 0, t: 0, u: 0, completed: 0, last: null, best: best ? Number(best.time) : null };
+  w.recorder = createGhostRecorder({ book: w.book, courseId: WINDING_COURSE_ID, hz: GHOST_DEFAULTS.hz, carId: state.carId });
+  w.ghostPose = null; if (w.ghostMesh) w.ghostMesh.visible = false;
+  document.body.classList.add('winding-mode');
+  snapCamera(); v45SyncHud(true); v45GhostHudSync();
+  audio.click(520);
+  toast(`${WINDING_NAME} 입장 — ${(w.track.L / 1000).toFixed(2)} km · 헤어핀 ${w.track.hairpins.length}곳 · ${best ? '베스트 고스트 재생' : '첫 완주 기록에 도전'}`, 2.2);
+  return true;
+}
+function v45ExitWinding() {
+  const w = v45.winding; if (!w.active) return false;
+  w.active = false;
+  if (w.group) w.group.visible = false;
+  if (w.ghostMesh) w.ghostMesh.visible = false;
+  if (w.recorder) w.recorder.abort();
+  for (const o of w.hidden) o.visible = true; w.hidden = [];
+  track = mainTrack; L = mainTrack.L; mmBase = null; mmMap = null;
+  if (w.saved) {
+    state.s = w.saved.s; state.lat = w.saved.lat; state.speed = 0; state.latVel = 0; state.prevS = state.s; state.biome = w.saved.biome; setDestIdx(w.saved.destIdx);
+    if (w.saved.origin) { w30Origin.ox = w.saved.origin.ox; w30Origin.oz = w.saved.origin.oz; w30Origin.recenters = w.saved.origin.recenters; w30Origin.maxRenderDist = w.saved.origin.maxRenderDist; }
+  } else { w30Origin.ox = 0; w30Origin.oz = 0; }
+  w30Origin.applyRoot(worldRoot); state.w30 = { ox: w30Origin.ox, oz: w30Origin.oz, recenters: w30Origin.recenters };
+  state.gear = 'P'; state.speed = 0; state.latVel = 0; state.distance = state.dist;
+  document.body.classList.remove('winding-mode');
+  world.update(state.s, true); props.update(state.s); resetTraffic(); snapCamera(); v45SyncHud(true); v45GhostHudSync();
+  toast('메인 월드로 복귀', 1.4);
+  return true;
+}
+function v45ExitAnyCourse() { if (inje.active) v420ExitInje(); if (v45 && v45.winding.active) v45ExitWinding(); }
+function v45GhostHudSync() {
+  const w = v45.winding; if (!elGhostHud) return;
+  elGhostHud.classList.toggle('open', !!(w.active && state.mode === 'playing'));
+  if (!w.active) return;
+  if (elGhTitle) elGhTitle.textContent = `${WINDING_NAME} · ${(w.track.L / 1000).toFixed(2)} km · 헤어핀 ${w.track.hairpins.length}`;
+  if (elGhLap) elGhLap.textContent = w.lap.running ? formatLap(w.lap.t) : (w.lap.last ? 'LAST ' + formatLap(w.lap.last.time) : 'START LINE 통과 시 계측');
+  if (elGhBest) elGhBest.textContent = `BEST ${formatLap(w.lap.best)}`;
+  if (elGhGhost) elGhGhost.textContent = w.ghostPose && w.ghostPose.active ? (w.ghostPose.u >= w.lap.u ? `GHOST +${(w.ghostPose.u - w.lap.u).toFixed(1)} m` : `GHOST −${(w.lap.u - w.ghostPose.u).toFixed(1)} m`) : (w.player ? (w.lap.running ? 'GHOST 준비' : 'GHOST 재생') : 'GHOST 없음 · 완주 기록 필요');
+}
+function v45WindingLapStep(dt) {
+  const w = v45.winding; if (!w.active) return;
+  const prevS = w.prevS, s = state.s, Lw = w.track.L;
+  const wrapped = prevS > Lw - 140 && s < 140;
+  const ds = wrapDelta(s, prevS);
+  if (wrapped && ds > 0) {
+    if (!w.lap.running) {
+      // crossing the start/finish line → begin a timed lap (and the 10 Hz ghost recording)
+      w.lap.running = true; w.lap.t0 = state.time; w.lap.t = 0; w.lap.u = 0;
+      w.recorder.start(state.time); w.recorder.tick(0, { u: 0, lat: state.lat, kmh: Math.abs(state.speed) * 3.6 });
+      if (w.player) w.player = createGhostPlayer(w.book.get());
+      audio.chime();
+    } else if (w.lap.t > 5) {
+      // finish crossing → settle the real recording; a faster time becomes the saved best ghost
+      const tEnd = state.time - w.lap.t0; w.lap.t = tEnd;
+      const res = w.recorder.finish(tEnd);
+      w.lap.completed += 1; w.lap.running = false;
+      if (res && res.ok) {
+        w.lap.last = { time: res.time, newBest: res.newBest, samples: res.samples, prevBest: res.prevBest };
+        if (res.newBest) {
+          w.lap.best = res.time; w.player = createGhostPlayer(w.book.get());
+          save.v45.bestGhostTime = res.time; persist();
+          toast(`와인딩 완주 — ${formatLap(res.time)} · NEW BEST! 고스트 저장 (${res.samples}샘플 · 10 Hz)`, 2.6); audio.chime();
+          v45MpSendGhostSubmit(w.book.get());
+        } else {
+          toast(`와인딩 완주 — ${formatLap(res.time)} (베스트 ${formatLap(res.prevBest)}) · 고스트는 베스트만 저장`, 2.2); audio.click(480);
+        }
+      } else { toast('와인딩 랩 — 너무 짧아 기록되지 않았습니다', 1.6); }
+      if (w.ghostMesh) w.ghostMesh.visible = false; w.ghostPose = null;
+      v45SyncHud(true);
+    }
+  }
+  if (w.lap.running) {
+    w.lap.t = Math.max(0, state.time - w.lap.t0);
+    if (ds > 0 && ds < 60) w.lap.u += ds;
+    const kmh = Math.abs(state.speed) * 3.6;
+    w.recorder.tick(w.lap.t, { u: w.lap.u, lat: state.lat, kmh });
+    // --- real ghost replay: the translucent car follows the recorded best lap on the true recorded clock
+    if (w.player && w.ghostMesh) {
+      const pose = w.player.seek(w.lap.t); w.ghostPose = pose;
+      if (pose.active) {
+        const sg = ((WINDING_START_S + pose.u) % Lw + Lw) % Lw;
+        const f = w.track.sample(sg, {});
+        w.ghostMesh.visible = true;
+        w.ghostMesh.position.set(f.px + f.rx * pose.lat, 0.015, f.pz + f.rz * pose.lat);
+        w.ghostMesh.rotation.y = f.yaw;
+      } else w.ghostMesh.visible = false;
+    }
+  }
+  w.prevS = s;
+}
+
+// ---- 4) crew (동호회) --------------------------------------------------------------------------------------
+const v45Crew = createCrewSystem({ storage: (typeof localStorage !== 'undefined' ? localStorage : null) });
+function v45CrewTagInfo() {
+  const m = v45.crewTagMesh;
+  return m ? { present: true, inScene: !!m.parent, text: m.userData.tagText || '', accent: m.userData.accent || '', visible: m.visible } : { present: false };
+}
+function v45ApplyCrewTag() {
+  // remove the previous tag mesh, then attach the current crew decal to the car's rear (above the plate)
+  if (v45.crewTagMesh && v45.crewTagMesh.parent) v45.crewTagMesh.parent.remove(v45.crewTagMesh);
+  v45.crewTagMesh = null;
+  const cs = v45Crew.state();
+  if (!cs.joined || !car || !car.group) return false;
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 96; const c = cv.getContext('2d');
+  c.clearRect(0, 0, 512, 96);
+  c.fillStyle = 'rgba(8,10,14,0.82)'; c.fillRect(0, 0, 512, 96);
+  c.strokeStyle = cs.hex; c.lineWidth = 5; c.strokeRect(4, 4, 504, 88);
+  c.fillStyle = cs.hex; c.font = '800 52px Inter, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(`${crewFormatTag(cs.tag)} ${cs.name}`.slice(0, 22), 256, 50);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.60, 0.113), mat);
+  const len = state.carSpec ? state.carSpec.len : 4.5;
+  const half = Math.max(2.0, len * 0.5);
+  mesh.position.set(0, 0.665, half + 0.035); mesh.name = 'v45_crew_tag';
+  mesh.userData = { tagText: `${crewFormatTag(cs.tag)} ${cs.name}`, accent: cs.hex };
+  car.group.add(mesh); v45.crewTagMesh = mesh;
+  v45UpdateCrewAjit();
+  return true;
+}
+function v45CrewCreate(o = {}) {
+  const r = v45Crew.create(o);
+  if (!r.ok) {
+    const msg = { already_in_crew: '이미 크루에 가입되어 있습니다', name_too_short: '크루 이름은 2자 이상이어야 합니다', tag_required: '크루 태그(영문/숫자 1~5자)가 필요합니다' }[r.reason] || '크루 생성 실패';
+    toast(msg, 1.6); return r;
+  }
+  v45ApplyCrewTag(); v45SyncHud(true); if (v45Panels.crew) v45RenderCrewPanel();
+  toast(`크루 창단 — ${crewFormatTag(r.crew.tag)} ${r.crew.name} · ${crewAccentById(r.crew.accent).name}`, 2.0); audio.chime();
+  // when online, the server creates the real crew and broadcasts crew_state to the room
+  v45MpSendCrewCreate(r.crew.name, r.crew.tag, r.crew.accent);
+  return r;
+}
+function v45CrewLeave() {
+  const r = v45Crew.leave(); if (!r.ok) return r;
+  v45ApplyCrewTag(); v45SyncHud(true); if (v45Panels.crew) v45RenderCrewPanel();
+  toast('크루에서 탈퇴했습니다', 1.5);
+  v45MpSendCrewLeave();
+  return r;
+}
+// crew clubhouse (아지트) — 3D arch · accent ring · live [TAG] sign at the coast roadside spot
+const v45Ajit = { group: null, ringMat: null, accMat: null, signTex: null, signCanvas: null, light: null };
+function v45BuildCrewAjit() {
+  const f = mainTrack.sample(CREW_AJIT.s, {});
+  const x = f.px + f.rx * CREW_AJIT.lat, z = f.pz + f.rz * CREW_AJIT.lat;
+  const gy = Math.max(0.02, world.groundY ? world.groundY(CREW_AJIT.s, CREW_AJIT.lat) : 0.02);
+  const g = new THREE.Group(); g.name = 'v45_crew_ajit'; g.position.set(x, gy, z); g.rotation.y = f.yaw; g.visible = false;
+  const dark = new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.5, metalness: 0.6 });
+  const acc = new THREE.MeshBasicMaterial({ color: 0xC8A96A, toneMapped: false });
+  for (const sx of [-2.6, 2.6]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.2, 0.24), dark); pl.position.set(sx, 1.6, 0); g.add(pl); const st = new THREE.Mesh(new THREE.BoxGeometry(0.06, 3.0, 0.06), acc); st.position.set(sx, 1.6, 0.14); g.add(st); }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(5.7, 0.34, 0.34), dark); beam.position.set(0, 3.3, 0); g.add(beam);
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const c = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.15), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, transparent: true })); sign.position.set(0, 2.45, 0.02); g.add(sign);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.5, 36), new THREE.MeshBasicMaterial({ color: 0xC8A96A, toneMapped: false, transparent: true, opacity: 0.8, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; g.add(ring);
+  const light = new THREE.PointLight(0xC8A96A, 18, 22, 1.8); light.position.set(0, 3.0, 0.6); g.add(light);
+  worldContent.add(g);
+  Object.assign(v45Ajit, { group: g, signCanvas: cv, signTex: tex, signMesh: sign, ringMat: ring.material, accMat: acc, light });
+  v45UpdateCrewAjit();
+}
+function v45UpdateCrewAjit() {
+  const g = v45Ajit.group; if (!g) return;
+  const cs = v45Crew.state();
+  g.visible = !!cs.joined;
+  if (!cs.joined) return;
+  const hex = cs.hex || '#C8A96A';
+  v45Ajit.accMat.color.set(hex); v45Ajit.ringMat.color.set(hex); v45Ajit.light.color.set(hex);
+  const c = v45Ajit.signCanvas.getContext('2d'); const cw = 512, ch = 128;
+  c.clearRect(0, 0, cw, ch); c.fillStyle = 'rgba(8,10,14,0.9)'; c.fillRect(0, 0, cw, ch);
+  c.strokeStyle = hex; c.lineWidth = 6; c.strokeRect(3, 3, cw - 6, ch - 6);
+  c.fillStyle = hex; c.font = '800 58px Inter, system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(`${crewFormatTag(cs.tag)} ${cs.name}`.slice(0, 20), cw / 2, ch / 2 - 6);
+  c.fillStyle = 'rgba(241,239,234,0.7)'; c.font = '600 20px Inter, system-ui, sans-serif'; c.fillText(`CREW CLUBHOUSE · ${cs.honest}`, cw / 2, ch - 24);
+  v45Ajit.signTex.needsUpdate = true;
+}
+function v45OnCrewState(msg) {
+  if (!msg) return;
+  if (msg.crew && msg.crew.id) {
+    const selfId = mpUI && mpUI.state() ? mpUI.state().selfId : null; if (selfId) v45Crew.setSelfId(selfId);
+    if (v45Crew.state().joined && v45Crew.state().id === msg.crew.id) { v45Crew.onCrewState(msg); }
+  } else if (msg.crew === null || msg.dissolved) {
+    if (msg.dissolved) { const cur = v45Crew.state(); if (cur.joined && cur.id === msg.crewId) { v45Crew.leave(); v45ApplyCrewTag(); } }
+  }
+  v45SyncHud(true); if (v45Panels.crew) v45RenderCrewPanel();
+}
+function v45OnCrewList(msg) { if (!msg || !Array.isArray(msg.crews)) return; v45Crew.onCrewList(msg); v45SyncHud(true); if (v45Panels.crew) v45RenderCrewPanel(); }
+function v45MpSendCrewCreate(name, tag, accent) { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendCrewCreate(name, tag, accent); } catch (e) { return false; } }
+function v45MpSendCrewJoin(id) { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendCrewJoin(id); } catch (e) { return false; } }
+function v45MpSendCrewLeave() { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendCrewLeave(); } catch (e) { return false; } }
+function v45MpSendCrewStats(d, p) { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendCrewStats(d, p); } catch (e) { return false; } }
+function v45MpSendCrewList() { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendCrewList(); } catch (e) { return false; } }
+function v45MpSendGhostSubmit(rec) { const c = v44MpClient(); if (!c || !c.joined || !rec) return false; try { return !!c.sendGhostSubmit(rec.courseId || WINDING_COURSE_ID, rec.time, rec.samples); } catch (e) { return false; } }
+function v45MpSendGhostList() { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendGhostList(WINDING_COURSE_ID); } catch (e) { return false; } }
+function v45OnGhostList(msg) {
+  if (!msg || !Array.isArray(msg.ghosts)) return;
+  v45.winding.onlineGhosts = msg.ghosts.filter((g) => g && g.courseId === WINDING_COURSE_ID).slice(0, 16).map((g) => ({ id: g.id, name: g.name, time: Number(g.time) || 0 }));
+  if (v45Panels.winding) v45RenderWindingPanel();
+}
+function v45OnGhostRecord(msg) {
+  if (!msg || msg.courseId !== WINDING_COURSE_ID) return;
+  v45.winding.lastOnlineGhost = { name: msg.name || '플레이어', time: Number(msg.time) || 0, roomBest: !!msg.roomBest };
+  toast(`온라인 고스트 — ${msg.name || '플레이어'} ${formatLap(msg.time)}${msg.roomBest ? ' · 룸 베스트' : ''}`, 2.0);
+  if (v45Panels.winding) v45RenderWindingPanel();
+}
+
+// ---- 5) car camping + interior props ---------------------------------------------------------------------
+const v45Camp = createCamping({ save, persist, now: () => Date.now() });
+const v45Interior = createInteriorCustom({ save, persist, spendCoins: (n) => spendCoins(save, n) });
+const v45Camp3D = {};
+function v45CampZoneWorld(def) {
+  let s = def.s, lat = def.lat;
+  if (def.anchor === 'landmark:campsite') { const lm = (world.landmarks || []).find((l) => l.kind === 'campsite'); if (lm) { s = lm.s; lat = (lm.side || 1) * 4.35; } }
+  const f = mainTrack.sample(s, {});
+  const x = f.px + f.rx * lat, z = f.pz + f.rz * lat;
+  return { id: def.id, s, lat, x, z, yaw: f.yaw };
+}
+function v45BuildCampProps() {
+  // camp-zone signboards (world markers) + the deployable camp set (tent lantern chairs table)
+  const grp = new THREE.Group(); grp.name = 'v45_camp_zones'; worldContent.add(grp);
+  const wood = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.75 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.55, metalness: 0.45 });
+  const glow = new THREE.MeshBasicMaterial({ color: 0xffc987, toneMapped: false });
+  for (const def of CAMP_ZONES) {
+    const c = v45CampZoneWorld(def);
+    const gy = Math.max(0.02, world.groundY ? world.groundY(c.s, c.lat) : 0.02);
+    const sg = new THREE.Group(); sg.name = 'v45_camp_sign_' + def.id; sg.position.set(c.x, gy, c.z); sg.rotation.y = c.yaw;
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.2, 0.14), wood); post.position.set(0, 1.1, 0); sg.add(post);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 0.08), dark); board.position.set(0, 2.25, 0); sg.add(board);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.05, 0.03), glow); strip.position.set(0, 2.5, 0.05); sg.add(strip);
+    const lamp = new THREE.PointLight(0xffc07a, 14, 18, 1.8); lamp.position.set(0, 2.0, 0.3); sg.add(lamp);
+    grp.add(sg);
+    c.y = gy; v45Camp3D[def.id] = c;
+  }
+  // deployable set — parented to worldRoot? worldContent is fine (it is hidden inside alt worlds anyway)
+  const cg = new THREE.Group(); cg.name = 'v45_camp_deploy'; cg.visible = false;
+  const canvasMat = new THREE.MeshStandardMaterial({ color: 0x9c7a4e, roughness: 0.82, metalness: 0.02 });
+  const canvasMat2 = new THREE.MeshStandardMaterial({ color: 0x33363c, roughness: 0.78, metalness: 0.05 });
+  const chairMat = new THREE.MeshStandardMaterial({ color: 0x2a3a30, roughness: 0.8 });
+  // ground tent: triangular prism (ridge tent) 2.7 m × 2.3 m × 1.85 m
+  const tent = new THREE.Group(); tent.name = 'v45_tent';
+  const tentGeo = new THREE.CylinderGeometry(1.35, 1.35, 2.3, 3, 1, false);   // triangular prism, rotated to lie along z
+  const tentBody = new THREE.Mesh(tentGeo, canvasMat); tentBody.rotation.x = Math.PI / 2; tentBody.rotation.z = Math.PI / 2; tentBody.position.y = 0.62; tent.add(tentBody);
+  const door = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 1.0), new THREE.MeshBasicMaterial({ color: 0xffc987, toneMapped: false, transparent: true, opacity: 0.85 })); door.position.set(0, 0.55, 1.16); tent.add(door);
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 2.35), dark); ridge.position.set(0, 1.33, 0); tent.add(ridge);
+  // rooftop tent (on the car roof) — dark shell + warm interior strip
+  const roofTent = new THREE.Group(); roofTent.name = 'v45_rooftop_tent';
+  const rtShell = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.34, 1.9), canvasMat2); roofTent.add(rtShell);
+  const rtIn = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.03, 1.72), new THREE.MeshBasicMaterial({ color: 0xffd08a, toneMapped: false })); rtIn.position.y = 0.17; roofTent.add(rtIn);
+  roofTent.position.set(0, 1.78, -0.15);
+  // lantern on a pole
+  const lantern = new THREE.Group(); lantern.name = 'v45_lantern';
+  const lpole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 1.65, 8), dark); lpole.position.y = 0.82; lantern.add(lpole);
+  const lhead = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.26, 12), new THREE.MeshBasicMaterial({ color: 0xffd48f, toneMapped: false })); lhead.position.y = 1.78; lantern.add(lhead);
+  const lcap = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.12, 12), dark); lcap.position.y = 1.97; lantern.add(lcap);
+  const lanternLight = new THREE.PointLight(0xffb868, 0, 20, 1.7); lanternLight.position.set(0, 1.75, 0); lantern.add(lanternLight);
+  const tg = new THREE.Group(); // tent group for both tents + lantern
+  tg.add(tent, roofTent, lantern);
+  // 2 camping chairs + table
+  const chair = () => { const c = new THREE.Group(); const seat = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.06, 0.5), chairMat); seat.position.y = 0.42; c.add(seat); const back = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.5, 0.06), chairMat); back.position.set(0, 0.68, -0.22); back.rotation.x = -0.18; c.add(back); for (const [ax, az] of [[-0.22, -0.2], [0.22, -0.2], [-0.22, 0.2], [0.22, 0.2]]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.42, 6), dark); leg.position.set(ax, 0.21, az); c.add(leg); } return c; };
+  const chairA = chair(); chairA.position.set(1.5, 0, 1.6); chairA.rotation.y = -0.5;
+  const chairB = chair(); chairB.position.set(2.6, 0, 1.9); chairB.rotation.y = -0.9;
+  const table = new THREE.Group(); const ttop = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.65), wood); ttop.position.y = 0.48; table.add(ttop); for (const sx of [-0.45, 0.45]) for (const sz of [-0.25, 0.25]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.48, 0.05), dark); leg.position.set(sx, 0.24, sz); table.add(leg); } table.position.set(1.95, 0, 1.15);
+  const fireRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.07, 8, 18), dark); fireRing.rotation.x = Math.PI / 2; fireRing.position.set(1.95, 0.08, 2.35); cg.add(fireRing);
+  cg.add(tg, chairA, chairB, table);
+  worldContent.add(cg);
+  v45Camp3D.deploy = { group: cg, tentGroup: tg, tent, roofTent, lantern, lanternLight, chairA, chairB, table };
+}
+function v45CampDeploy() {
+  const r = v45Camp.deploy();
+  if (!r.ok) { toast(r.reason === 'not_in_zone' ? '캠핑 구역 안(10 km/h 이하 정차)에서만 캠프를 전개할 수 있습니다' : '이미 전개되어 있습니다', 1.7); return r; }
+  toast('차박 캠프 전개 — 루프탑 텐트 · 지상 텐트 · 랜턴', 1.8); audio.click(460); v45CampHudSync(); v45SyncMenuVals();
+  return r;
+}
+function v45CampRetract() { const r = v45Camp.retract('user'); if (r.ok) { toast('캠프 접기', 1.3); } v45CampHudSync(); v45SyncMenuVals(); return r; }
+function v45CampRest() {
+  const r = v45Camp.rest();
+  if (!r.ok) { toast(r.reason === 'not_deployed' ? '캠프를 먼저 전개하세요' : '이미 휴식 중입니다', 1.5); return r; }
+  toast('캠프 휴식 — 체력 +45 · 피로 회복', 1.4);
+  return r;
+}
+function v45CampMoveTo(id) {
+  const c = v45Camp3D[id]; const def = campZoneById(id); if (!c) return null;
+  v45ExitAnyCourse();
+  v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera();
+  toast(`${def.name} 도착 — 10 km/h 이하 정차 후 Y 또는 [캠프 전개]`, 1.8);
+  if (v45Panels.camp) v45RenderCampPanel();
+  return { s: c.s, lat: c.lat };
+}
+function v45CampHudSync() {
+  const cs = v45Camp.state();
+  const playing = state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on && !inje.active && !v45.showroom.active;
+  if (elCampPrompt) {
+    const show = playing && !cs.deployed && !!cs.nearZoneId && (!!cs.inZoneId || !!cs.nearZoneId);
+    elCampPrompt.classList.toggle('open', show);
+    if (show) { const def = campZoneById(cs.inZoneId || cs.nearZoneId); elCampPrompt.textContent = cs.inZoneId ? `차박 캠프 전개 — ${def ? def.name : ''} (Y)` : `차박 구역 ${def ? def.name : ''} — 10 km/h 이하 정차`; }
+  }
+  if (elCampHud) {
+    const showH = playing && cs.deployed;
+    elCampHud.classList.toggle('open', showH);
+    if (showH) {
+      const def = campZoneById(cs.inZoneId || cs.lastZone);
+      if (elChName) elChName.textContent = `CAR CAMP · ${def ? def.name : '차박'}`;
+      if (elChInfo) elChInfo.textContent = cs.resting ? `휴식 중… ${Math.round(cs.restProgress * 100)}%` : (cs.restT ? '' : `전개 ${Math.round(cs.deployT * 100)}% · 누적 ${cs.times}회${cs.buffT > 0 ? ` · 캠프 휴식 ${Math.ceil(cs.buffT)}s` : ''}`);
+      if (elChFill) elChFill.style.width = (cs.resting ? cs.restProgress * 100 : cs.deployT * 100).toFixed(0) + '%';
+      if (elChRest) elChRest.disabled = cs.resting || cs.deployT < 0.999;
+    }
+  }
+}
+function v45CampSync3D(dt) {
+  const cs = v45Camp.state(); const d = v45Camp3D.deploy; if (!d) return;
+  const t = cs.deployT;
+  const show = (cs.deployed || t > 0.01) && !inje.active && !v45.showroom.active && !v45.winding.active;
+  d.group.visible = show;
+  if (!show) { if (d.lanternLight) d.lanternLight.intensity = 0; return; }
+  // place the camp set beside the parked car (car right side + slight forward), snapped to the road frame
+  const f = track.sample(state.s, frameT);
+  const side = state.lat >= 0 ? 1 : -1;     // put the tent away from the road centre
+  const campLat = state.lat + side * 3.6;
+  const x = f.px + f.rx * campLat + f.tx * 2.6, z = f.pz + f.rz * campLat + f.tz * 2.6;
+  const gy = Math.max(0.02, (world.groundY && !altWorld()) ? world.groundY(state.s, campLat) : 0.02);
+  d.group.position.set(x, gy, z); d.group.rotation.y = f.yaw + (side < 0 ? Math.PI : 0);
+  const s = Math.max(0.01, t);
+  d.tentGroup.scale.setScalar(0.15 + 0.85 * s);
+  d.tentGroup.position.y = (1 - s) * 0.4;
+  d.chairA.scale.setScalar(s); d.chairB.scale.setScalar(s); d.table.scale.setScalar(s);
+  d.lanternLight.intensity = 26 * s * (0.92 + 0.08 * Math.sin(state.time * 7.3));
+  // rooftop tent rides on the car roof while deployed
+  d.roofTent.visible = cs.deployed && cs.deployT > 0.5;
+}
+function v45InteriorBuy(id) {
+  const r = v45Interior.buy(id);
+  if (!r.ok) { const msg = { coins: '코인이 부족합니다', already_owned: '이미 보유한 소품입니다', bad_item: '알 수 없는 소품' }[r.reason] || '구매 실패'; toast(msg, 1.5); if (r.reason === 'coins') toast(`필요 코인 ${fmtNum(r.need || 0)}`, 1.4); return r; }
+  refreshWalletUI(); v45InteriorApply(); v45SyncHud(true); if (v45Panels.camp) v45RenderCampPanel();
+  toast(`${r.item.name} 구매 — [장착]으로 실내에 장착하세요`, 1.8); audio.chime();
+  return r;
+}
+function v45InteriorEquip(slot, id) {
+  const r = v45Interior.equip(slot, id);
+  if (!r.ok) { toast(r.reason === 'not_owned' ? '먼저 구매해야 합니다' : '장착할 수 없습니다', 1.5); return r; }
+  v45InteriorApply(); v45SyncHud(true); if (v45Panels.camp) v45RenderCampPanel();
+  const item = id ? interiorItemById(id) : null;
+  toast(item ? `${item.name} 장착` : '소품 해제', 1.4); audio.click(520);
+  return r;
+}
+function v45BuildInteriorProps() {
+  // 3 real 3D cockpit slots parented to the camera (same local space as the V4.4 cabin rig):
+  //  · pendant: hangs from the rear-view mirror area on a string, swings with lateral acceleration
+  //  · figure: a small dashboard figurine on the passenger-side dash (clear of the cluster & nav)
+  //  · woofer: a subwoofer box whose cone really scales with the live Web Audio bass energy
+  const group = new THREE.Group(); group.name = 'v45InteriorProps'; group.visible = false;
+  const mk = (color, rough, metal, emis) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal || 0.1, emissive: emis || 0x000000, emissiveIntensity: 0.35, depthTest: false, transparent: true, opacity: 0.96 });
+  // --- pendant (pivot at the mirror)
+  const pendantPivot = new THREE.Group(); pendantPivot.name = 'v45_air_freshener'; pendantPivot.position.set(0.36, 0.30, -0.92);
+  const stringMat = new THREE.MeshBasicMaterial({ color: 0xd9d4c8, transparent: true, opacity: 0.8, depthTest: false });
+  const str = new THREE.Mesh(new THREE.CylinderGeometry(0.0012, 0.0012, 0.20, 4), stringMat); str.position.y = -0.10; pendantPivot.add(str);
+  const pendItems = {};
+  { // pine — small layered tree
+    const g = new THREE.Group(); const m = mk(0x4f9e5c, 0.6, 0.05, 0x0f3a18);
+    for (let i = 0; i < 3; i += 1) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.019 - i * 0.0035, 0.030, 8), m); c.position.y = -0.225 - i * 0.019; g.add(c); }
+    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.014, 6), mk(0x5a3f25, 0.8)); tr.position.y = -0.208; g.add(tr);
+    pendItems.pine = g; }
+  { // amber glass — faceted gem
+    const g = new THREE.Group(); const m = new THREE.MeshStandardMaterial({ color: 0xe0a23a, roughness: 0.12, metalness: 0.2, emissive: 0x8a5a12, emissiveIntensity: 0.6, transparent: true, opacity: 0.9, depthTest: false });
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), m); gem.position.y = -0.235; gem.scale.set(1, 1.35, 1); g.add(gem); pendItems.amber = g; }
+  { // gold leaf — flat diamond leaf
+    const g = new THREE.Group(); const m = mk(0xc8a96a, 0.22, 0.85, 0x6b5320);
+    const leaf = new THREE.Mesh(new THREE.OctahedronGeometry(0.026, 0), m); leaf.position.y = -0.235; leaf.scale.set(0.75, 1.5, 0.22); g.add(leaf); pendItems.goldleaf = g; }
+  for (const k of Object.keys(pendItems)) { pendItems[k].visible = false; pendantPivot.add(pendItems[k]); }
+  group.add(pendantPivot);
+  // --- dashboard figure (right side of the cluster, above the dash seam, clear of nav/font gauges)
+  const figure = new THREE.Group(); figure.name = 'v45_dash_figure'; figure.position.set(0.228, -0.090, -0.93);
+  const figItems = {};
+  { // racer bear: body + head + helmet
+    const g = new THREE.Group(); const body = mk(0xa8764c, 0.7, 0.0), helm = mk(0xc8342e, 0.35, 0.3);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.021, 10, 8), body); b.position.y = 0.021; b.scale.set(1, 1.1, 0.9); g.add(b);
+    const h = new THREE.Mesh(new THREE.SphereGeometry(0.019, 10, 8), body); h.position.y = 0.052; g.add(h);
+    const hm = new THREE.Mesh(new THREE.SphereGeometry(0.021, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), helm); hm.position.y = 0.056; g.add(hm);
+    for (const sx of [-0.016, 0.016]) { const ear = new THREE.Mesh(new THREE.SphereGeometry(0.006, 6, 6), body); ear.position.set(sx, 0.07, 0); g.add(ear); }
+    figItems.bear = g; }
+  { // drift cat: boxy cat with ears + sunglasses
+    const g = new THREE.Group(); const body = mk(0x8d97a4, 0.7, 0.0), dark = mk(0x111318, 0.3, 0.5);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.032, 0.026), body); b.position.y = 0.018; g.add(b);
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.026, 0.026), body); h.position.y = 0.047; g.add(h);
+    for (const sx of [-0.011, 0.011]) { const ear = new THREE.Mesh(new THREE.ConeGeometry(0.007, 0.014, 4), body); ear.position.set(sx, 0.066, 0); g.add(ear); }
+    const sg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.007, 0.004), dark); sg.position.set(0, 0.049, 0.014); g.add(sg);
+    figItems.cat = g; }
+  { // chrome bot: cylinder body + round head + antenna
+    const g = new THREE.Group(); const m = mk(0xd6dde8, 0.18, 0.92), glow = new THREE.MeshBasicMaterial({ color: 0x7fd8ff, toneMapped: false, transparent: true, depthTest: false });
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.03, 10), m); b.position.y = 0.018; g.add(b);
+    const h = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 8), m); h.position.y = 0.046; g.add(h);
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.005, 0.004), glow); eye.position.set(0, 0.047, 0.016); g.add(eye);
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.0015, 0.0015, 0.018, 4), m); ant.position.y = 0.07; g.add(ant);
+    figItems.bot = g; }
+  for (const k of Object.keys(figItems)) { figItems[k].visible = false; figure.add(figItems[k]); }
+  figure.traverse((o) => { if (o.isMesh && o.material && o.material.emissive && o.material.color && o.material.emissive.getHex() === 0) { o.material.emissive.copy(o.material.color).multiplyScalar(0.62); o.material.emissiveIntensity = 1.0; } });
+  figure.scale.setScalar(1.3);
+  group.add(figure);
+  // --- subwoofer box (low on the centre-right console area)
+  const woofer = new THREE.Group(); woofer.name = 'v45_subwoofer'; woofer.position.set(0.27, -0.415, -0.88);
+  const wooferItems = {};
+  const mkSub = (twin) => {
+    const g = new THREE.Group();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(twin ? 0.24 : 0.15, twin ? 0.15 : 0.11, 0.09), mk(0x14171d, 0.5, 0.35)); g.add(box);
+    const cones = [];
+    const n = twin ? 2 : 1;
+    for (let i = 0; i < n; i += 1) {
+      const cx = twin ? (i === 0 ? -0.06 : 0.06) : 0;
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(twin ? 0.042 : 0.036, 0.012, 0.03, 20, 1, true), mk(0x1b1f27, 0.45, 0.4, 0x0aa6b8)); cone.rotation.x = Math.PI / 2; cone.position.set(cx, 0, 0.052); cone.renderOrder = 73; g.add(cone);
+      const ringM = new THREE.MeshBasicMaterial({ color: 0x7fc6c0, transparent: true, opacity: 0.85, depthTest: false, toneMapped: false, blending: THREE.AdditiveBlending });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(twin ? 0.046 : 0.040, 0.003, 8, 26), ringM); ring.position.set(cx, 0, 0.062); ring.renderOrder = 74; g.add(ring);
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(twin ? 0.062 : 0.054, 0.0018, 8, 26), ringM); ring2.position.set(cx, 0, 0.06); ring2.renderOrder = 74; g.add(ring2);
+      cones.push({ cone, ringM });
+    }
+    g.userData.cones = cones; return g;
+  };
+  wooferItems.compact = mkSub(false); wooferItems.compact.visible = false;
+  wooferItems.twin = mkSub(true); wooferItems.twin.visible = false;
+  woofer.add(wooferItems.compact, wooferItems.twin);
+  group.add(woofer);
+  // draw last (after the opaque cabin/dash meshes) with depthTest off so the props are never buried in the dash shell
+  group.traverse((o) => { if (o.isMesh) { o.renderOrder = 75; if (o.material) { o.material.depthWrite = false; o.material.needsUpdate = true; } } });
+  camera.add(group);
+  v45.cabinProps = { group, pendantPivot, pendItems, figure, figItems, woofer, wooferItems, runtime: { visible: false, pendantSwing: 0, figureBob: 0, wooferPulse: 0, equipped: 0 }, sway: 0, swayVel: 0 };
+}
+function v45InteriorApply() {
+  const cp = v45.cabinProps; if (!cp) return;
+  const eq = v45Interior.ensure().equipped;
+  for (const k of Object.keys(cp.pendItems)) cp.pendItems[k].visible = eq.pendant === k;
+  for (const k of Object.keys(cp.figItems)) cp.figItems[k].visible = eq.figure === k;
+  for (const k of Object.keys(cp.wooferItems)) cp.wooferItems[k].visible = eq.woofer === k;
+  cp.runtime.equipped = INTERIOR_SLOT_IDS.filter((s) => !!eq[s]).length;
+}
+function v45CabinPropsSync(dt) {
+  const cp = v45.cabinProps; if (!cp) return;
+  const show = state.cameraMode === 'cockpit' && state.appMode === 'drive' && state.mode === 'playing' && !state.photo.on && !v45.showroom.active && !inje.active;
+  cp.group.visible = show; cp.runtime.visible = show;
+  if (!show) return;
+  const eq = v45Interior.ensure().equipped;
+  // pendant pendulum: driven by real lateral acceleration (bicycle model ayG / arcade latVel) + steering
+  const ay = v422Real() ? (vd.ayG || 0) * 9.81 : -(state.latVel || 0) * 3.2;
+  const target = clamp(-ay * 0.028 - state.steerVis * 0.25, -0.62, 0.62);
+  cp.swayVel += (target - cp.sway) * 26 * dt - cp.swayVel * 5.2 * dt;
+  cp.sway += cp.swayVel * dt;
+  if (eq.pendant) {
+    cp.pendantPivot.rotation.z = cp.sway; cp.pendantPivot.rotation.x = clamp(-cp.swayVel * 0.05, -0.3, 0.3);
+    cp.pendItems[eq.pendant].rotation.y += dt * 0.9;
+    cp.runtime.pendantSwing = +cp.sway.toFixed(3);
+  }
+  if (eq.figure) { cp.runtime.figureBob = +(Math.sin(state.time * 17) * 0.0008 * Math.min(1, Math.abs(state.speed) / 30)).toFixed(4); cp.figure.position.y = -0.090 + cp.runtime.figureBob; }
+  // subwoofer: real Web Audio rhythm bass energy (v44 rhythm AnalyserNode) → cone pulse + ring glow
+  const en = v44Rhythm.energy ? v44Rhythm.energy() : { bass: 0, beat: false };
+  const bass = Math.max(0, Math.min(1, en.bass || 0));
+  const pulse = bass * 0.9 + (en.beat ? 0.25 : 0);
+  cp.runtime.wooferPulse = +pulse.toFixed(3);
+  if (eq.woofer) {
+    const item = cp.wooferItems[eq.woofer];
+    for (const c of item.userData.cones) { const sc = 1 + pulse * 0.85; c.cone.scale.set(sc, 1 + pulse * 1.5, sc); c.ringM.color.setHex(0x7fc6c0).multiplyScalar(0.45 + pulse * 1.4); }
+    cp.woofer.scale.setScalar(1 + pulse * 0.12);
+  }
+}
+
+// ---- 6) per-frame hook ------------------------------------------------------------------------------------
+function v45Step(dt, f) {
+  const playing = state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on && !(v45 && v45.showroom.active);
+  // (a) season/road HUD (throttled)
+  v45Rt.hudT += dt;
+  if (v45Rt.hudT > 0.15) { v45Rt.hudT = 0; v45SyncHud(false); v45SeasonMenu(); }
+  // (b) fatigue from real driving + camp zones (main world only)
+  if (playing) {
+    const kmh = Math.abs(state.speed) * 3.6;
+    if (!altWorld()) {
+      const buffK = v45Camp.buffActive() ? 0.5 : 1;
+      state.fatigue = clamp(state.fatigue + (dt * (0.045 + kmh * 0.0011)) * buffK, 0, 100);
+      if (dt > 0 && dt < 0.12) {
+        const pw = v44PlayerWorld();
+        let inZ = null, nearZ = null, nd = 1e9, nzd = 1e9;
+        for (const def of CAMP_ZONES) { const c = v45Camp3D[def.id]; if (!c) continue; const d = Math.hypot(c.x - pw.x, c.z - pw.z); if (d <= def.radius + 7 && d < nd) { nd = d; nearZ = def.id; } if (d <= def.radius && kmh <= def.speedKmh && d < nzd) { nzd = d; inZ = def.id; } }
+        v45Camp.update(dt, inZ, nearZ);
+      }
+    } else v45Camp.update(dt, null, null);
+    v45CampSync3D(dt);
+    // (c) crew: real distance + drift points from actual driving (batched ~0.5 s), flushed + sent online
+    const cs = v45Crew.state();
+    if (cs.joined) {
+      const dDist = Math.max(0, state.dist - v45Rt.lastDist); v45Rt.lastDist = state.dist;
+      const driftDeg = Math.abs(v422Real() ? (vd.driftDeg || 0) : Math.atan2(state.latVel, Math.max(4, Math.abs(state.speed))) * 180 / Math.PI);
+      const driftPts = driftDeg > 8 && kmh > 25 ? driftDeg * (kmh / 60) * dt * 0.6 : 0;
+      if (dDist > 0 || driftPts > 0) v45Crew.addDrive(dDist, driftPts);
+    } else v45Rt.lastDist = state.dist;
+    v45Rt.crewT += dt;
+    if (v45Rt.crewT > 1.0) {
+      const d = v45Crew.state().pending;
+      v45Rt.crewT = 0;
+      if (v45Crew.flush()) {
+        const after = v45Crew.state().pending;
+        const sentD = d.dist - after.dist, sentP = d.drift - after.drift;
+        if (sentD >= 1) { v45MpSendCrewStats(sentD, Math.max(0, sentP)); if (v45Panels.crew) v45RenderCrewPanel(); }
+      }
+      v45GhostHudSync();
+    }
+    // (d) interior props (cockpit)
+    v45CabinPropsSync(dt);
+    // (e) winding lap / ghost replay
+    if (v45.winding.active) v45WindingLapStep(dt);
+  }
+  // (f) camp prompt/HUD sync (throttled)
+  v45Rt.campT += dt;
+  if (v45Rt.campT > 0.15) { v45Rt.campT = 0; v45CampHudSync(); if (v45Panels.camp) v45RenderCampPanel(); if (v45Panels.winding) v45RenderWindingPanel(); }
+}
+function v45ResetGame() {
+  if (v45.showroom.active) v45ExitShowroom();
+  if (v45.winding.active) v45ExitWinding();
+  v45Camp.retract('reset'); v45Camp.update(0, null, null);
+  state.fatigue = 18; v45Rt.lastDist = 0;
+  v45CampHudSync(); v45GhostHudSync(); v45SyncHud(true); v45InteriorApply();
+  if (v45.cabinProps) v45.cabinProps.group.visible = false;
+}
+
+// ---- 7) panel UI (createElement + textContent only — zero innerHTML) --------------------------------------
+function v45OpenPanel(kind) {
+  const map = { season: elSeasonPanel, showroom: elShowroomPanel, winding: elWindingPanel, crew: elCrewPanel, camp: elCampPanel };
+  const panel = map[kind]; if (!panel) return false;
+  setMenuOpen(false); v43ClosePanelsExcept('v45-' + kind);
+  panel.classList.add('open'); v45Panels[kind] = true; audio.click(520);
+  v45RenderPanel(kind);
+  return true;
+}
+function v45ClosePanel(kind) {
+  const map = { season: elSeasonPanel, showroom: elShowroomPanel, winding: elWindingPanel, crew: elCrewPanel, camp: elCampPanel };
+  const p = map[kind]; if (p) p.classList.remove('open'); v45Panels[kind] = false;
+}
+function v45CloseAllPanels() { for (const k of Object.keys(v45Panels)) v45ClosePanel(k); }
+function v45AnyPanelOpen() { return !!(v45Panels.season || v45Panels.showroom || v45Panels.winding || v45Panels.crew || v45Panels.camp); }
+function v45RenderPanel(kind) {
+  if (kind === 'season') v45RenderSeasonPanel(); else if (kind === 'showroom') v45RenderShowroomPanel(); else if (kind === 'winding') v45RenderWindingPanel(); else if (kind === 'crew') v45RenderCrewPanel(); else if (kind === 'camp') v45RenderCampPanel();
+}
+function v45Btn(text, cls, fn, id) { const b = v45El('button', cls || 'v4-chip', text); if (id) b.id = id; b.addEventListener('click', (e) => { e.stopPropagation(); fn(e); }); return b; }
+
+function v45RenderSeasonPanel() {
+  if (!elSeasonBody) return;
+  v45Clear(elSeasonBody);
+  const p = v45PhysNow();
+  { const sec = v44Sec('SEASON — 계절 4종 + 자동', '하늘 · 안개 · 광원 톤 전환');
+    const row = v45El('div', 'v4-row');
+    for (const sd of SP.SEASONS) { const b = v45Btn(`${sd.name} ${sd.en}`, 'v4-chip' + (v45SeasonId() === sd.id ? ' on' : ''), () => v45SetSeason(sd.id)); b.dataset.season = sd.id; row.appendChild(b); }
+    sec.appendChild(row);
+    const kv = v45El('div', 'v4-kv');
+    v44Kv(kv, '현재 계절', `${SP.seasonById(v45SeasonId()).name} — 태양광 ×${SP.seasonById(v45SeasonId()).sunMul.toFixed(2)} · 헤미 ×${SP.seasonById(v45SeasonId()).hemiMul.toFixed(2)} · 안개 ×${SP.seasonById(v45SeasonId()).fogMul.toFixed(2)}`);
+    v44Kv(kv, '스카이 틴트', SP.seasonById(v45SeasonId()).skyTint.map((x) => x.toFixed(2)).join(' / '));
+    sec.appendChild(kv); elSeasonBody.appendChild(sec); }
+  { const sec = v44Sec('ROAD — 노면 상태 4종', '실제 마찰계수 · 노면 광택(uWet) · 강수 파티클');
+    const row = v45El('div', 'v4-row');
+    for (const rd of SP.ROAD_STATES) { const b = v45Btn(`${rd.name} ${rd.en}`, 'v4-chip' + (v45RoadId() === rd.id ? ' on' : ''), () => v45SetRoad(rd.id)); b.dataset.road = rd.id; row.appendChild(b); }
+    sec.appendChild(row);
+    const kv = v45El('div', 'v4-kv');
+    for (const rd of SP.ROAD_STATES) v44Kv(kv, `${rd.name}`, `마찰 ×${rd.mu.toFixed(2)} · 젖음 ${rd.wet.toFixed(2)} · 눈 ${rd.snow.toFixed(2)} · 비 ${rd.rain.toFixed(2)} · 광택 ${rd.gloss.toFixed(2)}`, rd.id === v45RoadId() ? 'ok' : '');
+    sec.appendChild(kv); elSeasonBody.appendChild(sec); }
+  { const sec = v44Sec('SNOW CHAINS — 스노우체인', `구매 ${fmtNum(SP.CHAINS.price)}코인 · 1회 구매 후 장착/해제`);
+    const row = v45El('div', 'v4-row');
+    if (!save.v45.chainsOwned) {
+      row.appendChild(v45Btn(`스노우체인 구매 · ${fmtNum(SP.CHAINS.price)}코인`, 'v4-btn', () => v45BuyChains(), 'v45BuyChains'));
+    } else {
+      row.appendChild(v45Btn(save.v45.chainsOn ? '체인 해제' : '체인 장착', 'v4-chip' + (save.v45.chainsOn ? ' on' : ''), () => v45SetChains(!save.v45.chainsOn), 'v45ToggleChains'));
+    }
+    sec.appendChild(row);
+    const kv = v45El('div', 'v4-kv');
+    v44Kv(kv, '체인 그립 배수', `건조 ×${SP.CHAINS.grip.dry} · 빗길 ×${SP.CHAINS.grip.wet} · 폭설 ×${SP.CHAINS.grip.snow} · 결빙 ×${SP.CHAINS.grip.ice}`);
+    v44Kv(kv, '건조 페널티', `최고속도 ×${SP.CHAINS.topSpeedDryMul} · 노면 소음 ×${SP.CHAINS.noiseMul}`);
+    v44Kv(kv, '장착 상태', v45ChainsOn() ? 'ON' : (save.v45.chainsOwned ? 'OFF (보유)' : '미보유'), v45ChainsOn() ? 'ok' : '');
+    sec.appendChild(kv); elSeasonBody.appendChild(sec); }
+  { const sec = v44Sec('LIVE — 실시간 물리', `${Math.round(Math.abs(state.speed) * 3.6)} km/h`);
+    const kv = v45El('div', 'v4-kv');
+    v44Kv(kv, '유효 그립 배수', `×${p.gripMul.toFixed(3)} = mu ${p.mu.toFixed(2)} × 체인 ${p.chainMul.toFixed(2)} × 수막 ${p.hydroF.toFixed(3)}`, p.hydroplaning ? 'warn' : '');
+    v44Kv(kv, '수막현상', p.hydroplaning ? `발생! 전륜 그립 −${Math.round((1 - p.hydroF) * 100)}% (${SP.HYDRO.speedKmh} km/h 초과 빗길)` : `없음 (빗길 ${SP.HYDRO.speedKmh} km/h↑ → ${SP.HYDRO.fullKmh} km/h에서 −${Math.round((1 - SP.HYDRO.minGrip) * 100)}%)`, p.hydroplaning ? 'warn' : '');
+    v44Kv(kv, '최고속 배수 / 소음', `×${p.topMul.toFixed(2)} / ×${p.noiseMul.toFixed(2)}`);
+    v44Kv(kv, '타이어 노면', p.tireSurface, '');
+    v44Kv(kv, '환경', `비 ${state.rainAmt.toFixed(2)} · 눈 ${state.snowAmt.toFixed(2)} · 젖음 ${state.wetVal.toFixed(2)} · 안개 ${fog.density.toFixed(5)}`);
+    sec.appendChild(kv);
+    sec.appendChild(v45El('div', 'v44-note', '계절은 태양/헤미 톤 · 안개 색·밀도 · 스카이 틴트를, 노면은 마찰·강수 파티클·노면 광택 셰이더·타이어 표면 판정을 실제로 바꿉니다. 지형 텍스처(눈밭/풀) 자체는 교체하지 않습니다 — 솔직한 한계.'));
+    elSeasonBody.appendChild(sec); }
+}
+
+function v45RenderShowroomPanel() {
+  if (!elShowroomBody) return;
+  v45Clear(elShowroomBody);
+  const st = v45Showroom.state(); const sr = v45.showroom;
+  { const sec = v44Sec('SHOWROOM — 개인 차고 쇼룸', `${st.count}/${st.max}대 전시 · ${st.lightName} ${st.kelvin}K · ${st.floorName}`);
+    const row = v45El('div', 'v4-row');
+    row.appendChild(v45Btn(sr.active ? '쇼룸 퇴장' : '쇼룸 입장', 'v4-btn', () => { if (sr.active) v45ExitShowroom(); else v45EnterShowroom(); }, 'v45ShowroomEnter'));
+    if (sr.active) { const cams = v45El('div', 'v4-row'); for (const c of SHOWROOM_CAMERAS) cams.appendChild(v45Btn(c.name, 'v4-chip' + (st.camera === c.id ? ' on' : ''), () => { v45Showroom.setCamera(c.id); v45ShowroomApplyCamera(); v45RenderShowroomPanel(); })); sec.appendChild(cams); }
+    sec.appendChild(row);
+    const kv = v45El('div', 'v4-kv');
+    v44Kv(kv, '전시 차량', `${st.count}대 (최소 ${st.min} · 최대 ${st.max})${st.shortfall ? ` — ${st.shortfall}대 부족: 상점에서 차량을 추가 구매하세요` : ''}`, st.shortfall ? 'warn' : 'ok');
+    v44Kv(kv, '전시 목록', st.cars.map((id, i) => `${i}:${getBrandInfo(id).brand || id}`).join(' · ') || '—');
+    v44Kv(kv, '리프트', `${st.lift ? 'UP' : 'DOWN'} · 현재 높이 ${(sr.liftHeight || 0).toFixed(2)} m / ${SR_LIFT.maxHeight} m (${SR_LIFT.raiseSec}s 승강)`, st.lift ? 'ok' : '');
+    sec.appendChild(kv);
+    const row2 = v45El('div', 'v4-row');
+    row2.appendChild(v45Btn(st.lift ? '유압 리프트 내리기' : '유압 리프트 올리기', 'v4-chip' + (st.lift ? ' on' : ''), () => { v45Showroom.toggleLift(); v45ShowroomApplyLift(0); v45RenderShowroomPanel(); }, 'v45LiftBtn'));
+    sec.appendChild(row2);
+    elShowroomBody.appendChild(sec); }
+  { const sec = v44Sec('LIGHT — 스포트 조명 색온도 3종', `${st.kelvin}K · ${st.lightHex}`);
+    const row = v45El('div', 'v4-row');
+    for (const l of SHOWROOM_LIGHTS) { const b = v45Btn(`${l.name} · ${l.kelvin}K`, 'v4-chip' + (st.light === l.id ? ' on' : ''), () => { v45Showroom.setLight(l.id); v45ShowroomApplyStage(); v45RenderShowroomPanel(); }); b.dataset.light = l.id; b.style.borderColor = l.hex; row.appendChild(b); }
+    sec.appendChild(row); elShowroomBody.appendChild(sec); }
+  { const sec = v44Sec('FLOOR — 바닥 타일/반사톤 3종', `${st.floorName} · roughness ${st.floorRoughness} · reflect ${st.floorReflect}`);
+    const row = v45El('div', 'v4-row');
+    for (const f of SHOWROOM_FLOORS) { const b = v45Btn(f.name, 'v4-chip' + (st.floor === f.id ? ' on' : ''), () => { v45Showroom.setFloor(f.id); v45ShowroomApplyStage(); v45RenderShowroomPanel(); }); b.dataset.floor = f.id; row.appendChild(b); }
+    sec.appendChild(row); elShowroomBody.appendChild(sec); }
+  { const sec = v44Sec('SLOTS — 슬롯별 전시 차량 배정', `${(save.ownedCars || []).length}대 보유`);
+    const owned = (save.ownedCars || []);
+    for (let i = 0; i < SHOWROOM_SLOTS.length; i += 1) {
+      const card = v45El('div', 'v44-card' + (st.cars[i] === st.slots[i] && st.slots[i] ? ' me' : ''));
+      const top = v45El('div', 'c-top'); top.appendChild(v45El('b', null, `SLOT ${i + 1}${i === 0 ? ' · 리프트 히어로' : ''}`)); top.appendChild(v45El('span', null, st.cars[i] ? getBrandInfo(st.cars[i]).fullName : '비어 있음')); card.appendChild(top);
+      const row = v45El('div', 'v4-row');
+      for (const id of owned.slice(0, 10)) { const b = v45Btn(getBrandInfo(id).brand || id, 'v4-chip' + (st.cars[i] === id ? ' on' : ''), () => { v45Showroom.setSlot(i, id); v45ShowroomSyncCars(); v45ShowroomApplyLift(0); v45RenderShowroomPanel(); }); row.appendChild(b); }
+      row.appendChild(v45Btn('비우기', 'v4-chip', () => { v45Showroom.setSlot(i, null); v45ShowroomSyncCars(); v45RenderShowroomPanel(); }));
+      card.appendChild(row); sec.appendChild(card);
+    }
+    elShowroomBody.appendChild(sec); }
+  { const sec = v44Sec('STAGE — 실제 3D 전시장', '다크 룸 · 슬랫 피처 월 · 마블/옵시디언 바닥 · 유압 리프트 2기둥');
+    sec.appendChild(v45El('div', 'v44-note', '보유 차량 3~6대를 실제 3D 차량 모델로 동시 전시합니다. 스포트 색온도·바닥 재질(러프니스·메탈니스·반사)·리프트 승강(차량 + 플랫폼 + 기둥/암)이 실시간 반영되고 save.v45.showroom에 저장됩니다.'));
+    elShowroomBody.appendChild(sec); }
+}
+
+function v45RenderWindingPanel() {
+  if (!elWindingBody) return;
+  v45Clear(elWindingBody);
+  const w = v45.winding; const best = w.book ? w.book.get() : null;
+  { const sec = v44Sec('WINDING — 북악 스카이 와인딩', `${WINDING_LENGTH} m · 헤어핀 2곳 · 인제 서킷과 별도`);
+    const row = v45El('div', 'v4-row');
+    row.appendChild(v45Btn(w.active ? '와인딩 퇴장' : '와인딩 입장', 'v4-btn', () => { if (w.active) v45ExitWinding(); else v45EnterWinding(); v45RenderWindingPanel(); }, 'v45WindingEnter'));
+    if (w.active) row.appendChild(v45Btn('그리드로 리셋', 'v4-chip', () => { v45WindingResetGrid(); v45RenderWindingPanel(); }));
+    sec.appendChild(row);
+    const kv = v45El('div', 'v4-kv');
+    if (w.track) {
+      v44Kv(kv, '코스', `${w.track.L} m 폐루프 · 도로 폭 ${WINDING_HALF_WIDTH * 2} m · 헤어핀 ${w.track.hairpins.map((h) => `s${h.s} (R${h.radius} m · ${h.degrees}° ${h.dir === 'right' ? '우' : '좌'})`).join(' · ') || '—'}`);
+      v44Kv(kv, '메시', `${w.stats ? w.stats.meshes : 0} 오브젝트 · 가로등 ${w.stats ? w.stats.lamps : 0} (실광원 ${w.stats ? w.stats.lampLights : 0}) · 쉐브론 ${w.stats ? w.stats.boards : 0} · 나무 ${w.stats ? w.stats.trees : 0} · 서울 스카이라인 + 운해`);
+    }
+    v44Kv(kv, '현재 랩', w.active ? (w.lap.running ? `${formatLap(w.lap.t)} · 주행 ${Math.round(w.lap.u)} m · 녹화 ${w.recorder ? w.recorder.state().samples : 0}샘플` : (w.lap.last ? `마지막 ${formatLap(w.lap.last.time)}${w.lap.last.newBest ? ' · NEW BEST' : ''}` : 'START LINE 통과 시 계측 시작')) : '—');
+    v44Kv(kv, '베스트 고스트', best ? `${formatLap(best.time)} · ${best.samples.length}샘플 (${best.hz} Hz) · ${new Date(best.at).toLocaleString('ko-KR')}` : '없음 — 완주하면 본인 주행이 그대로 고스트로 저장됩니다', best ? 'ok' : '');
+    v44Kv(kv, '고스트 재생', w.lap.running && w.ghostPose ? (w.ghostPose.active ? `재생 중 · u ${w.ghostPose.u.toFixed(1)} m` : '대기') : (w.player ? '다음 랩 시작 시 재생' : '기록 없음'), w.ghostPose && w.ghostPose.active ? 'ok' : '');
+    sec.appendChild(kv);
+    if (best) { const r2 = v45El('div', 'v4-row'); r2.appendChild(v45Btn('베스트 고스트 삭제', 'v4-chip', () => { w.book.clear(); w.player = null; w.lap.best = null; if (w.ghostMesh) w.ghostMesh.visible = false; save.v45.bestGhostTime = null; persist(); v45SyncHud(true); v45RenderWindingPanel(); toast('베스트 고스트 삭제', 1.4); })); sec.appendChild(r2); }
+    elWindingBody.appendChild(sec); }
+  { const sec = v44Sec('GHOST — 실제 녹화·재생 (10 Hz)', '가짜 AI 고스트 없음 — 본인 최고 기록 실측 재생');
+    const kv = v45El('div', 'v4-kv');
+    v44Kv(kv, '샘플링', `10 Hz · [t, 누적거리 u, 횡오프셋 lat, 속도 kmh] → localStorage '${GHOST_STORAGE_KEY}'`);
+    v44Kv(kv, '재생 방식', '녹화 시각 t 그대로 보간(선형) → 반투명 고스트 차량이 같은 시각에 같은 위치를 달립니다');
+    const online = !!(mpUI && mpUI.state && mpUI.state().status === 'online');
+    v44Kv(kv, '온라인 고스트', online ? `${(w.onlineGhosts || []).length}명 — ghost_submit / ghost_list 프로토콜` : '오프라인 — 로컬 기록만 표시됩니다 (공개 서버 미배포)');
+    sec.appendChild(kv);
+    const row = v45El('div', 'v4-row');
+    row.appendChild(v45Btn('온라인 고스트 목록 요청', 'v4-chip', () => { v45MpSendGhostList(); toast(online ? '고스트 목록을 요청했습니다' : '오프라인 — 서버 미연결', 1.4); }));
+    row.appendChild(v45Btn('내 베스트 온라인 제출', 'v4-chip', () => { const b2 = w.book.get(); if (!b2) { toast('먼저 완주 기록을 만드세요', 1.4); return; } v45MpSendGhostSubmit(b2); toast(online ? '고스트를 서버에 제출했습니다' : '오프라인 — 제출 보류', 1.4); }));
+    sec.appendChild(row);
+    for (const g of (w.onlineGhosts || [])) sec.appendChild(v45El('div', 'v44-card', `${g.name} · ${formatLap(g.time)}`));
+    elWindingBody.appendChild(sec); }
+  { const sec = v44Sec('SCENERY — 야경 서울 뷰 · 동해 운해', '루프 클라임 · 헤어핀 2곳 · 가로등 · 가드레일');
+    sec.appendChild(v45El('div', 'v44-note', '고저차 없는 평면 코스입니다(솔직한 한계 — 3D 경사/뱅크 없음). 서울 스카이라인은 북쪽 능선 너머, 운해는 동쪽에 배치한 배경 지오메트리입니다.'));
+    elWindingBody.appendChild(sec); }
+}
+
+function v45RenderCrewPanel() {
+  if (!elCrewBody) return;
+  v45Clear(elCrewBody);
+  const cs = v45Crew.state();
+  if (!cs.joined) {
+    const sec = v44Sec('CREW — 크루 창단', '이름 · 태그 [TAG] · 액센트 색');
+    const row = v45El('div', 'v4-row');
+    const ni = v45El('input', 'v44-inp'); ni.id = 'crewNameInput'; ni.placeholder = '크루 이름 (2~18자)'; ni.maxLength = 18; ni.style.width = '180px';
+    const ti = v45El('input', 'v44-inp'); ti.id = 'crewTagInput'; ti.placeholder = 'TAG'; ti.maxLength = 5; ti.style.width = '86px'; ti.style.textTransform = 'uppercase';
+    row.appendChild(ni); row.appendChild(ti); sec.appendChild(row);
+    const accRow = v45El('div', 'v4-row');
+    for (const a of CREW_ACCENTS) { const b = v45Btn(a.name, 'v4-chip' + (a.id === 'gold' ? ' on' : ''), () => { for (const ch of accRow.children) ch.classList.remove('on'); b.classList.add('on'); b.dataset.pick = a.id; v45._crewAccent = a.id; }); b.dataset.acc = a.id; b.style.borderColor = a.hex; if (a.id === 'gold') b.classList.add('on'); accRow.appendChild(b); }
+    sec.appendChild(accRow);
+    const cr = v45El('div', 'v4-row');
+    cr.appendChild(v45Btn('크루 만들기', 'v4-btn', () => { const name = document.getElementById('crewNameInput').value; const tag = document.getElementById('crewTagInput').value; const acc = v45._crewAccent || 'gold'; v45CrewCreate({ name, tag, accent: acc }); v45RenderCrewPanel(); }, 'crewCreateBtn'));
+    sec.appendChild(cr);
+    sec.appendChild(v45El('div', 'v44-note', '오프라인에서는 "로컬 크루"로 저장되며 멤버는 나 혼자입니다 — 가짜 멤버·가짜 라이벌 크루는 없습니다. 온라인 방에 연결하면 실제 플레이어가 멤버가 되고 crew_state가 서버 권위로 갱신됩니다.'));
+    elCrewBody.appendChild(sec);
+    // online crews to join
+   { const sec2 = v44Sec('ONLINE CREWS — 온라인 크루 가입', cs.online ? `${cs.onlineCrews.length}개` : '오프라인');
+      const row = v45El('div', 'v4-row'); row.appendChild(v45Btn('크루 목록 새로고침', 'v4-chip', () => { v45MpSendCrewList(); toast(cs.online ? '크루 목록 요청' : '오프라인 — 서버 미연결', 1.4); })); sec2.appendChild(row);
+      for (const c of cs.onlineCrews) { const card = v45El('div', 'v44-card'); const top = v45El('div', 'c-top'); top.appendChild(v45El('b', null, `${crewFormatTag(c.tag)} ${c.name}`)); top.appendChild(v45El('span', null, `멤버 ${c.members} · ${(c.dist / 1000).toFixed(1)} km · ${c.drift}점`)); card.appendChild(top); const r2 = v45El('div', 'v4-row'); r2.appendChild(v45Btn('가입', 'v4-chip', () => { const jr = v45Crew.joinOnline(c); if (jr.ok) { v45MpSendCrewJoin(c.id); v45ApplyCrewTag(); v45SyncHud(true); v45RenderCrewPanel(); toast(`온라인 크루 가입 — ${crewFormatTag(c.tag)} ${c.name}`, 1.8); } })); card.appendChild(r2); sec2.appendChild(card); }
+      if (!cs.onlineCrews.length) sec2.appendChild(v45El('div', 'v4-sub', cs.online ? '서버에 등록된 크루가 없습니다.' : '오프라인 — 공개 서버 미배포. 로컬 크루만 사용할 수 있습니다.'));
+      elCrewBody.appendChild(sec2); }
+    return;
+  }
+  { const sec = v44Sec('MY CREW', `${cs.honest} · ${cs.members.length}명`);
+    const card = v45El('div', 'v44-card me'); card.style.borderLeft = `3px solid ${cs.hex}`;
+    const top = v45El('div', 'c-top'); const b = v45El('b', null, `${crewFormatTag(cs.tag)} ${cs.name}`); b.appendChild(v45El('i', 'v44-tag ' + (cs.source === 'online' ? 'online' : 'local'), cs.honest)); top.appendChild(b); top.appendChild(v45El('span', null, `#${cs.rank || '-'}위`)); card.appendChild(top);
+    card.appendChild(v45El('div', 'c-desc', `액센트 ${cs.accentName} ${cs.hex} · 차량 후면 데칼 태그 [${cs.tag}] 반영${v45.crewTagMesh ? ' (장착됨)' : ''} · 누적 ${cs.stats.km.toFixed(2)} km · 드리프트 ${fmtNum(cs.stats.drift)}점`));
+    const row = v45El('div', 'v4-row'); row.appendChild(v45Btn('크루 탈퇴', 'v4-chip', () => { v45CrewLeave(); v45RenderCrewPanel(); }, 'crewLeaveBtn'));
+    row.appendChild(v45Btn('크루 목록 새로고침', 'v4-chip', () => { v45MpSendCrewList(); if (cs.online) v45MpSendCrewStats(0, 0); }));
+    card.appendChild(row); sec.appendChild(card);
+    const kv = v45El('div', 'v4-kv');
+    v44Kv(kv, '멤버', cs.members.map((m) => `${m.name}${m.me ? ' (나)' : ''}·${m.role}·${(m.dist / 1000).toFixed(1)}km`).join(' · '));
+    v44Kv(kv, '아지트', `${CREW_AJIT.name} (${CREW_AJIT.en}) · s ${CREW_AJIT.s} m · 해안 도로변`);
+    sec.appendChild(kv);
+    sec.appendChild(v45El('div', 'v44-note', cs.source === 'online' ? '온라인 크루 — 서버 room의 실제 플레이어가 멤버입니다 (crew_stats 1초 rate-limit로 누적 거리/드리프트 동기화).' : '로컬 크루 — 표시된 멤버는 나 한 명뿐입니다. 가짜 멤버·가짜 크루는 만들지 않습니다.'));
+    elCrewBody.appendChild(sec); }
+  { const sec = v44Sec('MEMBERS — 크루원', `${cs.members.length}명`);
+    for (const m of cs.members) { const card = v45El('div', 'v44-card' + (m.me ? ' me' : '')); const top = v45El('div', 'c-top'); top.appendChild(v45El('b', null, `${m.name} · ${m.role}`)); top.appendChild(v45El('span', null, `${(m.dist / 1000).toFixed(2)} km · ${fmtNum(m.drift)}점`)); card.appendChild(top); sec.appendChild(card); }
+    elCrewBody.appendChild(sec); }
+  { const sec = v44Sec('RANKING — 크루 랭킹 보드', '누적 거리 + 드리프트 점수');
+    const rows = cs.ranking || [];
+    rows.forEach((r, i) => { const card = v45El('div', 'v44-card' + (r.me ? ' me' : '')); const top = v45El('div', 'c-top'); const b = v45El('b', null, `${i + 1}. ${crewFormatTag(r.tag)} ${r.name}`); b.appendChild(v45El('i', 'v44-tag ' + (r.source === 'online' ? 'online' : 'local'), r.source === 'online' ? '온라인' : '로컬')); top.appendChild(b); top.appendChild(v45El('span', null, `${(r.dist / 1000).toFixed(2)} km · ${fmtNum(r.drift)}점`)); card.appendChild(top); sec.appendChild(card); });
+    if (!rows.length) sec.appendChild(v45El('div', 'v4-sub', '랭킹에 표시할 크루가 없습니다.'));
+    sec.appendChild(v45El('div', 'v44-note', '온라인 크루는 서버 crew_list 스냅샷에서 합산됩니다. 오프라인에는 내 로컬 크루만 표시 — 가짜 크루 없음.'));
+    elCrewBody.appendChild(sec); }
+  { const sec = v44Sec('CLUBHOUSE — 크루 아지트', `s ${CREW_AJIT.s} m · lat ${CREW_AJIT.lat}`);
+    const row = v45El('div', 'v4-row'); row.appendChild(v45Btn('크루 아지트로 이동', 'v4-chip', () => { v45ExitAnyCourse(); v44TeleportS(CREW_AJIT.s); state.lat = CREW_AJIT.lat; state.latVel = 0; state.speed = 0; snapCamera(); toast(`${CREW_AJIT.name} 도착 — 크루 액센트 ${cs.accentName} 조명`, 1.8); })); sec.appendChild(row);
+    sec.appendChild(v45El('div', 'v44-note', '아지트에는 크루 액센트 색의 아치·링·태그 간판이 세워지며, 온라인 방에서는 같은 크루원에게 보입니다.'));
+    elCrewBody.appendChild(sec); }
+}
+
+function v45RenderCampPanel() {
+  if (!elCampBody) return;
+  v45Clear(elCampBody);
+  const cs = v45Camp.state(); const it = v45Interior.state();
+  { const sec = v44Sec('CAR CAMP — 차박 캠핑', `${cs.deployed ? '전개됨' : '대기'} · 누적 ${cs.times}회`);
+    const kv = v45El('div', 'v4-kv');
+    v44Kv(kv, '현재 구역', `${cs.inZoneId ? (campZoneById(cs.inZoneId) || {}).name + ' — 정차 중 (캠프 전개 가능)' : (cs.nearZoneId ? (campZoneById(cs.nearZoneId) || {}).name + ' 근처 — 10 km/h 이하 정차' : '캠핑 구역 밖')}`, cs.inZoneId ? 'ok' : '');
+    v44Kv(kv, '전개 상태', `${Math.round(cs.deployT * 100)}% · 텐트(지상+루프탑)·랜턴·체어 2·테이블 3D`, cs.deployT > 0.99 ? 'ok' : '');
+    v44Kv(kv, '휴식', cs.resting ? `휴식 중 ${Math.round(cs.restProgress * 100)}%` : (cs.buffT > 0 ? `캠프 휴식 버프 ${Math.ceil(cs.buffT)}s — 피로 증가 ×0.5` : `차량 체력 +${CAMP.restHealth} · 피로 0 (현재 피로 ${Math.round(state.fatigue)}%)`), cs.buffT > 0 ? 'ok' : '');
+    sec.appendChild(kv);
+    const row = v45El('div', 'v4-row');
+    row.appendChild(v45Btn('캠프 전개 (Y)', 'v4-btn', () => { v45CampDeploy(); v45RenderCampPanel(); }, 'v45CampDeploy'));
+    row.appendChild(v45Btn('휴식 (체력+45·피로 0)', 'v4-chip', () => { v45CampRest(); v45RenderCampPanel(); }, 'v45CampRest'));
+    row.appendChild(v45Btn('캠프 접기', 'v4-chip', () => { v45CampRetract(); v45RenderCampPanel(); }, 'v45CampRetract'));
+    sec.appendChild(row);
+    for (const def of CAMP_ZONES) { const c = v45Camp3D[def.id]; if (!c) continue; const card = v45El('div', 'v44-card' + (cs.inZoneId === def.id ? ' me' : '')); const top = v45El('div', 'c-top'); top.appendChild(v45El('b', null, `${def.name} · ${def.en}`)); top.appendChild(v45El('span', null, `s ${Math.round(c.s)} m · 반경 ${def.radius} m`)); card.appendChild(top); card.appendChild(v45El('div', 'c-desc', `정차 ≤ ${def.speedKmh} km/h → [캠프 전개] → 1.2초 전개 애니메이션 · 랜턴 웜 라이트 · 휴식 1.0초 후 체력 +45 · 피로 0 · 120초 버프`)); const r2 = v45El('div', 'v4-row'); r2.appendChild(v45Btn('이동', 'v4-chip', () => { v45CampMoveTo(def.id); })); card.appendChild(r2); sec.appendChild(card); }
+    sec.appendChild(v45El('div', 'v44-note', '차박 카운트는 save.v45.camping에 저장됩니다. 체력·피로는 실제 상태값(health·fatigue)을 바꿉니다.'));
+    elCampBody.appendChild(sec); }
+  { const sec = v44Sec('INTERIOR — 실내 소품 3슬롯', `장착 ${it.equippedCount}/3 · 보유 ${it.owned.length}/${it.total}`);
+    for (const sl of INTERIOR_SLOTS) {
+      const card = v45El('div', 'v44-card' + (sl.equipped ? ' me' : ''));
+      const top = v45El('div', 'c-top'); const b = v45El('b', null, `SLOT ${sl.slotNo} · ${sl.name}`); top.appendChild(b); top.appendChild(v45El('span', null, sl.item ? `장착: ${sl.item.name}` : '비어 있음')); card.appendChild(top);
+      for (const item of INTERIOR_ITEMS.filter((x) => x.slot === sl.id)) {
+        const row = v45El('div', 'v4-row'); const owned = it.owned.includes(item.id);
+        const lbl = v45El('span', 'v4-sub', `${item.name} · ${fmtNum(item.price)}코인${owned ? ' · 보유' : ''}${it.equipped[sl.id] === item.id ? ' · 장착됨' : ''}`);
+        lbl.style.flex = '1'; row.appendChild(lbl);
+        if (!owned) row.appendChild(v45Btn(`구매 ${fmtNum(item.price)}`, 'v4-chip', () => { v45InteriorBuy(item.id); }, 'v45Buy_' + item.id));
+        else if (it.equipped[sl.id] === item.id) row.appendChild(v45Btn('해제', 'v4-chip', () => { v45InteriorEquip(sl.id, null); }, 'v45Unequip_' + sl.id));
+        else row.appendChild(v45Btn('장착', 'v4-chip', () => { v45InteriorEquip(sl.id, item.id); }, 'v45Equip_' + item.id));
+        card.appendChild(row); card.appendChild(v45El('div', 'c-desc', item.desc));
+      }
+      sec.appendChild(card);
+    }
+    sec.appendChild(v45El('div', 'v44-note', '방향제 펜던트는 코너 횡G에 관성으로 흔들리고, 대시보드 피규어는 실제 3D 메시로 대시 위에 놓이며, 서브우퍼는 드라이브 오디오 리듬의 실측 저음 에너지에 반응합니다 (1인칭 cockpit 전용 렌더).'));
+    elCampBody.appendChild(sec); }
+}
+
+// ---- 8) init: builders · event wiring · v45 object --------------------------------------------------------
+v45 = {
+  lastPhys: null, showroom: { active: false, built: false, group: null, cars: [], hidden: [], liftT: 0, liftHeight: 0, camDef: null },
+  winding: { active: false, track: null, group: null, ghostMesh: null, recorder: null, player: null, ghostPose: null, onlineGhosts: [], lastOnlineGhost: null, prevS: 0, lap: { running: false, t0: 0, t: 0, u: 0, completed: 0, last: null, best: null }, book: null, hidden: [] },
+  camp: v45Camp, interior: v45Interior, crew: v45Crew, panels: v45Panels, rt: v45Rt, cabinProps: null, crewTagMesh: null,
+  envOverlay: () => SP.composeEnvOverlay(v45SeasonId(), v45RoadId()),
+};
+v45.winding.book = createGhostBook();
+v45BuildCampProps();
+v45BuildCrewAjit();
+v45BuildInteriorProps();
+v45InteriorApply();
+v45ApplyCrewTag();
+// event wiring
+const v45Wire = (btn, kind) => { if (btn) btn.addEventListener('click', (e) => { e.stopPropagation(); v45OpenPanel(kind); }); };
+v45Wire(elSeasonBtn, 'season'); v45Wire(elShowroomBtn, 'showroom'); v45Wire(elWindingBtn, 'winding'); v45Wire(elCrewBtn, 'crew'); v45Wire(elCampBtn, 'camp');
+const v45Closer = (btn, kind) => { if (btn) btn.addEventListener('click', (e) => { e.stopPropagation(); v45ClosePanel(kind); }); };
+v45Closer(elSeasonClose, 'season'); v45Closer(elShowroomClose, 'showroom'); v45Closer(elWindingClose, 'winding'); v45Closer(elCrewClose, 'crew'); v45Closer(elCampClose, 'camp');
+if (elCampPrompt) elCampPrompt.addEventListener('click', (e) => { e.stopPropagation(); if (v45Camp.state().inZoneId) v45CampDeploy(); else { v45OpenPanel('camp'); } });
+if (elChRest) elChRest.addEventListener('click', (e) => { e.stopPropagation(); v45CampRest(); });
+if (elChFold) elChFold.addEventListener('click', (e) => { e.stopPropagation(); v45CampRetract(); });
+// camp rest callback → real player state
+v45Camp.onChange((ev) => {
+  if (ev && ev.type === 'rest') {
+    state.health = Math.min(100, state.health + CAMP.restHealth);
+    state.fatigue = 0;
+    toast(`캠프 휴식 완료 — 차량 체력 ${Math.round(state.health)} · 피로 0 · ${CAMP.buffLabel} ${CAMP.buffSec}s`, 2.2);
+    audio.chime(); v45CampHudSync(); if (v45Panels.camp) v45RenderCampPanel(); v45SyncHud(true);
+  }
+});
+v45Crew.onChange(() => { v45SyncMenuVals(); v45UpdateCrewAjit(); });
+if (elWindingBtn) { /* handled by v45Wire */ }
+v45SyncHud(true); v45CampHudSync(); v45GhostHudSync();
+// Y key — camp context action (deploy when stopped in a zone · rest when deployed)
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyY' || e.repeat || isTextEntry(e) || !v45) return;
+  if (state.mode !== 'playing' || state.appMode !== 'drive') return;
+  const cs = v45Camp.state();
+  if (cs.inZoneId && !cs.deployed) v45CampDeploy();
+  else if (cs.deployed && !cs.resting) v45CampRest();
+});
+
+const v45DebugApi = {
+  season: {
+    state: () => ({ season: v45SeasonId(), road: v45RoadId(), chainsOwned: !!save.v45.chainsOwned, chainsOn: v45ChainsOn(), phys: v45.lastPhys ? { ...v45.lastPhys } : null }),
+    setSeason: (id) => v45SetSeason(id), setRoad: (id) => v45SetRoad(id), buyChains: () => v45BuyChains(), setChains: (on) => v45SetChains(on),
+    physics: (road, o) => SP.roadPhysics(road, o || {}), hydro: (road, kmh) => SP.hydroFactor(road, kmh), constants: { SEASONS: SP.SEASONS, ROAD_STATES: SP.ROAD_STATES, CHAINS: SP.CHAINS, HYDRO: SP.HYDRO },
+    panel: { open: () => v45OpenPanel('season'), close: () => v45ClosePanel('season'), openState: () => ({ open: v45Panels.season, panelOpen: !!(elSeasonPanel && elSeasonPanel.classList.contains('open')), note: elSeasonNote ? elSeasonNote.textContent : '', text: elSeasonBody ? elSeasonBody.textContent.slice(0, 1600) : '' }) },
+    hud: () => ({ open: !!(elSeasonHud && elSeasonHud.classList.contains('open')), season: elShSeason ? elShSeason.textContent : '', grip: elShGrip ? elShGrip.textContent : '', hydro: elShHydro ? elShHydro.textContent : '', hydroWarn: elShHydro ? elShHydro.classList.contains('warn') : false, hydroClass: elSeasonHud ? elSeasonHud.classList.contains('hydro') : false, menuVal: elSeasonMenuVal ? elSeasonMenuVal.textContent : '' }),
+    env: () => ({ wet: +state.wetVal.toFixed(2), rain: +state.rainAmt.toFixed(2), snow: +state.snowAmt.toFixed(2), rainVisible: rainfall.pts.visible, snowVisible: snowfall.pts.visible, fogDensity: +fog.density.toFixed(5), sunInt: +sun.intensity.toFixed(2), hemiInt: +hemi.intensity.toFixed(2), fogHex: '#' + fog.color.getHexString(), skyTint: skyMat.uniforms.uTint.value.toArray().map((x) => +x.toFixed(3)) }),
+  },
+  showroom: {
+    enter: () => v45EnterShowroom(), exit: () => v45ExitShowroom(), active: () => !!v45.showroom.active, state: () => v45Showroom.state(),
+    setSlot: (i, carId) => { const r = v45Showroom.setSlot(i, carId); if (r.ok) { v45ShowroomSyncCars(); v45ShowroomApplyLift(0); if (v45Panels.showroom) v45RenderShowroomPanel(); } return r; },
+    setLight: (id) => { const r = v45Showroom.setLight(id); if (r) v45ShowroomApplyStage(); if (v45Panels.showroom) v45RenderShowroomPanel(); return r ? r.id : null; },
+    setFloor: (id) => { const r = v45Showroom.setFloor(id); if (r) v45ShowroomApplyStage(); if (v45Panels.showroom) v45RenderShowroomPanel(); return r ? r.id : null; },
+    setCamera: (id) => { const r = v45Showroom.setCamera(id); v45ShowroomApplyCamera(); if (v45Panels.showroom) v45RenderShowroomPanel(); return r ? r.id : null; },
+    toggleLift: (on) => { const v = v45Showroom.toggleLift(on); if (v45Panels.showroom) v45RenderShowroomPanel(); return v; },
+    step: (dt) => v45ShowroomStep(dt == null ? 1 / 60 : dt),
+    live: () => { const sr = v45.showroom; const st = v45Showroom.state(); let meshes = 0; sr.cars.forEach((c) => { c.group.traverse((o) => { if (o.isMesh && c.group.visible) meshes += 1; }); });
+      return { active: sr.active, built: sr.built, visible: !!(sr.group && sr.group.visible), cars: sr.cars.filter((c) => c.group.visible).map((c) => ({ carId: c.carId, x: +c.group.position.x.toFixed(2), y: +c.group.position.y.toFixed(2), z: +c.group.position.z.toFixed(2) })), meshes,
+        liftT: +sr.liftT.toFixed(3), liftHeight: +(sr.liftHeight || 0).toFixed(3), platformY: sr.platform ? +sr.platform.position.y.toFixed(3) : 0, heroY: sr.hero ? +sr.hero.group.position.y.toFixed(3) : null,
+        lights: sr.spots ? sr.spots.map((l) => ({ color: '#' + l.color.getHexString(), intensity: +l.intensity.toFixed(1), x: +l.position.x.toFixed(2), z: +l.position.z.toFixed(2) })) : [], lightHex: st.lightHex, kelvin: st.kelvin,
+        floor: sr.floorMat ? { color: '#' + sr.floorMat.color.getHexString(), roughness: sr.floorMat.roughness, metalness: sr.floorMat.metalness, envMapIntensity: sr.floorMat.envMapIntensity } : null,
+        cameraPos: [camera.position.x - w30Origin.ox, camera.position.y, camera.position.z - w30Origin.oz].map((x) => +x.toFixed(2)), camId: st.camera, hidden: sr.hidden.length, bodyClass: document.body.classList.contains('showroom-mode'), roomMeshes: sr.group ? sr.group.children.length : 0 };
+    },
+    panel: { open: () => v45OpenPanel('showroom'), close: () => v45ClosePanel('showroom'), openState: () => ({ open: v45Panels.showroom, panelOpen: !!(elShowroomPanel && elShowroomPanel.classList.contains('open')), note: elShowroomNote ? elShowroomNote.textContent : '', text: elShowroomBody ? elShowroomBody.textContent.slice(0, 1800) : '', menuVal: elShowroomMenuVal ? elShowroomMenuVal.textContent : '' }) },
+    constants: { SHOWROOM_SLOTS, SHOWROOM_LIGHTS, SHOWROOM_FLOORS, SHOWROOM_CAMERAS, LIFT: SR_LIFT, ROOM: SHOWROOM_ROOM },
+  },
+  winding: {
+    enter: () => v45EnterWinding(), exit: () => v45ExitWinding(), active: () => !!(v45 && v45.winding.active), resetGrid: () => v45WindingResetGrid(),
+    info: () => { const w = v45.winding; const gm = w.ghostMesh;
+      return { active: w.active, L: w.track ? w.track.L : 0, hairpins: w.track ? w.track.hairpins : [], halfWidth: WINDING_HALF_WIDTH, latLimit: w.track ? w.track.latLimit : 0, stats: w.stats || null, center: w.center || null,
+        lap: { running: w.lap.running, t: +w.lap.t.toFixed(2), u: +w.lap.u.toFixed(1), completed: w.lap.completed, last: w.lap.last ? { time: w.lap.last.time, newBest: w.lap.last.newBest, samples: w.lap.last.samples, prevBest: w.lap.last.prevBest } : null, best: w.lap.best },
+        recorder: w.recorder ? w.recorder.state() : null,
+        ghost: w.player ? { duration: w.player.duration, samples: w.player.samples, hz: w.player.hz, pose: w.ghostPose ? { active: w.ghostPose.active, done: w.ghostPose.done, u: +w.ghostPose.u.toFixed(1), lat: +w.ghostPose.lat.toFixed(2), kmh: Math.round(w.ghostPose.kmh) } : null } : null,
+        ghostMesh: gm ? (() => { let op = null, meshes = 0, transparent = false; gm.traverse((o) => { if (o.isMesh && o.material) { meshes += 1; if (op == null) { op = +o.material.opacity.toFixed(2); transparent = !!o.material.transparent; } } }); return { visible: gm.visible, x: +gm.position.x.toFixed(2), y: +gm.position.y.toFixed(2), z: +gm.position.z.toFixed(2), opacity: op, meshes, transparent }; })() : null,
+        menuVal: elWindingMenuVal ? elWindingMenuVal.textContent : '', hud: { open: !!(elGhostHud && elGhostHud.classList.contains('open')), title: elGhTitle ? elGhTitle.textContent : '', lap: elGhLap ? elGhLap.textContent : '', best: elGhBest ? elGhBest.textContent : '', ghost: elGhGhost ? elGhGhost.textContent : '' },
+        onlineGhosts: (w.onlineGhosts || []).slice(), lastOnlineGhost: w.lastOnlineGhost ? { ...w.lastOnlineGhost } : null };
+    },
+    best: () => v45.winding.book.get(), clearBest: () => { const w = v45.winding; w.book.clear(); w.player = null; w.lap.best = null; if (w.ghostMesh) w.ghostMesh.visible = false; save.v45.bestGhostTime = null; persist(); v45SyncHud(true); v45GhostHudSync(); return true; },
+    sample: (s) => { const f = v45.winding.track.sample(s, {}); return { px: +f.px.toFixed(2), pz: +f.pz.toFixed(2), k: +f.k.toFixed(4), yaw: +f.yaw.toFixed(3), rx: +f.rx.toFixed(3), rz: +f.rz.toFixed(3) }; },
+    onGhostList: (m) => v45OnGhostList(m), onGhostRecord: (m) => v45OnGhostRecord(m), sendList: () => v45MpSendGhostList(), submitBest: () => v45MpSendGhostSubmit(v45.winding.book.get()), mpSendSubmit: (rec) => v45MpSendGhostSubmit(rec),
+    panel: { open: () => v45OpenPanel('winding'), close: () => v45ClosePanel('winding'), openState: () => ({ open: v45Panels.winding, panelOpen: !!(elWindingPanel && elWindingPanel.classList.contains('open')), note: elWindingNote ? elWindingNote.textContent : '', text: elWindingBody ? elWindingBody.textContent.slice(0, 2000) : '' }) },
+    key: GHOST_STORAGE_KEY, constants: { WINDING_COURSE_ID, WINDING_NAME, WINDING_LENGTH, WINDING_HALF_WIDTH, WINDING_GRID_S, GHOST_DEFAULTS },
+  },
+  crew: {
+    state: () => v45Crew.state(), create: (o) => v45CrewCreate(o), leave: () => v45CrewLeave(), addDrive: (d, p) => v45Crew.addDrive(d, p), flush: () => v45Crew.flush(), ranking: () => v45Crew.ranking(),
+    sendCreate: (n, t, a) => v45MpSendCrewCreate(n, t, a), sendJoin: (id) => v45MpSendCrewJoin(id), sendLeave: () => v45MpSendCrewLeave(), sendStats: (d, p) => v45MpSendCrewStats(d, p), sendList: () => v45MpSendCrewList(),
+    onState: (m) => v45OnCrewState(m), onList: (m) => { v45OnCrewList(m); return v45Crew.state().onlineCrews.length; }, setOnline: (on) => v45Crew.setOnline(on), joinOnline: (s) => { const r = v45Crew.joinOnline(s); if (r.ok) { v45ApplyCrewTag(); v45SyncHud(true); } return r; },
+    decal: () => v45CrewTagInfo(), applyDecal: () => v45ApplyCrewTag(), ajit: () => ({ ...CREW_AJIT, built: !!v45Ajit.group, visible: !!(v45Ajit.group && v45Ajit.group.visible), accent: v45Ajit.accMat ? '#' + v45Ajit.accMat.color.getHexString() : null }), constants: { CREW_LIMITS, CREW_ACCENTS, CREW_AJIT, CREW_STORAGE_KEY },
+    panel: { open: () => v45OpenPanel('crew'), close: () => v45ClosePanel('crew'), openState: () => ({ open: v45Panels.crew, panelOpen: !!(elCrewPanel && elCrewPanel.classList.contains('open')), note: elCrewNote ? elCrewNote.textContent : '', text: elCrewBody ? elCrewBody.textContent.slice(0, 1800) : '', menuVal: elCrewMenuVal ? elCrewMenuVal.textContent : '' }) },
+  },
+  camp: {
+    state: () => v45Camp.state(), zones: () => CAMP_ZONES.map((d) => ({ ...d, ...(v45Camp3D[d.id] || {}) })), deploy: () => v45CampDeploy(), retract: () => v45CampRetract(), rest: () => v45CampRest(), moveTo: (id) => v45CampMoveTo(id),
+    live: () => { const d = v45Camp3D.deploy; const cs = v45Camp.state(); return { visible: !!(d && d.group.visible), deployT: cs.deployT, tentScale: d ? +d.tentGroup.scale.x.toFixed(3) : 0, tentY: d ? +d.tentGroup.position.y.toFixed(3) : 0, lanternIntensity: d && d.lanternLight ? +d.lanternLight.intensity.toFixed(2) : 0, rooftopVisible: d ? !!d.roofTent.visible : false, chairs: d ? 2 : 0, pos: d ? d.group.position.toArray().map((x) => +x.toFixed(2)) : null, fatigue: +state.fatigue.toFixed(1) };
+    },
+    hud: () => ({ promptOpen: !!(elCampPrompt && elCampPrompt.classList.contains('open')), prompt: elCampPrompt ? elCampPrompt.textContent : '', hudOpen: !!(elCampHud && elCampHud.classList.contains('open')), name: elChName ? elChName.textContent : '', info: elChInfo ? elChInfo.textContent : '', fill: elChFill ? elChFill.style.width : '', menuVal: elCampMenuVal ? elCampMenuVal.textContent : '' }),
+    fatigue: () => +state.fatigue.toFixed(1), setFatigue: (v) => { state.fatigue = clamp(Number(v) || 0, 0, 100); return state.fatigue; }, key: 'KeyY',
+    interior: {
+      state: () => v45Interior.state(), buy: (id) => v45InteriorBuy(id), equip: (slot, id) => v45InteriorEquip(slot, id),
+      live: () => { const cp = v45.cabinProps; return { built: !!cp, visible: !!(cp && cp.group.visible), runtime: cp ? { ...cp.runtime } : null, equipped: { ...v45Interior.ensure().equipped }, slotNodes: cp ? { pendant: Object.keys(cp.pendItems).filter((k) => cp.pendItems[k].visible), figure: Object.keys(cp.figItems).filter((k) => cp.figItems[k].visible), woofer: Object.keys(cp.wooferItems).filter((k) => cp.wooferItems[k].visible) } : null, parentIsCamera: !!(cp && cp.group.parent === camera), pendantRot: cp ? +cp.pendantPivot.rotation.z.toFixed(4) : 0, wooferPulse: cp ? cp.runtime.wooferPulse : 0, wooferScale: cp && cp.woofer ? +cp.woofer.scale.x.toFixed(3) : 1 }; },
+    },
+    panel: { open: () => v45OpenPanel('camp'), close: () => v45ClosePanel('camp'), openState: () => ({ open: v45Panels.camp, panelOpen: !!(elCampPanel && elCampPanel.classList.contains('open')), note: elCampNote ? elCampNote.textContent : '', text: elCampBody ? elCampBody.textContent.slice(0, 2000) : '', menuVal: elCampMenuVal ? elCampMenuVal.textContent : '' }) },
+    constants: { CAMP, CAMP_ZONES, INTERIOR_ITEMS, INTERIOR_SLOTS },
+  },
+  character: () => {
+    if (!playerChar || !playerChar.root) return { present: false };
+    const rt = playerChar.root; rt.updateMatrixWorld(true);
+    const v = new THREE.Vector3(); let minY = Infinity, maxY = -Infinity, n = 0;
+    rt.traverse((o) => {
+      if (!o.isSkinnedMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+      if (o.skeleton && typeof o.skeleton.update === 'function') o.skeleton.update();
+      const pos = o.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i += 1) { v.fromBufferAttribute(pos, i); if (o.applyBoneTransform) o.applyBoneTransform(i, v); v.applyMatrix4(o.matrixWorld); const y = v.y - playerChar.group.position.y; if (y < minY) minY = y; if (y > maxY) maxY = y; n += 1; }
+    });
+    const cpt = playerChar.group.position.clone(); cpt.y += 0.9; const ndc = cpt.project(camera);
+    const camW = [camera.position.x - w30Origin.ox, camera.position.y, camera.position.z - w30Origin.oz];
+    return { present: true, rootY: +rt.position.y.toFixed(4), groupY: +playerChar.group.position.y.toFixed(4), footY: +minY.toFixed(4), headY: +maxY.toFixed(4), samples: n,
+      groupPos: playerChar.group.position.toArray().map((x) => +x.toFixed(2)), ndc: [+ndc.x.toFixed(2), +ndc.y.toFixed(2), +ndc.z.toFixed(2)], cameraWorld: camW.map((x) => +x.toFixed(2)), camFov: +camera.fov.toFixed(1),
+      visible: !!playerChar.group.visible, appMode: state.appMode, walkCam: state.walkCam, gender: playerChar.spec.gender, ground: rt.userData ? rt.userData.ground || null : null,
+      measured: playerChar.measure ? playerChar.measure() : null };
+  },
+  setCharacter: async (patch) => { if (!playerChar) return null; const r = await playerChar.setSpec(patch || {}, { persist: false }); return { gender: r.gender, rootY: +(playerChar.root ? playerChar.root.position.y : 0).toFixed(4) }; },
+  exitCar: () => exitCar(), enterCar: () => (typeof enterCar === 'function' ? enterCar() : null),
+  dashLine: () => { const L = v44Cabin.dash, R = v44Cabin.dashR; const seg = (m) => { const w = m.geometry.parameters.width; return { w: +w.toFixed(3), y: +m.position.y.toFixed(3), z: +m.position.z.toFixed(3), x0: +(m.position.x - w / 2).toFixed(3), x1: +(m.position.x + w / 2).toFixed(3), renderOrder: m.renderOrder }; }; return { left: seg(L), right: seg(R), dialGap: [seg(L).x1, seg(R).x0], crossesDial: seg(L).x1 > -0.205 || seg(R).x0 < 0.205, visibleInCockpit: !!v44Cabin.group.visible }; },
+  panelsOpen: () => ({ ...v45Panels }),
+  openPanel: (k) => v45OpenPanel(k), closePanel: (k) => v45ClosePanel(k),
+};
+
 
 // ------------------------------------------------------------------ boot
 buildEnvUI();
@@ -8357,11 +9762,11 @@ window.__game = {
     state.s = ((chunkFrac % 1) + 1) % 1 * L; state.lat = 0; state.latVel = 0;
     v422ResetState(vd);
     state.prevS = state.s;
-    if (!inje.active) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); }
+    if (!altWorld()) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); }
     clearSkids();
     snapCamera();
   },
-  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; v422ResetState(vd); state.prevS = state.s; if (!inje.active) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); } clearSkids(); snapCamera(); },
+  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; v422ResetState(vd); state.prevS = state.s; if (!altWorld()) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); } clearSkids(); snapCamera(); },
   info() {
     const b = BIOMES[state.biome];
     const w = state.walk;
@@ -8461,7 +9866,7 @@ window.__game = {
       engineGain: audio.nodes && audio.nodes.engine ? +audio.nodes.engine.gain.gain.value.toFixed(4) : null,
       creditsOpen: creditsModal.isOpen,
       w30: { L: Math.round(L), chunkLen: +world.chunkLen.toFixed(1), ox: state.w30.ox, oz: state.w30.oz, recenters: state.w30.recenters,
-        rootX: +worldRoot.position.x.toFixed(2), rootZ: +worldRoot.position.z.toFixed(2), zone: inje.active ? 'inje' : zoneOfS(state.s).id,
+        rootX: +worldRoot.position.x.toFixed(2), rootZ: +worldRoot.position.z.toFixed(2), zone: inje.active ? 'inje' : ((v45 && v45.winding.active) ? 'winding' : zoneOfS(state.s).id),
         activeChunks: world.activeChunks ? world.activeChunks.slice() : [...world.chunks.keys()].sort((a, b2) => a - b2),
         landmarks: world.landmarkStats ? { ...world.landmarkStats } : null, fuel: world.fuelStats ? { ...world.fuelStats } : null,
         streamer: world.streaming ? world.streaming() : null },
@@ -8644,6 +10049,8 @@ window.__game = {
   },
   // ---- V4.4 hooks: pursuit · used-car market · drive audio rhythm · dawn rest stop
   v44: v44DebugApi,
+  // ---- V4.5 hooks: season/road · showroom · winding ghost · crew · camping + interior props
+  v45: v45DebugApi,
 };
 
 if (AUTORUN) startGame();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.4</title>
+<title>SNOW DRIFT 3D — V4.5</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -273,13 +273,13 @@
   /* ---------------- slide-in sheets (garage / shop / jobs / stamps / properties) ---------------- */
   /* V4.4 mobile-artifact fix: a CLOSED drawer must not paint (no backdrop-filter / box-shadow / compositing layer off-screen —
      on Android Chrome a transformed backdrop-filter drawer produced a black gradient wall & vertical stretch blur on the right 40%). */
-  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel, #mpPanel, #physPanel, #meetPanel, #boardPanel, #pursuitPanel, #marketPanel, #audioPanel, #restPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility .3s; display: flex; flex-direction: column; pointer-events: none; visibility: hidden; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel, #mpPanel, #physPanel, #meetPanel, #boardPanel, #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility .3s; display: flex; flex-direction: column; pointer-events: none; visibility: hidden; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
   #charPanel { z-index: 22; }
   #shopPanel { z-index: 21; }
   #jobsPanel { z-index: 21; }
   #stampsPanel { z-index: 22; width: min(390px, 92vw); }
   #propPanel { z-index: 23; }
-  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open, #fuelPanel.open, #liveryPanel.open, #bayPanel.open, #mpPanel.open, #physPanel.open, #meetPanel.open, #boardPanel.open, #pursuitPanel.open, #marketPanel.open, #audioPanel.open, #restPanel.open { transform: translateX(0); visibility: visible; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); }
+  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open, #fuelPanel.open, #liveryPanel.open, #bayPanel.open, #mpPanel.open, #physPanel.open, #meetPanel.open, #boardPanel.open, #pursuitPanel.open, #marketPanel.open, #audioPanel.open, #restPanel.open, #seasonPanel.open, #showroomPanel.open, #windingPanel.open, #crewPanel.open, #campPanel.open { transform: translateX(0); visibility: visible; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); }
 
   /* V4.1.1 character customisation panel */
   #charBody { flex: 1; overflow-y: auto; padding-bottom: 8px; }
@@ -293,9 +293,9 @@
   .garage-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 22px 22px 16px; border-bottom: 1px solid var(--line); }
   .garage-head > span:first-child { font-family: "Inter", var(--sans); font-size: 12px; font-weight: 600; letter-spacing: 0.24em; color: rgba(241, 239, 234, 0.95); text-transform: uppercase; }
   .garage-head #shopWallet, .garage-head #propWallet { margin-left: auto; font-family: "Inter", var(--sans); font-size: 10px; font-weight: 600; letter-spacing: 0.12em; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
-  #garageClose, #shopClose, #jobsClose, #stampsClose, #propClose, #phoneClose, #meetClose, #boardClose, #mpClose, #physClose, #fuelClose, #liveryClose, #bayClose, #pursuitClose, #marketClose, #audioClose, #restClose { width: 30px; height: 30px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); color: var(--ink); font-size: 12px; cursor: pointer; flex: none; }
+  #garageClose, #shopClose, #jobsClose, #stampsClose, #propClose, #phoneClose, #meetClose, #boardClose, #mpClose, #physClose, #fuelClose, #liveryClose, #bayClose, #pursuitClose, #marketClose, #audioClose, #restClose, #seasonClose, #showroomClose, #windingClose, #crewClose, #campClose { width: 30px; height: 30px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03); color: var(--ink); font-size: 12px; cursor: pointer; flex: none; }
   #garageClose:hover, #shopClose:hover, #jobsClose:hover, #stampsClose:hover, #propClose:hover { border-color: var(--gold); color: var(--gold-hi); }
-  #garageBody, #shopBody, #jobsBody, #stampsBody, #propBody, #pursuitBody, #marketBody, #audioBody, #restBody { flex: 1; overflow-y: auto; padding: 6px 20px 18px; scrollbar-width: thin; }
+  #garageBody, #shopBody, #jobsBody, #stampsBody, #propBody, #pursuitBody, #marketBody, #audioBody, #restBody, #seasonBody, #showroomBody, #windingBody, #crewBody, #campBody { flex: 1; overflow-y: auto; padding: 6px 20px 18px; scrollbar-width: thin; }
   .garage-foot { padding: 13px 22px calc(16px + env(safe-area-inset-bottom)); font-size: 10px; color: var(--muted); letter-spacing: 0.02em; line-height: 1.5; border-top: 1px solid var(--line); }
   .foot-btn { margin-left: 6px; padding: 5px 10px; border: 1px solid rgba(200, 169, 106, 0.5); background: rgba(200, 169, 106, 0.08); color: var(--gold-hi); font-family: var(--sans); font-size: 10px; font-weight: 600; letter-spacing: 0.06em; cursor: pointer; }
   .g-sec { padding: 16px 0 16px; border-bottom: 1px solid var(--line-soft); }
@@ -818,12 +818,12 @@
     #meetHud { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 128px); padding: 6px 8px; }
     .mh-btn { padding: 6px 8px; font-size: 10px; }
     .lb-head, .lb-row { grid-template-columns: 26px 1fr 78px 70px; gap: 5px; }
-    #pursuitBody, #marketBody, #audioBody, #restBody { padding: 4px 14px 14px; }
+    #pursuitBody, #marketBody, #audioBody, #restBody, #seasonBody, #showroomBody, #windingBody, #crewBody, #campBody { padding: 4px 14px 14px; }
   }
 
   /* ============================================================ V4.4 — pursuit · used-car market · drive audio rhythm · dawn rest stop */
-  #pursuitPanel, #marketPanel, #audioPanel, #restPanel { z-index: 25; width: min(470px, 96vw); }
-  #pursuitStatus, #marketNote, #audioNote, #restNote { font-family: var(--sans); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 8px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.16); color: rgba(241,239,234,0.65); white-space: nowrap; }
+  #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel { z-index: 25; width: min(470px, 96vw); }
+  #pursuitStatus, #marketNote, #audioNote, #restNote, #seasonNote, #showroomNote, #windingNote, #crewNote, #campNote { font-family: var(--sans); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 8px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.16); color: rgba(241,239,234,0.65); white-space: nowrap; }
   #pursuitStatus[data-state="chase"] { color: #FFB49E; border-color: rgba(224,104,74,0.6); }
   #pursuitStatus[data-state="patrol"] { color: #9BD8FF; border-color: rgba(127,198,224,0.55); }
   #marketNote[data-state="online"], #restNote[data-state="ok"], #audioNote[data-state="on"] { color: #7FC6A0; border-color: rgba(127,198,160,0.55); }
@@ -902,6 +902,58 @@
     #rhythmHud { left: auto; right: max(10px, env(safe-area-inset-right)); top: calc(max(12px, env(safe-area-inset-top)) + 158px); bottom: auto; width: 134px; padding: 5px 7px 6px; }
     #rhythmHud .rh-bars { height: 18px; }
     #wanted { top: calc(max(12px, env(safe-area-inset-top)) + 232px); }
+  }
+
+  /* ============================================================ V4.5 — season/road · showroom · winding ghost · crew · camping & interior props */
+  body.showroom-mode #gearBar, body.showroom-mode #exitBtn, body.showroom-mode #pedals, body.showroom-mode #minimapWrap { display: none !important; }
+  #seasonNote[data-state="on"], #showroomNote[data-state="on"], #windingNote[data-state="ok"], #crewNote[data-state="on"], #campNote[data-state="on"] { color: #7FC6A0; border-color: rgba(127,198,160,0.55); }
+  #seasonHud { position: absolute; right: max(24px, env(safe-area-inset-right)); bottom: calc(max(20px, env(safe-area-inset-bottom)) + 262px); width: 236px; display: none; flex-direction: column; gap: 4px; z-index: 7; pointer-events: none; padding: 7px 9px 8px; background: rgba(10,12,16,0.76); border: 1px solid rgba(200,169,106,0.32); border-radius: 4px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  #seasonHud.open { display: flex; }
+  #seasonHud .sh-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-family: var(--sans); }
+  #seasonHud .sh-top b { font-size: 10.5px; font-weight: 700; color: #F1EFEA; letter-spacing: 0.04em; white-space: nowrap; }
+  #seasonHud .sh-top span { font-family: "SFMono-Regular", ui-monospace, Menlo, monospace; font-size: 9px; color: #E3C98E; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #seasonHud #shHydro { font-family: var(--sans); font-size: 9.5px; font-weight: 600; color: rgba(241,239,234,0.62); letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #seasonHud #shHydro.warn { color: #FFB49E; font-weight: 700; }
+  #seasonHud.hydro { border-color: rgba(224,104,74,0.75); box-shadow: 0 0 0 1px rgba(224,104,74,0.25), 0 0 22px rgba(224,104,74,0.25); }
+  #ghostHud { position: absolute; top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none; flex-direction: column; align-items: center; gap: 3px; z-index: 7; pointer-events: none; padding: 7px 14px 8px; background: rgba(10,12,16,0.8); border: 1px solid rgba(127,198,224,0.4); border-radius: 4px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); font-family: var(--sans); }
+  #ghostHud.open { display: flex; }
+  #ghostHud #ghTitle { font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; color: rgba(241,239,234,0.66); }
+  #ghostHud #ghLap { font-family: "SFMono-Regular", ui-monospace, Menlo, monospace; font-size: 22px; font-weight: 600; color: #F6F4EF; letter-spacing: 0.03em; font-variant-numeric: tabular-nums; }
+  #ghostHud .gh-row { display: flex; gap: 12px; font-family: "SFMono-Regular", ui-monospace, Menlo, monospace; font-size: 9.5px; color: #BFE3EA; }
+  #ghostHud #ghBest { color: #E3C98E; }
+  #showroomHud { position: absolute; top: max(16px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none; flex-direction: column; align-items: center; gap: 3px; z-index: 7; pointer-events: none; padding: 8px 16px 9px; background: rgba(8,10,14,0.82); border: 1px solid rgba(200,169,106,0.45); border-radius: 4px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); font-family: var(--sans); }
+  #showroomHud.open { display: flex; }
+  #showroomHud #srhTitle { font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; color: #E3C98E; }
+  #showroomHud #srhInfo { font-size: 9.5px; color: rgba(241,239,234,0.7); letter-spacing: 0.03em; }
+  #campPrompt { position: absolute; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 120px); transform: translateX(-50%); display: none; pointer-events: auto; z-index: 6; border-color: rgba(255,190,110,0.7); white-space: nowrap; background: rgba(12,10,8,0.82); }
+  #campPrompt.open { display: flex; }
+  #campHud { position: absolute; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 168px); transform: translateX(-50%); display: none; z-index: 7; pointer-events: auto; max-width: 94vw; padding: 8px 10px; background: rgba(12,10,8,0.84); border: 1px solid rgba(255,190,110,0.42); border-radius: 4px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); flex-direction: column; gap: 6px; min-width: 238px; }
+  #campHud.open { display: flex; }
+  #campHud .ch-cap { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-family: var(--sans); font-size: 9px; letter-spacing: 0.12em; color: rgba(241,239,234,0.55); font-weight: 700; }
+  #campHud .ch-cap b { color: #FFD08A; letter-spacing: 0.06em; font-size: 10.5px; }
+  #campHud .ch-bar { height: 4px; background: rgba(255,255,255,0.1); border-radius: 2px; overflow: hidden; }
+  #campHud .ch-bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #E0A23A, #FFD08A); }
+  #campHud .ch-row { display: flex; gap: 5px; justify-content: center; }
+  #campHud .mh-btn { padding: 4px 8px; border: 1px solid var(--line); background: rgba(255,255,255,0.05); color: rgba(241,239,234,0.88); font-family: var(--sans); font-size: 9px; font-weight: 700; letter-spacing: 0.04em; cursor: pointer; border-radius: 2px; }
+  #campHud .mh-btn:disabled { opacity: 0.4; }
+  /* ---------------- V4.5 mobile portrait 390×844: bright-sky legibility via soft text-shadow only (no box, no scrim) + V4.5 HUD placement */
+  @media (max-width: 600px) and (orientation: portrait) {
+    #spd { text-shadow: 0 1px 2px rgba(0,0,0,0.92), 0 2px 12px rgba(0,0,0,0.78), 0 0 26px rgba(0,0,0,0.6); }
+    .unit { color: rgba(241,239,234,0.92); text-shadow: 0 1px 2px rgba(0,0,0,0.95), 0 1px 8px rgba(0,0,0,0.85); }
+    .stat .k { color: rgba(241,239,234,0.9); text-shadow: 0 1px 2px rgba(0,0,0,0.95), 0 1px 8px rgba(0,0,0,0.85); }
+    .stat .v { color: #FFFFFF; text-shadow: 0 1px 2px rgba(0,0,0,0.95), 0 1px 10px rgba(0,0,0,0.85), 0 0 18px rgba(0,0,0,0.6); }
+    .vb-ic { color: rgba(241,239,234,0.9); text-shadow: 0 1px 2px rgba(0,0,0,0.95); }
+    .rpm-bar, .vb-bar { box-shadow: 0 1px 3px rgba(0,0,0,0.75); background: rgba(255,255,255,0.34); }
+    #seasonHud { right: max(10px, env(safe-area-inset-right)); bottom: auto; top: calc(max(12px, env(safe-area-inset-top)) + 262px); width: 124px; padding: 5px 7px 6px; }
+    #seasonHud .sh-top { flex-direction: column; align-items: flex-start; gap: 1px; }
+    #seasonHud .sh-top b { font-size: 9px; }
+    #seasonHud .sh-top span { font-size: 8px; }
+    #seasonHud #shHydro { font-size: 8px; white-space: normal; line-height: 1.3; }
+    body.winding-mode #seasonHud.open { display: none; }
+    #ghostHud { top: calc(max(12px, env(safe-area-inset-top)) + 252px); padding: 5px 10px 6px; max-width: 90vw; }
+    #ghostHud #ghLap { font-size: 17px; }
+    #showroomHud { top: calc(max(12px, env(safe-area-inset-top)) + 52px); max-width: 92vw; }
+    #campHud, #campPrompt { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 222px); max-width: 94vw; }
   }
 </style>
 </head>
@@ -1128,6 +1180,41 @@
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-6 8 6"/><path d="M6 11v8h12v-8M9 19v-5h6v5"/><path d="M12 3v2"/></svg>
           <span class="m-txt"><b>휴게소 · 포토스팟</b><span class="m-en">Dawn Rest Stop</span></span>
           <span class="m-val" id="restMenuVal">스탬프 0/3</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="seasonBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.4 5.4l1.7 1.7M16.9 16.9l1.7 1.7M18.6 5.4l-1.7 1.7M7.1 16.9l-1.7 1.7"/></svg>
+          <span class="m-txt"><b>계절 · 노면</b><span class="m-en">Season · Road · Chains</span></span>
+          <span class="m-val" id="seasonMenuVal">겨울 · 폭설</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="showroomBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 20V9.4L12 4l8.5 5.4V20"/><path d="M7.5 20v-5.4h9V20M7 10.4h10"/></svg>
+          <span class="m-txt"><b>개인 차고 쇼룸</b><span class="m-en">Private Showroom</span></span>
+          <span class="m-val" id="showroomMenuVal">전시 2대</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="windingBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19c3-8 6-11 9-4s5.5 3 7-5"/><path d="M3.5 21h17"/><circle cx="16" cy="6" r="1.6"/></svg>
+          <span class="m-txt"><b>와인딩 타임어택</b><span class="m-en">Winding · Ghost</span></span>
+          <span class="m-val" id="windingMenuVal">BEST —</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="crewBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.5" cy="8.4" r="2.6"/><circle cx="16.5" cy="8.4" r="2.6"/><path d="M3.8 18.6c.4-2.9 2.2-4.4 4.7-4.4s4.3 1.5 4.7 4.4M11.2 18.6c.3-2.5 2.1-4.4 5.3-4.4s5 1.9 5.3 4.4"/></svg>
+          <span class="m-txt"><b>크루</b><span class="m-en">Crew</span></span>
+          <span class="m-val" id="crewMenuVal">미가입</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="campBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.5L3.5 19h17z"/><path d="M12 4.5V19M9.4 19l2.6-6 2.6 6"/></svg>
+          <span class="m-txt"><b>차박 · 실내 소품</b><span class="m-en">Car Camp · Interior</span></span>
+          <span class="m-val" id="campMenuVal">소품 0/3</span>
         </button>
       </div>
       <div class="mrow">
@@ -1394,6 +1481,30 @@
       <div class="rs-row" id="restHudRow"></div>
     </div>
     <button id="restPrompt" class="pill lg">휴게소 메뉴</button>
+
+    <!-- V4.5 season / road / chains HUD -->
+    <div id="seasonHud">
+      <div class="sh-top"><b id="shSeason">겨울 · 폭설</b><span id="shGrip">GRIP ×0.58</span></div>
+      <div id="shHydro">폭설 — 체인 권장</div>
+    </div>
+    <!-- V4.5 winding ghost HUD -->
+    <div id="ghostHud">
+      <div id="ghTitle">북악 스카이 와인딩 · 2.15 km</div>
+      <div id="ghLap">START LINE 통과 시 계측</div>
+      <div class="gh-row"><span id="ghBest">BEST —</span><span id="ghGhost">GHOST 없음</span></div>
+    </div>
+    <!-- V4.5 showroom HUD -->
+    <div id="showroomHud">
+      <div id="srhTitle">PRIVATE SHOWROOM</div>
+      <div id="srhInfo">—</div>
+    </div>
+    <!-- V4.5 car camping prompt + HUD -->
+    <button id="campPrompt" class="pill lg">차박 캠프 전개 (Y)</button>
+    <div id="campHud">
+      <div class="ch-cap"><b id="chName">CAR CAMP</b><span id="chInfo">—</span></div>
+      <div class="ch-bar"><i id="chFill"></i></div>
+      <div class="ch-row"><button id="chRest" class="mh-btn">휴식 (체력+45 · 피로 0)</button><button id="chFold" class="mh-btn">캠프 접기</button></div>
+    </div>
   </div>
 
   <!-- garage (my garage) -->
@@ -1511,6 +1622,41 @@
     <div class="garage-head"><span>REST STOP — 새벽 휴게소</span><span id="restNote" data-state="off">스탬프 0/3</span><button id="restClose" aria-label="닫기">✕</button></div>
     <div id="restBody"></div>
     <div class="garage-foot">정차 존(20 km/h 이하)에서 먹거리 구매 · 섭취 연출 후 실제 버프 · 포토스팟에서 P → Canvas 2D 합성 PNG(장소·날짜·차종·도장) + 첫 스탬프 +200 코인</div>
+  </div>
+
+  <!-- V4.5 season / road / chains panel -->
+  <div id="seasonPanel">
+    <div class="garage-head"><span>SEASON &amp; ROAD — 계절 · 노면 · 체인</span><span id="seasonNote" data-state="off">체인 OFF</span><button id="seasonClose" aria-label="닫기">✕</button></div>
+    <div id="seasonBody"></div>
+    <div class="garage-foot">계절 4종(하늘·안개·광원 톤) · 노면 4종(마찰·광택·강수) · 빗길 85 km/h↑ 수막현상 · 스노우체인 구매/장착(결빙 ×1.78 · 폭설 ×1.55, 건조 최고속 −4%)</div>
+  </div>
+
+  <!-- V4.5 private showroom panel -->
+  <div id="showroomPanel">
+    <div class="garage-head"><span>PRIVATE SHOWROOM — 개인 차고 쇼룸</span><span id="showroomNote" data-state="off">전시 0/6</span><button id="showroomClose" aria-label="닫기">✕</button></div>
+    <div id="showroomBody"></div>
+    <div class="garage-foot">보유 차량 3~6대 실제 3D 동시 전시 · 스포트 색온도 3종(2800/4300/6200K) · 바닥 3종 · 유압 리프트 승강 · 카메라 4종 · 자동 저장</div>
+  </div>
+
+  <!-- V4.5 winding ghost time attack panel -->
+  <div id="windingPanel">
+    <div class="garage-head"><span>WINDING — 북악 와인딩 · 고스트</span><span id="windingNote" data-state="off">기록 없음</span><button id="windingClose" aria-label="닫기">✕</button></div>
+    <div id="windingBody"></div>
+    <div class="garage-foot">2.15 km 폐루프 · 헤어핀 2곳 · 10 Hz 실측 녹화 → 베스트만 localStorage 저장 → 다음 랩에서 반투명 고스트가 같은 시각·위치로 재생 (가짜 AI 고스트 없음)</div>
+  </div>
+
+  <!-- V4.5 crew panel -->
+  <div id="crewPanel">
+    <div class="garage-head"><span>CREW — 크루 (동호회)</span><span id="crewNote" data-state="off">미가입</span><button id="crewClose" aria-label="닫기">✕</button></div>
+    <div id="crewBody"></div>
+    <div class="garage-foot">크루명 · 태그 [TAG] · 액센트 색 → 차량 후면 데칼 태그 + 아지트 아치 · 누적 거리/드리프트 랭킹 · 오프라인 '로컬 크루'(가짜 멤버 없음) · 온라인 crew_* 프로토콜</div>
+  </div>
+
+  <!-- V4.5 car camping & interior props panel -->
+  <div id="campPanel">
+    <div class="garage-head"><span>CAR CAMP &amp; INTERIOR — 차박 · 실내 소품</span><span id="campNote" data-state="off">대기</span><button id="campClose" aria-label="닫기">✕</button></div>
+    <div id="campBody"></div>
+    <div class="garage-foot">캠핑 구역 10 km/h 이하 정차 → 캠프 전개(지상+루프탑 텐트·랜턴·체어/테이블) → 휴식(체력 +45·피로 0) · 실내 소품 3슬롯(방향제 펜던트 · 대시보드 피규어 · 서브우퍼) 구매/장착/저장</div>
   </div>
 
   <div id="fuelPanel">

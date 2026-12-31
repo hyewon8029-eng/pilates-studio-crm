@@ -46,6 +46,14 @@ export function defaultSave() {
     drivePhysics: 'real',
     // ---- V4.4: rest-stop photo stamps · food purchase counts (per spot one-time +200 coin stamp reward)
     v44: { stamps: {}, foodCounts: {}, photoCount: 0, stampCoins: 0 },
+    // ---- V4.5: season/road · snow chains · showroom · interior props · camping · ghost best time
+    v45: {
+      season: 'auto', road: 'auto', chainsOwned: false, chainsOn: false,
+      showroom: { light: 'neutral', floor: 'obsidian', camera: 'wide', lift: false, slots: [] },
+      interior: { owned: [], equipped: { pendant: null, figure: null, woofer: null } },
+      camping: { times: 0, lastAt: 0, lastZone: null },
+      bestGhostTime: null,
+    },
   };
 }
 
@@ -169,6 +177,44 @@ export function migrateSave(raw) {
     }
     out.v44.photoCount = num(v.photoCount, 0);
     out.v44.stampCoins = num(v.stampCoins, 0);
+  }
+  // V4.5: season/road · snow chains · showroom staging · interior props · camping counts · ghost best time
+  const V45_SEASONS = ['auto', 'spring', 'summer', 'autumn', 'winter'];
+  const V45_ROADS = ['auto', 'dry', 'wet', 'snow', 'ice'];
+  const V45_LIGHTS = ['warm', 'neutral', 'daylight'];
+  const V45_FLOORS = ['obsidian', 'concrete', 'marble'];
+  const V45_CAMS = ['wide', 'hero', 'side', 'low'];
+  const V45_ITEMS = ['pine', 'amber', 'goldleaf', 'bear', 'cat', 'bot', 'compact', 'twin'];
+  const V45_SLOTS = ['pendant', 'figure', 'woofer'];
+  out.v45 = { season: 'auto', road: 'auto', chainsOwned: false, chainsOn: false, showroom: { light: 'neutral', floor: 'obsidian', camera: 'wide', lift: false, slots: [] }, interior: { owned: [], equipped: { pendant: null, figure: null, woofer: null } }, camping: { times: 0, lastAt: 0, lastZone: null }, bestGhostTime: null };
+  if (v420PlainObj(raw.v45)) {
+    const v = raw.v45;
+    if (V45_SEASONS.includes(v.season)) out.v45.season = v.season;
+    if (V45_ROADS.includes(v.road)) out.v45.road = v.road;
+    out.v45.chainsOwned = !!v.chainsOwned;
+    out.v45.chainsOn = out.v45.chainsOwned && !!v.chainsOn;
+    if (v420PlainObj(v.showroom)) {
+      const sr = v.showroom;
+      out.v45.showroom.light = V45_LIGHTS.includes(sr.light) ? sr.light : 'neutral';
+      out.v45.showroom.floor = V45_FLOORS.includes(sr.floor) ? sr.floor : 'obsidian';
+      out.v45.showroom.camera = V45_CAMS.includes(sr.camera) ? sr.camera : 'wide';
+      out.v45.showroom.lift = !!sr.lift;
+      out.v45.showroom.slots = Array.isArray(sr.slots) ? sr.slots.slice(0, 6).map((id) => (typeof id === 'string' && /^[a-zA-Z0-9_-]{1,32}$/.test(id) ? id : null)) : [];
+    }
+    if (v420PlainObj(v.interior)) {
+      const it = v.interior;
+      out.v45.interior.owned = Array.isArray(it.owned) ? [...new Set(it.owned.filter((id) => V45_ITEMS.includes(id)))] : [];
+      if (v420PlainObj(it.equipped)) for (const slot of V45_SLOTS) {
+        const id = it.equipped[slot];
+        out.v45.interior.equipped[slot] = typeof id === 'string' && out.v45.interior.owned.includes(id) ? id : null;
+      }
+    }
+    if (v420PlainObj(v.camping)) {
+      out.v45.camping.times = num(v.camping.times, 0);
+      out.v45.camping.lastAt = num(v.camping.lastAt, 0);
+      out.v45.camping.lastZone = typeof v.camping.lastZone === 'string' ? v.camping.lastZone.slice(0, 24) : null;
+    }
+    out.v45.bestGhostTime = Number.isFinite(Number(v.bestGhostTime)) && Number(v.bestGhostTime) > 0 ? Math.round(Number(v.bestGhostTime) * 100) / 100 : null;
   }
   out.v = SAVE_VERSION;
   return out;

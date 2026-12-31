@@ -189,6 +189,7 @@ export async function loadPlayerCharacter(scene, opts = {}) {
   const ctrl = {
     group, state, get root() { return root; }, get mixer() { return mixer; }, get actions() { return actions; },
     get spec() { return { ...spec }; }, height: 1.84, get clipNames() { return state.clipNames; },
+    measure: () => (root ? measureSkinned(root) : null), get ground() { return root && root.userData ? root.userData.ground || null : null; },
     setMode, update, setSpec, apply, dispose, assets: () => ({ loaded: assetsState.loaded.slice(), pending: assetsState.pending.slice() }),
   };
 
@@ -206,22 +207,41 @@ export async function loadPlayerCharacter(scene, opts = {}) {
     });
   }
 
+  // V4.5 grounding fix: the character GLBs use KHR_mesh_quantization (POSITION int16 normalized −1..1), so
+  // geometry.boundingBox is just the quantized range (min.y = −1) and multiplying it by matrixWorld floated the
+  // avatar +1.10 m. Measure the REAL skinned vertex positions instead (bone transforms applied, rest pose,
+  // root space) and drop the root so the lowest vertex (soles) sits exactly on y = 0.
+  function measureSkinned(rt) {
+    let minY = Infinity, maxY = -Infinity, samples = 0, meshes = 0;
+    const v = new THREE.Vector3();
+    rt.updateMatrixWorld(true);
+    rt.traverse((o) => {
+      if (!o.isSkinnedMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+      meshes += 1;
+      if (o.skeleton && typeof o.skeleton.update === 'function') o.skeleton.update();
+      const pos = o.geometry.attributes.position; const count = pos.count;
+      for (let i = 0; i < count; i += 1) {
+        v.fromBufferAttribute(pos, i);
+        if (typeof o.applyBoneTransform === 'function') o.applyBoneTransform(i, v);
+        v.applyMatrix4(o.matrixWorld);
+        if (v.y < minY) minY = v.y;
+        if (v.y > maxY) maxY = v.y;
+        samples += 1;
+      }
+    });
+    return { minY, maxY, samples, meshes };
+  }
   function buildAvatar(sp) {
     const gltf = localGltf[sp.gender] || localGltf.m;
     if (!gltf) return null;
     const rt = gltf.scene;
     applyLook(rt, sp);
-    // grounding: put the soles exactly on y = 0 (rest-pose bounding box of the skinned parts in root space),
-    // whatever the export offset is — feet never sink into the pavement.
+    // grounding: soles on y = 0 measured from the real skinned vertices (rest pose) in root space
     rt.position.set(0, 0, 0); rt.updateMatrixWorld(true);
-    const bb = new THREE.Box3();
-    rt.traverse((o) => {
-      if (o.isSkinnedMesh && o.geometry) {
-        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
-        bb.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
-      }
-    });
-    if (isFinite(bb.min.y)) rt.position.y = -bb.min.y;
+    const m = measureSkinned(rt);
+    if (isFinite(m.minY)) rt.position.y = -m.minY;
+    rt.updateMatrixWorld(true);
+    rt.userData.ground = { minY: m.minY, rootY: rt.position.y, height: m.maxY - m.minY };
     return rt;
   }
 

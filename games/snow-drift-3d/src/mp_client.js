@@ -127,9 +127,16 @@ export class MultiplayerClient {
     this.onMarketSold = options.onMarketSold || null;
     this.onMarketBid = options.onMarketBid || null;
     this.onMarketExpired = options.onMarketExpired || null;
+    // V4.5: crew (state/list) · winding ghost (list/record)
+    this.onCrewState = options.onCrewState || null;
+    this.onCrewList = options.onCrewList || null;
+    this.onGhostList = options.onGhostList || null;
+    this.onGhostRecord = options.onGhostRecord || null;
     this.lastCarMeet = null;
     this.leaderboard = null;
     this.market = null;
+    this.crew = null;
+    this.ghosts = null;
 
     this.status = 'idle'; // idle | connecting | open | reconnecting | closed
     this.joined = false;   // true after the server's welcome (join accepted)
@@ -413,6 +420,27 @@ export class MultiplayerClient {
     return this._sendAction({ t: 'market_bid', listingId: String(listingId || '').slice(0, 24), amount: Math.round(a) });
   }
   sendMarketCancel(listingId) { return this._sendAction({ t: 'market_cancel', listingId: String(listingId || '').slice(0, 24) }); }
+  // V4.5 — crew (동호회) protocol
+  sendCrewCreate(name, tag, accent) {
+    const n = String(name == null ? '' : name).trim().slice(0, 18); const g = String(tag == null ? '' : tag).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+    if (n.length < 2 || g.length < 1) return false;
+    return this._sendAction({ t: 'crew_create', name: n, tag: g, accent: String(accent || 'gold').slice(0, 12) });
+  }
+  sendCrewJoin(crewId) { if (!crewId) return false; return this._sendAction({ t: 'crew_join', crewId: String(crewId).slice(0, 24) }); }
+  sendCrewLeave() { return this._sendAction({ t: 'crew_leave' }); }
+  sendCrewStats(dist, drift) {
+    const d = Number(dist), p = Number(drift);
+    if (!isFinite(d) || !isFinite(p) || d < 0 || p < 0) return false;
+    return this._sendAction({ t: 'crew_stats', dist: Math.round(d * 10) / 10, drift: Math.round(p * 10) / 10 });
+  }
+  sendCrewList() { return this._sendAction({ t: 'crew_list' }); }
+  // V4.5 — winding ghost time attack protocol
+  sendGhostSubmit(courseId, time, samples) {
+    if (!courseId || !isFinite(Number(time)) || Number(time) <= 0) return false;
+    const list = Array.isArray(samples) ? samples.slice(0, 3000).map((s) => (Array.isArray(s) ? [Number(s[0]) || 0, Number(s[1]) || 0, Number(s[2]) || 0, Number(s[3]) || 0] : null)).filter(Boolean) : [];
+    return this._sendAction({ t: 'ghost_submit', courseId: String(courseId).slice(0, 24), time: Math.round(Number(time) * 100) / 100, samples: list });
+  }
+  sendGhostList(courseId) { const m = { t: 'ghost_list' }; if (courseId) m.courseId = String(courseId).slice(0, 24); return this._sendAction(m); }
 
   // ───────────────────────────── receiving ─────────────────────────────
 
@@ -437,6 +465,8 @@ export class MultiplayerClient {
         this._setRoom(msg.room);
         if (msg.leaderboard && typeof this.onLeaderboard === 'function') this.onLeaderboard({ boards: msg.leaderboard });
         if (msg.market && typeof this.onMarketList === 'function') this.onMarketList({ listings: msg.market });
+        if (Array.isArray(msg.crews) && typeof this.onCrewList === 'function') this.onCrewList({ crews: msg.crews });
+        if (Array.isArray(msg.ghosts) && typeof this.onGhostList === 'function') this.onGhostList({ ghosts: msg.ghosts });
         if (typeof this.onWelcome === 'function') this.onWelcome(msg);
         break;
       case 'room':
@@ -511,6 +541,21 @@ export class MultiplayerClient {
         break;
       case 'market_expired':
         if (typeof this.onMarketExpired === 'function') this.onMarketExpired(msg);
+        break;
+      case 'crew_state':
+        this.crew = msg;
+        if (typeof this.onCrewState === 'function') this.onCrewState(msg);
+        break;
+      case 'crew_list':
+        this.crewList = msg;
+        if (typeof this.onCrewList === 'function') this.onCrewList(msg);
+        break;
+      case 'ghost_list':
+        this.ghosts = msg;
+        if (typeof this.onGhostList === 'function') this.onGhostList(msg);
+        break;
+      case 'ghost_record':
+        if (typeof this.onGhostRecord === 'function') this.onGhostRecord(msg);
         break;
       case 'error':
         this.lastError = msg;
