@@ -79,6 +79,65 @@ export const GENDER_MORPHS = {
 function clampIdx(v, n) { const i = Math.round(Number(v)); return Number.isFinite(i) ? Math.max(0, Math.min(n - 1, i)) : 0; }
 function hex6(c) { return '#' + (Number(c) & 0xffffff).toString(16).padStart(6, '0'); }
 
+// ── V4.6: pattern textures for boutique/street outfits (procedural canvas, real colour + alpha coverage) ─────
+const PATTERN_TEX = new Map();
+function patternTextureFor(item) {
+  const key = item.id;
+  if (PATTERN_TEX.has(key)) return PATTERN_TEX.get(key);
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+  const c = cv.getContext('2d');
+  const col = item.patColor || '#ffffff';
+  const pat = item.pattern || 'solid';
+  c.clearRect(0, 0, 128, 128);
+  c.fillStyle = col; c.strokeStyle = col;
+  if (pat === 'stripes') {
+    for (let y = 8; y < 128; y += 32) c.fillRect(0, y, 128, 14);
+  } else if (pat === 'pinstripe') {
+    for (let x = 4; x < 128; x += 16) c.fillRect(x, 0, 3, 128);
+  } else if (pat === 'racing') {
+    c.fillRect(0, 52, 128, 24); c.fillRect(0, 34, 128, 5); c.fillRect(0, 89, 128, 5);
+    c.fillStyle = 'rgba(0,0,0,0.55)';
+    for (let x = -32; x < 160; x += 22) { c.beginPath(); c.moveTo(x, 52); c.lineTo(x + 10, 52); c.lineTo(x + 22, 76); c.lineTo(x + 12, 76); c.closePath(); c.fill(); }
+  } else if (pat === 'checker') {
+    const s = 16; for (let y = 0; y < 128; y += s) for (let x = 0; x < 128; x += s) if (((x / s) + (y / s)) % 2 === 0) c.fillRect(x, y, s, s);
+  } else if (pat === 'carbon') {
+    for (let y = 0; y < 128; y += 12) for (let x = 0; x < 128; x += 12) {
+      c.globalAlpha = ((x / 12 + y / 12) % 2 === 0) ? 0.85 : 0.32;
+      c.fillRect(x, y, 11, 11);
+    }
+    c.globalAlpha = 1; c.globalCompositeOperation = 'destination-out';
+    c.lineWidth = 1.4; c.strokeStyle = '#000';
+    for (let k = -128; k < 128; k += 12) { c.beginPath(); c.moveTo(k, 0); c.lineTo(k + 128, 128); c.stroke(); c.beginPath(); c.moveTo(k + 128, 0); c.lineTo(k, 128); c.stroke(); }
+    c.globalCompositeOperation = 'source-over';
+  } else if (pat === 'camo') {
+    let seed = 1337; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    for (let i = 0; i < 22; i += 1) {
+      const x = rnd() * 128, y = rnd() * 128, r = 10 + rnd() * 16;
+      c.globalAlpha = 0.55 + rnd() * 0.35;
+      c.beginPath(); c.ellipse(x, y, r * 1.5, r, rnd() * 3.14, 0, 6.283); c.fill();
+      if (x < 30) { c.beginPath(); c.ellipse(x + 128, y, r * 1.5, r, 0, 0, 6.283); c.fill(); }
+      if (y < 30) { c.beginPath(); c.ellipse(x, y + 128, r * 1.5, r, 0, 0, 6.283); c.fill(); }
+    }
+    c.globalAlpha = 1;
+  } else if (pat === 'gradient') {
+    const g = c.createLinearGradient(0, 0, 0, 128); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.55, col); g.addColorStop(1, col);
+    c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+  } else if (pat === 'goldtrim') {
+    c.lineWidth = 5; c.strokeRect(6, 6, 116, 116);
+    c.lineWidth = 2; c.strokeRect(20, 20, 88, 88);
+    for (const [x, y] of [[14, 14], [114, 14], [14, 114], [114, 114]]) c.fillRect(x - 4, y - 4, 8, 8);
+    for (let k = -128; k < 128; k += 32) { c.lineWidth = 1.5; c.beginPath(); c.moveTo(k, 128); c.lineTo(k + 128, 0); c.stroke(); }
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 4;
+  PATTERN_TEX.set(key, tex);
+  return tex;
+}
+const _dummyMask = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })();
+const _dummyPat = (() => { const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1); t.needsUpdate = true; return t; })();
+// V4.5.1 review: pale skin under the bright snowfield — a very small warm albedo balance (no saturation change).
+const SKIN_BALANCE = [1.035, 1.0, 0.965];
+
 export function normalizeSpec(raw) {
   const s = { ...DEFAULT_SPEC, ...(raw || {}) };
   const gender = s.gender === 'f' ? 'f' : 'm';
@@ -154,31 +213,83 @@ function applyTintColor(mat, hex, fallbackGain) {
   if (g && g !== 1) mat.color.multiplyScalar(g);
 }
 // secondary-colour mask (material extras `ccMask`): red channel × secondary colour · `tint.lining` for back faces
+// V4.6: the same shader also blends an outfit pattern texture (uPatTex · alpha coverage × uPatAmt, UV × uPatScale).
 function upgradeCloth(mat, maskTex) {
   if (!mat || mat.userData.__ccCloth) return;
   mat.userData.__ccCloth = true;
   const lining = Math.min(1, Math.max(0, Number(mat.userData && mat.userData.tint && mat.userData.tint.lining) || 0));
-  const U = { uSecColor: { value: new THREE.Color(1, 1, 1) }, uSecMask: { value: maskTex }, uSecLining: { value: lining } };
+  const U = { uSecColor: { value: new THREE.Color(1, 1, 1) }, uSecMask: { value: maskTex || _dummyMask }, uSecLining: { value: lining },
+    uPatTex: { value: _dummyPat }, uPatAmt: { value: 0 }, uPatScale: { value: 1 } };
   mat.userData.secUniforms = U;
-  if (maskTex) {
-    maskTex.colorSpace = THREE.NoColorSpace;
-    mat.onBeforeCompile = (program) => {
-      program.uniforms.uSecColor = U.uSecColor; program.uniforms.uSecMask = U.uSecMask; program.uniforms.uSecLining = U.uSecLining;
-      const hook = '#include <map_fragment>';
-      const decl = 'uniform vec3 uSecColor;\nuniform sampler2D uSecMask;\nuniform float uSecLining;\n';
-      const body = [
-        hook,
-        '#ifdef USE_MAP',
-        '  float secW = texture2D(uSecMask, vMapUv).r;',
-        '  if (!gl_FrontFacing) secW = max(secW, uSecLining);',
-        '  diffuseColor.rgb = mix(diffuseColor.rgb, sampledDiffuseColor.rgb * uSecColor, secW);',
-        '#endif',
-      ].join('\n');
-      program.fragmentShader = decl + program.fragmentShader.replace(hook, body);
-    };
-    mat.customProgramCacheKey = () => 'ccClothMask';
-  }
+  if (mat.userData.v46OrigRough == null) mat.userData.v46OrigRough = mat.roughness;
+  if (mat.userData.v46OrigMetal == null) mat.userData.v46OrigMetal = mat.metalness;
+  if (maskTex) maskTex.colorSpace = THREE.NoColorSpace;
+  mat.onBeforeCompile = (program) => {
+    program.uniforms.uSecColor = U.uSecColor; program.uniforms.uSecMask = U.uSecMask; program.uniforms.uSecLining = U.uSecLining;
+    program.uniforms.uPatTex = U.uPatTex; program.uniforms.uPatAmt = U.uPatAmt; program.uniforms.uPatScale = U.uPatScale;
+    const hook = '#include <map_fragment>';
+    const decl = 'uniform vec3 uSecColor;\nuniform sampler2D uSecMask;\nuniform float uSecLining;\nuniform sampler2D uPatTex;\nuniform float uPatAmt;\nuniform float uPatScale;\n';
+    const body = [
+      hook,
+      '#ifdef USE_MAP',
+      '  float secW = texture2D(uSecMask, vMapUv).r;',
+      '  if (!gl_FrontFacing) secW = max(secW, uSecLining);',
+      '  diffuseColor.rgb = mix(diffuseColor.rgb, sampledDiffuseColor.rgb * uSecColor, secW);',
+      '  vec4 v46pat = texture2D(uPatTex, vMapUv * uPatScale);',
+      '  diffuseColor.rgb = mix(diffuseColor.rgb, v46pat.rgb, clamp(v46pat.a * uPatAmt, 0.0, 1.0));',
+      '#endif',
+    ].join('\n');
+    program.fragmentShader = decl + program.fragmentShader.replace(hook, body);
+  };
+  mat.customProgramCacheKey = () => 'ccClothMask';
   mat.side = THREE.DoubleSide;
+  mat.needsUpdate = true;
+}
+// V4.6: CC0 hair meshes carry a `_CCEDGE` vertex stream — blended toward the dye highlight colour (two-tone dye).
+// V4.6: per-vertex highlight weight for the dye two-tone sheen (strand bands + crown/upward normals) — 0 at the roots, strongest on the crown.
+function ensureHairEdge(mesh) {
+  const g = mesh && mesh.geometry;
+  if (!g || !g.attributes || !g.attributes.position || g.attributes._CCEDGE) return false;
+  const c01 = (v) => Math.min(1, Math.max(0, v));
+  const pos = g.attributes.position, nor = g.attributes.normal;
+  const n = pos.count; const arr = new Float32Array(n);
+  let minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < n; i += 1) { const y = pos.getY(i); if (y < minY) minY = y; if (y > maxY) maxY = y; }
+  const h = Math.max(1e-4, maxY - minY);
+  for (let i = 0; i < n; i += 1) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const ny = nor ? nor.getY(i) : 0;
+    const ty = (y - minY) / h;
+    const strand = 0.55 + 0.45 * Math.sin(x * 46 + Math.sin(y * 22) * 2.2) * Math.sin(z * 38 + y * 9);
+    const crown = c01(0.22 + 0.55 * ty + 0.45 * Math.max(0, ny));
+    arr[i] = c01(crown * c01(strand + 0.25));
+  }
+  g.setAttribute('_CCEDGE', new THREE.BufferAttribute(arr, 1));
+  return true;
+}
+function upgradeHair(mat) {
+  if (!mat || mat.userData.__ccHair) return;
+  mat.userData.__ccHair = true;
+  const U = { uHiColor: { value: new THREE.Color(1, 1, 1) }, uHiAmt: { value: 0 } };
+  mat.userData.hairUniforms = U;
+  mat.onBeforeCompile = (program) => {
+    program.uniforms.uHiColor = U.uHiColor; program.uniforms.uHiAmt = U.uHiAmt;
+    program.vertexShader = 'attribute float _CCEDGE;\nvarying float vCcEdge;\n' + program.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCcEdge = _CCEDGE;');
+    program.fragmentShader = 'uniform vec3 uHiColor;\nuniform float uHiAmt;\nvarying float vCcEdge;\n' + program.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, uHiColor, clamp(vCcEdge, 0.0, 1.0) * uHiAmt);');
+  };
+  mat.customProgramCacheKey = () => 'ccHairEdge';
+  mat.needsUpdate = true;
+}
+// V4.5.1 review polish: subtle warm albedo balance on skin under the bright snowfield (mat.color untouched).
+function upgradeSkin(mat) {
+  if (!mat || mat.userData.__ccSkin) return;
+  mat.userData.__ccSkin = true;
+  const bal = SKIN_BALANCE;
+  mat.onBeforeCompile = (program) => {
+    program.fragmentShader = program.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= vec3(' + bal[0].toFixed(4) + ', ' + bal[1].toFixed(4) + ', ' + bal[2].toFixed(4) + ');');
+  };
+  mat.customProgramCacheKey = () => 'ccSkinBalance';
+  mat.envMapIntensity = 0.72;
   mat.needsUpdate = true;
 }
 function setClothColors(mat, primary, secondary) {
@@ -227,6 +338,56 @@ export async function loadPlayerCharacter(scene, opts = {}) {
   let skelInfo = { bones: 0, maxOffset: 0, neckOffset: 0, neckY: 0 };
   let lookQueue = Promise.resolve();
   let lastTints = {};
+  // V4.6 overlay look (salon dye + boutique/street outfit) — applied on top of the default tints, survives part swaps
+  const v46 = { dye: null, outfit: { top: null, bottom: null, shoes: null } };
+  const clothSlot = (id) => (id === 'tshirt' || id === 'hoodie' ? 'top' : id === 'jeans' ? 'bottom' : id === 'shoes' ? 'shoes' : null);
+  function applyV46Look() {
+    if (!base) return;
+    if (v46.dye) {
+      const dyeHex = hex6(v46.dye.color), hiHex = hex6(v46.dye.highlight != null ? v46.dye.highlight : v46.dye.color);
+      for (const m of base.skinned) eachMat(m, (mat) => { const r = baseMatRole(mat); if (r === 'hair' || r === 'brow') applyTintColor(mat, dyeHex, 2.0); });
+      if (mounted.hair) for (const m of mounted.hair.meshes) eachMat(m, (mat) => {
+        upgradeHair(mat); applyTintColor(mat, dyeHex, 2.0);
+        const U = mat.userData.hairUniforms; if (U) { U.uHiColor.value.set(hiHex).multiplyScalar(2.0); U.uHiAmt.value = 0.8; }
+      });
+    } else if (mounted.hair) {
+      for (const m of mounted.hair.meshes) eachMat(m, (mat) => { const U = mat.userData.hairUniforms; if (U) U.uHiAmt.value = 0; });
+    }
+    for (const id of Object.keys(mounted.clothes)) {
+      const slot = clothSlot(id); const item = slot ? v46.outfit[slot] : null;
+      for (const m of mounted.clothes[id].meshes) eachMat(m, (mat) => {
+        const U = mat.userData && mat.userData.secUniforms;
+        const match = !!(item && item.mesh === id && U);
+        if (U) { U.uPatAmt.value = match ? Math.min(1, Math.max(0, Number(item.patAmt) || 0)) : 0; }
+        if (!match) { if (mat.userData && mat.userData.v46OrigRough != null) { mat.roughness = mat.userData.v46OrigRough; mat.metalness = mat.userData.v46OrigMetal; mat.envMapIntensity = mat.userData.v46OrigEnv; } return; }
+        setClothColors(mat, item.primary, item.secondary || null);
+        U.uPatTex.value = patternTextureFor(item); U.uPatScale.value = Number(item.patScale) || 1;
+        mat.roughness = Number(item.roughness); mat.metalness = Number(item.metalness) || 0;
+        if (mat.userData.v46OrigEnv == null) mat.userData.v46OrigEnv = mat.envMapIntensity;
+        mat.envMapIntensity = 0.55 + (1 - (Number(item.roughness) || 0.9)) * 0.9;
+      });
+    }
+  }
+  function v46Info() {
+    const out = { dye: v46.dye ? { id: v46.dye.id, color: hex6(v46.dye.color), highlight: hex6(v46.dye.highlight != null ? v46.dye.highlight : v46.dye.color) } : null,
+      outfit: { top: v46.outfit.top ? v46.outfit.top.id : null, bottom: v46.outfit.bottom ? v46.outfit.bottom.id : null, shoes: v46.outfit.shoes ? v46.outfit.shoes.id : null }, cloth: {}, hair: {} };
+    for (const id of Object.keys(mounted.clothes)) {
+      for (const m of mounted.clothes[id].meshes) eachMat(m, (mat) => {
+        if (out.cloth[id]) return;
+        const U = mat.userData && mat.userData.secUniforms;
+        out.cloth[id] = { color: mat.color ? '#' + mat.color.getHexString() : null, roughness: +Number(mat.roughness).toFixed(3), metalness: +Number(mat.metalness).toFixed(3),
+          patAmt: U ? +U.uPatAmt.value.toFixed(3) : 0, patScale: U ? +U.uPatScale.value.toFixed(2) : 1, patTexId: U && U.uPatTex.value ? U.uPatTex.value.uuid.slice(0, 8) : null,
+          hasPatTex: !!(U && U.uPatTex.value && U.uPatTex.value.image && U.uPatTex.value.image.width === 128), sec: U && U.uSecColor ? '#' + U.uSecColor.value.getHexString() : null };
+      });
+    }
+    if (mounted.hair) for (const m of mounted.hair.meshes) eachMat(m, (mat) => {
+      if (out.hair.color) return;
+      const U = mat.userData && mat.userData.hairUniforms;
+      out.hair = { color: '#' + mat.color.getHexString(), hiAmt: U ? +U.uHiAmt.value.toFixed(2) : 0, hi: U ? '#' + U.uHiColor.value.getHexString() : null, edgeAttr: !!(m.geometry && m.geometry.attributes && m.geometry.attributes._CCEDGE), edgeShader: !!(mat.userData && mat.userData.__ccHair) };
+    });
+    out.skinBalance = SKIN_BALANCE.slice();
+    return out;
+  }
 
   const ctrl = {
     group, state,
@@ -236,6 +397,14 @@ export async function loadPlayerCharacter(scene, opts = {}) {
     get ground() { return root && root.userData ? root.userData.ground || null : null; },
     measure: () => (root ? measureSkinned(root) : null),
     setMode, update, setSpec, apply, dispose, forceBlink, info, assets,
+    setV46Look(look) {
+      const next = look || {};
+      v46.dye = next.dye || null;
+      v46.outfit = { top: next.outfit && next.outfit.top || null, bottom: next.outfit && next.outfit.bottom || null, shoes: next.outfit && next.outfit.shoes || null };
+      applyV46Look();
+      return v46Info();
+    },
+    v46: v46Info,
   };
 
   // ── real skinned-vertex measure (morph + skinning + bone transforms applied) ──────────────────────────────
@@ -390,7 +559,8 @@ export async function loadPlayerCharacter(scene, opts = {}) {
       bindToSkeleton(m, base.body);
       setMeshMorphs(m, morphState);
       if (kind === 'hair') {
-        eachMat(m, (mat) => applyTintColor(mat, hex6(CHARACTER_OPTIONS.hairColor[spec.hairColor].color), 2.0));
+        ensureHairEdge(m);
+        eachMat(m, (mat) => { upgradeHair(mat); applyTintColor(mat, hex6(CHARACTER_OPTIONS.hairColor[spec.hairColor].color), 2.0); });
       } else {
         const mats = []; eachMat(m, (mat) => mats.push(mat));
         for (const mat of mats) {
@@ -543,7 +713,10 @@ export async function loadPlayerCharacter(scene, opts = {}) {
         setClothColors(mat, primary, secondary);
       });
     }
+    // V4.5.1 review polish: subtle warm skin albedo balance + lower env wash (pale under snowfield)
+    for (const m of base.skinned) eachMat(m, (mat) => { if (baseMatRole(mat) === 'skin') upgradeSkin(mat); });
     lastTints = { skin: skinHex, hair: hairHex, top: topHex, bottom: bottomHex };
+    applyV46Look();
   }
 
   function allSkinned() { const a = []; if (root) root.traverse((o) => { if (o.isSkinnedMesh && !o.userData.v451Detached) a.push(o); }); return a; }
@@ -644,7 +817,7 @@ export async function loadPlayerCharacter(scene, opts = {}) {
       clips: { ...state.clips }, clipNames: state.clipNames.slice(), actions: Object.keys(actions), mode: state.mode, transitions: state.transitions,
       timeScales: Object.fromEntries(Object.entries(actions).map(([k, a]) => [k, +a.timeScale.toFixed(3)])),
       meshes: meshList, totalTris: Math.round(meshList.reduce((s, m) => s + m.tris, 0)),
-      tints: { ...lastTints }, matColors,
+      tints: { ...lastTints }, matColors, v46: v46Info(),
       options: { hairStyles: O.hairStyle.map((h) => ({ id: h.id, name: h.name, sex: h.sex })), topStyle: O.topStyle.map((t) => ({ id: t.id, name: t.name })) },
       assets: assets(),
     };

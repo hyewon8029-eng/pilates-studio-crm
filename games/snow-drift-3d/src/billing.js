@@ -4,6 +4,7 @@
 // nothing else in the shop talks to a payment API. No real charge is ever made here.
 
 export const SAVE_KEY = 'snowdrift3d.save.v1';
+import { HAIR_DYE_IDS, WARDROBE_IDS, WARDROBE, defaultV46Save } from './v46_life.js';
 export const SAVE_VERSION = 1;
 export const STARTER_COINS = 1500;
 // V3.6: starter pair upgraded from the boxy Kenney k_sedan to realistic vinish models
@@ -53,6 +54,14 @@ export function defaultSave() {
       interior: { owned: [], equipped: { pendant: null, figure: null, woofer: null } },
       camping: { times: 0, lastAt: 0, lastZone: null },
       bestGhostTime: null,
+    },
+    // ---- V4.6: real Korea time/weather toggle · hair salon · fashion wardrobe · self car wash bay · tow calls
+    v46: {
+      realtime: { on: false, forecast: null, lastTryAt: 0, lastError: null },
+      salon: { styleIdx: null, dyeId: null, owned: [], visits: 0, spent: 0, last: null },
+      wardrobe: { owned: [], equipped: { top: null, bottom: null, shoes: null }, spent: 0, last: null },
+      carwash: { washes: 0, spent: 0, bays: 0, last: null },
+      tow: { calls: 0, local: 0, online: 0, accepted: 0, spent: 0, last: null },
     },
   };
 }
@@ -215,6 +224,52 @@ export function migrateSave(raw) {
       out.v45.camping.lastZone = typeof v.camping.lastZone === 'string' ? v.camping.lastZone.slice(0, 24) : null;
     }
     out.v45.bestGhostTime = Number.isFinite(Number(v.bestGhostTime)) && Number(v.bestGhostTime) > 0 ? Math.round(Number(v.bestGhostTime) * 100) / 100 : null;
+  }
+  // V4.6: real Korea time/weather · hair salon · wardrobe · car wash bay · tow calls
+  {
+    const V46 = defaultV46Save();
+    const W_SLOTS = ['top', 'bottom', 'shoes'];
+    const W_BY_ID = new Map(WARDROBE.map((w) => [w.id, w]));
+    if (v420PlainObj(raw.v46)) {
+      const r = raw.v46;
+      if (v420PlainObj(r.realtime)) {
+        V46.realtime.on = !!r.realtime.on;
+        V46.realtime.lastTryAt = num(r.realtime.lastTryAt, 0);
+        V46.realtime.lastError = typeof r.realtime.lastError === 'string' ? r.realtime.lastError.slice(0, 80) : null;
+        const f = r.realtime.forecast;
+        if (v420PlainObj(f) && Number.isFinite(Number(f.code)) && typeof f.kind === 'string' && ['clear', 'cloudy', 'fog', 'rain', 'snow'].includes(f.kind)) {
+          V46.realtime.forecast = {
+            ok: true, code: Math.round(Number(f.code)), kind: f.kind, label: String(f.label || '').slice(0, 24),
+            gameWeather: ['clear', 'rain', 'snowstorm', 'auto'].includes(f.gameWeather) ? f.gameWeather : 'clear',
+            road: ['dry', 'wet', 'snow', 'ice'].includes(f.road) ? f.road : 'dry',
+            tempC: Number.isFinite(Number(f.tempC)) ? Math.round(Number(f.tempC) * 10) / 10 : null,
+            isDay: !!f.isDay, precip: num(f.precip, 0), windKmh: Number.isFinite(Number(f.windKmh)) ? Number(f.windKmh) : null, atMs: num(f.atMs, 0),
+          };
+        }
+      }
+      if (v420PlainObj(r.salon)) {
+        const s = r.salon;
+        const si = Number(s.styleIdx);
+        V46.salon.styleIdx = Number.isInteger(si) && si >= 0 && si <= 3 ? si : null;
+        V46.salon.dyeId = typeof s.dyeId === 'string' && HAIR_DYE_IDS.includes(s.dyeId) ? s.dyeId : null;
+        V46.salon.owned = Array.isArray(s.owned) ? [...new Set(s.owned.filter((id) => (typeof id === 'string' && (HAIR_DYE_IDS.includes(id.replace(/^dye:/, '')) || /^style:(short02|short04|long01|ponytail01)$/.test(id)))))] : [];
+        V46.salon.visits = num(s.visits, 0); V46.salon.spent = num(s.spent, 0);
+        V46.salon.last = v420PlainObj(s.last) ? s.last : null;
+      }
+      if (v420PlainObj(r.wardrobe)) {
+        const w = r.wardrobe;
+        V46.wardrobe.owned = Array.isArray(w.owned) ? [...new Set(w.owned.filter((id) => WARDROBE_IDS.includes(id)))] : [];
+        if (v420PlainObj(w.equipped)) for (const slot of W_SLOTS) {
+          const id = w.equipped[slot]; const it = W_BY_ID.get(id);
+          V46.wardrobe.equipped[slot] = it && it.slot === slot && V46.wardrobe.owned.includes(id) ? id : null;
+        }
+        V46.wardrobe.spent = num(w.spent, 0);
+        V46.wardrobe.last = v420PlainObj(w.last) ? w.last : null;
+      }
+      if (v420PlainObj(r.carwash)) { V46.carwash.washes = num(r.carwash.washes, 0); V46.carwash.spent = num(r.carwash.spent, 0); V46.carwash.bays = num(r.carwash.bays, 0); V46.carwash.last = v420PlainObj(r.carwash.last) ? r.carwash.last : null; }
+      if (v420PlainObj(r.tow)) { V46.tow.calls = num(r.tow.calls, 0); V46.tow.local = num(r.tow.local, 0); V46.tow.online = num(r.tow.online, 0); V46.tow.accepted = num(r.tow.accepted, 0); V46.tow.spent = num(r.tow.spent, 0); V46.tow.last = v420PlainObj(r.tow.last) ? r.tow.last : null; }
+    }
+    out.v46 = V46;
   }
   out.v = SAVE_VERSION;
   return out;

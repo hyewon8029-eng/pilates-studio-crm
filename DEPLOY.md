@@ -1,3 +1,18 @@
+# snow-drift-3d V4.6 배포 안내 (디테일·라이프·수익화 — 3D 셀프 세차장 · 고장/견인 콜 · 실시간 한국 시간·날씨 · 헤어 살롱 · 3D 옷가게/명품 부티크)
+
+**V4.6 (2026-12-31)** — 배포 게임 폴더 63 MB · 175파일 (V4.5.1 대비 신규 소스 2개 `src/v46_life.js` · `src/breakdown.js`, 수정 `src/main.js` · `src/character.js` · `src/building_interiors.js` · `src/world.js` · `src/billing.js` · `src/mp_ui.js` · `src/mp_client.js` · `index.html`, 문서 `README.md` · `ASSETS_LICENSE.md` — 신규 외부 에셋 0, assets 변경 없음):
+- **① 3D 셀프 세차장 베이** — 도심 도로변(chunk 74 · s 29710 · side +1 · lat 18.4) 90메시(콘크리트 패드 · 배수 그레이팅 34슬랫 · 강철 아치 2+포스트 4 · 캐노피 LED · 노즐 8+제트 8 · 거품/물 탱크 · 키오스크 · 발광 간판 + PointLight 34) · 충돌체 8 · 베이 구간 `latLimits/walkLimits` 개방(23.4 vs 5.85) · 차체 페인트 머티리얼 오염(틴트·roughness +0.35·metalness ×0.65·env ×0.72) → 5단계(프리워시·폼·브러시·헹굼·건조) 파티클 → 광택 97% 복구 · 110코인 · 재충전 42코인 · `save.v46.carwash` 영속.
+- **② 차량 고장·방전 & 견인 콜** — `src/breakdown.js`: 연료 0% / 내구도 ≤5% / 과열(내구도 <40% + 스로틀≥0.55 + 50 km/h↑ → engineTemp 0→100 °C) → 실제 정지 · 비상등 · 3D 안전삼각대 · 견인 HUD · 오프라인 `로컬 긴급 출동`(견적 190/244/256코인 → 체력 100 · 연료 ≥40% · 정비소 안전 구역 s 24510 · lat −4.6) · 온라인 서버 `tow_call`/`tow_accept`(실제 플레이어 · 수락 +60코인 · 12 s 무응답 시 로컬 전환 · 요청 배너 `#v46TowAsk`) · `save.v46.tow` 영속.
+- **③ 실제 한국 시간·날씨 실시간 연동 토글** — `≡ → 환경 → REAL TIME` 기본 OFF · ON 시 Asia/Seoul 태양 고도(낮/노을/밤) + Open-Meteo 무료 무키 서울 API(10분 캐시 · 30분 stale) WMO 코드 → 게임 날씨·노면(폭설 mu 0.58)·계절 V4.5 물리·강수 파티클 · 캐시/폴백 정직 라벨 · `#v46RealtimeHud`.
+- **④ 3D 헤어 살롱** — 실내 100+메시(스테이션 3 · 거울/링라이트 3 · 샴푸 베이스 2 · 진열장 · 데스크 · 펜던트 3 · 360° 포디엄) · CC0 헤어 4종 + 염색 12종(실제 틴트×2.0 + `_CCEDGE` 하이라이트 셰이더) · 360° 궤도 카메라(2.05 m) · 결제 150~220+120~240코인 → `character.v1 hairStyle` · `save.v46.salon` 영속 · 멀티 wire `dye`.
+- **⑤ 3D 옷가게(스트리트 캐주얼) & 명품 부티크** — 실내 쇼룸·피팅룸 1/2 · 마네킹 · 샹들리에 · CC0 4메쉬 기반 24종(스트리트 12 · 90~250코인 / 부티크 12 · 480~740코인 · 9 패턴 프리셋 · ccMask · 광택) · 피팅 360° 궤도(1.9 m · FOV 56) · 구매/착용/해제 → `character.v1 topStyle` · `save.v46.wardrobe` 영속 · 멀티 wire `lookTop/lookBottom/lookShoes`.
+- **⑥ 보너스** — CC0 피부 웜 알베도 밸런스 + envMapIntensity 0.72 · `stepInterior` 아바타 플로팅 오리진 보정.
+- **검증** — V4.6 단독 18/18 · V4.5.1(+V4.6) 29/29 · V4.5 27/27 · V4.4 27/27 · V4.3 17/17 · errors 0 · warnings 0 · 서버 162/162 · 통합 functest 부분 251 OK(FAIL 0).
+- **스크린샷** — (작업 저장소 `shots/`) `v46_self_carwash_3d.png` · `v46_breakdown_tow.png` · `v46_realtime_weather.png` · `v46_hair_salon.png` · `v46_fashion_boutique.png`.
+- **한계** — 헤어 4종·의류 4메쉬 그대로(신규 메쉬·시계 없음) · 미리보기 카메라가 부스/벽에 가까우면 일부 가려짐 · 온라인 견인은 실서버 배포 시에만 실동작 · 손상 부품 시각 모델 없음.
+
+---
+
 # snow-drift-3d V4.5.1 배포 안내 (CC0 실사 플레이어 캐릭터 전면 교체 + V4.5 눈 검수 폴리시 3건)
 
 **V4.5.1 (2026-12-31)** — `kblood/CharacterCreator` CC0 실사 캐릭터 + 눈 검수 3건 (배포 게임 폴더 62.38 MB · 173파일 — V4.5 대비 `assets/character/cc/` +6.41 MB 15파일, 코드 변경 `src/character.js` 재작성 · `src/main.js` · `index.html` · 문서 2):

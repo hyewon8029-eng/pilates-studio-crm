@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.5.1</title>
+<title>SNOW DRIFT 3D — V4.6</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -955,6 +955,37 @@
     #showroomHud { top: calc(max(12px, env(safe-area-inset-top)) + 52px); max-width: 92vw; }
     #campHud, #campPrompt { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 222px); max-width: 94vw; }
   }
+  /* ---------------- V4.6 — self car wash bay · breakdown/tow · realtime env · salon & fashion panels */
+  #v46SalonPanel, #v46FashionPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(470px, 96vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 25; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility .3s; display: flex; flex-direction: column; pointer-events: none; visibility: hidden; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  #v46SalonPanel.open, #v46FashionPanel.open { transform: translateX(0); visibility: visible; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); }
+  #v46SalonPanel #v46SalonBody, #v46FashionPanel #v46FashionBody { flex: 1; overflow-y: auto; padding: 10px 14px 16px; scrollbar-width: thin; }
+  .w46-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; border: 1px solid rgba(255,255,255,0.35); }
+  #v46WashPrompt { left: 50%; transform: translateX(-50%); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 214px); z-index: 9; display: none; }
+  #v46WashPrompt.open { display: inline-flex; }
+  #v46WashHud, #v46TowHud { position: absolute; left: max(24px, env(safe-area-inset-left)); top: 330px; display: none; z-index: 8; pointer-events: auto; padding: 8px 10px; background: rgba(10, 14, 18, 0.86); border: 1px solid rgba(127, 198, 208, 0.42); border-radius: 4px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); flex-direction: column; gap: 6px; min-width: 252px; max-width: 94vw; }
+  #v46WashHud.open, #v46TowHud.open { display: flex; }
+  #v46TowHud { border-color: rgba(224, 104, 74, 0.62); }
+  #v46WashHud .ch-cap, #v46TowHud .ch-cap { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-family: var(--sans); font-size: 9px; letter-spacing: 0.12em; color: rgba(241, 239, 234, 0.55); font-weight: 700; }
+  #v46WashHud .ch-cap b { color: #9FE0E8; letter-spacing: 0.06em; font-size: 10.5px; }
+  #v46TowHud .ch-cap b { color: #FFB49E; letter-spacing: 0.06em; font-size: 10.5px; }
+  #v46WashHud .ch-bar, #v46TowHud .ch-bar { height: 5px; background: rgba(255,255,255,0.1); border-radius: 2px; overflow: hidden; }
+  #v46WashHud .ch-bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #4fb3c9, #b8f0f6); }
+  #v46WashHud .ch-row, #v46TowHud .ch-row { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; }
+  #v46WashHud .mh-btn, #v46TowHud .mh-btn, #v46TowAsk .mh-btn { padding: 5px 8px; border: 1px solid var(--line); background: rgba(255,255,255,0.05); color: rgba(241,239,234,0.88); font-family: var(--sans); font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; cursor: pointer; border-radius: 2px; }
+  #v46WashHud .mh-btn:disabled, #v46TowHud .mh-btn:disabled { opacity: 0.4; }
+  #v46WashInfo, #v46TowInfo { font-family: var(--sans); font-size: 10px; color: rgba(241,239,234,0.72); line-height: 1.45; }
+  #v46TowAsk { position: absolute; left: 50%; top: 120px; transform: translateX(-50%); display: none; z-index: 9; pointer-events: auto; padding: 8px 12px; background: rgba(12, 10, 8, 0.88); border: 1px solid rgba(255, 190, 110, 0.55); border-radius: 4px; align-items: center; gap: 8px; font-family: var(--sans); font-size: 11px; color: #F1EFEA; }
+  #v46TowAsk.open { display: flex; }
+  #v46RealtimeHud { position: absolute; left: max(24px, env(safe-area-inset-left)); top: 330px; display: none; flex-direction: column; gap: 2px; z-index: 6; pointer-events: none; padding: 5px 9px; background: rgba(10, 12, 16, 0.62); border: 1px solid rgba(200, 169, 106, 0.28); border-radius: 4px; font-family: var(--sans); }
+  #v46RealtimeHud.open { display: flex; }
+  #v46RealtimeHud b { font-size: 11px; color: #E3C98E; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+  #v46RealtimeHud span { font-size: 9.5px; color: rgba(241, 239, 234, 0.72); }
+  #v46RealtimeInfo { white-space: normal; line-height: 1.45; }
+  #v46RealtimeToggle.on { background: var(--gold); border-color: var(--gold); color: #0B0C0F; }
+  @media (max-width: 600px) and (orientation: portrait) {
+    #v46WashHud, #v46TowHud { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 222px); left: 10px; min-width: 0; }
+    #v46RealtimeHud { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 300px); }
+  }
 </style>
 </head>
 <body>
@@ -1320,6 +1351,11 @@
       <div id="envWeather" class="env-row"></div>
       <div class="env-title">RADIO — 드라이브 라디오</div>
       <div id="envRadio" class="env-row"></div>
+      <div class="env-title">REAL TIME — 실제 한국 시간 · 날씨</div>
+      <div class="env-row" id="v46RealtimeRow">
+        <button id="v46RealtimeToggle" class="env-chip" type="button">연동 OFF</button>
+      </div>
+      <div id="v46RealtimeInfo" class="env-now">실제 한국 시간 · 날씨 연동 OFF</div>
       <div class="env-vol"><span>VOL</span><input id="radioVol" type="range" min="0" max="100" value="60" aria-label="라디오 볼륨"><span id="radioVolTxt">60%</span></div>
       <div id="radioNow" class="env-now">RADIO · OFF</div>
     </div>
@@ -1505,6 +1541,36 @@
       <div class="ch-bar"><i id="chFill"></i></div>
       <div class="ch-row"><button id="chRest" class="mh-btn">휴식 (체력+45 · 피로 0)</button><button id="chFold" class="mh-btn">캠프 접기</button></div>
     </div>
+
+    <!-- V4.6 self car wash bay (3D bay · 5-stage foam/high-pressure wash · coins) -->
+    <button id="v46WashPrompt" class="pill lg">셀프 세차 베이 (E)</button>
+    <div id="v46WashHud">
+      <div class="ch-cap"><b id="v46WashName">SELF WASH · 셀프 세차 베이</b><span id="v46WashInfo">—</span></div>
+      <div class="ch-bar"><i id="v46WashFill"></i></div>
+      <div id="v46WashInfo2">—</div>
+      <div class="ch-row">
+        <button id="v46WashAuto" class="mh-btn" type="button">자동 세차 (5단계 · 110코인)</button>
+        <button id="v46WashRefill" class="mh-btn" type="button">물·거품 재충전 (42코인)</button>
+        <button id="v46WashLeave" class="mh-btn" type="button">나가기</button>
+      </div>
+    </div>
+
+    <!-- V4.6 breakdown & tow call (hazard · 3D safety triangle · local emergency crew / online real player) -->
+    <div id="v46TowHud">
+      <div class="ch-cap"><b id="v46TowName">차량 고장</b><span id="v46TowMode">로컬 긴급 출동</span></div>
+      <div id="v46TowInfo">—</div>
+      <div class="ch-row">
+        <button id="v46TowCall" class="mh-btn" type="button">견인 호출</button>
+        <button id="v46TowCancel" class="mh-btn" type="button">요청 취소</button>
+      </div>
+    </div>
+    <div id="v46TowAsk">
+      <span id="v46TowAskTxt">—</span>
+      <button id="v46TowAccept" class="mh-btn" type="button">수락</button>
+      <button id="v46TowDecline" class="mh-btn" type="button">무시</button>
+    </div>
+    <!-- V4.6 real time (Korea) · Open-Meteo weather HUD — shown only while the toggle is ON -->
+    <div id="v46RealtimeHud"><b id="v46RtClock">— KST</b><span id="v46RtWeather">—</span></div>
   </div>
 
   <!-- garage (my garage) -->
@@ -1658,6 +1724,20 @@
     <div class="garage-head"><span>CAR CAMP &amp; INTERIOR — 차박 · 실내 소품</span><span id="campNote" data-state="off">대기</span><button id="campClose" aria-label="닫기">✕</button></div>
     <div id="campBody"></div>
     <div class="garage-foot">캠핑 구역 10 km/h 이하 정차 → 캠프 전개(지상+루프탑 텐트·랜턴·체어/테이블) → 휴식(체력 +45·피로 0) · 실내 소품 3슬롯(방향제 펜던트 · 대시보드 피규어 · 서브우퍼) 구매/장착/저장</div>
+  </div>
+
+  <!-- V4.6 3D hair salon panel (real-time 360° preview · 4 CC0 hair styles · 12 dye colours) -->
+  <div id="v46SalonPanel">
+    <div class="garage-head"><span>HAIR SALON — 헤어 살롱</span><span id="v46SalonNote" data-state="off">시술 없음</span><button id="v46SalonClose" aria-label="닫기">✕</button></div>
+    <div id="v46SalonBody"></div>
+    <div class="garage-foot">3D 살롱 실내 · 360° 프리뷰 — 보유 CC0 헤어 4종(성별 일치) + 염색 컬러 12종(실제 헤어 머티리얼 틴트 + _CCEDGE 하이라이트) · 코인 결제 → 저장 → 멀티 아바타 스펙 동기화</div>
+  </div>
+
+  <!-- V4.6 3D fashion panel (street casual shop + luxury boutique · fitting room 360° try-on) -->
+  <div id="v46FashionPanel">
+    <div class="garage-head"><span id="v46FashionTitle">FASHION — 3D 옷가게</span><span id="v46FashionNote" data-state="off">0 / 0</span><button id="v46FashionClose" aria-label="닫기">✕</button></div>
+    <div id="v46FashionBody"></div>
+    <div class="garage-foot">실제 CC0 의류 메쉬(티셔츠·후디·진·슈즈)에 컬러 · ccMask 보조색 · 패턴 텍스처 · 광택 프리셋 적용 — 피팅룸 360° 착용 미리보기 → 구매 → 착용/변경 → 저장 → 멀티 동기화</div>
   </div>
 
   <div id="fuelPanel">

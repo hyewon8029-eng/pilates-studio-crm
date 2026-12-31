@@ -132,6 +132,9 @@ export class MultiplayerClient {
     this.onCrewList = options.onCrewList || null;
     this.onGhostList = options.onGhostList || null;
     this.onGhostRecord = options.onGhostRecord || null;
+    // V4.6: breakdown tow call (tow_call / tow_accept) from real players in the room
+    this.onTowCall = options.onTowCall || null;
+    this.onTowAccept = options.onTowAccept || null;
     this.lastCarMeet = null;
     this.leaderboard = null;
     this.market = null;
@@ -441,6 +444,15 @@ export class MultiplayerClient {
     return this._sendAction({ t: 'ghost_submit', courseId: String(courseId).slice(0, 24), time: Math.round(Number(time) * 100) / 100, samples: list });
   }
   sendGhostList(courseId) { const m = { t: 'ghost_list' }; if (courseId) m.courseId = String(courseId).slice(0, 24); return this._sendAction(m); }
+  // V4.6 — breakdown tow call protocol (real players only; offline uses the local emergency crew)
+  sendTowCall(reason, carId, s, lat) {
+    const rr = ['fuel', 'hull', 'overheat'].includes(reason) ? reason : null;
+    if (!rr) return false;
+    const ss = Number(s), la = Number(lat);
+    if (!Number.isFinite(ss) || !Number.isFinite(la)) return false;
+    return this._sendAction({ t: 'tow_call', reason: rr, carId: String(carId || '').slice(0, 32), s: Math.round(ss), lat: Math.round(la * 100) / 100 });
+  }
+  sendTowAccept(callId) { if (!callId) return false; return this._sendAction({ t: 'tow_accept', callId: String(callId).slice(0, 24) }); }
 
   // ───────────────────────────── receiving ─────────────────────────────
 
@@ -556,6 +568,12 @@ export class MultiplayerClient {
         break;
       case 'ghost_record':
         if (typeof this.onGhostRecord === 'function') this.onGhostRecord(msg);
+        break;
+      case 'tow_call':
+        if (typeof this.onTowCall === 'function') this.onTowCall(msg);
+        break;
+      case 'tow_accept':
+        if (typeof this.onTowAccept === 'function') this.onTowAccept(msg);
         break;
       case 'error':
         this.lastError = msg;

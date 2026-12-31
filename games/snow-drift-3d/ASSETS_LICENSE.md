@@ -465,3 +465,22 @@ V4.2.0 본체 통합: 거리(5) · 실내(6) · 서킷/자연(4) · 직업(1). �
 **게임 내 배치 (V4.2.0)** — ① 숲속 휴게소 데크(`world.parkS0+131~141`, y=0.13): `park_bench` · `trash_can` · `planter_box` · `street_lamp` · `fire_hydrant` — 차량이 데크 반경 450 m에 들어올 때 지연 로딩. ② 전시장(`showroom`)·카페(`cafe`) 실내: `sofa` · `coffee_table` · `lounge_chair` · `potted_plant_large`×2 · `pendant_lamp` · `industrial_pendant` — 템플릿 박스(sofa/sofaBack/table/tableLeg, booth/boothBack/boothTrim)를 숨기고 대체. ③ 인제 서킷: `tyre_stack`×8 · `fir_sapling`×6 · `boulder`×4 · `rock_face`×2 · `cliff`×4 (서킷 전용 그룹, `dispose` 보호).
 
 **정규화·도구 원본** — `assets/noncar_staging/`에 매니페스트·미리보기·`INTEGRATION.md`·`_tooling/`을 참고용으로 보존. `assets/noncar_staging` → `assets/noncar` 복사 · 원본 유지.
+
+---
+
+## 24. V4.6 디테일·라이프·수익화 — 신규 외부 에셋 0 (절차 생성 + 기존 CC0 재사용)
+
+**V4.6(2026-12-31)은 새로운 외부 다운로드·에셋 편입이 없습니다.** 새로 보이는 것은 전부 코드로 만든 절차 지오메트리/텍스처와 기존 CC0 에셋 재사용입니다.
+
+| 항목 | 출처 / 라이선스 | 비고 |
+|---|---|---|
+| 3D 셀프 세차장 베이 (패드·배수 그레이팅·강철 아치·캐노피·노즐·거품/물 탱크·키오스크·완드·간판) | **자체 절차 생성** (`main.js` `v46BuildBay`, Box/Cylinder/Torus + `v44MakeSignTexture` 캔버스 간판) | 외부 모델 없음 · 이모지 0 · 라이선스 제약 없음 |
+| 3D 안전삼각대 | **자체 절차 생성** (`main.js` `v46BuildTriangle`, Box 6개 + 받침) | — |
+| 헤어 살롱 실내 (스타일링 스테이션 3 · 거울 3 · 링라이트 3 · 시술 의자 3 · 샴푸 베이스 2 · 진열장 · 데스크 · 펜던트 3 · 360° 포디엄) | **자체 절차 생성** (`building_interiors.js` salon 템플릿) | 기존 `v44` Poly Haven CC0 실내 가구 시스템(`assets/noncar/`)은 기존 건물과 동일하게 재사용 |
+| 스트리트 캐주얼 숍 · 명품 부티크 실내 (행잉 레일·의류·진열 테이블·신발장·마네킹·피팅룸 커튼/전신거울/벤치·샹들리에) | **자체 절차 생성** (`building_interiors.js` shop/boutique 템플릿) | — |
+| 염색 12종 컬러·헤어 하이라이트 `_CCEDGE` 정점 스트림 | **자체 절차 생성** (`character.js` `ensureHairEdge` — 기존 CC0 헤어 GLB 지오메트리에서 계산) | 새 헤어 메쉬 없음 — 기존 CC0 `assets/character/cc/hair_*.glb` 4종 그대로 사용 |
+| 의류 24종 패턴 프리셋 9종 (solid·stripes·pinstripe·racing·checker·carbon·camo·gradient·goldtrim) | **자체 절차 생성** 128×128 CanvasTexture (`character.js` `patternTextureFor`) | 의류 메쉬는 기존 CC0 `assets/character/cc/clothing_*.glb` 4종(tshirt/hoodie/jeans/shoes) 그대로 — 새 의류 메쉬·시계 없음 |
+| 실시간 날씨 데이터 | **Open-Meteo** (https://open-meteo.com, 무료·무키 공개 API — 비상업/상업 이용 허용 조건: 출처 표기 + 비상업 10,000콜/일·상업 플랜 별도) | 게임 내 호출 1회/10분(서울 좌표 37.5665, 126.9780) · 데이터는 `localStorage` 캐시 · 배포/상용화 시 Open-Meteo 약관(출처 표기 `Weather data by Open-Meteo.com`)을 UI에 추가 표기 권장 |
+| 실시간 시각 계산 | **자체 구현** (`src/v46_life.js` `kstParts` · `solarElevationDeg`) | 외부 라이브러리 없음 |
+
+**정직 표기** — ① V4.6은 라이선스 의무가 새로 생기는 에셋이 없습니다(CC0 재사용 + 절차 생성). ② Open-Meteo 무료 API는 개인·소규모 사용 범위의 공개 엔드포인트이며, 상업 배포 시에는 해당 약관(출처 표기 및 상업 플랜)을 확인해 UI에 `Weather data by Open-Meteo.com` 문구를 노출하는 것을 권장합니다. ③ V4.5.1의 CharacterCreator CC0 목록(Section 0)과 기존 CC0/CC BY 목록은 변경 없이 유지됩니다.

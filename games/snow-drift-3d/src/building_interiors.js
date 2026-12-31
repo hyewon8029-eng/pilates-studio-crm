@@ -12,6 +12,10 @@ export const BUILDING_TEMPLATES = {
   office: { name: '오피스 · 스튜디오', w: 9.5, d: 7.5, h: 3.3 },
   public: { name: '공공 · 센터', w: 11.5, d: 9.5, h: 3.5 },
   hub: { name: '물류 · 허브', w: 13.0, d: 10.5, h: 4.3 },
+  // V4.6 — enterable city lifestyle venues (dark modern interiors)
+  salon: { name: '헤어 살롱', w: 12.0, d: 9.6, h: 3.9 },
+  shop: { name: '스트리트 캐주얼 숍', w: 11.6, d: 9.0, h: 3.7 },
+  boutique: { name: '명품 부티크', w: 12.4, d: 9.8, h: 4.0 },
 };
 
 const G = {
@@ -248,16 +252,130 @@ function buildTemplate(slot, tpl, g, parts) {
     }
   }
 
+  // ---------------- V4.6 lifestyle venue interiors (salon · street shop · boutique) — real 3D furniture
+  let previewSpot = null;
+  if (tpl === 'salon') {
+    const mirrorM = mat('b:v46mirror', { color: 0xcfd8e2, roughness: 0.06, metalness: 0.92, envMapIntensity: 1.5, emissive: 0x3a4652, emissiveIntensity: 0.35 });
+    const chromeM = mat('b:v46chrome', { color: 0xbfc6cf, roughness: 0.18, metalness: 0.95 });
+    const roseM = mat('b:v46rose', { color: 0xD6A6B8, roughness: 0.4, metalness: 0.35 });
+    const salonFloorM = mat('b:v46salonFloor', { color: 0x1c1b21, roughness: 0.42, metalness: 0.18, envMapIntensity: 0.9 });
+    // dark terrazzo floor panel + brass inlay lines (salon look)
+    add(salonFloorM, 0, 0.012, 0, w - 0.5, 0.02, d - 0.5, 'salonFloor');
+    for (const dz of [-1.6, 1.4]) add(roseM, 0, 0.026, dz, w - 0.8, 0.012, 0.05, 'floorInlay');
+    // 3 styling stations along the back wall: mirror + backlit frame + vanity + styling chair + ring light
+    for (let k = 0; k < 3; k += 1) {
+      const sx = -3.4 + k * 3.0;
+      add(blackM, sx, 1.72, -hd + 0.07, 1.28, 1.72, 0.05, 'mirrorBack');
+      add(mirrorM, sx, 1.72, -hd + 0.1, 1.12, 1.56, 0.03, 'mirror');
+      addGeo(new THREE.TorusGeometry(0.42, 0.035, 8, 32), accentGlow, sx, 2.36, -hd + 0.16, 1, 1, 1, 'ringLight');
+      add(accentM, sx, 0.9, -hd + 0.5, 1.5, 0.08, 0.62, 'vanityTop');
+      add(blackM, sx, 0.48, -hd + 0.5, 1.4, 0.76, 0.54, 'vanity');
+      add(accentGlow, sx, 0.12, -hd + 0.24, 1.42, 0.04, 0.03, 'vanityLed');
+      for (let p = 0; p < 3; p += 1) add(p % 2 ? roseM : chromeM, sx - 0.42 + p * 0.42, 1.06, -hd + 0.46, 0.12, 0.22, 0.12, 'product');
+      // styling chair: pedestal + seat + back + armrests
+      addGeo(new THREE.CylinderGeometry(0.26, 0.32, 0.06, 20), chromeM, sx, 0.06, -hd + 1.62, 1, 1, 1, 'chairBase');
+      addGeo(new THREE.CylinderGeometry(0.07, 0.09, 0.48, 12), chromeM, sx, 0.34, -hd + 1.62, 1, 1, 1, 'chairPost');
+      add(fabricM, sx, 0.68, -hd + 1.62, 0.62, 0.16, 0.6, 'chairSeat');
+      add(fabricM, sx, 1.02, -hd + 1.9, 0.6, 0.62, 0.14, 'chairBack');
+      for (const ax of [-0.36, 0.36]) add(chromeM, sx + ax, 0.86, -hd + 1.64, 0.06, 0.08, 0.5, 'chairArm');
+    }
+    // shampoo basin corner (left wall) — 2 reclined wash chairs + ceramic basins
+    for (let k = 0; k < 2; k += 1) {
+      const wz = -1.6 + k * 2.2;
+      add(blackM, -hw + 0.25, 0.7, wz, 0.42, 1.4, 1.5, 'basinUnit');
+      addGeo(new THREE.CylinderGeometry(0.3, 0.24, 0.2, 18), chromeM, -hw + 0.52, 0.98, wz, 1, 1, 1, 'basin');
+      add(fabricM, -hw + 1.35, 0.66, wz, 0.6, 0.16, 0.56, 'washSeat');
+      add(fabricM, -hw + 1.62, 0.98, wz, 0.14, 0.56, 0.54, 'washBack');
+      addGeo(new THREE.CylinderGeometry(0.1, 0.14, 0.5, 12), chromeM, -hw + 1.35, 0.36, wz, 1, 1, 1, 'washPost');
+    }
+    // product shelf on the right wall
+    add(blackM, hw - 0.32, 1.5, -0.6, 0.42, 2.5, 3.4, 'shelfUnit');
+    for (let r = 0; r < 4; r += 1) {
+      add(woodM, hw - 0.42, 0.56 + r * 0.6, -0.6, 0.3, 0.04, 3.2, 'shelfBoard');
+      for (let b = 0; b < 7; b += 1) add([roseM, chromeM, accentM][(b + r) % 3], hw - 0.5, 0.72 + r * 0.6, -1.9 + b * 0.44, 0.14, 0.24, 0.14, 'bottle');
+    }
+    // reception desk (front-left) + screen
+    add(blackM, -hw + 2.0, 0.52, hd - 2.0, 2.2, 1.04, 0.72, 'desk');
+    add(stoneM, -hw + 2.0, 1.06, hd - 2.0, 2.3, 0.05, 0.8, 'deskTop');
+    add(accentGlow, -hw + 2.0, 0.06, hd - 1.62, 2.1, 0.03, 0.03, 'deskLed');
+    add(blackM, -hw + 2.0, 1.32, hd - 2.14, 0.64, 0.4, 0.04, 'monitor');
+    add(ledCoolM, -hw + 2.0, 1.32, hd - 2.11, 0.56, 0.32, 0.02, 'monitorGlow');
+    // 360° preview podium (center) — the player stands here while the camera orbits
+    addGeo(new THREE.CylinderGeometry(1.05, 1.12, 0.14, 36), mat('b:v46podium', { color: 0x2b2a31, roughness: 0.2, metalness: 0.55, envMapIntensity: 1.1 }), 0, 0.07, 0.7, 1, 1, 1, 'podium');
+    addGeo(new THREE.TorusGeometry(1.06, 0.022, 8, 48), accentGlow, 0, 0.135, 0.7, 1, 1, 1, 'podiumLed').rotation.x = Math.PI / 2;
+    // pendant lamps
+    for (const dx of [-3.0, 0, 3.0]) { add(blackM, dx, h - 0.28, 0.5, 0.02, 0.56, 0.02, 'pendCord'); addGeo(new THREE.ConeGeometry(0.24, 0.2, 16), accentM, dx, h - 0.62, 0.5, 1, 1, 1, 'pendShade'); add(accentGlow, dx, h - 0.72, 0.5, 0.2, 0.04, 0.2, 'pendBulb'); }
+    previewSpot = { x: 0, z: 0.7 };
+  } else if (tpl === 'shop' || tpl === 'boutique') {
+    const lux = tpl === 'boutique';
+    const floorM2 = mat(lux ? 'b:v46boutiqueFloor' : 'b:v46shopFloor', lux ? { color: 0x13131a, roughness: 0.16, metalness: 0.55, envMapIntensity: 1.2 } : { color: 0x1c1e23, roughness: 0.55, metalness: 0.1 });
+    const goldM = mat('b:v46gold', { color: 0xC8A96A, roughness: 0.26, metalness: 0.92, emissive: 0xC8A96A, emissiveIntensity: 0.12 });
+    const trimM = lux ? goldM : mat('b:v46steelTrim', { color: 0x9aa0a8, roughness: 0.3, metalness: 0.85 });
+    const mirrorM2 = mat('b:v46mirror', { color: 0xcfd8e2, roughness: 0.06, metalness: 0.92, envMapIntensity: 1.5, emissive: 0x3a4652, emissiveIntensity: 0.35 });
+    const palette = lux ? [0x0d0e12, 0xC8A96A, 0x2a1f3a, 0xd9c08a, 0x3a3f47, 0x6a1f24, 0x101826] : [0x2a6bff, 0xd93a2a, 0x39402f, 0xe3e0d8, 0x24272d, 0x7fc6c0, 0xd9a441, 0x59523f];
+    const clothMats = palette.map((hex) => mat('b:v46cloth:' + hex, { color: hex, roughness: lux ? 0.5 : 0.9, metalness: lux ? 0.15 : 0.0 }));
+    add(floorM2, 0, 0.012, 0, w - 0.5, 0.02, d - 0.5, 'venueFloor');
+    if (lux) { add(goldM, 0, 0.026, 0, w - 0.9, 0.012, 0.04, 'floorInlay'); add(goldM, 0, 0.026, 2.4, w - 0.9, 0.012, 0.04, 'floorInlay2'); }
+    // wall rails with hanging garments (rows of coloured garments on a chrome rail)
+    const railRows = lux ? [[-2.6, 1], [2.9, 1]] : [[-3.4, 1], [0, 1], [3.4, 1]];
+    for (const [rx] of railRows) {
+      const zr = lux ? 0.2 : -hd + 0.9;
+      add(trimM, rx, 2.05, zr, 0.04, 0.04, 3.0, 'railBar');
+      for (const dz of [-1.5, 1.5]) add(trimM, rx, 1.5, zr + dz, 0.035, 1.1, 0.035, 'railPost');
+      for (let g = 0; g < 9; g += 1) {
+        add(clothMats[(g + Math.round(rx * 3) + 20) % clothMats.length], rx, 1.36 + (g % 3) * 0.06, zr - 1.3 + g * 0.32, 0.09, 1.16, 0.24, 'garment');
+        add(trimM, rx, 1.99, zr - 1.3 + g * 0.32, 0.02, 0.16, 0.02, 'hanger');
+      }
+    }
+    // display table with folded stacks (front-left)
+    add(blackM, -hw + 2.1, 0.5, 1.6, 1.9, 1.0, 0.9, 'dispTable');
+    add(stoneM, -hw + 2.1, 1.02, 1.6, 2.0, 0.05, 1.0, 'dispTop');
+    for (let k = 0; k < 4; k += 1) add(clothMats[k % clothMats.length], -hw + 2.1, 1.12 + (k % 2) * 0.12, 1.35 + (k % 2) * 0.42, 0.5, 0.1, 0.34, 'folded');
+    // display podiums with mannequin torsos (boutique: 3 gold-trim podiums · shop: 2)
+    const podiums = lux ? [[-2.6, -1.4], [0, -1.4], [2.6, -1.4]] : [[0.2, -1.2], [2.4, 0.2]];
+    podiums.forEach(([px, pz], i) => {
+      addGeo(new THREE.CylinderGeometry(0.52, 0.56, 0.36, 24), lux ? mat('b:v46podium', { color: 0x2b2a31, roughness: 0.2, metalness: 0.55, envMapIntensity: 1.1 }) : blackM, px, 0.18, pz, 1, 1, 1, 'mannequinPodium');
+      if (lux) addGeo(new THREE.TorusGeometry(0.53, 0.015, 6, 32), goldM, px, 0.37, pz, 1, 1, 1, 'podiumRing').rotation.x = Math.PI / 2;
+      add(clothMats[(i + (lux ? 1 : 0)) % clothMats.length], px, 1.0, pz, 0.56, 0.86, 0.3, 'mannequinTorso');
+      add(clothMats[(i + 2) % clothMats.length], px, 0.56, pz, 0.46, 0.24, 0.28, 'mannequinLegs');
+    });
+    // fitting room(s) along the back-right — booth frame + curtain + full-length mirror + bench
+    const boothXs = lux ? [hw - 2.0, hw - 4.4] : [hw - 2.0];
+    boothXs.forEach((bx) => {
+      add(blackM, bx, 1.4, -hd + 0.55, 1.5, 2.7, 0.06, 'boothBack');
+      for (const sx of [-0.78, 0.78]) add(trimM, bx + sx, 1.4, -hd + 1.3, 0.06, 2.7, 1.5, 'boothSide');
+      add(trimM, bx, 2.74, -hd + 1.3, 1.62, 0.06, 1.5, 'boothTop');
+      add(lux ? mat('b:v46curtainLux', { color: 0x2a1f3a, roughness: 0.92 }) : mat('b:v46curtain', { color: 0x2f3644, roughness: 0.95 }), bx - 0.36, 1.36, -hd + 1.28, 0.86, 2.58, 0.06, 'curtain');
+      add(mirrorM2, bx + 0.14, 1.62, -hd + 0.6, 0.72, 1.8, 0.03, 'fittingMirror');
+      add(clothMats[0], bx + 0.14, 0.45, -hd + 0.95, 0.64, 0.08, 0.44, 'fittingBench');
+      add(accentGlow, bx, 0.1, -hd + 1.32, 1.5, 0.03, 0.03, 'boothLed');
+    });
+    // checkout counter near the door (front-right)
+    add(blackM, hw - 1.7, 0.52, hd - 1.8, 2.2, 1.04, 0.72, 'desk');
+    add(stoneM, hw - 1.7, 1.06, hd - 1.8, 2.3, 0.05, 0.8, 'deskTop');
+    add(accentGlow, hw - 1.7, 0.06, hd - 1.42, 2.1, 0.03, 0.03, 'deskLed');
+    add(blackM, hw - 1.7, 1.32, hd - 1.94, 0.64, 0.4, 0.04, 'monitor');
+    add(ledCoolM, hw - 1.7, 1.32, hd - 1.91, 0.56, 0.32, 0.02, 'monitorGlow');
+    // shoe shelf wall (left) — rows of shoes
+    add(blackM, -hw + 0.3, 1.5, -1.4, 0.42, 2.4, 2.6, 'shoeWall');
+    for (let r = 0; r < 4; r += 1) for (let c = 0; c < 5; c += 1) add(clothMats[(r + c) % clothMats.length], -hw + 0.56, 0.62 + r * 0.55, -2.4 + c * 0.5, 0.3, 0.16, 0.34, 'shoeBox');
+    if (lux) {
+      addGeo(new THREE.TorusGeometry(0.7, 0.03, 8, 40), goldM, 0, h - 0.42, 0.4, 1, 1, 1, 'chandelier').rotation.x = Math.PI / 2;
+      add(accentGlow, 0, h - 0.46, 0.4, 1.1, 0.05, 1.1, 'chandelierGlow');
+    }
+    previewSpot = { x: hw - 3.1, z: -hd + 2.75 };
+  }
+
   // reception NPC stand point (the rigged CC0 character is placed here by main.js when the interior opens)
-  const npcPos = tpl === 'cafe' ? [-1.6, -hd + 0.85] : tpl === 'public' ? [1.4, -2.6] : tpl === 'garage' ? [2.6, hd - 1.35] : tpl === 'hub' ? [2.0, hd - 1.45] : tpl === 'office' ? [-hw + 1.8, hd - 1.45] : [-hw + 2.3, hd - 1.45];
+  const npcPos = tpl === 'cafe' ? [-1.6, -hd + 0.85] : tpl === 'public' ? [1.4, -2.6] : tpl === 'garage' ? [2.6, hd - 1.35] : tpl === 'hub' ? [2.0, hd - 1.45] : tpl === 'office' ? [-hw + 1.8, hd - 1.45] : tpl === 'salon' ? [-hw + 2.0, hd - 1.35] : (tpl === 'shop' || tpl === 'boutique') ? [hw - 1.7, hd - 1.35] : [-hw + 2.3, hd - 1.45];
   // name plate + small accent lamp at the reception desk
   add(blackM, npcPos[0], 0.03, npcPos[1] + 0.42, 0.7, 0.04, 0.18, 'npcMark');
   add(accentGlow, npcPos[0], 0.05, npcPos[1] + 0.42, 0.66, 0.02, 0.14, 'npcMarkGlow');
   // interaction marker ring in front of the counter
-  const ix = tpl === 'cafe' ? -1.6 : tpl === 'public' ? 0.2 : tpl === 'showroom' ? -hw + 2.2 : tpl === 'office' ? -hw + 1.8 : 2.0;
-  const iz = tpl === 'cafe' ? -hd + 2.5 : tpl === 'public' ? -0.2 : tpl === 'showroom' ? hd - 3.2 : tpl === 'office' ? hd - 3.1 : hd - 3.1;
+  const ix = tpl === 'cafe' ? -1.6 : tpl === 'public' ? 0.2 : tpl === 'showroom' ? -hw + 2.2 : tpl === 'office' ? -hw + 1.8 : tpl === 'salon' ? 0 : previewSpot ? previewSpot.x : 2.0;
+  const iz = tpl === 'cafe' ? -hd + 2.5 : tpl === 'public' ? -0.2 : tpl === 'showroom' ? hd - 3.2 : tpl === 'office' ? hd - 3.1 : tpl === 'salon' ? 0.7 : previewSpot ? previewSpot.z : hd - 3.1;
   const ring = add(P.ringM, ix, 0.03, iz, 1, 1, 1, 'interactRing'); ring.rotation.x = -Math.PI / 2;
-  return { interact: { x: ix, z: iz }, npcPos: { x: npcPos[0], z: npcPos[1] } };
+  return { interact: { x: ix, z: iz }, npcPos: { x: npcPos[0], z: npcPos[1] }, previewSpot: previewSpot || null };
 }
 
 export function buildBuildingInterior(slot, opts = {}) {
@@ -306,8 +424,8 @@ export function buildBuildingInterior(slot, opts = {}) {
   };
   const doorX = -hw + 1.7;
   // V4.1.1: the showroom template gets a dark slate / brushed-steel shell instead of the light plaster shell
-  const isShow = tpl === 'showroom';
-  const shellWall = isShow ? mat('b:wallSlate', { color: 0x15191e, roughness: 0.86, metalness: 0.05 }) : wallM;
+  const isShow = tpl === 'showroom' || tpl === 'salon' || tpl === 'boutique' || tpl === 'shop';
+  const shellWall = isShow ? mat('b:wallSlate', { color: tpl === 'shop' ? 0x1c1f25 : 0x15191e, roughness: 0.86, metalness: 0.05 }) : wallM;
   const shellFloor = isShow ? mat('b:floorSlate', { color: 0x14171b, roughness: 0.62, metalness: 0.04, envMapIntensity: 0.4 }) : floorM;
   const shellCeil = isShow ? mat('b:ceilDark', { color: 0x14171c, roughness: 0.92 }) : ceilM;
   const res = buildTemplate(slot, tpl, g, {
@@ -317,5 +435,6 @@ export function buildBuildingInterior(slot, opts = {}) {
   // lights (off until stepInterior turns them on)
   const key = new THREE.PointLight(0xffe2c0, 0, 20, 1.2); key.position.set(0, h - 0.5, 0.6); g.add(key);
   const fill = new THREE.PointLight(accent, 0, 12, 1.5); fill.position.set(0, 1.9, -hd + 1.2); g.add(fill);
-  return { group: g, bounds: { w, d, h }, door: { x: doorX, z: hd - 0.6 }, lights: { key, fill }, lightScale: tpl === 'showroom' ? 0.55 : 1, ambientScale: tpl === 'showroom' ? 0.42 : 1, items, template: tpl, templateName: T.name, interact: res.interact, npcPos: res.npcPos, geos: ownGeos, cars: opts.displayCars || [] };
+  const dark = isShow;
+  return { group: g, bounds: { w, d, h }, door: { x: doorX, z: hd - 0.6 }, lights: { key, fill }, lightScale: tpl === 'showroom' ? 0.55 : (dark ? 0.62 : 1), ambientScale: tpl === 'showroom' ? 0.42 : (dark ? 0.5 : 1), items, template: tpl, templateName: T.name, interact: res.interact, npcPos: res.npcPos, previewSpot: res.previewSpot || null, geos: ownGeos, cars: opts.displayCars || [] };
 }

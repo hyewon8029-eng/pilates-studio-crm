@@ -45,7 +45,7 @@ import * as INJE from './inje_circuit.js';
 import { createInjeTrackAdapter } from './inje_adapter.js';
 import { createV420UI } from './v420_ui.js';
 // V4.2.1: 30 km floating-origin world (world30 layout + fixed chunk pool) and the Cloudflare multiplayer client
-import { WORLD30, ZONES, ZONE_BY_ID, zoneOfS, zoneOfChunk, generateWorld30Layout, layoutSummary } from './world30_layout.js';
+import { WORLD30, ZONES, ZONE_BY_ID, zoneOfS, zoneOfChunk, generateWorld30Layout, layoutSummary, makeObb, obbSeparation, obbRoadDistance } from './world30_layout.js';
 import { FloatingOrigin, ChunkLodPool } from './floating_origin.js';
 import { createMpUI } from './mp_ui.js';
 // V4.2.2: 2D dynamic bicycle handling model (slip angles → Pacejka lateral force → yaw rate & body lateral speed)
@@ -65,6 +65,9 @@ import { createShowroom, SHOWROOM_SLOTS, SHOWROOM_LIGHTS, SHOWROOM_FLOORS, SHOWR
 import { buildWindingTrack, WINDING_COURSE_ID, WINDING_NAME, WINDING_EN, WINDING_HALF_WIDTH, WINDING_GRID_S, WINDING_START_S, WINDING_LENGTH, GHOST_STORAGE_KEY, GHOST_DEFAULTS, createGhostBook, createGhostRecorder, createGhostPlayer, formatLap } from './winding_ghost.js';
 import { createCrewSystem, CREW_STORAGE_KEY, CREW_LIMITS, CREW_ACCENTS, CREW_AJIT, formatTag as crewFormatTag, accentById as crewAccentById } from './crew_system.js';
 import { createCamping, createInteriorCustom, CAMP_ZONES, CAMP, campZoneById, INTERIOR_SLOTS, INTERIOR_SLOT_IDS, INTERIOR_ITEMS, interiorItemById } from './camping_interior.js';
+// V4.6: detail · life · monetization — 3D self car wash bay · breakdown & tow call · real Korea time/weather · hair salon · fashion boutique
+import * as L46 from './v46_life.js';
+import * as BRK from './breakdown.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -226,8 +229,11 @@ const glowTex = makeGlowTexture('rgba(255,214,150,1)', 'rgba(255,120,60,0.35)');
 // V4.2.1: 30 km layout (seed 30075) — civic 17 · properties 76 · fuel 5 · landmarks 12 · tolls 2 · cameras 10
 const worldLayout = generateWorld30Layout({ track: mainTrack });
 const propDefs = worldLayout.properties;
+// V4.6: 3 enterable lifestyle venues (hair salon · street casual shop · luxury boutique) resolved against the layout
+const v46VenuePlace = L46.placeV46Venues(mainTrack, worldLayout);
 const world = buildWorld(worldContent, track, mats, assets, {
   layout: worldLayout,
+  venues: v46VenuePlace.venues,
   glowTex, uTime: sharedTime, uSunDir: shared.uSunDir,
   tReflect: shared.tReflect, uReflMatrix: shared.uReflMatrix,
   parkedCar: (kind, i) => createTraffic(kind, i),
@@ -1818,6 +1824,12 @@ function resetGame() {
   state.wanted = 0; state.fine = 0; state.wantedEscape = 0; state.lastCrime = null; state.wrongWayT = 0; state.lastWrongWay = -99;
   state.health = 100; state.fuel = 100; state.smoke = false; state.limping = false; state.lowFuel = false; state.topSpeedKmh = 0;
   if (state.fuelTank) v420SetFuelTankPct(100);
+  // V4.6: a fresh game start / reset also releases any latched breakdown (hull · fuel · overheat) and hides its HUD / safety triangle
+  if (v46State && v46State.bd) {
+    const _bd = v46State.bd; _bd.active = false; _bd.reason = null; _bd.call = null; _bd.sinceT = 0; _bd.engineTemp = 0; _bd.hazardsOn = false; _bd.triangle = false;
+    if (v46State.tri) v46State.tri.visible = false;
+    if (elV46TowHud) elV46TowHud.classList.remove('open');
+  }
   state.autoTimePhase = 0; state.signalLast = null; state.tollLast = null; state.camLast = null; state.camBest = {};
   state.timeOfDay = 'day'; state.walkCam = 'third'; state.walk.moveSpeed = 0; state.walk.moveYaw = null;
   if (playerChar) { playerChar.group.visible = false; playerChar.setMode('idle'); }
@@ -2124,6 +2136,8 @@ function step(dt) {
   if (inje.active && inje.countdown && inje.countdown.t < 3) { steerIn = 0; throttle = 0; brake = true; handbrake = false; state.speed = 0; state.latVel = 0; }
   // V4.3: while the spectator drone is flying, WASD/arrows steer the drone (not the car) — manual driving coasts to rest
   if (state.cameraMode === 'drone' && !state.auto) { steerIn = 0; throttle = 0; brake = false; handbrake = false; nitroIn = false; }
+  // V4.6: broken down (fuel 0 · HULL critical · overheat) → engine dead, the car brakes to a real stop
+  if (v46State.bd.active) { steerIn = 0; throttle = 0; nitroIn = false; handbrake = false; brake = true; }
 
   // ---------------- longitudinal
   v422UPrev = state.speed;        // V4.2.2: before the engine/brake update → a_long drives the weight transfer
@@ -2332,6 +2346,8 @@ function step(dt) {
   v44Step(dt, f);
   // V4.5: season/road HUD · camp zones & rest · crew accumulation · interior props · winding lap/ghost
   v45Step(dt, f);
+  // V4.6: self car wash bay · breakdown & tow · real Korea time/weather · salon/fashion preview
+  v46Step(dt, f);
   audio.update({
     rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
     nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
@@ -3018,7 +3034,11 @@ window.addEventListener('keydown', (e) => {
   if (c === 'KeyG') elGaragePanel.classList.toggle('open');
   if (c === 'KeyE') {
     if (state.cameraMode === 'drone') v43DroneKeys.down = true;   // V4.3 drone: E = altitude down
-    else if (state.appMode === 'interior') { if (state.interiorAct) runInteriorAction(); else exitInterior(); } else if (state.appMode === 'walk') enterCar(); else exitCar();
+    else if (state.appMode === 'interior') { if (state.interiorAct) runInteriorAction(); else exitInterior(); }
+    else if (state.appMode === 'walk') enterCar();
+    else if (v46State.bayActive) v46WashStartAuto();
+    else if (v46State.bayNear && Math.abs(state.speed) < 2.5) v46WashEnterBay();
+    else exitCar();
   }
   if (c === 'KeyU' && e.repeat === false) { if (state.mode === 'playing' && state.appMode === 'drive') { if (state.cameraMode === 'drone') droneExit(); else droneEnter(); } }   // V4.3 spectator drone toggle
   if (c === 'Tab') { e.preventDefault(); if (state.phone.open) closePhone(); else if (state.mode === 'playing') openPhone(); }
@@ -3046,6 +3066,7 @@ window.addEventListener('keydown', (e) => {
     else if (elMeetPanel && elMeetPanel.classList.contains('open')) v43CloseMeet();
     else if (elBoardPanel && elBoardPanel.classList.contains('open')) v43CloseBoard();
     else if (v45AnyPanelOpen && v45AnyPanelOpen()) v45CloseAllPanels();
+    else if (v46State.panels.salon || v46State.panels.fashion) { v46CloseSalonPanel(); v46CloseFashionPanel(); }
     else if (v44AnyPanelOpen()) v44CloseAllPanels();
     else if (elPremiumModal.classList.contains('open')) closePremiumModal();
     else if (state.phone.open) closePhone();
@@ -4505,6 +4526,7 @@ function repairCar() {
   spendCoins(save, cost); persist(); refreshWalletUI();
   state.health = 100; state.limping = false;
   toast(`정비 완료! 차량 체력 100% (-${fmtNum(cost)} 코인)`, 1.7); audio.chime();
+  v46AutoClearBreakdown();
   return { ok: true, cost, health: state.health };
 }
 function refuelCar(fuelId) {
@@ -4883,6 +4905,9 @@ function buildingActionFor(slot) {
   if (slot.id === 'gas') return { label: '주유하기', run: () => { exitInterior(); state.fuel = 100; v420SetFuelTankPct(100); toast('주유 완료 — 연료 100%', 1.4); audio.chime(); } };
   if (slot.id === 'cafe') return { label: '직업 게시판 열기', run: () => { exitInterior(); openJobs(); } };
   if (slot.id === 'realty') return { label: '부동산 매물 보기', run: () => { exitInterior(); openProperties('near'); } };
+  // V4.6 lifestyle venues — the interior ring at the podium / fitting room opens the salon / fashion panel
+  if (slot.action === 'venue-salon') return { label: '헤어 살롱 — 시술 · 360° 미리보기', run: () => { v46OpenSalonPanel(); } };
+  if (slot.action === 'venue-street' || slot.action === 'venue-boutique') return { label: '피팅룸 — 3D 착용 미리보기 · 구매', run: () => { v46OpenFashionPanel(slot.venue === 'boutique' ? 'boutique' : 'street'); } };
   if (job) return { label: `업무 수락 — ${job.name}`, run: () => { exitInterior(); startJob(job.id); } };
   return { label: '안내 데스크', run: () => toast('안녕하세요!', 1.0) };
 }
@@ -5036,6 +5061,7 @@ function updateInteriorCamera() {
 function stepInterior(dt) {
   const it = state.interior; const info = interiorInfo();
   if (!info) { exitInterior(); return; }
+  if (v46InteriorTick(dt)) return;   // V4.6: 360° salon / fitting-room preview camera inside the venue
   const R = info.bounds;
   let mx = 0, mz = 0;
   if (joy.active) { mx = joy.x; mz = joy.y; }
@@ -5066,7 +5092,8 @@ function stepInterior(dt) {
       playerChar.group.visible = false; playerChar.setMode('idle'); playerChar.update(dt);
     } else {
       playerChar.group.visible = state.walkCam !== 'first';
-      playerChar.group.position.set(O.x + it.x, O.y, O.z + it.z);
+      // the avatar group is a direct child of `scene`, while the interior lives under worldRoot (−floating origin) → subtract the origin
+      playerChar.group.position.set(O.x + it.x - w30Origin.ox, O.y, O.z + it.z - w30Origin.oz);
       playerChar.group.rotation.y = it.yaw + Math.PI;
       playerChar.setMode(moved > 3.6 ? 'run' : moved > 0.05 ? 'walk' : 'idle');
       if (playerChar.actions.walk) playerChar.actions.walk.timeScale = moved > 0.05 ? clamp(moved / 1.30, 0.85, 1.5) : 1;
@@ -5115,9 +5142,9 @@ function updateHomePrompt() {
   nearDoor = null; nearBldg = null;
   elBldgBtn.classList.remove('open');
   if (state.mode !== 'playing' || state.appMode !== 'walk' || state.photo.on) { elHomeBtn.classList.remove('open'); return; }
-  // job buildings (17 landmarks) — ENTER in front of the door
+  // job buildings (17 landmarks) + V4.6 lifestyle venues (hair salon · street shop · boutique) — ENTER in front of the door
   let bHit = null, bD = 1e9;
-  for (const c of world.civicSlots) {
+  for (const c of (world.civicSlots || []).concat(world.v46VenueSlots || [])) {
     const dp = buildingDoorPos(c);
     const ds = wrapDelta(dp.s, state.walk.s), dl = state.walk.lat - dp.lat;
     const d = Math.hypot(ds, dl);
@@ -5635,6 +5662,7 @@ function v420RefuelCar(fuelId) {
   if (!FUEL.isElectricCar(state.carId)) save.fuelType[state.carId] = target;
   state.fuel = 100; tank.pct = 100; tank.low = false; tank.empty = false;
   persist(); refreshWalletUI();
+  v46AutoClearBreakdown();
   toast(`${FUEL.getFuelType(target).code} 주유 완료! 연료 100% (-${fmtNum(r.cost)} 코인)`, 1.7); audio.chime();
   if (ui420) ui420.refreshFuel();
   v420UpdateMenuVals();
@@ -6193,7 +6221,7 @@ function mpLocalState() {
   return {
     pos: [+x.toFixed(3), 0.4, +z.toFixed(3)], yaw: +yaw.toFixed(4), speed: +speed.toFixed(2), driftAngle: +drift.toFixed(2),
     gear, brake: state.braking ? 1 : 0, boost: state.nitroActive ? 1 : 0, carId: state.carId,
-    character: playerChar ? { gender: playerChar.spec.gender, skin: playerChar.spec.skin, hair: playerChar.spec.hairStyle, hairColor: playerChar.spec.hairColor, shirt: playerChar.spec.topColor, pants: playerChar.spec.bottomColor } : undefined,
+    character: playerChar ? { gender: playerChar.spec.gender, skin: playerChar.spec.skin, hair: playerChar.spec.hairStyle, hairColor: playerChar.spec.hairColor, shirt: playerChar.spec.topColor, pants: playerChar.spec.bottomColor, ...v46MpWireExtra() } : undefined,
   };
 }
 function mpMakeRemoteCar(carId, idx) {
@@ -6206,7 +6234,7 @@ function mpMakeRemoteCar(carId, idx) {
 mpUI = createMpUI({
   THREE, container: worldContent, audio, toast, closeMenus: () => setMenuOpen(false),
   getCarId: () => state.carId,
-  getCharSpec: () => (playerChar ? playerChar.spec : null),
+  getCharSpec: () => (playerChar ? { ...playerChar.spec, ...v46MpWireExtra() } : null),
   getLocalState: mpLocalState,
   makeRemoteCar: mpMakeRemoteCar,
   onRender: () => { if (elMpMenuVal) elMpMenuVal.textContent = mpUI && mpUI.state().status === 'online' ? '온라인' : (mpUI && mpUI.state().joined ? '오프라인' : '오프라인'); },
@@ -6223,6 +6251,9 @@ mpUI = createMpUI({
   onMarketSold: (msg) => v44OnMarketSold(msg),
   onMarketBid: (msg) => v44OnMarketBid(msg),
   onMarketExpired: (msg) => v44OnMarketExpired(msg),
+  // V4.6: real-player tow call protocol (tow_call / tow_accept)
+  onTowCall: (msg) => v46OnTowCall(msg),
+  onTowAccept: (msg) => v46OnTowAccept(msg),
 });
 if (elMpBtn) elMpBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); mpUI.open(); });
 
@@ -7694,6 +7725,9 @@ function v44MpSendPursuitState(force = false) {
 }
 function v44MpSendPursuitCheckpoint(cpId, kmh) { const c = v44MpClient(); if (!c || !c.joined) return false; try { v44P.online.checkpoints += 1; return !!c.sendPursuitCheckpoint(cpId, kmh); } catch (e) { return false; } }
 function v44MpSendPursuitBust(target) { const c = v44MpClient(); if (!c || !c.joined || !target) return false; try { return !!c.sendPursuitBust(target); } catch (e) { return false; } }
+// V4.6: breakdown & tow-call protocol senders (real players only — offline uses the local emergency crew)
+function v44MpSendTowCall(p) { const c = v44MpClient(); if (!c || !c.joined || !p) return false; try { return !!c.sendTowCall(p.reason, p.carId, p.s, p.lat); } catch (e) { return false; } }
+function v44MpSendTowAccept(callId) { const c = v44MpClient(); if (!c || !c.joined || !callId) return false; try { return !!c.sendTowAccept(callId); } catch (e) { return false; } }
 function v44MpSendMarketCreate(listing) { const c = v44MpClient(); if (!c || !c.joined || !listing) return false; try { return !!c.sendMarketCreate({ carId: listing.carId, carName: listing.carName, brand: listing.brand, carCat: listing.carCat, mode: listing.mode, price: listing.price, bidStep: listing.bidStep, tuning: listing.tuning, livery: listing.livery, wash: listing.wash, tireSet: listing.tireSet, odometerKm: listing.odometerKm, fuelType: listing.fuelType, durationSec: Math.max(30, Math.round(((listing.expiresAt || 0) - (listing.createdAt || 0)) / 1000) || 300) }); } catch (e) { return false; } }
 function v44MpSendMarketBuy(id) { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendMarketBuy(id); } catch (e) { return false; } }
 function v44MpSendMarketBid(id, amount) { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendMarketBid(id, amount); } catch (e) { return false; } }
@@ -9791,6 +9825,920 @@ const v451DebugApi = {
 };
 
 
+// ==================================================================================================
+// V4.6 — 디테일 · 라이프 · 수익화
+//   ① 3D 셀프 세차장 베이 — 아치·노즐·바닥 배수 그레이팅 · 폼건/고압수 파티클 · 차체 오염 머티리얼 · 광택 복구 · 코인 · 저장
+//   ② 차량 고장·방전 & 견인 콜 — 연료 0 / HULL 임계 / 과열 → 실제 정지 · 비상등 · 3D 안전삼각대 · 로컬 긴급 출동 / 온라인 tow_call·tow_accept
+//   ③ 실제 한국 시간·날씨 연동 토글 — Asia/Seoul 태양 고도 + Open-Meteo 서울 실시간 날씨 → V4.5 계절·노면 물리
+//   ④ 3D 미용실(헤어 살롱) — CC0 헤어 4종 + 염색 12종 · 360° 프리뷰 · 코인 결제 · 저장 · 멀티 아바타 스펙 동기화
+//   ⑤ 3D 옷가게(보세·스트리트 / 명품 부티크) — 피팅룸 360° · 실제 CC0 의류 메쉬 컬러·ccMask·패턴·광택 · 구매/착용/저장
+// ==================================================================================================
+const v46El = v44El, v46Clear = v44Clear;
+const elV46SalonPanel = $('v46SalonPanel'), elV46SalonBody = $('v46SalonBody'), elV46SalonNote = $('v46SalonNote'), elV46SalonClose = $('v46SalonClose');
+const elV46FashionPanel = $('v46FashionPanel'), elV46FashionBody = $('v46FashionBody'), elV46FashionNote = $('v46FashionNote'), elV46FashionClose = $('v46FashionClose'), elV46FashionTitle = $('v46FashionTitle');
+const elV46WashPrompt = $('v46WashPrompt'), elV46WashHud = $('v46WashHud'), elV46WashName = $('v46WashName'), elV46WashInfo = $('v46WashInfo'), elV46WashInfo2 = $('v46WashInfo2'), elV46WashFill = $('v46WashFill'), elV46WashAuto = $('v46WashAuto'), elV46WashRefill = $('v46WashRefill'), elV46WashLeave = $('v46WashLeave');
+const elV46TowHud = $('v46TowHud'), elV46TowName = $('v46TowName'), elV46TowMode = $('v46TowMode'), elV46TowInfo = $('v46TowInfo'), elV46TowCall = $('v46TowCall'), elV46TowCancel = $('v46TowCancel');
+const elV46TowAsk = $('v46TowAsk'), elV46TowAskTxt = $('v46TowAskTxt'), elV46TowAccept = $('v46TowAccept'), elV46TowDecline = $('v46TowDecline');
+const elV46RtToggle = $('v46RealtimeToggle'), elV46RtInfo = $('v46RealtimeInfo'), elV46RtHud = $('v46RealtimeHud'), elV46RtClock = $('v46RtClock'), elV46RtWeather = $('v46RtWeather');
+
+const v46State = {
+  // car wash bay
+  bay: null, bayGroup: null, bayLight: null, bayNear: false, bayActive: false,
+  washSeen: null, washParticles: 0, washFx: { water: 0, foam: 0, brush: 0, air: 0 }, washEmitAcc: 0,
+  dirtApplyT: 0,
+  // breakdown / tow
+  bd: BRK.createBreakdownState(), tri: null, towAsk: null, towToastT: 0,
+  // realtime env
+  rt: { info: null, lastApply: -9, lastTick: -9, fetching: false, fetches: 0, nowOverride: null, liveError: null, lastPersistKey: '' },
+  // salon / fashion preview
+  salon: { pv: { styleIdx: null, dyeTouched: false, dyeId: null }, base: null },
+  fashion: { venue: 'street', pv: { top: undefined, bottom: undefined, shoes: undefined }, base: null, tryId: null },
+  panels: { salon: false, fashion: false },
+  hudT: 0,
+};
+
+// =====================================================================================
+// ① 3D SELF CAR WASH BAY
+// =====================================================================================
+function v46PlaceBay() {
+  const D = L46.WASH_BAY;
+  const fps = v46VenuePlace.footprints;
+  const cands = [[74, 110, 1], [74, 250, -1], [73, 250, 1], [73, 110, -1], [72, 300, 1], [59, 60, -1], [74, 200, -1], [70, 60, 1]];
+  for (const [ci, off, side] of cands) {
+    for (const shift of [0, 26, -26, 52, -52, 80, -80, 110, -110]) {
+      const s = ci * 400 + off + shift;
+      if (s < ci * 400 + 36 || s > (ci + 1) * 400 - 36) continue;
+      const lat = side * D.latOffset;
+      const obb = makeObb(mainTrack, s, side, side * (D.latOffset - D.depth / 2), D.depth, D.len);
+      if (obbRoadDistance(mainTrack, obb) - WORLD30.roadHalf < WORLD30.roadClear) continue;
+      let ok = true;
+      for (const p of fps) if (obbSeparation(obb, p.obb) < 4) { ok = false; break; }
+      if (!ok) continue;
+      return { id: D.id, venue: 'carwash', ci, s, side, lat, latFront: side * (D.latOffset - D.depth / 2), len: D.len, depth: D.depth, h: D.h, obb };
+    }
+  }
+  return null;
+}
+const v46Bay = v46PlaceBay();
+world.v46Bay = v46Bay;                // V4.6: city roadside pull-off latLimits window (world.js)
+
+function v46BuildBay() {
+  if (!v46Bay) return;
+  const f = mainTrack.sample(v46Bay.s, {});
+  const g = new THREE.Group(); g.name = 'v46_carwash_bay';
+  const cx = f.px + f.rx * v46Bay.lat, cz = f.pz + f.rz * v46Bay.lat;
+  g.position.set(cx, 0.02, cz); g.rotation.y = f.yaw;   // local x = lateral, local −z = +s
+  const tm = (o) => { const m = new THREE.MeshStandardMaterial(o); m.userData.temp = true; return m; };
+  const steel = tm({ color: 0x8d949e, roughness: 0.3, metalness: 0.85 });
+  const dark = tm({ color: 0x15181e, roughness: 0.5, metalness: 0.5 });
+  const concrete = tm({ color: 0x2a2d33, roughness: 0.82, metalness: 0.08 });
+  const grateM = tm({ color: 0x0c0e12, roughness: 0.55, metalness: 0.6 });
+  const teal = tm({ color: 0x16343a, emissive: 0x7fd4e0, emissiveIntensity: 1.7, roughness: 0.6 });
+  const white = tm({ color: 0xe8edf2, roughness: 0.6, metalness: 0.1 });
+  const blueTank = tm({ color: 0x2a5a78, roughness: 0.45, metalness: 0.35 });
+  const boxG = new THREE.BoxGeometry(1, 1, 1);
+  const add = (mat, x, y, z, sx, sy, sz, name) => { const m = new THREE.Mesh(boxG, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  // concrete pad flush with road level (top y = 0.0) + teal edge lines
+  add(concrete, 0, -0.05, 0, 11.4, 0.1, 15.6, 'pad');
+  for (const sx of [-5.5, 5.5]) add(teal, sx, 0.004, 0, 0.1, 0.012, 14.8, 'padEdge');
+  // floor drain gratings (two rows of steel slats over dark channels)
+  for (const dx of [-1.15, 1.15]) {
+    add(grateM, dx, -0.005, 0, 0.42, 0.02, 11.4, 'drainChannel');
+    for (let k = -8; k <= 8; k += 1) add(steel, dx, 0.012, k * 0.66, 0.52, 0.022, 0.08, 'drainSlat');
+  }
+  // steel gantry: 4 posts to 2.1 m + two round arches (torus half) + flat canopy roof above
+  const archGeo = new THREE.TorusGeometry(2.95, 0.14, 10, 30, Math.PI);
+  for (const dz of [-3.4, 3.4]) {
+    for (const sx of [-2.95, 2.95]) add(steel, sx, 1.05, dz, 0.2, 2.1, 0.2, 'gantryPost');
+    const arch = new THREE.Mesh(archGeo, steel); arch.position.set(0, 2.1, dz); arch.name = 'gantryArch'; g.add(arch);
+  }
+  for (const sx of [-2.95, 2.95]) add(steel, sx, 4.36, 0, 0.22, 0.2, 8.4, 'gantryBeam');
+  add(steel, 0, 5.06, -3.4, 0.2, 0.14, 0.2, 'archKey'); add(steel, 0, 5.06, 3.4, 0.2, 0.14, 0.2, 'archKey');
+  add(dark, 0, 5.16, 0, 6.5, 0.1, 9.0, 'bayCanopy');
+  for (const sx of [-1.7, 0, 1.7]) add(teal, sx, 5.09, 0, 0.09, 0.03, 7.6, 'canopyLed');
+  // nozzle heads hanging from the top beams (4 + 4) + side spray jets on the posts
+  const nozGeo = new THREE.CylinderGeometry(0.055, 0.075, 0.26, 10);
+  for (const dz of [-3.4, 3.4]) for (const sx of [-1.8, -0.6, 0.6, 1.8]) {
+    const n = new THREE.Mesh(nozGeo, steel); n.position.set(sx, 4.98, dz); n.name = 'nozzle'; g.add(n);
+    const jet = new THREE.Mesh(nozGeo, teal); jet.position.set(sx, 4.82, dz); jet.scale.set(0.6, 0.5, 0.6); jet.name = 'nozzleTip'; g.add(jet);
+  }
+  for (const sx of [-2.95, 2.95]) for (const dz of [-2.2, -0.7, 0.7, 2.2]) { const j = new THREE.Mesh(nozGeo, teal); j.position.set(sx - Math.sign(sx) * 0.16, 1.5, dz); j.rotation.z = Math.PI / 2; j.scale.set(0.7, 0.7, 0.7); j.name = 'sideJet'; g.add(j); }
+  // foam cannon (white tank + hose reel) & water tank (blue) & coin kiosk
+  const cyl = (rt, rb, h, seg) => new THREE.CylinderGeometry(rt, rb, h, seg);
+  const foamTank = new THREE.Mesh(cyl(0.4, 0.42, 1.5, 16), white); foamTank.position.set(-4.4, 0.75, -4.6); foamTank.name = 'foamTank'; g.add(foamTank);
+  const foamBand = new THREE.Mesh(cyl(0.43, 0.43, 0.12, 16), teal); foamBand.position.set(-4.4, 1.0, -4.6); foamBand.name = 'foamBand'; g.add(foamBand);
+  const waterTank = new THREE.Mesh(cyl(0.55, 0.55, 1.8, 16), blueTank); waterTank.position.set(4.4, 0.9, -4.6); waterTank.name = 'waterTank'; g.add(waterTank);
+  add(steel, 4.4, 1.86, -4.6, 0.9, 0.08, 0.9, 'tankCap');
+  add(dark, 4.4, 0.85, 0.2, 0.72, 1.7, 0.55, 'kiosk');
+  add(teal, 4.39, 1.28, 0.2, 0.02, 0.36, 0.42, 'kioskScreen');
+  add(white, 4.39, 0.86, 0.2, 0.02, 0.12, 0.2, 'kioskCoin');
+  // high-pressure wand arm + hose from the post
+  add(steel, 2.3, 3.25, 3.4, 1.4, 0.06, 0.06, 'wandArm');
+  add(dark, 1.62, 3.1, 3.4, 0.1, 0.34, 0.1, 'wandHead');
+  // sign board (visible from the entrance) on a steel frame at the far end (-z = +s)
+  const signTex = v44MakeSignTexture('셀프 세차 베이', 'SELF WASH · 24H · 셀프 세차', '#7FD4E0');
+  const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.75, roughness: 0.5 });
+  signMat.userData.temp = true;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.2), signMat); sign.position.set(0, 3.3, -7.55); sign.name = 'baySign'; g.add(sign);
+  add(dark, 0, 3.3, -7.6, 4.8, 1.36, 0.06, 'signBack');
+  for (const sx of [-2.2, 2.2]) add(steel, sx, 1.4, -7.6, 0.12, 2.8, 0.12, 'signPost');
+  const light = new THREE.PointLight(0xcfe8ff, 34, 22, 1.5); light.position.set(0, 4.6, 0); g.add(light);
+  worldContent.add(g);
+  v46State.bayGroup = g; v46State.bayLight = light;
+  // colliders (no ci → never dropped with a streamed chunk): 4 gantry posts · far sign wall · kiosk
+  const col = (s, lat, hs, hl, name) => world.colliders.push({ s, lat, halfS: hs, halfLat: hl, kind: 'venuepart', id: 'carwash_bay', name });
+  for (const dz of [-3.4, 3.4]) for (const sx of [-2.95, 2.95]) col(v46Bay.s - dz, v46Bay.lat + sx, 0.24, 0.24, 'gantryPost');
+  col(v46Bay.s + 7.6, v46Bay.lat, 0.4, 3.2, 'signWall');
+  col(v46Bay.s - 0.2, v46Bay.lat + 4.4, 0.45, 0.5, 'kiosk');
+  col(v46Bay.s + 4.6, v46Bay.lat + 4.4, 0.7, 0.75, 'waterTank');
+  col(v46Bay.s + 4.6, v46Bay.lat - 4.4, 0.7, 0.75, 'foamTank');
+}
+v46BuildBay();
+
+function v46BayInfo() {
+  if (!v46Bay) return { ds: 1e9, dlat: 1e9, near: false };
+  const ds = wrapDelta(state.s, v46Bay.s), dlat = state.lat - v46Bay.lat;
+  const D = L46.WASH_BAY;
+  return { ds, dlat, near: Math.abs(ds) <= D.stopRadiusS && Math.abs(dlat) <= D.stopRadiusLat };
+}
+function v46WashEnterBay() {
+  if (!v46Bay) return { ok: false, reason: 'no_bay' };
+  v46State.bayActive = true;
+  elV46WashHud.classList.add('open'); elV46WashPrompt.classList.remove('open');
+  save.v46.carwash.bays = (save.v46.carwash.bays || 0) + 1;
+  persist(); audio.click(480);
+  v46UpdateWashHud();
+  return { ok: true };
+}
+function v46WashLeaveBay() {
+  v46State.bayActive = false; elV46WashHud.classList.remove('open');
+  return { ok: true };
+}
+function v46WashStartAuto() {
+  if (!v46State.bayActive) return { ok: false, reason: 'not_in_bay' };
+  if (washSession && washSession.running) return { ok: false, reason: 'running' };
+  if (!washSession || washSession.finished) v420WashNewSession();
+  const r = v420WashStartStage();
+  if (!r.ok) return r;
+  washAuto = true;
+  v46State.washSeen = washLastResult;
+  toast('고압수 프리워시 시작 — 5단계 자동 세차 (폼건 · 브러시 · 헹굼 · 건조)', 1.6);
+  v46UpdateWashHud();
+  return r;
+}
+function v46WashRefill() {
+  if (!v46State.bayActive) return { ok: false, reason: 'not_in_bay' };
+  const r = v420WashRefill();
+  v46UpdateWashHud();
+  return r;
+}
+function v46UpdateWashHud() {
+  if (!elV46WashHud) return;
+  const inBay = v46State.bayActive && !!washSession;
+  const prog = inBay ? CW.getWashProgress(washSession) : null;
+  const vis = L46.dirtVisual(v420EnsureWash(), washSession);
+  if (elV46WashFill) elV46WashFill.style.width = `${Math.round((prog ? prog.overall : 0) * 100)}%`;
+  if (elV46WashName) elV46WashName.textContent = `SELF WASH · ${prog ? (prog.finished ? '세차 완료' : prog.stageName) : '셀프 세차 베이'}`;
+  const glossNow = prog ? prog.gloss : CW.computeGloss(v420EnsureWash());
+  if (elV46WashInfo) elV46WashInfo.textContent = `${Math.round((prog ? prog.overall : 0) * 100)}% · 광택 ${Math.round(glossNow)}%`;
+  if (elV46WashInfo2) elV46WashInfo2.textContent = `오염 먼지 ${vis.dust.toFixed(0)}% · 흙탕 ${vis.mud.toFixed(0)}% · 거품 ${prog ? Math.round(prog.foam) : 0}% · 물 ${prog && washSession ? washSession.waterLeft.toFixed(0) : (save.washTank ? save.washTank.waterL : 240)} L · 거품통 ${prog && washSession ? washSession.foamLeft.toFixed(1) : (save.washTank ? save.washTank.foamL : 18)} L · 코인 ${fmtNum(save.coins)}`;
+  if (elV46WashRefill) elV46WashRefill.disabled = !v46State.bayActive;
+}
+function v46WashFx(dt) {
+  if (!v46State.bayActive || !washSession || !washSession.running) return;
+  const stage = CW.WASH_STAGES[Math.min(washSession.stageIndex, CW.WASH_STAGES.length - 1)];
+  const kind = stage.id === 'prewash' || stage.id === 'rinse' ? 'water' : stage.id === 'foam' ? 'foam' : stage.id === 'brush' ? 'brush' : 'air';
+  const q = QUALITY[qualityName];
+  const rate = (kind === 'foam' ? 26 : kind === 'water' ? 34 : kind === 'brush' ? 22 : 20) * q.particles;
+  v46State.washEmitAcc += dt * rate;
+  const f = mainTrack.sample(state.s, frameT);
+  const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
+  let guard = 0;
+  while (v46State.washEmitAcc >= 1 && guard < 8) {
+    v46State.washEmitAcc -= 1; guard += 1;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const along = (Math.random() - 0.5) * 4.0;
+    const px = cx + f.tx * along + f.rx * side * (0.75 + Math.random() * 0.4), pz = cz + f.tz * along + f.rz * side * (0.75 + Math.random() * 0.4);
+    let size = 0.13, grow = 2.4, life = 0.5, r = 0.78, g = 0.9, b = 1.0;
+    if (kind === 'foam') { size = 0.24; grow = 2.0; life = 1.0; r = 0.95; g = 0.97; b = 1.0; }
+    else if (kind === 'brush') { size = 0.17; grow = 2.2; life = 0.5; r = 0.9; g = 0.94; b = 1.0; }
+    else if (kind === 'air') { size = 0.08; grow = 2.8; life = 0.35; r = 0.8; g = 0.86; b = 0.92; }
+    if (kind === 'foam') tmpV3.set(f.rx * side * 0.35 + (Math.random() - 0.5) * 0.3, 0.25 + Math.random() * 0.5, f.rz * side * 0.35 + (Math.random() - 0.5) * 0.3);
+    else tmpV3.set(f.rx * side * (1.6 + Math.random()) + (Math.random() - 0.5) * 0.5, 0.2 + Math.random() * 0.6, f.rz * side * (1.6 + Math.random()) + (Math.random() - 0.5) * 0.5);
+    emitPS(spray, { x: px, y: 0.25 + Math.random() * 1.0, z: pz }, tmpV3, life, size, r, g, b, grow, 1.4, 0.9, Math.random() * 6.28, 0);
+    v46State.washParticles += 1; v46State.washFx[kind] += 1;
+  }
+}
+
+// car paint dirt/foam material response (real MeshStandardMaterial color · roughness · metalness · envMapIntensity)
+function v46ApplyPaintVisual() {
+  const mat = car && car.M ? car.M.paint : null;
+  if (!mat) return null;
+  const src = state.carId + '|' + (v420LiveryState.hash || 'stock') + '|' + mat.uuid;
+  if (!mat.userData.v46Base || mat.userData.v46BaseSrc !== src) {
+    mat.userData.v46Base = { color: mat.color.clone(), roughness: mat.roughness, metalness: mat.metalness, envMapIntensity: mat.envMapIntensity };
+    mat.userData.v46BaseSrc = src;
+  }
+  const vis = L46.dirtVisual(v420EnsureWash(), washSession);
+  const B = mat.userData.v46Base;
+  const cDust = new THREE.Color(L46.DIRT_COLORS.dust), cMud = new THREE.Color(L46.DIRT_COLORS.mud), cFoam = new THREE.Color(L46.DIRT_COLORS.foam);
+  const dirtCol = cDust.lerp(cMud, clamp(vis.mudShare, 0, 1));
+  const c = B.color.clone().lerp(dirtCol, vis.dirtMix);
+  c.lerp(cFoam, vis.foamMix * 0.85);
+  mat.color.copy(c);
+  mat.roughness = clamp(B.roughness + vis.roughnessAdd + vis.foamMix * 0.3, 0.05, 1);
+  mat.metalness = clamp(B.metalness * vis.metalnessMul, 0, 1);
+  mat.envMapIntensity = Math.max(0.05, B.envMapIntensity * vis.envMul);
+  mat.userData.v46Visual = { dust: vis.dust, mud: vis.mud, dirtMix: vis.dirtMix, foamMix: vis.foamMix, wetMix: vis.wetMix, colorHex: '#' + mat.color.getHexString(), baseHex: '#' + B.color.getHexString(), roughness: +mat.roughness.toFixed(3), baseRoughness: +B.roughness.toFixed(3), metalness: +mat.metalness.toFixed(3) };
+  return mat.userData.v46Visual;
+}
+
+// =====================================================================================
+// ② BREAKDOWN & TOW CALL
+// =====================================================================================
+function v46BuildTriangle() {
+  const g = new THREE.Group(); g.name = 'v46_tow_triangle'; g.visible = false;
+  const orange = new THREE.MeshStandardMaterial({ color: 0xff5a2a, emissive: 0xff3a10, emissiveIntensity: 1.2, roughness: 0.5, metalness: 0.1, side: THREE.DoubleSide });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, emissive: 0xdddddd, emissiveIntensity: 0.9, roughness: 0.4, side: THREE.DoubleSide });
+  const darkM = new THREE.MeshStandardMaterial({ color: 0x15181e, roughness: 0.6, metalness: 0.4 });
+  g.userData.mats = [orange, white, darkM];
+  const barG = new THREE.BoxGeometry(1, 1, 1);
+  const tri = (S, mat, zOff) => {
+    const pts = [[-S, 0], [S, 0], [0, S * Math.sqrt(3)]];
+    for (let i = 0; i < 3; i += 1) {
+      const a = pts[i], b = pts[(i + 1) % 3];
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+      const m = new THREE.Mesh(barG, mat);
+      m.position.set((a[0] + b[0]) / 2, 0.34 + (a[1] + b[1]) / 2, zOff);
+      m.scale.set(len, 0.055, 0.03); m.rotation.z = Math.atan2(dy, dx);
+      g.add(m);
+    }
+  };
+  tri(0.34, orange, 0.0);
+  tri(0.2, white, 0.022);
+  const base = new THREE.Mesh(barG, darkM); base.position.set(0, 0.02, 0.08); base.scale.set(0.78, 0.04, 0.32); g.add(base);
+  worldContent.add(g);
+  return g;
+}
+v46State.tri = v46BuildTriangle();
+
+function v46TowQuote() {
+  const bd = v46State.bd;
+  if (!bd.active) return null;
+  return BRK.quoteTow(bd.reason, { health: state.health, fuel: state.fuel, kmh: Math.abs(state.speed) * 3.6 });
+}
+function v46MpOnline() { try { return !!(mpUI && mpUI.state().status === 'online' && v44MpClient() && v44MpClient().joined); } catch (e) { return false; } }
+function v46OnBreakdown(reason) {
+  const info = BRK.reasonInfo(reason);
+  if (state.auto) setAuto(false);
+  state.hazard = true; if (elHazardBtn) elHazardBtn.classList.add('on');
+  v46State.towAsk = null; if (elV46TowAsk) elV46TowAsk.classList.remove('open');
+  toast(`차량 고장 — ${info.label}: ${info.hint}`, 2.6);
+  try { audio.crash(); } catch (e) { /* noop */ }
+  v46UpdateTowHud(true);
+}
+function v46UpdateTowHud(force) {
+  if (!elV46TowHud) return;
+  const bd = v46State.bd;
+  const show = bd.active && state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on;
+  elV46TowHud.classList.toggle('open', !!show);
+  if (elV46TowAsk) elV46TowAsk.classList.toggle('open', !!(v46State.towAsk && state.mode === 'playing'));
+  if (!show) { if (elV46TowAskTxt) elV46TowAskTxt.textContent = v46State.towAsk ? `${v46State.towAsk.name}님 견인 요청 — ${BRK.reasonInfo(v46State.towAsk.reason).label}` : '—'; return; }
+  const q = v46TowQuote();
+  const online = v46MpOnline();
+  if (elV46TowName) elV46TowName.textContent = `${BRK.reasonInfo(bd.reason).label} · ${BRK.reasonInfo(bd.reason).en}`;
+  if (elV46TowMode) elV46TowMode.textContent = online ? BRK.BREAKDOWN.tow.onlineLabel : BRK.BREAKDOWN.tow.localLabel;
+  let txt = `${BRK.reasonInfo(bd.reason).hint} 견인 ${fmtNum(q ? q.cost : 0)}코인 · ${BRK.BREAKDOWN.tow.garage.name} 복구`;
+  let callLabel = '견인 호출';
+  if (bd.call) {
+    if (bd.call.status === 'pending') { txt = `온라인 견인 요청 중… 같은 방의 실제 플레이어 응답 대기 (${Math.max(0, Math.ceil(BRK.BREAKDOWN.tow.acceptWindowMs / 1000 - (state.time - bd.call.at)))}s) — 응답 없으면 로컬 긴급 출동`; callLabel = '요청 중…'; }
+    else if (bd.call.status === 'accepted') { txt = `온라인 견인 수락 — ${bd.call.helper}`; callLabel = '출동 중'; }
+    else if (bd.call.status === 'expired') { txt = '온라인 응답 없음 → 로컬 긴급 출동 전환'; callLabel = '로컬 출동'; }
+  }
+  if (elV46TowInfo) elV46TowInfo.textContent = txt;
+  if (elV46TowCall) { elV46TowCall.textContent = callLabel; elV46TowCall.disabled = !!(bd.call && (bd.call.status === 'pending' || bd.call.status === 'accepted')); }
+}
+function v46ResolveTow(by, helper) {
+  const bd = v46State.bd;
+  if (!bd.active) return { ok: false, reason: 'not_broken' };
+  const q = BRK.quoteTow(bd.reason, { health: state.health, fuel: state.fuel, kmh: Math.abs(state.speed) * 3.6 });
+  const pay = Math.max(0, Math.min(q.cost, save.coins));
+  if (pay > 0) spendCoins(save, pay);
+  const done = BRK.completeTow(bd, { cost: pay, helper: helper || null, t: state.time, by: by || 'local' });
+  // real car state: repaired · fuel ≥ 40 % · engine temp 0 · towed to the tuning garage safe zone
+  state.health = BRK.BREAKDOWN.tow.repairHealth; state.limping = false; state.smoke = false; state.lowFuel = false;
+  v420SetFuelTankPct(Math.max(state.fuel, BRK.BREAKDOWN.tow.repairFuelPct)); state.fuel = v420EnsureFuelTank().pct;
+  state.speed = 0; state.latVel = 0; state.gear = 'P'; state.hazard = false; if (elHazardBtn) elHazardBtn.classList.remove('on');
+  if (v46State.tri) v46State.tri.visible = false;
+  v422ResetState(vd);
+  state.s = ((BRK.TOW_DEST.s % L) + L) % L; state.lat = BRK.TOW_DEST.lat; state.prevS = state.s;
+  if (!altWorld()) { world.update(state.s, true); props.update(state.s); const tf = mainTrack.sample(state.s, {}); w30Recenter(tf.px + tf.rx * state.lat, tf.pz + tf.rz * state.lat); }
+  clearSkids(); snapCamera();
+  save.v46.tow.spent = (save.v46.tow.spent || 0) + pay;
+  if (by === 'online') save.v46.tow.online = (save.v46.tow.online || 0) + 1; else save.v46.tow.local = (save.v46.tow.local || 0) + 1;
+  save.v46.tow.last = { ...done.record, cost: pay, helper: helper || null, by: by || 'local' };
+  persist(); refreshWalletUI();
+  toast(`견인 완료 — ${q.reasonLabel} · ${by === 'online' ? `온라인 견인 (${helper || '드라이버'})` : '로컬 긴급 출동'} (-${fmtNum(pay)} 코인) · ${BRK.BREAKDOWN.tow.garage.name} 도착`, 2.6);
+  try { audio.chime(); } catch (e) { /* noop */ }
+  v46UpdateTowHud(true);
+  return { ok: true, paid: pay, quote: q, record: done.record };
+}
+function v46CallTow(forceMode) {
+  const bd = v46State.bd;
+  if (!bd.active) return { ok: false, reason: 'not_broken' };
+  if (bd.call && (bd.call.status === 'pending' || bd.call.status === 'accepted')) return { ok: false, reason: 'already_called', call: { ...bd.call } };
+  const online = forceMode === 'local' ? false : (forceMode === 'online' ? true : v46MpOnline());
+  const callId = 'tow' + Math.round(state.time * 100) + Math.floor(Math.random() * 900 + 100);
+  const r = BRK.startTowCall(bd, { online, t: state.time, id: callId });
+  if (!r.ok) return r;
+  save.v46.tow.calls = (save.v46.tow.calls || 0) + 1; persist();
+  if (online) {
+    const sent = v44MpSendTowCall({ reason: bd.reason, carId: state.carId, s: state.s, lat: state.lat });
+    if (!sent) { bd.call.mode = 'local'; bd.call.status = 'dispatched'; return v46ResolveTow('local', null); }
+    toast('온라인 견인 요청 전송 — 같은 방의 실제 플레이어 응답 대기', 1.8);
+    v46UpdateTowHud(true);
+    return { ok: true, mode: 'online', call: { ...bd.call }, callId };
+  }
+  return v46ResolveTow('local', null);
+}
+function v46OnTowAccept(msg) {
+  const bd = v46State.bd;
+  if (!bd.active || !bd.call || bd.call.status !== 'pending') return { ok: false, reason: 'no_pending' };
+  const r = BRK.acceptTowCall(bd, { callId: msg && msg.callId, helper: (msg && msg.name) || '온라인 드라이버', t: state.time });
+  if (!r.ok) return r;
+  return v46ResolveTow('online', r.helper);
+}
+function v46OnTowCall(msg) {   // another real player asks for a tow — offer to accept
+  if (!msg || !msg.callId) return null;
+  if (v46State.bd.active) return null;     // busy with my own breakdown
+  v46State.towAsk = { callId: String(msg.callId).slice(0, 24), name: String(msg.name || '드라이버').slice(0, 18), reason: ['fuel', 'hull', 'overheat'].includes(msg.reason) ? msg.reason : 'hull', s: Number(msg.s) || 0, lat: Number(msg.lat) || 0, at: state.time };
+  if (elV46TowAskTxt) elV46TowAskTxt.textContent = `${v46State.towAsk.name}님 견인 요청 — ${BRK.reasonInfo(v46State.towAsk.reason).label}`;
+  if (elV46TowAsk) elV46TowAsk.classList.add('open');
+  toast(`${v46State.towAsk.name}님이 견인을 요청했습니다 — [수락] 시 +${BRK.BREAKDOWN.tow.rewardAccept}코인`, 2.0);
+  v46UpdateTowHud(true);
+  return { ...v46State.towAsk };
+}
+function v46AcceptTowAsk() {
+  const a = v46State.towAsk; if (!a) return { ok: false, reason: 'no_ask' };
+  const sent = v44MpSendTowAccept(a.callId);
+  v46State.towAsk = null; if (elV46TowAsk) elV46TowAsk.classList.remove('open');
+  if (sent) { gainCoins(BRK.BREAKDOWN.tow.rewardAccept, 'bonus'); save.v46.tow.accepted = (save.v46.tow.accepted || 0) + 1; persist(); refreshWalletUI(); toast(`견인 요청 수락 — 출동 보상 +${BRK.BREAKDOWN.tow.rewardAccept}코인`, 1.8); }
+  return { ok: !!sent, callId: a.callId, reward: sent ? BRK.BREAKDOWN.tow.rewardAccept : 0 };
+}
+function v46DeclineTowAsk() { v46State.towAsk = null; if (elV46TowAsk) elV46TowAsk.classList.remove('open'); return true; }
+function v46AutoClearBreakdown() {
+  const bd = v46State.bd; if (!bd.active) return false;
+  // fuel is released once refuelled by another path; hull once repaired above the critical line; overheat only once the engine is fully repaired
+  const healthy = bd.reason === 'fuel' ? state.fuel > 1 : bd.reason === 'hull' ? state.health > 12 : state.health >= 99.5;
+  if (!healthy) return false;
+  BRK.completeTow(bd, { cost: 0, t: state.time, by: 'self' });
+  state.hazard = false; if (elHazardBtn) elHazardBtn.classList.remove('on');
+  v46UpdateTowHud(true);
+  return true;
+}
+function v46BreakdownTick(dt) {
+  const bd = v46State.bd;
+  if (state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on && !altWorld()) {
+    const res = BRK.stepBreakdown(bd, dt, { driving: true, health: state.health, fuel: state.fuel, throttle: state.throttle, kmh: Math.abs(state.speed) * 3.6, gear: state.gear });
+    for (const ev of res.events) if (ev.type === 'breakdown') v46OnBreakdown(ev.reason);
+  }
+  if (bd.active) {
+    v46AutoClearBreakdown();
+    if (state.hazard !== true && state.appMode === 'drive') { state.hazard = true; if (elHazardBtn) elHazardBtn.classList.add('on'); }
+    // online call timed out → honest local crew fallback
+    if (bd.call && bd.call.status === 'pending') {
+      const ex = BRK.expireTowCall(bd, { t: state.time });
+      if (ex.ok) { toast('온라인 응답 없음 — 로컬 긴급 출동으로 전환', 1.8); v46ResolveTow('local', null); }
+    }
+    v46UpdateTowHud(false);
+  } else if (elV46TowHud && elV46TowHud.classList.contains('open')) v46UpdateTowHud(true);
+  // 3D safety triangle behind the car
+  const tg = v46State.tri;
+  if (tg) {
+    const vis = bd.active && !altWorld() && state.appMode !== 'interior';
+    tg.visible = vis;
+    if (vis) { const f = mainTrack.sample(state.s, frameT); tg.position.set(f.px + f.rx * state.lat - f.tx * 3.4, 0.03, f.pz + f.rz * state.lat - f.tz * 3.4); tg.rotation.y = f.yaw; }
+  }
+  // incoming online tow request expires after 25 s
+  if (v46State.towAsk && state.time - v46State.towAsk.at > 25) v46DeclineTowAsk();
+}
+
+// =====================================================================================
+// ③ REAL KOREA TIME + OPEN-METEO WEATHER TOGGLE
+// =====================================================================================
+const v46NowMs = () => (v46State.rt.nowOverride != null ? v46State.rt.nowOverride : Date.now());
+function v46SeasonForMonth(mo) {
+  if (mo === 12 || mo === 1 || mo === 2) return 'winter';
+  if (mo >= 3 && mo <= 5) return 'spring';
+  if (mo >= 6 && mo <= 8) return 'summer';
+  return 'autumn';
+}
+function v46RealtimeState() {
+  const r = save.v46.realtime;
+  return L46.realtimeEnvState(v46NowMs(), r.forecast, { liveError: v46State.rt.liveError || r.lastError || null });
+}
+function v46SyncRealtimeUI(st) {
+  const r = save.v46.realtime;
+  if (elV46RtToggle) { elV46RtToggle.textContent = r.on ? '연동 ON' : '연동 OFF'; elV46RtToggle.classList.toggle('on', !!r.on); }
+  if (st) {
+    if (elV46RtInfo) elV46RtInfo.textContent = `${st.clockText} · ${st.weatherText}`;
+    if (elV46RtClock) elV46RtClock.textContent = `${st.hhmmss} KST · ${st.periodLabel}`;
+    if (elV46RtWeather) elV46RtWeather.textContent = `${st.weatherText}${st.kind ? ` · ${st.road === 'snow' ? '폭설' : st.road === 'wet' ? '빗길' : st.road === 'ice' ? '결빙' : '건조'} 노면` : ''}`;
+    if (elV46RtHud) elV46RtHud.classList.toggle('open', !!(r.on && state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on));
+  } else if (elV46RtInfo) elV46RtInfo.textContent = '실제 한국 시간 · 날씨 연동 OFF — 수동 시간대/날씨 설정을 그대로 씁니다';
+  if (elV46RtHud && !r.on) elV46RtHud.classList.remove('open');
+}
+let v46RtPersistKey = '';
+function v46RealtimeApply(force) {
+  const r = save.v46.realtime;
+  if (!r.on) { v46SyncRealtimeUI(null); return null; }
+  const st = v46RealtimeState();
+  v46State.rt.info = st;
+  let changed = false;
+  if (st.period && state.timeOfDay !== st.period) { state.timeOfDay = st.period; changed = true; }
+  if (st.gameWeather && state.weather !== st.gameWeather && WEATHER_MODES.some((m) => m.id === st.gameWeather)) { state.weather = st.gameWeather; changed = true; }
+  if (st.road && save.v45.road !== st.road) { save.v45.road = st.road; changed = true; }
+  const mo = L46.kstParts(v46NowMs()).mo;
+  const seas = v46SeasonForMonth(mo);
+  if (save.v45.season !== seas) { save.v45.season = seas; changed = true; }
+  if (changed) { syncEnvUI(); v45RefreshPhys(); v45SyncHud(true); }
+  const key = `${st.date}|${st.hhmm}|${st.period}|${st.gameWeather}|${st.road}|${seas}`;
+  v46SyncRealtimeUI(st);
+  if (force || key !== v46RtPersistKey) { v46RtPersistKey = key; persist(); }
+  return st;
+}
+async function v46RealtimeFetchOnce() {
+  const r = save.v46.realtime;
+  if (v46State.rt.fetching) return r.forecast;
+  v46State.rt.fetching = true; r.lastTryAt = v46NowMs();
+  try {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* */ } }, 8000) : null;
+    const res = await fetch(L46.OPEN_METEO_URL, { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+    if (timer) clearTimeout(timer);
+    if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : 0));
+    const js = await res.json();
+    const f = L46.parseOpenMeteo(js);
+    if (!f) throw new Error('응답 해석 실패');
+    f.atMs = v46NowMs();
+    r.forecast = f; r.lastError = null; v46State.rt.liveError = null; v46State.rt.fetches += 1;
+    toast(`실시간 날씨 — ${f.label}${f.tempC == null ? '' : ` ${f.tempC.toFixed(1)}°`} (서울 · Open-Meteo)`, 1.8);
+  } catch (e) {
+    const msg = String((e && e.message) || e).slice(0, 72);
+    r.lastError = msg; v46State.rt.liveError = msg;
+    if (r.forecast) toast(`실시간 날씨 갱신 실패 — 이전 캐시 사용 (${msg})`, 1.8);
+    else toast(`실시간 날씨 연결 실패 — ${msg} · 시간대만 반영, 날씨는 기존 설정 유지`, 2.0);
+  } finally {
+    v46State.rt.fetching = false; persist();
+  }
+  if (r.on) v46RealtimeApply(true);
+  return r.forecast;
+}
+function v46RealtimeSetOn(on) {
+  const r = save.v46.realtime;
+  r.on = !!on;
+  if (r.on) {
+    v46State.rt.liveError = null;
+    const st = v46RealtimeApply(true);
+    if (!r.forecast || v46NowMs() - (r.lastTryAt || 0) > L46.REALTIME_FETCH_MS) v46RealtimeFetchOnce();
+    toast('실제 한국 시간 · 날씨 연동 ON — Asia/Seoul 시각 · Open-Meteo 서울', 1.8);
+    return st;
+  }
+  v46SyncRealtimeUI(null); persist();
+  toast('실제 한국 시간 · 날씨 연동 OFF — 수동 설정 유지', 1.4);
+  return null;
+}
+function v46RealtimeTick(dt) {
+  const r = save.v46.realtime;
+  if (!r.on) return;
+  if (state.time - v46State.rt.lastTick < 0.5) return;
+  v46State.rt.lastTick = state.time;
+  if (!v46State.rt.fetching && v46NowMs() - (r.lastTryAt || 0) > L46.REALTIME_FETCH_MS) v46RealtimeFetchOnce();
+  v46RealtimeApply(false);
+}
+
+// =====================================================================================
+// ④ 3D HAIR SALON · ⑤ 3D FASHION — preview, pay, save, sync
+// =====================================================================================
+function v46MpWireExtra() {
+  const s = save.v46.salon, w = save.v46.wardrobe;
+  const dyeIdx = s.dyeId ? L46.HAIR_DYES.findIndex((d) => d.id === s.dyeId) + 1 : 0;
+  const code = (slot) => { const id = w.equipped[slot]; const it = id ? L46.wardrobeById(id) : null; return it ? L46.WARDROBE.findIndex((x) => x.id === it.id) + 1 : 0; };
+  return { dye: dyeIdx, lookTop: code('top'), lookBottom: code('bottom'), lookShoes: code('shoes') };
+}
+function v46ApplyCharacterLook() {
+  if (!playerChar) return null;
+  const dye = save.v46.salon.dyeId ? L46.dyeById(save.v46.salon.dyeId) : null;
+  return playerChar.setV46Look({ dye, outfit: L46.outfitOverlay(save.v46.wardrobe) });
+}
+function v46SyncMpCharacter() {
+  try { const c = v44MpClient(); if (c && c.joined && ctx && ctx.mpResendCharacter) ctx.mpResendCharacter(); } catch (e) { /* */ }
+}
+// ---- salon ----
+function v46SalonCur() {
+  const ch = playerChar ? playerChar.spec : DEFAULT_SPEC;
+  // the "current" hair is the PAID/base style captured when the panel opened (previews change playerChar.spec live but must not make the style look free)
+  let baseStyle = v46State.salon.base && v46State.salon.base.hairStyle != null ? v46State.salon.base.hairStyle : ch.hairStyle;
+  if (!CHARACTER_OPTIONS.hairStyle[baseStyle] || CHARACTER_OPTIONS.hairStyle[baseStyle].sex !== ch.gender) baseStyle = ch.hairStyle;
+  return { styleIdx: baseStyle, dyeId: save.v46.salon.dyeId || null, gender: ch.gender };
+}
+function v46SalonPv() {
+  const cur = v46SalonCur(); const pv = v46State.salon.pv;
+  let styleIdx = pv.styleIdx != null ? pv.styleIdx : cur.styleIdx;
+  if (!CHARACTER_OPTIONS.hairStyle[styleIdx] || CHARACTER_OPTIONS.hairStyle[styleIdx].sex !== cur.gender) styleIdx = cur.styleIdx;
+  const dyeId = pv.dyeTouched ? pv.dyeId : cur.dyeId;
+  return { styleIdx, dyeId, cur };
+}
+function v46SalonApplyPreview() {
+  if (!playerChar) return null;
+  const p = v46SalonPv();
+  playerChar.setSpec({ hairStyle: p.styleIdx }, { persist: false });
+  const dye = p.dyeId ? L46.dyeById(p.dyeId) : null;
+  playerChar.setV46Look({ dye, outfit: L46.outfitOverlay(save.v46.wardrobe) });
+  return p;
+}
+function v46SalonPickStyle(idx) {
+  const cur = v46SalonCur();
+  if (!CHARACTER_OPTIONS.hairStyle[idx] || CHARACTER_OPTIONS.hairStyle[idx].sex !== cur.gender) return { ok: false, reason: 'sex' };
+  v46State.salon.pv.styleIdx = idx; v46SalonApplyPreview(); v46RenderSalonPanel();
+  return { ok: true, styleIdx: idx };
+}
+function v46SalonPickDye(id) {
+  if (id !== null && id !== undefined && !L46.dyeById(id)) return { ok: false, reason: 'unknown' };
+  v46State.salon.pv.dyeTouched = true; v46State.salon.pv.dyeId = id || null;
+  v46SalonApplyPreview(); v46RenderSalonPanel();
+  return { ok: true, dyeId: id || null };
+}
+function v46SalonConfirm() {
+  const p = v46SalonPv();
+  const next = { styleIdx: p.styleIdx, dyeId: p.dyeId };
+  const q = L46.salonQuote({ styleIdx: p.cur.styleIdx, dyeId: p.cur.dyeId }, next, save.v46.salon.owned || []);
+  if (q.total > save.coins) { toast(`코인이 부족해요 — 시술 ${fmtNum(q.total)}코인 필요`, 1.6); return { ok: false, reason: 'coins', need: q.total, quote: q }; }
+  if (q.total > 0) spendCoins(save, q.total);
+  const s = save.v46.salon;
+  if (!s.owned.includes('style:' + L46.SALON_STYLES[next.styleIdx].id)) s.owned.push('style:' + L46.SALON_STYLES[next.styleIdx].id);
+  if (next.dyeId && !s.owned.includes('dye:' + next.dyeId)) s.owned.push('dye:' + next.dyeId);
+  s.styleIdx = next.styleIdx; s.dyeId = next.dyeId; s.visits = (s.visits || 0) + 1; s.spent = (s.spent || 0) + q.total;
+  s.last = { styleIdx: next.styleIdx, styleId: L46.SALON_STYLES[next.styleIdx].id, dyeId: next.dyeId, paid: q.total, at: Math.round(state.time * 10) / 10 };
+  if (playerChar) { playerChar.setSpec({ hairStyle: next.styleIdx }); }   // persists into snowdrift3d.character.v1
+  v46State.salon.pv = { styleIdx: null, dyeTouched: false, dyeId: null };
+  if (playerChar) v46State.salon.base = { hairStyle: next.styleIdx };
+  v46ApplyCharacterLook();
+  persist(); refreshWalletUI();
+  toast(`시술 완료 — ${L46.SALON_STYLES[next.styleIdx].name}${next.dyeId ? ` · ${L46.dyeById(next.dyeId).name}` : ' · 염색 없음'} (-${fmtNum(q.total)} 코인)`, 2.0);
+  try { audio.chime(); } catch (e) { /* */ }
+  v46SyncMpCharacter();
+  v46RenderSalonPanel();
+  return { ok: true, paid: q.total, quote: q, styleIdx: next.styleIdx, dyeId: next.dyeId };
+}
+function v46OpenSalonPanel() {
+  if (!elV46SalonPanel) return false;
+  setMenuOpen(false); v43ClosePanelsExcept('v46-salon');
+  if (elV46FashionPanel) elV46FashionPanel.classList.remove('open');
+  elV46SalonPanel.classList.add('open'); v46State.panels.salon = true;
+  v46State.salon.pv = { styleIdx: null, dyeTouched: false, dyeId: null };
+  v46State.salon.base = { hairStyle: playerChar ? playerChar.spec.hairStyle : 0 };
+  v46RenderSalonPanel(); audio.click(520);
+  return true;
+}
+function v46CloseSalonPanel() {
+  if (elV46SalonPanel) elV46SalonPanel.classList.remove('open');
+  if (!v46State.panels.salon) return true;
+  v46State.panels.salon = false;
+  v46State.salon.pv = { styleIdx: null, dyeTouched: false, dyeId: null };
+  if (playerChar && v46State.salon.base) { playerChar.setSpec({ hairStyle: v46State.salon.base.hairStyle }, { persist: false }); }
+  v46ApplyCharacterLook();
+  return true;
+}
+function v46RenderSalonPanel() {
+  if (!elV46SalonBody) return;
+  v46Clear(elV46SalonBody);
+  const p = v46SalonPv(); const cur = p.cur; const s = save.v46.salon;
+  const q = L46.salonQuote({ styleIdx: cur.styleIdx, dyeId: cur.dyeId }, { styleIdx: p.styleIdx, dyeId: p.dyeId }, s.owned || []);
+  const styles = L46.salonStyleBySex(cur.gender);
+  if (elV46SalonNote) { elV46SalonNote.textContent = q.total > 0 ? `결제 ${fmtNum(q.total)}코인` : (s.dyeId ? `${L46.dyeById(s.dyeId) ? L46.dyeById(s.dyeId).name : s.dyeId}` : '시술 없음'); elV46SalonNote.dataset.state = q.total > 0 ? 'warn' : 'ok'; }
+  { const sec = v44Sec('PREVIEW — 360° 실시간 미리보기', '3D 살롱 실내의 원형 포디엄 · 카메라 자동 회전');
+    const kv = v46El('div', 'v4-kv');
+    v44Kv(kv, '현재 머리', `${L46.SALON_STYLES[cur.styleIdx].name} (${L46.SALON_STYLES[cur.styleIdx].id}) · ${cur.dyeId ? L46.dyeById(cur.dyeId).name : '염색 없음'}`);
+    v44Kv(kv, '미리보기', `${L46.SALON_STYLES[p.styleIdx].name} · ${p.dyeId ? L46.dyeById(p.dyeId).name : '염색 없음'}`, 'ok');
+    v44Kv(kv, '성별', cur.gender === 'f' ? '여성 (롱 · 포니테일)' : '남성 (숏 컷 · 슬릭 숏)');
+    v44Kv(kv, '결제 예정', `${fmtNum(q.total)}코인 (스타일 ${fmtNum(q.styleCost)} + 염색 ${fmtNum(q.dyeCost)}) · 보유 ${fmtNum(save.coins)}코인`, q.total > save.coins ? 'warn' : '');
+    sec.appendChild(kv);
+    const row = v46El('div', 'v4-row');
+    row.appendChild(v45Btn(`시술 확정 · 결제 (${fmtNum(q.total)}코인)`, 'v4-btn', () => { v46SalonConfirm(); }, 'v46SalonConfirm'));
+    row.appendChild(v45Btn('미리보기 되돌리기', 'v4-chip', () => { v46State.salon.pv = { styleIdx: null, dyeTouched: false, dyeId: null }; v46SalonApplyPreview(); v46RenderSalonPanel(); }, 'v46SalonReset'));
+    sec.appendChild(row);
+    sec.appendChild(v46El('div', 'v44-note', '보유 CC0 헤어 4종(short02 · short04 · long01 · ponytail01 — 실존 메쉬만) + 염색 12종. 염색은 실제 헤어 머티리얼 틴트(sRGB × 2.0)와 _CCEDGE 하이라이트 셰이더로 들어갑니다. 없는 헤어 품목은 만들지 않았습니다.'));
+    elV46SalonBody.appendChild(sec); }
+  { const sec = v44Sec('HAIR STYLE — CC0 헤어 4종', cur.gender === 'f' ? '여성 스타일 2종 표시 (롱 · 포니테일)' : '남성 스타일 2종 표시 (숏 컷 · 슬릭 숏)');
+    const row = v46El('div', 'v4-row');
+    for (const st of styles) { const b = v45Btn(`${st.name} · ${fmtNum(st.price)}코인`, 'v4-chip' + (p.styleIdx === st.idx ? ' on' : ''), () => v46SalonPickStyle(st.idx), 'v46Style_' + st.id); b.dataset.style = st.idx; row.appendChild(b); }
+    sec.appendChild(row);
+    sec.appendChild(v46El('div', 'v44-note', `모델 파일: ${styles.map((x) => x.file).join(' · ')} (assets/character/cc/) — 모두 CC0-1.0`));
+    elV46SalonBody.appendChild(sec); }
+  { const sec = v44Sec('HAIR DYE — 염색 컬러 12종', '실제 헤어 머티리얼 틴트 + _CCEDGE 하이라이트');
+    const row = v46El('div', 'v4-row');
+    const nb = v45Btn('염색 없음 (자연 헤어컬러)', 'v4-chip' + (!p.dyeId ? ' on' : ''), () => v46SalonPickDye(null), 'v46DyeNone'); row.appendChild(nb);
+    for (const d of L46.HAIR_DYES) {
+      const b = v45Btn(`${d.name} · ${fmtNum(d.price)}`, 'v4-chip' + (p.dyeId === d.id ? ' on' : ''), () => v46SalonPickDye(d.id), 'v46Dye_' + d.id);
+      b.dataset.dye = d.id;
+      const sw = v46El('i', 'w46-swatch'); sw.style.background = '#' + d.color.toString(16).padStart(6, '0'); b.insertBefore(sw, b.firstChild);
+      row.appendChild(b);
+    }
+    sec.appendChild(row);
+    for (const d of L46.HAIR_DYES) { const c = v46El('div', 'v44-card' + (p.dyeId === d.id ? ' me' : '')); const top = v46El('div', 'c-top'); const bb = v46El('b', null, d.name); bb.appendChild(v46El('i', 'v44-tag ' + (s.owned.includes('dye:' + d.id) ? 'owned' : 'local'), s.owned.includes('dye:' + d.id) ? '보유' : `${fmtNum(d.price)}코인`)); top.appendChild(bb); top.appendChild(v46El('span', null, `${d.en} · 주색 #${d.color.toString(16).padStart(6, '0').toUpperCase()} · 하이라이트 #${d.highlight.toString(16).padStart(6, '0').toUpperCase()}`)); c.appendChild(top); sec.appendChild(c); }
+    elV46SalonBody.appendChild(sec); }
+}
+// ---- fashion ----
+function v46FashionOverlayPv() {
+  const o = L46.outfitOverlay(save.v46.wardrobe);
+  for (const slot of ['top', 'bottom', 'shoes']) if (v46State.fashion.pv[slot] !== undefined) o[slot] = v46State.fashion.pv[slot];
+  return o;
+}
+function v46FashionApplyPreview() {
+  if (!playerChar) return null;
+  const o = v46FashionOverlayPv();
+  const top = o.top; const ts = top ? (top.mesh === 'hoodie' ? 1 : 0) : null;
+  if (ts != null && playerChar.spec.topStyle !== ts) playerChar.setSpec({ topStyle: ts }, { persist: false });
+  const dye = save.v46.salon.dyeId ? L46.dyeById(save.v46.salon.dyeId) : null;
+  return playerChar.setV46Look({ dye, outfit: o });
+}
+function v46FashionTryOn(itemId) {
+  const it = L46.wardrobeById(itemId); if (!it) return { ok: false, reason: 'unknown' };
+  v46State.fashion.pv[it.slot] = it; v46State.fashion.tryId = itemId; v46State.fashion.venue = it.store === 'boutique' ? 'boutique' : 'street';
+  v46FashionApplyPreview(); v46RenderFashionPanel();
+  return { ok: true, itemId, slot: it.slot };
+}
+function v46FashionResetPv() {
+  v46State.fashion.pv = { top: undefined, bottom: undefined, shoes: undefined }; v46State.fashion.tryId = null;
+  if (playerChar && v46State.fashion.base && playerChar.spec.topStyle !== v46State.fashion.base.topStyle) playerChar.setSpec({ topStyle: v46State.fashion.base.topStyle }, { persist: false });
+  v46ApplyCharacterLook(); v46RenderFashionPanel();
+  return { ok: true };
+}
+function v46FashionBuy(itemId) {
+  const it = L46.wardrobeById(itemId); if (!it) return { ok: false, reason: 'unknown' };
+  const w = save.v46.wardrobe;
+  if (!w.owned.includes(itemId)) {
+    if (save.coins < it.price) { toast(`코인이 부족해요 — ${it.name} ${fmtNum(it.price)}코인 필요`, 1.6); return { ok: false, reason: 'coins', need: it.price }; }
+    spendCoins(save, it.price); w.owned.push(itemId); w.spent = (w.spent || 0) + it.price;
+    toast(`구매 완료 — ${it.name} (-${fmtNum(it.price)} 코인)`, 1.6);
+  }
+  return v46FashionEquip(itemId);
+}
+function v46FashionEquip(itemId) {
+  const it = L46.wardrobeById(itemId); const w = save.v46.wardrobe;
+  if (!it || !w.owned.includes(itemId)) return { ok: false, reason: 'not_owned' };
+  w.equipped[it.slot] = itemId; w.last = { id: itemId, slot: it.slot, at: Math.round(state.time * 10) / 10 };
+  v46State.fashion.pv = { top: undefined, bottom: undefined, shoes: undefined }; v46State.fashion.tryId = null;
+  if (playerChar) {
+    // the worn top mesh follows the equipped top item — never an unpaid preview value; with no equipped top it returns to the base topStyle
+    const eqTop = w.equipped.top ? L46.wardrobeById(w.equipped.top) : null;
+    const curTop = eqTop ? ((eqTop.mesh === 'hoodie' ? 1 : 0)) : (v46State.fashion.base ? v46State.fashion.base.topStyle : playerChar.spec.topStyle);
+    // always persist: an unpaid preview may already have set the same topStyle in memory with persist:false
+    if (curTop != null) playerChar.setSpec({ topStyle: curTop });
+    v46State.fashion.base = { topStyle: curTop != null ? curTop : playerChar.spec.topStyle };
+  }
+  persist(); refreshWalletUI(); v46ApplyCharacterLook(); v46SyncMpCharacter();
+  try { audio.chime(); } catch (e) { /* */ }
+  toast(`착용 완료 — ${it.name}`, 1.5);
+  v46RenderFashionPanel();
+  return { ok: true, equipped: { ...w.equipped }, itemId };
+}
+function v46FashionUnequip(slot) {
+  const w = save.v46.wardrobe; if (!(slot in w.equipped)) return { ok: false, reason: 'slot' };
+  w.equipped[slot] = null; persist(); v46ApplyCharacterLook(); v46SyncMpCharacter();
+  v46State.fashion.pv[slot] = undefined;
+  v46RenderFashionPanel();
+  return { ok: true, equipped: { ...w.equipped } };
+}
+function v46OpenFashionPanel(venue) {
+  if (!elV46FashionPanel) return false;
+  v46State.fashion.venue = venue === 'boutique' ? 'boutique' : 'street';
+  setMenuOpen(false); v43ClosePanelsExcept('v46-fashion');
+  if (elV46SalonPanel) elV46SalonPanel.classList.remove('open');
+  elV46FashionPanel.classList.add('open'); v46State.panels.fashion = true;
+  v46State.fashion.pv = { top: undefined, bottom: undefined, shoes: undefined }; v46State.fashion.tryId = null;
+  v46State.fashion.base = { topStyle: playerChar ? playerChar.spec.topStyle : 0 };
+  v46RenderFashionPanel(); audio.click(520);
+  return true;
+}
+function v46CloseFashionPanel() {
+  if (elV46FashionPanel) elV46FashionPanel.classList.remove('open');
+  if (!v46State.panels.fashion) return true;
+  v46State.panels.fashion = false;
+  v46State.fashion.pv = { top: undefined, bottom: undefined, shoes: undefined }; v46State.fashion.tryId = null;
+  if (playerChar && v46State.fashion.base && playerChar.spec.topStyle !== v46State.fashion.base.topStyle) playerChar.setSpec({ topStyle: v46State.fashion.base.topStyle }, { persist: false });
+  v46ApplyCharacterLook();
+  return true;
+}
+const V46_SLOT_NAMES = { top: '상의', bottom: '하의', shoes: '슈즈' };
+function v46RenderFashionPanel() {
+  if (!elV46FashionBody) return;
+  v46Clear(elV46FashionBody);
+  const venue = v46State.fashion.venue; const store = L46.WARDROBE_STORES[venue] || L46.WARDROBE_STORES.street;
+  const w = save.v46.wardrobe;
+  const items = L46.wardrobeByStore(store.id);
+  const ownedHere = items.filter((i) => w.owned.includes(i.id)).length;
+  if (elV46FashionTitle) elV46FashionTitle.textContent = `3D 옷가게 — ${store.name}`;
+  if (elV46FashionNote) { elV46FashionNote.textContent = `보유 ${ownedHere}/${items.length} · 장착 ${['top', 'bottom', 'shoes'].filter((s) => w.equipped[s]).length}/3`; elV46FashionNote.dataset.state = 'ok'; }
+  { const sec = v44Sec('FITTING ROOM — 360° 피팅룸', `${store.name} (${store.en}) · ${store.tagline}`);
+    const kv = v46El('div', 'v4-kv');
+    v44Kv(kv, '매장', `${store.name} · ${store.en} — ${venue === 'boutique' ? '명품 부티크 (고가)' : '보세 · 스트리트 캐주얼 (저가)'}`);
+    v44Kv(kv, '장착', `상의 ${w.equipped.top ? L46.wardrobeById(w.equipped.top).name : '기본'} · 하의 ${w.equipped.bottom ? L46.wardrobeById(w.equipped.bottom).name : '기본'} · 슈즈 ${w.equipped.shoes ? L46.wardrobeById(w.equipped.shoes).name : '기본'}`);
+    v44Kv(kv, '미리보기', v46State.fashion.tryId ? L46.wardrobeById(v46State.fashion.tryId).name : '없음 — [피팅]을 누르면 즉시 3D 착용', v46State.fashion.tryId ? 'ok' : '');
+    v44Kv(kv, '지갑', `${fmtNum(save.coins)}코인 · 보유 의류 ${w.owned.length}/${L46.WARDROBE.length}`);
+    sec.appendChild(kv);
+    const row = v46El('div', 'v4-row');
+    const other = venue === 'boutique' ? 'street' : 'boutique';
+    row.appendChild(v45Btn(`${L46.WARDROBE_STORES[other].name} 구경`, 'v4-chip', () => { v46State.fashion.venue = other; v46RenderFashionPanel(); }, 'v46FashionSwitch'));
+    row.appendChild(v45Btn('미리보기 되돌리기', 'v4-chip', () => v46FashionResetPv(), 'v46FashionReset'));
+    sec.appendChild(row);
+    elV46FashionBody.appendChild(sec); }
+  for (const slot of ['top', 'bottom', 'shoes']) {
+    const sec = v44Sec(`${slot.toUpperCase()} — ${V46_SLOT_NAMES[slot]}`, `${items.filter((i) => i.slot === slot).length}종 · 실제 CC0 ${slot === 'top' ? 'tshirt/hoodie' : slot === 'bottom' ? 'jeans' : 'shoes'} 메쉬`);
+    for (const it of items.filter((i) => i.slot === slot)) {
+      const owned = w.owned.includes(it.id); const equipped = w.equipped[slot] === it.id; const trying = v46State.fashion.tryId === it.id;
+      const card = v46El('div', 'v44-card' + (equipped ? ' me' : ''));
+      const top = v46El('div', 'c-top');
+      const bb = v46El('b', null, it.name); bb.appendChild(v46El('i', 'v44-tag ' + (equipped ? 'owned' : owned ? 'local' : 'gold'), equipped ? '착용 중' : owned ? '보유' : `${fmtNum(it.price)}코인`)); top.appendChild(bb);
+      top.appendChild(v46El('span', null, it.en)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', `${it.desc} · 패턴 ${it.pattern} · 광택 roughness ${it.roughness} / metalness ${it.metalness} · 주색 ${it.primary}${it.secondary ? ` · 보조 ${it.secondary}` : ''}`));
+      const row = v46El('div', 'v4-row');
+      const bTry = v45Btn(trying ? '피팅 중' : '피팅', 'v4-chip' + (trying ? ' on' : ''), () => v46FashionTryOn(it.id), 'v46Try_' + it.id); bTry.dataset.try = it.id; row.appendChild(bTry);
+      if (!owned) row.appendChild(v45Btn(`구매 ${fmtNum(it.price)}코인`, 'v4-btn', () => v46FashionBuy(it.id), 'v46Buy_' + it.id));
+      if (owned && !equipped) row.appendChild(v45Btn('착용', 'v4-chip', () => v46FashionEquip(it.id), 'v46Equip_' + it.id));
+      if (equipped) row.appendChild(v45Btn('해제', 'v4-chip', () => v46FashionUnequip(slot), 'v46Unequip_' + slot));
+      card.appendChild(row); sec.appendChild(card);
+    }
+    elV46FashionBody.appendChild(sec);
+  }
+}
+
+// ---- interior hook: 360° preview camera while the salon / fashion panel is open inside its venue ----
+function v46InteriorTick(dt) {
+  const it = state.interior, info = state.buildingInterior;
+  if (!info || it.kind !== 'building') return false;
+  const bldg = it.bldgId;
+  const isSalon = bldg === 'salon', isFash = bldg === 'street_shop' || bldg === 'boutique';
+  if (!isSalon && !isFash) return false;
+  const pv = (isSalon && v46State.panels.salon) || (isFash && v46State.panels.fashion);
+  if (!pv) return false;
+  const O = props.INTERIOR_ORIGIN;
+  const spot = info.previewSpot || info.interact;
+  const st = isSalon ? v46State.salon : v46State.fashion;
+  st.previewT = (st.previewT || 0) + dt;
+  // character stands on the podium / fitting spot, slowly turning
+  it.x = spot.x; it.z = spot.z; it.yaw = 0;
+  if (playerChar) {
+    playerChar.group.visible = true;
+    playerChar.group.position.set(O.x + spot.x - w30Origin.ox, O.y + (isSalon ? 0.14 : 0.0), O.z + spot.z - w30Origin.oz);
+    playerChar.group.rotation.y = it.yaw + Math.PI + st.previewT * 0.0;
+    playerChar.setMode('idle'); playerChar.update(dt);
+  }
+  const R = info.bounds;
+  const a = st.previewT * 0.85;
+  const rad = isSalon ? 2.05 : 1.9;
+  const cx = O.x + spot.x + Math.sin(a) * rad, cz = O.z + spot.z + Math.cos(a) * rad;
+  const cy = O.y + (isSalon ? 1.22 : 1.04) + Math.sin(a * 0.6) * 0.06;
+  camera.near = 0.05; camera.fov = isSalon ? 52 : 56; camera.updateProjectionMatrix();
+  camera.position.set(cx, clamp(cy, O.y + 0.7, O.y + R.h - 0.2), cz);
+  camLookAt(O.x + spot.x, O.y + (isSalon ? 1.26 : 0.96), O.z + spot.z);
+  camera.updateMatrixWorld();
+  // venue interior lighting (same as stepInterior's building light, with the venue ambient scale)
+  const ambS = info.ambientScale || 1;
+  sun.color.setHex(0xffe8cc); sun.intensity = 0.55 * ambS;
+  hemi.color.setHex(0xfff1de); hemi.groundColor.setHex(0x8f7f6a); hemi.intensity = 1.15 * ambS;
+  fog.color.setHex(0x1a1712); fog.density = 0.0002;
+  if (FX.hdri) scene.environmentIntensity = 1.15 * ambS;
+  if (FX.particles) { snowfall.pts.visible = false; rainfall.pts.visible = false; }
+  updateInteriorAction();
+  return true;
+}
+
+// ---- UI wiring ----
+if (elV46RtToggle) elV46RtToggle.addEventListener('click', (e) => { e.stopPropagation(); v46RealtimeSetOn(!save.v46.realtime.on); });
+if (elV46WashPrompt) elV46WashPrompt.addEventListener('click', (e) => { e.stopPropagation(); if (v46State.bayNear) v46WashEnterBay(); });
+if (elV46WashAuto) elV46WashAuto.addEventListener('click', (e) => { e.stopPropagation(); v46WashStartAuto(); });
+if (elV46WashRefill) elV46WashRefill.addEventListener('click', (e) => { e.stopPropagation(); v46WashRefill(); });
+if (elV46WashLeave) elV46WashLeave.addEventListener('click', (e) => { e.stopPropagation(); v46WashLeaveBay(); });
+if (elV46TowCall) elV46TowCall.addEventListener('click', (e) => { e.stopPropagation(); v46CallTow(); });
+if (elV46TowCancel) elV46TowCancel.addEventListener('click', (e) => { e.stopPropagation(); const bd = v46State.bd; if (bd.active && bd.call && bd.call.status === 'pending') { bd.call = null; toast('견인 요청 취소 — 로컬 긴급 출동은 [견인 호출]로', 1.4); v46UpdateTowHud(true); } });
+if (elV46TowAccept) elV46TowAccept.addEventListener('click', (e) => { e.stopPropagation(); v46AcceptTowAsk(); });
+if (elV46TowDecline) elV46TowDecline.addEventListener('click', (e) => { e.stopPropagation(); v46DeclineTowAsk(); });
+if (elV46SalonClose) elV46SalonClose.addEventListener('click', (e) => { e.stopPropagation(); v46CloseSalonPanel(); });
+if (elV46FashionClose) elV46FashionClose.addEventListener('click', (e) => { e.stopPropagation(); v46CloseFashionPanel(); });
+
+// ---- per-frame V4.6 hook (called from step() in drive mode) ----
+function v46Step(dt, f) {
+  const playing = state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on;
+  // (a) car wash bay proximity + HUD
+  v46State.hudT += dt;
+  if (playing && !altWorld() && v46Bay) {
+    const info = v46BayInfo();
+    const stopped = Math.abs(state.speed) * 3.6 <= L46.WASH_BAY.maxSpeedKmh + 4;
+    const near = info.near && stopped;
+    if (near !== v46State.bayNear) v46State.bayNear = near;
+    if (elV46WashPrompt) {
+      elV46WashPrompt.classList.toggle('open', !!(near && !v46State.bayActive));
+      if (near && !v46State.bayActive) elV46WashPrompt.textContent = '셀프 세차 베이 — 세차 시작 (E)';
+    }
+    if (v46State.bayActive && !info.near) v46WashLeaveBay();
+  } else if (v46State.bayNear) { v46State.bayNear = false; if (elV46WashPrompt) elV46WashPrompt.classList.remove('open'); }
+  // (b) wash session progress → finish accounting + particles + paint material
+  if (washSession && washSession.finished && washLastResult && washLastResult !== v46State.washSeen) {
+    v46State.washSeen = washLastResult;
+    if (v46State.bayActive) {
+      const cw = save.v46.carwash;
+      cw.washes = (cw.washes || 0) + 1; cw.spent = (cw.spent || 0) + (washLastResult.coins || 0);
+      cw.last = { grade: washLastResult.grade, glossBefore: washLastResult.glossBefore, glossAfter: washLastResult.glossAfter, coins: washLastResult.coins, stages: (washLastResult.stagesDone || []).slice(), at: Math.round(state.time * 10) / 10 };
+      persist();
+    }
+  }
+  v46WashFx(dt);
+  v46State.dirtApplyT += dt;
+  if (v46State.dirtApplyT >= 0.12 || (washSession && washSession.running)) { v46State.dirtApplyT = 0; v46ApplyPaintVisual(); }
+  // (c) breakdown & tow
+  v46BreakdownTick(dt);
+  // (d) real Korea time / weather
+  v46RealtimeTick(dt);
+  // (e) throttled DOM refresh
+  if (v46State.hudT >= 0.15) {
+    v46State.hudT = 0;
+    if (v46State.bayActive) v46UpdateWashHud();
+    if (save.v46.realtime.on) v46SyncRealtimeUI(v46State.rt.info || v46RealtimeState());
+  }
+}
+
+// ---- debug / test API (__game.v46) ----
+const v46DebugApi = {
+  venues: () => ({ list: (world.v46VenueSlots || []).map((v) => ({ id: v.id, name: v.name, en: v.en, tpl: v.tpl, venue: v.venue, ci: v.ci, s: Math.round(v.s), side: v.side, lat: v.lat, len: v.len, depth: v.depth, h: v.h, action: v.action })), audit: { ...v46VenuePlace.audit } }),
+  buildVenues: () => { const out = []; for (const ci of new Set((world.v46VenueSlots || []).map((v) => v.ci))) { world.update(ci * 400 + 200, true); const ch = world.chunks.get(ci); for (const v of (world.v46VenueSlots || []).filter((x) => x.ci === ci)) out.push({ id: v.id, built: !!(ch && ch.group.getObjectByName('civic_' + v.id)), collider: world.colliders.some((c) => c.id === v.id && c.kind === 'building') }); } return out; },
+  carwash: {
+    bay: () => (v46Bay ? { id: v46Bay.id, ci: v46Bay.ci, s: Math.round(v46Bay.s), side: v46Bay.side, lat: +v46Bay.lat.toFixed(2), group: !!v46State.bayGroup, light: v46State.bayLight ? +v46State.bayLight.intensity.toFixed(1) : 0,
+      parts: (() => { const n = {}; if (v46State.bayGroup) v46State.bayGroup.traverse((o) => { if (o.name) n[o.name] = (n[o.name] || 0) + 1; }); return n; })(),
+      meshes: (() => { let k = 0; if (v46State.bayGroup) v46State.bayGroup.traverse((o) => { if (o.isMesh) k += 1; }); return k; })() } : null),
+    state: () => ({ near: v46State.bayNear, active: v46State.bayActive, promptOpen: !!(elV46WashPrompt && elV46WashPrompt.classList.contains('open')), hudOpen: !!(elV46WashHud && elV46WashHud.classList.contains('open')),
+      particles: v46State.washParticles, fx: { ...v46State.washFx }, session: washSession ? { stageIndex: washSession.stageIndex, stageId: washSession.stageId, running: washSession.running, finished: washSession.finished, foam: +washSession.foam.toFixed(1), wetness: +washSession.wetness.toFixed(1), dust: +washSession.dust.toFixed(2), mud: +washSession.mud.toFixed(2), t: +washSession.t.toFixed(2) } : null,
+      paint: car && car.M && car.M.paint ? car.M.paint.userData.v46Visual || null : null, last: washLastResult, saved: save.v46.carwash ? { ...save.v46.carwash } : null, hudText: elV46WashInfo2 ? elV46WashInfo2.textContent : '',
+      wast: v420WashDerived() }),
+    moveTo: () => { if (!v46Bay) return false; state.s = ((v46Bay.s % L) + L) % L; state.lat = v46Bay.lat; state.latVel = 0; state.speed = 0; state.gear = 'P'; state.prevS = state.s; v422ResetState(vd); world.update(state.s, true); props.update(state.s); const tf = mainTrack.sample(state.s, {}); w30Recenter(tf.px + tf.rx * state.lat, tf.pz + tf.rz * state.lat); snapCamera(); return true; },
+    enter: () => (v46State.bayNear || v46BayInfo().near ? v46WashEnterBay() : { ok: false, reason: 'not_near' }),
+    leave: () => v46WashLeaveBay(), startAuto: () => v46WashStartAuto(), refill: () => v46WashRefill(),
+    tick: (dt) => { v46WashFx(dt == null ? 1 / 60 : dt); v46ApplyPaintVisual(); v46UpdateWashHud(); return true; },
+    paint: () => v46ApplyPaintVisual(),
+  },
+  breakdown: {
+    state: () => ({ active: v46State.bd.active, reason: v46State.bd.reason, engineTemp: +v46State.bd.engineTemp.toFixed(2), overheatPeak: +v46State.bd.overheatPeak.toFixed(2), call: v46State.bd.call ? { ...v46State.bd.call } : null, count: v46State.bd.count, resolved: v46State.bd.resolved ? { ...v46State.bd.resolved } : null,
+      hudOpen: !!(elV46TowHud && elV46TowHud.classList.contains('open')), hudText: elV46TowInfo ? elV46TowInfo.textContent : '', modeText: elV46TowMode ? elV46TowMode.textContent : '', name: elV46TowName ? elV46TowName.textContent : '',
+      hazard: !!state.hazard, triangle: !!(v46State.tri && v46State.tri.visible), trianglePos: v46State.tri ? v46State.tri.position.toArray().map((x) => +x.toFixed(2)) : null,
+      ask: v46State.towAsk ? { ...v46State.towAsk } : null, askOpen: !!(elV46TowAsk && elV46TowAsk.classList.contains('open')), quote: v46TowQuote(),
+      health: +state.health.toFixed(1), fuel: +state.fuel.toFixed(1), kmh: Math.round(Math.abs(state.speed) * 3.6), s: Math.round(state.s), lat: +state.lat.toFixed(2), gear: state.gear,
+      saved: save.v46.tow ? { ...save.v46.tow } : null }),
+    trigger: (reason) => { const r = ['fuel', 'hull', 'overheat'].includes(reason) ? reason : 'hull'; v46State.bd.active = true; v46State.bd.reason = r; v46State.bd.sinceT = 0; v46State.bd.hazardsOn = true; v46State.bd.triangle = true; v46State.bd.count += 1; v46State.bd.call = null; v46OnBreakdown(r); return { ...v46State.bd }; },
+    call: (mode) => v46CallTow(mode), accept: (msg) => v46OnTowAccept(msg), onTowCall: (msg) => v46OnTowCall(msg), acceptAsk: () => v46AcceptTowAsk(), declineAsk: () => v46DeclineTowAsk(),
+    // test hooks: emulate the online protocol events (server tow_call / tow_accept) without a live socket
+    onlineSim: (helper) => { const bd = v46State.bd; if (!bd.active) return { ok: false, reason: 'not_broken' }; const cid = 'towsim' + Math.round(state.time * 10); BRK.startTowCall(bd, { online: true, t: state.time, id: cid }); save.v46.tow.calls = (save.v46.tow.calls || 0) + 1; persist(); return v46OnTowAccept({ callId: cid, name: helper || '온라인 드라이버' }); },
+    askSim: (msg) => v46OnTowCall(msg || { callId: 'twsim9', name: '이웃 드라이버', reason: 'fuel', s: state.s, lat: state.lat }),
+    clear: () => v46AutoClearBreakdown(), quote: (reason, car) => BRK.quoteTow(reason, car || { health: state.health, fuel: state.fuel }), constants: { BREAKDOWN: BRK.BREAKDOWN, TOW_DEST: BRK.TOW_DEST },
+    step: (dt) => { v46BreakdownTick(dt == null ? 1 / 60 : dt); return v46DebugApi.breakdown.state(); },
+  },
+  realtime: {
+    state: () => { const r = save.v46.realtime; const st = v46RealtimeState(); return { on: !!r.on, saved: { on: !!r.on, forecast: r.forecast, lastTryAt: r.lastTryAt, lastError: r.lastError }, info: st, timeOfDay: state.timeOfDay, weather: state.weather, season: save.v45.season, road: save.v45.road,
+      toggleText: elV46RtToggle ? elV46RtToggle.textContent : '', panelInfo: elV46RtInfo ? elV46RtInfo.textContent : '', hudOpen: !!(elV46RtHud && elV46RtHud.classList.contains('open')), hudClock: elV46RtClock ? elV46RtClock.textContent : '', hudWeather: elV46RtWeather ? elV46RtWeather.textContent : '',
+      fetches: v46State.rt.fetches, fetching: v46State.rt.fetching, env: v45DebugApi.season.env(), input: document.getElementById('v46RealtimeToggle') ? true : false }; },
+    toggle: (on) => (v46RealtimeSetOn(on !== undefined ? on : !save.v46.realtime.on), v46DebugApi.realtime.state()),
+    setNow: (ms) => { v46State.rt.nowOverride = ms == null ? null : Number(ms); return v46NowMs(); },
+    apply: (o = {}) => { // test hook: inject clock + forecast (no network) and apply
+      if (o.nowMs != null) v46State.rt.nowOverride = Number(o.nowMs);
+      if (o.forecast !== undefined) { const r = save.v46.realtime; r.forecast = o.forecast ? { ...o.forecast, atMs: o.forecast.atMs != null ? o.forecast.atMs : v46NowMs() } : null; }
+      if (o.liveError !== undefined) { v46State.rt.liveError = o.liveError; save.v46.realtime.lastError = o.liveError; }
+      v46RealtimeApply(true);
+      return v46DebugApi.realtime.state();
+    },
+    fetch: () => v46RealtimeFetchOnce(), url: L46.OPEN_METEO_URL, constants: { SEOUL: L46.SEOUL, REALTIME_FETCH_MS: L46.REALTIME_FETCH_MS, REALTIME_STALE_MS: L46.REALTIME_STALE_MS },
+    parse: (json) => L46.parseOpenMeteo(json), weatherFromCode: (c) => L46.weatherFromCode(c), timeOfDayFor: (ms) => L46.timeOfDayFor(ms), solarElevation: (h, d) => L46.solarElevationDeg(h, d), kstParts: (ms) => L46.kstParts(ms),
+  },
+  salon: {
+    open: () => v46OpenSalonPanel(), close: () => v46CloseSalonPanel(),
+    panel: () => ({ open: v46State.panels.salon, domOpen: !!(elV46SalonPanel && elV46SalonPanel.classList.contains('open')), note: elV46SalonNote ? elV46SalonNote.textContent : '', bodyText: elV46SalonBody ? elV46SalonBody.textContent.slice(0, 1200) : '', buttons: elV46SalonBody ? elV46SalonBody.querySelectorAll('button').length : 0, dyeChips: elV46SalonBody ? elV46SalonBody.querySelectorAll('button[data-dye]').length : 0, styleChips: elV46SalonBody ? elV46SalonBody.querySelectorAll('button[data-style]').length : 0 }),
+    cur: () => v46SalonCur(), pv: () => v46SalonPv(), pickStyle: (i) => v46SalonPickStyle(i), pickDye: (id) => v46SalonPickDye(id), confirm: () => v46SalonConfirm(),
+    state: () => ({ saved: JSON.parse(JSON.stringify(save.v46.salon)), cur: v46SalonCur(), pv: v46SalonPv(), previewActive: v46State.panels.salon && state.appMode === 'interior' && state.interior.bldgId === 'salon', previewT: +(v46State.salon.previewT || 0).toFixed(2), base: v46State.salon.base }),
+    styles: () => L46.SALON_STYLES.map((s) => ({ ...s })), dyes: () => L46.HAIR_DYES.map((d) => ({ ...d })), quote: (cur, next, owned) => L46.salonQuote(cur, next, owned || save.v46.salon.owned || []),
+  },
+  fashion: {
+    open: (venue) => v46OpenFashionPanel(venue), close: () => v46CloseFashionPanel(),
+    panel: () => ({ open: v46State.panels.fashion, domOpen: !!(elV46FashionPanel && elV46FashionPanel.classList.contains('open')), venue: v46State.fashion.venue, title: elV46FashionTitle ? elV46FashionTitle.textContent : '', note: elV46FashionNote ? elV46FashionNote.textContent : '', cards: elV46FashionBody ? elV46FashionBody.querySelectorAll('.v44-card').length : 0, buttons: elV46FashionBody ? elV46FashionBody.querySelectorAll('button').length : 0, bodyText: elV46FashionBody ? elV46FashionBody.textContent.slice(0, 1200) : '' }),
+    setStore: (venue) => { v46State.fashion.venue = venue === 'boutique' ? 'boutique' : 'street'; v46RenderFashionPanel(); return v46State.fashion.venue; },
+    tryOn: (id) => v46FashionTryOn(id), reset: () => v46FashionResetPv(), buy: (id) => v46FashionBuy(id), equip: (id) => v46FashionEquip(id), unequip: (slot) => v46FashionUnequip(slot),
+    state: () => ({ saved: JSON.parse(JSON.stringify(save.v46.wardrobe)), venue: v46State.fashion.venue, tryId: v46State.fashion.tryId, pv: { top: v46State.fashion.pv.top ? v46State.fashion.pv.top.id : null, bottom: v46State.fashion.pv.bottom ? v46State.fashion.pv.bottom.id : null, shoes: v46State.fashion.pv.shoes ? v46State.fashion.pv.shoes.id : null }, previewActive: v46State.panels.fashion && state.appMode === 'interior' && (state.interior.bldgId === 'street_shop' || state.interior.bldgId === 'boutique'), previewT: +(v46State.fashion.previewT || 0).toFixed(2) }),
+    items: () => L46.WARDROBE.map((w) => ({ ...w })), stores: () => Object.values(L46.WARDROBE_STORES).map((s) => ({ ...s })),
+  },
+  character: () => (playerChar ? playerChar.v46() : null),
+  applyLook: () => v46ApplyCharacterLook(),
+  mpCharacter: () => ({ ...(playerChar ? playerChar.spec : {}), ...v46MpWireExtra() }),
+  interior: () => ({ appMode: state.appMode, bldgId: state.interior.bldgId, kind: state.interior.kind, template: state.buildingInterior ? state.buildingInterior.template : null, previewSpot: state.buildingInterior ? state.buildingInterior.previewSpot : null, items: state.buildingInterior ? state.buildingInterior.items : 0, camPos: camera.position.toArray().map((x) => +x.toFixed(2)) }),
+};
+
 // ------------------------------------------------------------------ boot
 buildEnvUI();
 updateMuteUI();
@@ -9801,6 +10749,9 @@ if (garage.car && garage.car !== '911') await selectCar(garage.car, { initial: t
 resetGame();
 applyAll(true);
 updateFxChip();
+// V4.6: restore the saved salon dye + equipped outfit on the freshly loaded CC0 character, and re-apply real Korea time/weather if the toggle was ON
+if (playerChar) { try { await v46ApplyCharacterLook(); } catch (e) { /* */ } }
+if (save.v46 && save.v46.realtime && save.v46.realtime.on) { try { v46RealtimeApply(false); } catch (e) { /* */ } }
 state.speed = 0;
 
 const clock = new THREE.Clock();
@@ -10152,6 +11103,8 @@ window.__game = {
   v45: v45DebugApi,
   // ---- V4.5.1 hooks: CC0 character · decal/woofer/camp HUD layout
   v451: v451DebugApi,
+  // ---- V4.6 hooks: self car wash bay · breakdown & tow · real Korea time/weather · hair salon · fashion
+  v46: v46DebugApi,
 };
 
 if (AUTORUN) startGame();

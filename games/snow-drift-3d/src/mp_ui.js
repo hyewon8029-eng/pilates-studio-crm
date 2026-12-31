@@ -38,12 +38,13 @@ function normalizeWsUrl(raw) {
   return { ok: true, url: u, reason: '' };
 }
 
-// map the game's character spec to the server's whitelist (gender · skin · hair · hairColor · shirt · pants)
+// map the game's character spec to the server's whitelist (gender · skin · hair · hairColor · shirt · pants + V4.6 dye/wardrobe codes)
 export function characterToWire(spec) {
   if (!spec || typeof spec !== 'object') return null;
   const out = {};
   if (spec.gender === 'm' || spec.gender === 'f') out.gender = spec.gender;
-  for (const [k, v] of [['skin', spec.skin], ['hair', spec.hairStyle], ['hairColor', spec.hairColor], ['shirt', spec.topColor], ['pants', spec.bottomColor]]) {
+  for (const [k, v] of [['skin', spec.skin], ['hair', spec.hairStyle], ['hairColor', spec.hairColor], ['shirt', spec.topColor], ['pants', spec.bottomColor],
+    ['dye', spec.dye], ['lookTop', spec.lookTop], ['lookBottom', spec.lookBottom], ['lookShoes', spec.lookShoes]]) {
     if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.round(v);
   }
   return Object.keys(out).length ? out : null;
@@ -269,6 +270,9 @@ export function createMpUI(ctx) {
       onMarketSold: (msg) => { if (ctx.onMarketSold) { try { ctx.onMarketSold(msg); } catch { /* */ } } },
       onMarketBid: (msg) => { if (ctx.onMarketBid) { try { ctx.onMarketBid(msg); } catch { /* */ } } },
       onMarketExpired: (msg) => { if (ctx.onMarketExpired) { try { ctx.onMarketExpired(msg); } catch { /* */ } } },
+      // V4.6: real-player tow call protocol (tow_call / tow_accept) → forwarded to the game
+      onTowCall: (msg) => { if (ctx.onTowCall) { try { ctx.onTowCall(msg); } catch { /* */ } } },
+      onTowAccept: (msg) => { if (ctx.onTowAccept) { try { ctx.onTowAccept(msg); } catch { /* */ } } },
       onError: (err) => {
         st.error = err || null;
         st.lastErrorText = err ? `${err.code || 'error'}${err.reason ? ' · ' + err.reason : ''}${err.fatal ? ' (fatal)' : ''}` : '';

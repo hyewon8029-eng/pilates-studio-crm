@@ -1128,7 +1128,7 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
 
   const near = [];
   // V3.5: job buildings (civic landmarks) reserve a gap in the random tower row on their side
-  const resList = [...(world.civicSlots || []).filter((c) => c.ci === world._buildingCi), ...(world.propertyReservations || []).filter((r) => r.ci === world._buildingCi)];
+  const resList = [...(world.civicSlots || []).filter((c) => c.ci === world._buildingCi), ...(world.v46VenueSlots || []).filter((c) => c.ci === world._buildingCi), ...(world.propertyReservations || []).filter((r) => r.ci === world._buildingCi)];
   for (const side of [-1, 1]) {
     let s = s0 + 12 + rnd() * 8;
     while (s < s1 - 16) {
@@ -1589,7 +1589,8 @@ function addServiceVehicle(add, kind, x, z) {
 }
 
 function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
-  const slots = (world.civicSlots || []).filter((c) => c.ci === ci);
+  // V4.6: lifestyle venues share the civic builder (same sign / facade / collider) but stay OUT of world.civicSlots
+  const slots = (world.civicSlots || []).filter((c) => c.ci === ci).concat((world.v46VenueSlots || []).filter((c) => c.ci === ci));
   if (!slots.length) return;
   const cs = world.civicStats || (world.civicStats = { buildings: 0, signs: 0, parts: 0, colliders: 0 });
   const box = new THREE.BoxGeometry(1, 1, 1);
@@ -1909,6 +1910,30 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
       add(null, 0x1a1c22, side * (front - 0.05), 1.85, -len * 0.14, 0.14, 3.3, 6.4, 'pitDoor');
       add(null, accent, side * (front - 0.09), 3.55, -len * 0.14, 0.08, 0.2, 6.8, 'pitLintel');
       for (let k = 0; k < 4; k++) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.14, 8, 14), tmpMat({ color: 0x15181d, roughness: 0.9 })); t.position.set(side * (front - 1.1), 0.15 + k * 0.29, len * 0.36); t.rotation.set(Math.PI / 2, 0, k * 0.4); t.name = 'pitTyre_' + k; g.add(t); }
+    } else if (slot.id === 'salon') {
+      // V4.6 hair salon: rose-gold awning + barber pole + styling-mirror display in the window
+      add(null, accent, side * (front - 0.9), 3.2, 0, 1.7, 0.12, len * 0.84, 'salonAwning');
+      add(null, accent, side * (front - 0.3), 2.06, len * 0.28, 0.2, 0.22, 0.42, 'barberPole');
+      add(null, 0xf2f5fa, side * (front - 0.33), 2.06, len * 0.28, 0.16, 0.06, 0.36, 'barberPoleBand');
+      add(null, 0xf2f5fa, side * (front - 0.33), 2.06, len * 0.28, 0.16, 0.06, 0.36, 'barberPoleBand2');
+      for (const dz of [-len * 0.3, len * 0.32]) { add(null, accent, side * (front - 1.25), 0.55, dz, 0.5, 0.95, 0.5, 'salonPlanter'); add(null, mats.wood, side * (front - 1.25), 1.06, dz, 0.42, 0.12, 0.42, 'salonPlanterTop'); }
+    } else if (slot.id === 'street_shop') {
+      // V4.6 street casual shop: garment rack + mannequin + sale banner
+      add(null, accent, side * (front - 0.85), 3.02, 0, 1.6, 0.12, len * 0.8, 'shopAwning');
+      const railM = tmpMat({ color: 0x9aa0a8, roughness: 0.3, metalness: 0.85 });
+      for (const dz of [-len * 0.34, len * 0.34]) { add(null, railM, side * (front - 1.3), 1.25, dz, 0.05, 1.6, 0.05, 'rackPost'); }
+      add(null, railM, side * (front - 1.3), 2.02, 0, 0.05, 0.05, len * 0.68, 'rackBar');
+      for (let k = 0; k < 6; k++) add(null, [0x2a6bff, 0xd93a2a, 0x39402f, 0xe3e0d8, 0x24272d, 0xd9a441][k], side * (front - 1.3), 1.48, -len * 0.28 + k * (len * 0.56 / 5), 0.3, 0.86, 0.12, 'rackGarment');
+      add(null, 0xe3e0d8, side * (front - 0.9), 1.05, len * 0.36, 0.42, 1.5, 0.42, 'mannequin');
+      add(null, accent, side * (front - 0.9), 1.5, len * 0.36, 0.5, 0.56, 0.44, 'mannequinTop');
+    } else if (slot.id === 'boutique') {
+      // V4.6 luxury boutique: gold canopy + vitrine display + velvet rope
+      add(null, 0xc8a96a, side * (front - 0.95), 3.34, 0, 1.75, 0.1, len * 0.86, 'boutiqueCanopy');
+      add(null, mats.ledStripMat, side * (front - 1.7), 3.26, 0, 0.05, 0.05, len * 0.78, 'boutiqueCanopyLed');
+      for (const dz of [-len * 0.28, len * 0.28]) { add(null, mats.lampMetal, side * (front - 1.15), 0.55, dz, 0.06, 1.0, 0.06, 'ropePost'); add(null, 0xc8a96a, side * (front - 1.15), 1.08, dz, 0.14, 0.08, 0.14, 'ropeCap'); }
+      add(null, mats.glassShowroomMat, side * (front - 0.2), 1.85, -len * 0.26, 0.04, 1.4, 2.2, 'vitrine');
+      add(null, 0x0e0f13, side * (front - 0.26), 1.0, -len * 0.26, 0.3, 0.5, 0.42, 'vitrineBag');
+      add(null, 0xc8a96a, side * (front - 0.26), 1.6, -len * 0.26, 0.34, 0.5, 0.36, 'vitrineBag2');
     }
     // building AABB (blocks the pedestrian at the facade)
     world.addCollider(ci, { s: slot.s, lat: xC, halfS: len / 2 + 0.25, halfLat: depth / 2 + 0.25, kind: 'building', id: slot.id, main: slot.id !== 'cafe' });
@@ -2310,6 +2335,8 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     trafficLights: [], tollGates: [], speedCameras: [], propertyReservations: opts.reservations || [],
     // V4.2.1: 17 job buildings from world30_layout (alpine 1 · rest 2 · coast 1 · city 13), s is final (shift 0)
     civicSlots: layout.civic.map((c) => ({ ...c, lat: c.side * 11.0 })),
+    // V4.6: 3 enterable lifestyle venues (hair salon · street casual shop · luxury boutique) resolved by src/v46_life.js
+    v46VenueSlots: (opts.venues || []).filter((v) => !v.missing),
     // V4.2.1: 5 standalone fuel stations (alpine 3,430 · rest 9,800 · highway 15,000 · coast 20,200 · city 29,400)
     fuelSlots: layout.fuel.map((f) => ({ id: 'fuel-' + (f.id || f.ci), ci: f.ci, s: f.s, side: f.side, len: f.len, name: '주유소', en: 'FUEL STATION', fuel: true, lat: f.side * 11.0, latFront: f.latFront })),
     landmarkBuilt: [], fuelBuilt: [],
@@ -2683,6 +2710,12 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   world.latLimits = function (s) {
     const ss = ((s % L) + L) % L;
     if (ss > parkS0 + 6 && ss < parkS1 - 6) return { min: -5.85, max: 25.0 };
+    // V4.6: self car wash bay pull-off on the city roadside (paved pad off the carriageway)
+    const bay = world.v46Bay;
+    if (bay) {
+      let d = (ss - bay.s) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L;
+      if (Math.abs(d) < 11.5) return bay.side > 0 ? { min: -5.85, max: Math.min(25, bay.lat + 5.0) } : { min: Math.max(-25, bay.lat - 5.0), max: 5.85 };
+    }
     return { min: -5.85, max: 5.85 };
   };
   world.inPark = function (s) { const ss = ((s % L) + L) % L; return ss > parkS0 && ss < parkS1; };
@@ -2690,6 +2723,12 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   // walking limits + ground height
   world.walkLimits = function (s) {
     const b = world.biomeAt(s);
+    const bay = world.v46Bay;
+    if (bay) {
+      const ss = ((s % L) + L) % L;
+      let d = (ss - bay.s) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L;
+      if (Math.abs(d) < 11.5) return bay.side > 0 ? { min: -13.0, max: Math.min(26, bay.lat + 5.0) } : { min: Math.max(-26, bay.lat - 5.0), max: 13.0 };
+    }
     if (b === 2) return { min: -6.9, max: 6.9 };
     if (b === 3) return { min: -21.0, max: 8.3 };   // V3.6: cliff-side villas reachable on foot
     if (b === 4) return { min: -13.0, max: 13.0 };
