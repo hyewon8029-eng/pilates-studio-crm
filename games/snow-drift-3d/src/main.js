@@ -76,6 +76,8 @@ import { createPartySystem, PARTY_MOODS, PARTY_BGM, PARTY_TV_CHANNELS, PARTY_RUL
 import { createLuxurySystem, placeV48, COMMERCIAL_DEFS, COMMERCIAL_IDS, commercialDef, YACHT_DEF, HELI_DEF, LIMITED_DEFS, LIMITED_IDS, limitedDef, MEMBERSHIP_TIERS, V48_RULES, serialPrice, serialTier, fmtSerial, serialKey, tierForTotal } from './luxury_assets.js';
 // V4.9: ownership & landmark display — private island villa · custom brand + tuning franchise · city LED billboards
 import { createOwnershipSystem, placeV49, V49_RULES, ISLAND_DEF, ISLAND_MOODS, ISLAND_VIEWS, islandMoodDef, islandViewDef, FRANCHISE_DEFS, FRANCHISE_IDS, BRAND_EMBLEMS, BRAND_COLORS, BILLBOARD_DEFS, BILLBOARD_IDS, BILLBOARD_SLOTS, billboardDef, billboardSlotDef, franchiseDef, validateBrandName, brandEmblemDef, brandColorDef, franchiseIncome } from './ownership_v49.js';
+// V4.10: underground & black market (Play Store safe fiction) — hidden dock market · smuggling runs · hideout disguise · chop shop · midnight Stage 3 · vault laser grid · impound lot · local bounty board
+import { createUndergroundSystem, placeV410, buildSmuggleRoutes, V410_RULES, ITEM_DEFS, ITEM_IDS, itemDef, SPOT_DEFS, SPOT_IDS, spotDef, CHOP_DEFS, CHOP_IDS, chopDef, SMUGGLE_ROUTE_IDS, INJE_PASS_S, STAGE3_PARTS, STAGE3_IDS, stage3Def, STAGE3_SLOT_NAMES, DISGUISE_PAINTS, disguisePaintDef, fakePlateFor, VAULT_GATES, VAULT_GEO, beamYAt, BOUNTY_HONEST_LABEL, BOUNTY_TARGETS, BOUNTY_IDS, bountyDef } from './underground_v410.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -244,6 +246,9 @@ const v46VenuePlace = L46.placeV46Venues(mainTrack, worldLayout);
 const v48Place = placeV48(mainTrack, worldLayout, v46VenuePlace.footprints);
 // V4.9: 2 franchise buildings (city · coast) + billboard tower & pylon resolved against the full footprint set (incl. V4.8 new footprints)
 const v49Place = placeV49(mainTrack, worldLayout, v46VenuePlace.footprints.concat(v48Place.newFootprints));
+// V4.10: 5 underground spots (market · hideout · factory · impound · vault) + 3 chop cars resolved against the full footprint set
+const v410Place = placeV410(mainTrack, worldLayout, v46VenuePlace.footprints.concat(v48Place.newFootprints, v49Place.newFootprints));
+const v410Routes = buildSmuggleRoutes(v410Place.spots);
 const world = buildWorld(worldContent, track, mats, assets, {
   layout: worldLayout,
   venues: v46VenuePlace.venues,
@@ -254,6 +259,8 @@ const world = buildWorld(worldContent, track, mats, assets, {
   reservations: propDefs.filter((p) => p.cityFront).map((p) => ({ ci: p.ci, side: p.side, s: p.s, len: p.w })),
 });
 const props = createProperties(worldContent, track, world, { defs: propDefs, mats, assets });
+// V4.10: widen road / walk limits at the police impound yard (drive-in pull-off pad)
+world.v410Pulloffs = v410Place.pulloffs;
 // V4.2.1 floating origin (1,500 m threshold · 400 m snap lattice)
 const w30Origin = new FloatingOrigin({ threshold: 1500, snap: 400 });
 w30Origin.applyRoot(worldRoot);
@@ -1090,21 +1097,29 @@ function tuningStatsFor(carId) {
 function currentTuningStats() {
   const carId = state.carId;
   const rawList = (save.carTuning && Array.isArray(save.carTuning[carId])) ? save.carTuning[carId] : [];
-  const rawKey = carId + '|' + rawList.join(',');
+  const s3 = v410Stage3Signal(carId);   // V4.10: hidden Stage 3 parts
+  const rawKey = carId + '|' + rawList.join(',') + '|' + s3.sig;
   if (tuningCache.key !== rawKey) {
     const { stats, valid } = tuningStatsFor(carId);
     if (valid.length !== rawList.length) { if (!save.carTuning) save.carTuning = {}; save.carTuning[carId] = valid.slice(); }
-    tuningCache = { key: carId + '|' + valid.join(','), stats };
+    // V4.10: multiply the effective multipliers by the fitted Stage 3 parts (real spec increase)
+    if (s3.sig) {
+      const e = stats.effective, m = s3.eff;
+      stats.effective = { top: r4m(e.top * m.top), accel: r4m(e.accel * m.accel), grip: r4m(e.grip * m.grip), weight: r4m(e.weight * m.weight), brake: r4m(e.brake * m.brake) };
+      stats.stage3 = { key: s3.sig, effective: { ...m } };
+    }
+    tuningCache = { key: carId + '|' + valid.join(',') + '|' + s3.sig, stats };
   }
   return tuningCache.stats;
 }
+function r4m(x) { return Math.round(x * 10000) / 10000; }
 
 // V3.3: engine/tire values scaled per selected car class (top speed, acceleration, lateral grip)
 // V4.1.5: multiplied by the fitted group-tuning parts (applyTuningToPhysics → top/accel/grip/steer/roll + brake)
 function baseCarPhysics() { return (state.carSpec && state.carSpec.physics) || CARS[0].physics; }
 function carPhysics() {
   const stats = currentTuningStats();
-  const key = state.carId + '|' + stats.equipped.join(',');
+  const key = state.carId + '|' + stats.equipped.join(',') + '|' + (stats.stage3 ? stats.stage3.key : '');
   if (tunedPhysicsCache.key !== key) tunedPhysicsCache = { key, ph: applyTuningToPhysics(baseCarPhysics(), stats) };
   return tunedPhysicsCache.ph;
 }
@@ -1776,6 +1791,7 @@ function exitCar() {
 }
 function enterCar() {
   if (state.appMode !== 'walk') return false;
+  if (v410State.impound.active) { toast('압류된 차량 — 보관소에서 보증금 납부 또는 잠입 회수 후 탑승할 수 있습니다', 1.8); return false; }
   if (state.walk.carDist > 5.0) { toast('차량에 더 가까이 가세요'); return false; }
   if (playerChar) { playerChar.group.visible = false; playerChar.setMode('idle'); }
   state.walk.moveSpeed = 0; state.walk.moveYaw = null;
@@ -1822,6 +1838,8 @@ function resetGame() {
   try { if (typeof v48ResetModes === 'function') v48ResetModes(); } catch (e) { /* */ }
   // V4.9: leave the private island visit before the state reset
   try { if (typeof v49ResetModes === 'function') v49ResetModes(); } catch (e) { /* */ }
+  // V4.10: leave the vault laser minigame / impound sneak / smuggling run before the state reset
+  try { if (typeof v410ResetModes === 'function') v410ResetModes(); } catch (e) { /* */ }
   // V4.3: close car meet / passenger / drone / body panels before the state reset
   try { if (state.meet && state.meet.active) v43ExitMeet(''); } catch (e) { /* */ }
   try { if (state.passenger && state.passenger.mode) v43PassengerExit(false); } catch (e) { /* */ }
@@ -1866,6 +1884,8 @@ function resetGame() {
   setDestIdx(state.destIdx);
   snapCamera();
   refreshModeUI();
+  // V4.10: a start / reset while the car is impounded puts the player back on foot at the impound lot
+  try { if (typeof v410ApplyImpoundPosition === 'function' && v410.impoundActive()) v410ApplyImpoundPosition(); } catch (e) { /* */ }
 }
 function clearParticles() {
   for (const s of [spray, sparks, flames]) { s.extra.life.fill(1e9); s.extra.maxLife.fill(1e9); s.alpha.fill(0); s.geo.attributes.aAlpha.needsUpdate = true; }
@@ -2089,6 +2109,8 @@ function step(dt) {
   }
   // V4.9: private-island villa visit (living / bedroom / infinity pool / mood lights) is its own step branch
   if (v49State.island.active) { v49IslandStep(dt); return; }
+  // V4.10: underground vault laser-grid minigame is its own step branch
+  if (v410State.laser.active) { v410LaserStep(dt); return; }
   // V4.8: yacht water steering / deck tour and helicopter flight are self-contained step branches
   if (v48State.cruise.active) { v48CruiseStep(dt); v49VehiclePromptTick(); return; }
   if (v48State.heli.active) { v48HeliStep(dt); v49VehiclePromptTick(); return; }
@@ -2109,6 +2131,7 @@ function step(dt) {
     updateWiper(dt);
     updateTolls(dt);
     updateWanted(dt);
+    v410WalkStep(dt);   // V4.10: impound sneak minigame + scanner HUD while on foot
     props.update(state.s);
     updateRadioEnv(state.walk.carDist);
     updateFsd(dt);
@@ -2200,7 +2223,7 @@ function step(dt) {
     } else if (brake) {
       state.speed = Math.max(0, state.speed - (30 + sn * 10) * ph.brake * dt);
     } else if (throttle > 0) {
-      const acc = 8.8 * eng.accel * (1.18 - 0.78 * Math.pow(sn, 1.4)) * (nitroIn ? 1.45 : 1.0);
+      const acc = 8.8 * eng.accel * (1.18 - 0.78 * Math.pow(sn, 1.4)) * (nitroIn ? 1.45 * v410NitroMul() : 1.0);
       state.speed += acc * dt;
     } else {
       // V4.2.2: in the real model the coast drag is physical (aero + rolling) so lift-off never mimics a 2 g brake dive
@@ -2378,6 +2401,8 @@ function step(dt) {
   v48Step(dt);
   // V4.9: franchise income tick · billboard marquee · brand decal · island road guard prompt
   v49Step(dt);
+  // V4.10: underground spots prompt · smuggling run · bounty chase · scanner HUD · panel refresh
+  v410Step(dt);
   audio.update({
     rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
     nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
@@ -2990,6 +3015,12 @@ function drawMinimap() {
     const tf = track.sample(t.s, {});
     c.beginPath(); c.arc(tf.px * sc + ox, tf.pz * sc + oz, 2.4, 0, 6.283); c.fill();
   }
+  // V4.10: police radio scanner — checkpoints (cyan) & speed cameras (red) on the minimap
+  if (v410ScannerOn() && !altWorld()) {
+    const sq = (ss, col, r) => { const ff = track.sample(ss, {}); const qx = ff.px * sc + ox, qz = ff.pz * sc + oz; c.fillStyle = 'rgba(8,10,14,0.85)'; c.fillRect(qx - r - 1.5, qz - r - 1.5, (r + 1.5) * 2, (r + 1.5) * 2); c.fillStyle = col; c.fillRect(qx - r, qz - r, r * 2, r * 2); };
+    for (const cp of V44_CHECKPOINT_DEFS) sq(cp.s, '#5FD4FF', 3.4);
+    for (const cam of world.speedCameras) sq(cam.s, '#FF5A4A', 3.0);
+  }
   // player arrow
   const pf = track.sample(state.s, {});
   const px = pf.px * sc + ox, pz = pf.pz * sc + oz;
@@ -3033,7 +3064,7 @@ function updateHud() {
     elWanted.classList.toggle('on', w > 0);
     if (w > 0) {
       setWantedStars(w);
-      elWantedInfo.innerHTML = `벌금 <b>${fmtNum(w * FINE_PER_STAR)}</b> 코인 · ${Math.max(0, Math.ceil(WANTED_ESCAPE_SEC - state.wantedEscape))}s`;
+      elWantedInfo.innerHTML = `벌금 <b>${fmtNum(w * FINE_PER_STAR)}</b> 코인 · ${Math.max(0, Math.ceil(v410WantedEscapeSec() - state.wantedEscape))}s`;
     }
   }
   updatePhysHud();
@@ -3059,6 +3090,7 @@ window.addEventListener('keydown', (e) => {
   if (c === 'ShiftLeft' || c === 'ShiftRight') keys.sprint = true;
   if (e.repeat) return;
   audio.unlock();
+  if (v410ModeKeyDown(c)) return;
   if (v49ModeKeyDown(c)) return;
   if (v48ModeKeyDown(c)) return;
   if (c === 'KeyF') toggleAll();
@@ -3071,6 +3103,7 @@ window.addEventListener('keydown', (e) => {
     else if (state.appMode === 'walk') enterCar();
     else if (v46State.bayActive) v46WashStartAuto();
     else if (v46State.bayNear && Math.abs(state.speed) < 2.5) v46WashEnterBay();
+    else if (v410SpotNear()) v410SpotInteract();
     else if (v48BoardNear()) v48PromptInteract();
     else if (v49RoadNear()) v49RoadInteract();
     else if (v47EventNear()) v47EventInteract();
@@ -4477,7 +4510,7 @@ function updateWantedUI() {
   const w = state.wanted;
   elWanted.classList.toggle('on', w > 0);
   setWantedStars(w);
-  elWantedInfo.textContent = w > 0 ? `벌금 ${fmtNum(w * FINE_PER_STAR)} 코인 · ${Math.max(0, Math.ceil(WANTED_ESCAPE_SEC - state.wantedEscape))}s` : '';
+  elWantedInfo.textContent = w > 0 ? `벌금 ${fmtNum(w * FINE_PER_STAR)} 코인 · ${Math.max(0, Math.ceil(v410WantedEscapeSec() - state.wantedEscape))}s` : '';
 }
 function addWanted(n = 1, reason = '') {
   if (state.mode !== 'playing' || state.appMode === 'interior') return state.wanted;
@@ -4489,6 +4522,7 @@ function addWanted(n = 1, reason = '') {
   toast(` 수배 레벨 ${state.wanted}${reason ? ' — ' + reason : ''}`, 1.7);
   audio.click(240);
   updateWantedUI();
+  try { if (typeof v410OnWanted === 'function') v410OnWanted(n, reason); } catch (e) { /* V4.10 */ }
   return { before, wanted: state.wanted, fine: state.fine };
 }
 function payFine() {
@@ -4536,8 +4570,8 @@ function updateWanted(dt) {
   }
   state.policeActive = policePool.filter((p) => p && p.active).length;
   if (state.wanted > 0) {
-    state.wantedEscape += (nearD > 40) ? dt : 0;
-    if (state.wantedEscape >= WANTED_ESCAPE_SEC) {
+    state.wantedEscape += (nearD > v410DetectRadius()) ? dt : 0;
+    if (state.wantedEscape >= v410WantedEscapeSec()) {
       state.wantedEscape = 0; state.wanted = Math.max(0, state.wanted - 1); state.fine = state.wanted * FINE_PER_STAR;
       if (state.wanted === 0) { clearPolice(); toast('수배 해제 — 경찰이 추격을 포기했어요', 1.8); audio.click(520); }
       else { toast(` 수배 레벨 ${state.wanted}(으)로 하락`, 1.3); if (state.policeActive > state.wanted) { const p = policePool.find((x) => x && x.active); if (p) { p.active = false; p.group.visible = false; } } }
@@ -4671,6 +4705,11 @@ function checkSpeedCamera(cam) {
   const kmh = Math.abs(state.speed) * 3.6;
   const key = Math.round(cam.s);
   cam.flashT = state.time;
+  // V4.10: hideout camera-disable hack (90 s) — cameras are blinded: no flash fine, no wanted
+  if (v410CamsDisabled()) {
+    state.camLast = { s: key, kmh: Math.round(kmh), limit: cam.limit, fine: 0, violation: false, disabled: true, t: +state.time.toFixed(2) };
+    return state.camLast;
+  }
   if (kmh > cam.limit) {
     const fine = 200;
     const paid = Math.min(save.coins, fine);
@@ -4678,6 +4717,7 @@ function checkSpeedCamera(cam) {
     triggerFlash(); audio.shutter();
     state.camLast = { s: key, kmh: Math.round(kmh), limit: cam.limit, fine: paid, violation: true, t: +state.time.toFixed(2) };
     addWanted(1, `과속 ${Math.round(kmh)} km/h (제한 ${cam.limit})`);
+    try { v410OnCameraViolation(Math.round(kmh)); } catch (e) { /* V4.10: smuggling cargo damage */ }
     toast(`과속 단속! ${Math.round(kmh)} km/h (제한 ${cam.limit}) — 벌금 ${fmtNum(paid)}코인 · `, 2.0);
     return state.camLast;
   }
@@ -5406,6 +5446,7 @@ function drawRadar() {
     for (const p of policePool) if (p && p.active) { const ff = track.sample(p.s, frameT); const q = proj(ff.px + ff.rx * p.lat, ff.pz + ff.rz * p.lat); if (dot(q, (Math.floor(state.time * 5) % 2) ? '#D9503F' : '#E8ECF2', expanded ? 7 : 5.5, '#0B0C0F')) counts.police++; }
     for (const g of world.tollGates) { const ff = track.sample(g.s, frameT); const q = proj(ff.px, ff.pz); if (dot(q, 'rgba(241,239,234,0.85)', 3.2, 'rgba(0,0,0,0.6)')) counts.tolls++; }
     for (const cam of world.speedCameras) { const ff = track.sample(cam.s, frameT); const q = proj(ff.px, ff.pz); if (dot(q, '#D9503F', 3.2, 'rgba(0,0,0,0.6)')) counts.cameras++; }
+    if (v410ScannerOn()) { counts.checkpoints = 0; for (const cp of V44_CHECKPOINT_DEFS) { const ff = track.sample(cp.s, frameT); const q = proj(ff.px, ff.pz); if (dot(q, '#5FD4FF', expanded ? 6.5 : 5.0, '#08101a')) counts.checkpoints++; } }
     for (const tl of world.trafficLights) { const ff = track.sample(tl.crossS, frameT); const q = proj(ff.px, ff.pz); if (dot(q, tl.state === 'red' ? '#D9503F' : tl.state === 'yellow' ? '#E0A23A' : '#7FC6A0', 2.2, 'rgba(0,0,0,0)')) counts.signals++; }
   }
   c.restore();
@@ -6953,7 +6994,8 @@ function v43OnLeaderboard(snap) {
 function v43ClosePanelsExcept(which) {
   if (which !== 'meet' && elMeetPanel) { elMeetPanel.classList.remove('open'); v43MeetUi.open = false; }
   if (which !== 'board' && elBoardPanel) { elBoardPanel.classList.remove('open'); v43BoardUI.open = false; }
-  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel', 'pursuitPanel', 'marketPanel', 'audioPanel', 'restPanel', 'seasonPanel', 'showroomPanel', 'windingPanel', 'crewPanel', 'campPanel', 'v47PlatePanel', 'v47EventPanel', 'v47PartyPanel', 'v48AssetPanel', 'v48BoardPanel', 'v49OwnPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
+  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel', 'pursuitPanel', 'marketPanel', 'audioPanel', 'restPanel', 'seasonPanel', 'showroomPanel', 'windingPanel', 'crewPanel', 'campPanel', 'v47PlatePanel', 'v47EventPanel', 'v47PartyPanel', 'v48AssetPanel', 'v48BoardPanel', 'v49OwnPanel', 'v410UndergroundPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
+  if (typeof v410State !== 'undefined' && v410State.panels) { const cur410 = String(which || '').startsWith('v410-') ? String(which).slice(5) : ''; if (cur410 !== 'under') v410State.panels.under = false; }
   if (typeof v48State !== 'undefined' && v48State.panels) { const cur48 = String(which || '').startsWith('v48-') ? String(which).slice(4) : ''; for (const k of ['asset', 'board']) if (k !== cur48) v48State.panels[k] = false; }
   if (typeof v49State !== 'undefined' && v49State.panels) { const cur49 = String(which || '').startsWith('v49-') ? String(which).slice(4) : ''; if (cur49 !== 'own') v49State.panels.own = false; }
   if (typeof v47State !== 'undefined' && v47State.panels) { const cur47 = String(which || '').startsWith('v47-') ? String(which).slice(4) : ''; for (const k of ['plate', 'event', 'party']) if (k !== cur47) v47State.panels[k] = false; }
@@ -11516,7 +11558,7 @@ function v48BuildingById(id) { try { return (world.v48Slots || []).find((c) => c
 const v48 = createLuxurySystem({
   save, now: () => Date.now(), persist: () => persist(),
   getSelfId: () => v48MpSelfId(), getSelfName: () => v48MpName(), isOnline: () => v48MpOnline(),
-  getExtraAssets: () => ({ carValue: v48CarValue(), propertyValue: v48PropertyValue(), v49: v49AssetsForV48() }),
+  getExtraAssets: () => ({ carValue: v48CarValue(), propertyValue: v48PropertyValue(), v49: v49AssetsForV48(), v410: v410AssetsForV48() }),
   onSend: (t, p) => { if (v48State.simOnline && v48State.simOnline.on) { v48State.simOnline.sent.push({ t, ...p }); return true; } const c = v48MpClient(); if (!c || !c.joined) return false; try { if (t === 'asset_report') return !!c.sendAssetReport(p); } catch (e) { /* */ } return false; },
 });
 
@@ -14041,6 +14083,1876 @@ const v49DebugApi = {
 };
 try { v49BuildGroups(); } catch (e) { console.warn('v49 groups init failed', e); }
 
+// =====================================================================================
+// V4.10 — 언더그라운드 · 암시장 (플레이스토어 안전 픽션)
+//   ① 비밀 부두 암시장(히든 아이템 4종) · ② 극비 화물 운송 3루트 · ③ 해커·브로커 아지트(수배 삭제 · 카메라
+//   무력화 · 번호판 스왑 & 3초 긴급 위장) · ④ 챕샵 부품 회수 + 심야 폐공장 Stage 3 히든 튜닝 · ⑤ 지하 금고
+//   3D 레이저 격자 잠입 + 경찰 압류 보관소(보증금/잠입 회수) + 정보상·블랙리스트(로컬 AI 라이벌)
+// =====================================================================================
+const elV410Panel = $('v410UndergroundPanel'), elV410Body = $('v410UndergroundBody'), elV410Note = $('v410UndergroundNote'), elV410Close = $('v410UndergroundClose'), elV410MenuVal = $('v410UndergroundMenuVal');
+const elV410Prompt = $('v410Prompt'), elV410PromptTxt = $('v410PromptTxt');
+const elV410SmuggleHud = $('v410SmuggleHud'), elV410SmTitle = $('v410SmTitle'), elV410SmDist = $('v410SmDist'), elV410SmTime = $('v410SmTime'), elV410SmCargoFill = $('v410SmCargoFill'), elV410SmCargoTxt = $('v410SmCargoTxt'), elV410SmInfo = $('v410SmInfo');
+const elV410ScannerHud = $('v410ScannerHud'), elV410ScanLine1 = $('v410ScanLine1'), elV410ScanLine2 = $('v410ScanLine2'), elV410ScanInfo = $('v410ScanInfo');
+const elV410VaultHud = $('v410VaultHud'), elV410VaultPhase = $('v410VaultPhase'), elV410VaultAlarms = $('v410VaultAlarms'), elV410VaultTimer = $('v410VaultTimer'), elV410VaultInfo = $('v410VaultInfo'), elV410VaultCrouch = $('v410VaultCrouch'), elV410VaultExit = $('v410VaultExit');
+const elV410ImpoundHud = $('v410ImpoundHud'), elV410ImTitle = $('v410ImTitle'), elV410ImTag = $('v410ImTag'), elV410ImInfo = $('v410ImInfo'), elV410ImDetectFill = $('v410ImDetectFill'), elV410ImPay = $('v410ImPay'), elV410ImSneak = $('v410ImSneak');
+
+const v410 = createUndergroundSystem({
+  save, now: () => Date.now(), persist: () => persist(),
+  isNight: () => v410IsNight(),
+  routes: v410Routes,
+  getSelfName: () => { try { return v48MpName() || '드라이버'; } catch (e) { return '드라이버'; } },
+});
+
+const v410State = {
+  panels: { under: false },
+  prompt: null,
+  pendingImpound: null,
+  char: null,
+  smuggle: { scanT: 0, lastCollideT: -1, lastWanted: 0 },
+  chop: { active: null, t: 0, need: 2.4 },
+  laser: { active: false, phase: 'infiltrate', x: 0, z: VAULT_GEO.intrudeStartZ, crouch: false, alarms: 0, invuln: 0, escapeTime: 0, t: 0, cleared: VAULT_GATES.map(() => false), touch: { fwd: false, back: false, left: false, right: false }, doorOpen: 0, flash: 0, saved: null, lastResult: null },
+  impound: { sneak: false, t: 0, detect: 0, timeLeft: 0, cooldownUntil: 0, lastResult: null },
+  bounty: { active: null, holdT: 0, timeLeft: 0, group: null },
+  groups: { market: null, hideout: null, factory: null, impound: null, vault: null, chamber: null, chop: {}, rival: null, beams: [], intruder: null, door: null, loot: null, chamberLights: [] },
+  center: {},
+  tex: {},
+  tickT: 0, panelT: 0, scanT: 0,
+  lastHud: { l1: '', l2: '', info: '' },
+  counts: { signDraws: 0 },
+};
+
+// ------------------------------------------------------------------ small helpers
+function v410IsNight() {
+  if (state.timeOfDay === 'night') return true;
+  if (state.timeOfDay === 'auto') { const p = ((state.autoTimePhase % 1) + 1) % 1; return p >= 0.78 && p < 0.95; }
+  return false;
+}
+function v410NitroMul() { try { return v410.nitroMul(); } catch (e) { return 1; } }
+function v410WantedEscapeSec() { try { return v410.wantedEscapeSec(); } catch (e) { return WANTED_ESCAPE_SEC; } }
+function v410DetectRadius() { try { return v410.detectRadiusM(); } catch (e) { return 40; } }
+function v410CamsDisabled() { try { return v410.camsDisabled(Date.now()); } catch (e) { return false; } }
+function v410ScannerOn() { try { return v410.hasScanner(); } catch (e) { return false; } }
+function v410Stage3Signal(carId) { try { const s = v410.stage3Stats(carId); return { sig: s.key, eff: s.effective }; } catch (e) { return { sig: '', eff: { top: 1, accel: 1, grip: 1, weight: 1, brake: 1 } }; } }
+function v410AssetsForV48() { try { const a = v410.assetsV410(); return { hiddenParts: a.total }; } catch (e) { return { hiddenParts: 0 }; } }
+function v410Std(color, rough = 0.7, metal = 0.1, emissive = 0, emI = 0) { return new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, emissiveIntensity: emI }); }
+function v410NeonTex(w, h, bg, draw) {
+  return v49Tex(w, h, (x) => { x.fillStyle = bg; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(255,255,255,0.16)'; x.lineWidth = 6; x.strokeRect(3, 3, w - 6, h - 6); draw(x, w, h); });
+}
+function v410StoreCenter(id, spot, y) {
+  const f = mainTrack.sample(spot.s, {});
+  v410State.center[id] = { x: f.px + f.rx * spot.lat, y: y || 0, z: f.pz + f.rz * spot.lat, yaw: f.yaw, tx: -Math.sin(f.yaw), tz: -Math.cos(f.yaw), rx: Math.cos(f.yaw), rz: -Math.sin(f.yaw) };
+}
+function v410LocAbs(id, lx, ly, lz) {
+  const c = v410State.center[id]; if (!c) return { x: 0, y: 0, z: 0 };
+  return { x: c.x + lx * c.rx + lz * (-c.tx), y: (c.y || 0) + ly, z: c.z + lx * c.rz + lz * (-c.tz) };
+}
+function v410ChamberAbs(lx, ly, lz) { return v410LocAbs('chamber', lx, ly, lz); }
+
+// ------------------------------------------------------------------ 3D: HIDDEN DOCK BLACK MARKET (coast containers + neon)
+function v410BuildMarket(spot) {
+  const g = new THREE.Group(); g.name = 'v410Market';
+  const f = mainTrack.sample(spot.s, {});
+  let gy = 0; try { gy = world.groundY(spot.s, spot.latFront); } catch (e) { gy = 0; }
+  // seaward spot → a wooden dock deck on piles above the water (road level y 0.42); landward fallback keeps the cliff base
+  const seaward = spot.lat > 0;
+  const baseY = seaward ? 0.42 : Math.max(0.15, (gy || 0) + 0.05);
+  g.position.set(f.px + f.rx * spot.lat, baseY, f.pz + f.rz * spot.lat); g.rotation.y = f.yaw;
+  const r = spot.lat < 0 ? 1 : -1;
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 16), sph = new THREE.SphereGeometry(0.5, 10, 8);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  const concrete = v410Std(0x2b2f35, 0.9, 0.05), dark = v410Std(0x12151b, 0.6, 0.25), steel = v410Std(0x3a414c, 0.5, 0.6), wood = v410Std(0x6b4a2e, 0.85, 0.02);
+  const woodDark = v410Std(0x4b3320, 0.9, 0.02), woodL = v410Std(0x7a5736, 0.86, 0.02), pileM = v410Std(0x2a2118, 0.92, 0.03);
+  const cRed = v410Std(0x8a2f2a, 0.7, 0.25), cTeal = v410Std(0x1f5a63, 0.7, 0.25), cOrange = v410Std(0xb4622a, 0.7, 0.25), cBlue = v410Std(0x254a8a, 0.7, 0.25);
+  if (seaward) {
+    // ---- hidden dock: plank deck on piles + edge beams + guard rails + lantern posts ----
+    const dw = spot.depth + 2.4, dl = spot.len + 3.2;
+    for (let i = 0; i < 11; i += 1) { const px = -dw / 2 + (i + 0.5) * (dw / 11); add(i % 2 ? wood : woodL, px, -0.06, 0, dw / 11 - 0.05, 0.14, dl, box, 'v410MarketDeckPlank'); }
+    for (const bx of [-dw / 2 + 1.2, 0, dw / 2 - 1.2]) add(woodDark, bx, -0.32, 0, 0.34, 0.34, dl, box, 'v410MarketDeckBeam');
+    for (let i = 0; i < 7; i += 1) { const pz = -dl / 2 + 0.8 + i * (dl - 1.6) / 6; for (const px of [-dw / 2 + 0.5, dw / 2 - 0.5]) { add(pileM, px, -2.5, pz, 0.56, 4.7, 0.56, cyl, 'v410MarketPile'); } }
+    // guard rails on the three seaward edges (back + both ends)
+    const postAt = (px, pz) => { add(woodDark, px, 0.55, pz, 0.16, 1.1, 0.16, box, 'v410MarketRailPost'); };
+    for (let i = 0; i < 9; i += 1) { const pz = -dl / 2 + 0.6 + i * (dl - 1.2) / 8; postAt(-dw / 2 + 0.25, pz); }
+    add(woodDark, -dw / 2 + 0.25, 1.02, 0, 0.14, 0.12, dl - 0.4, box, 'v410MarketRail'); add(woodDark, -dw / 2 + 0.25, 0.62, 0, 0.1, 0.08, dl - 0.4, box, 'v410MarketRail');
+    for (const pz of [-dl / 2 + 0.25, dl / 2 - 0.25]) {
+      for (let i = 0; i < 6; i += 1) postAt(-dw / 2 + 0.8 + i * (dw - 1.6) / 5, pz);
+      add(woodDark, 0, 1.02, pz, dw - 0.6, 0.12, 0.14, box, 'v410MarketRail'); add(woodDark, 0, 0.62, pz, dw - 0.6, 0.08, 0.1, box, 'v410MarketRail');
+    }
+    // road-side kerb beam + gangway landing
+    add(concrete, r * (dw / 2 - 0.35), -0.02, 0, 0.7, 0.34, dl - 1.2, box, 'v410MarketKerb');
+    // warm lantern bulbs on the rail posts (8)
+    for (let i = 0; i < 8; i += 1) add(v410Std(0xffd9a0, 0.5, 0.1, 0xffb45a, 2.4), -dw / 2 + 0.25, 1.32, -dl / 2 + 1.6 + i * (dl - 3.2) / 7, 0.16, 0.2, 0.16, sph, 'v410MarketLantern');
+  } else {
+    add(concrete, 0, -1.2, 0, spot.depth + 1.6, 2.6, spot.len + 1.6, box, 'v410MarketPlinth');
+    add(dark, r * 1.2, 0.02, 0, spot.depth - 2.2, 0.06, spot.len - 2.0, box, 'v410MarketYard');
+  }
+  const container = (mat, x, y, z, len, name) => {
+    add(mat, x, y, z, 2.55, 2.9, len, box, name);
+    for (const dx of [-1.28, 1.28]) for (let i = 0; i < 8; i += 1) add(steel, x + dx, y, z - len / 2 + 0.4 + i * (len - 0.8) / 7, 0.05, 2.8, 0.12, box, name + 'Rib');
+    for (const dz of [-len / 2, len / 2]) add(steel, x, y, z + dz, 2.62, 3.0, 0.08, box, name + 'Post');
+    add(steel, x + r * 1.3, y, z, 0.09, 2.1, 1.5, box, name + 'Door');
+  };
+  container(cRed, -r * 3.6, 1.5, -4.6, 7.2, 'v410MarketContainerA');
+  container(cOrange, -r * 3.6, 4.45, -4.4, 6.8, 'v410MarketContainerB');
+  container(cTeal, -r * 3.2, 1.5, 3.8, 7.0, 'v410MarketContainerC');
+  container(cBlue, -r * 4.9, 1.5, -9.4, 5.2, 'v410MarketContainerD');
+  // kiosk + canopy + counter
+  add(dark, r * 2.6, 1.3, 5.4, 2.4, 2.6, 4.2, box, 'v410MarketKiosk');
+  add(steel, r * 2.2, 2.75, 5.4, 3.4, 0.16, 5.2, box, 'v410MarketCanopy');
+  add(wood, r * 3.86, 1.15, 5.4, 0.5, 0.12, 4.0, box, 'v410MarketCounter');
+  add(v410Std(0x0c3a46, 0.2, 0.5, 0x2ad0e8, 1.2), r * 2.32, 1.9, 5.4, 0.06, 1.1, 3.2, box, 'v410MarketKioskGlass');
+  // 4 item pedestals
+  const pedCols = [0xff7a3a, 0x7fc6c0, 0xe3c98e, 0x5fd4ff];
+  for (let i = 0; i < 4; i += 1) {
+    const pz = -2.4 + i * 1.5;
+    add(dark, r * 3.6, 0.5, pz, 0.7, 1.0, 0.7, box, 'v410MarketPedestal');
+    add(v410Std(0x222831, 0.3, 0.3, pedCols[i], 2.2), r * 3.6, 1.08, pz, 0.5, 0.16, 0.5, box, 'v410MarketItem');
+  }
+  for (let i = 0; i < 5; i += 1) add(wood, r * 4.7, 0.4 + (i % 2) * 0.7, -6.8 + (i % 3) * 1.0 + (i > 2 ? 2.2 : 0), 0.9, 0.8, 0.9, box, 'v410MarketCrate');
+  // neon roof sign (canvas texture) facing the road
+  const signT = v410NeonTex(1024, 256, '#0a0610', (x, w, h) => {
+    x.textAlign = 'left'; x.textBaseline = 'middle';
+    x.shadowColor = '#ff3fa0'; x.shadowBlur = 26; x.fillStyle = '#ff7ac8';
+    v49FitFont(x, 'HIDDEN DOCK', w * 0.58, 112, 900); x.fillText('HIDDEN DOCK', 36, 92);
+    x.shadowColor = '#3fe0ff'; x.fillStyle = '#8fe9ff'; x.font = '800 44px sans-serif'; x.fillText('암시장 · BLACK MARKET', 38, 182);
+    x.shadowBlur = 0; x.textAlign = 'right'; x.fillStyle = '#E3C98E'; x.font = '800 34px sans-serif'; x.fillText('히든 아이템 4종', w - 36, 72);
+    x.fillStyle = 'rgba(241,239,234,0.74)'; x.font = '700 25px sans-serif'; x.fillText('NITRO · MUFFLER · PLATE · SCANNER', w - 36, 132);
+    x.fillStyle = '#7CFFB2'; x.font = '700 24px sans-serif'; x.fillText('OPEN 24H · SNOW DRIFT 3D', w - 36, 190);
+  });
+  v410State.tex.market = signT;
+  const signMat = new THREE.MeshStandardMaterial({ map: signT.tex, emissive: 0xffffff, emissiveMap: signT.tex, emissiveIntensity: 1.15, roughness: 0.5 });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(8.6, 2.15), signMat);
+  sign.position.set(-r * 2.18, 7.15, -4.4); sign.rotation.y = r > 0 ? Math.PI / 2 : -Math.PI / 2; sign.name = 'v410MarketSign'; g.add(sign);
+  add(steel, -r * 2.34, 7.15, -4.4, 0.14, 2.5, 8.9, box, 'v410MarketSignBack');
+  for (const pz of [-7.8, -1.0]) add(steel, -r * 2.3, 5.9, pz, 0.1, 1.2, 0.1, box, 'v410MarketSignPost');
+  const neonPink = v410Std(0xff4fb0, 1, 0.1, 0xff3fa0, 2.4), neonCyan = v410Std(0x4fd8ff, 1, 0.1, 0x3fd4ff, 2.2);
+  add(neonPink, r * 2.2, 2.64, 2.75, 3.2, 0.06, 0.08, box, 'v410MarketNeon');
+  add(neonCyan, r * 2.2, 2.87, 2.75, 0.06, 0.06, 5.0, box, 'v410MarketNeon');
+  add(neonPink, r * 2.86, 0.16, 3.4, 0.06, 0.1, 7.6, box, 'v410MarketNeon');
+  const bladeT = v410NeonTex(192, 768, '#0a0610', (x, w, h) => {
+    x.save(); x.translate(w / 2, h / 2); x.rotate(-Math.PI / 2);
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.shadowColor = '#ff3fa0'; x.shadowBlur = 22; x.fillStyle = '#ff8ad2';
+    x.font = '900 92px sans-serif'; x.fillText('HIDDEN DOCK', 0, 0); x.restore();
+  });
+  v410State.tex.marketBlade = bladeT;
+  const bladeMat = new THREE.MeshStandardMaterial({ map: bladeT.tex, emissive: 0xffffff, emissiveMap: bladeT.tex, emissiveIntensity: 1.0, roughness: 0.5, side: THREE.DoubleSide });
+  const blade = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 5.2), bladeMat);
+  blade.position.set(r * 5.9, 3.6, -spot.len / 2 + 1.6); blade.rotation.y = Math.PI / 2; blade.name = 'v410MarketBlade'; g.add(blade);
+  add(steel, r * 5.9, 1.9, -spot.len / 2 + 1.6, 0.14, 3.8, 0.14, cyl, 'v410MarketBladePost');
+  for (let i = 0; i < 4; i += 1) add(steel, r * 6.0, 0.55, -6.0 + i * 3.4, 0.3, 1.1, 0.3, cyl, 'v410MarketBollard');
+  for (let i = 0; i < 3; i += 1) add(v410Std(0x0c2a33, 0.8, 0.1, 0x2ad0e8, 0.5), -r * 2.2, 1.3 + i * 1.4, 3.8, 0.12, 1.2, 1.6, box, 'v410MarketCrateGlow');
+  const L1 = new THREE.PointLight(0xff3fa0, 18, 32, 1.7); L1.position.set(r * 2.6, 4.6, 4.8); L1.name = 'v410MarketLightPink'; g.add(L1);
+  const L2 = new THREE.PointLight(0x3fd4ff, 15, 30, 1.7); L2.position.set(r * 2.2, 5.4, -4.4); L2.name = 'v410MarketLightCyan'; g.add(L2);
+  if (seaward) { const L3 = new THREE.PointLight(0xffc078, 14, 24, 1.6); L3.position.set(r * 3.4, 2.6, 1.2); L3.name = 'v410MarketLightWarm'; g.add(L3); }
+  try { world.addCollider(spot.ci, { s: spot.s, lat: spot.lat, halfS: spot.len / 2, halfLat: spot.depth / 2, kind: 'building', id: 'market' }); } catch (e) { /* */ }
+  g.userData = { neon: [signMat, bladeMat], neonBase: [1.15, 1.0], lights: [L1, L2] };
+  return g;
+}
+
+// ------------------------------------------------------------------ 3D: HACKER & BROKER HIDEOUT (city alley garage)
+function v410BuildHideout(spot) {
+  const g = new THREE.Group(); g.name = 'v410Hideout';
+  const f = mainTrack.sample(spot.s, {});
+  let gy = 0; try { gy = world.groundY(spot.s, spot.latFront); } catch (e) { gy = 0; }
+  const baseY = Math.max(0.15, (gy || 0) + 0.05);
+  g.position.set(f.px + f.rx * spot.lat, baseY, f.pz + f.rz * spot.lat); g.rotation.y = f.yaw;
+  const r = spot.lat < 0 ? 1 : -1;
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 14), sph = new THREE.SphereGeometry(0.5, 10, 8);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  const brick = v410Std(0x1c2029, 0.9, 0.05), trim = v410Std(0x2b3038, 0.5, 0.3), dark = v410Std(0x0f1218, 0.55, 0.25), steel = v410Std(0x3a414c, 0.45, 0.6);
+  add(v410Std(0x30343c, 0.9, 0.05), 0, -1.3, 0, spot.depth + 1.4, 2.8, spot.len + 1.4, box, 'v410HideoutPlinth');
+  add(brick, 0, spot.h / 2, 0, spot.depth - 0.8, spot.h, spot.len - 0.8, box, 'v410HideoutBody');
+  add(trim, 0, spot.h + 0.18, 0, spot.depth - 0.3, 0.36, spot.len - 0.3, box, 'v410HideoutRoof');
+  // roll-up door canvas
+  const doorT = v49Tex(256, 256, (x, w, h) => {
+    x.fillStyle = '#20252d'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 11; i += 1) { x.fillStyle = i % 2 ? '#2b313b' : '#1b2028'; x.fillRect(0, i * h / 11, w, h / 11 - 3); }
+    x.strokeStyle = '#4a5260'; x.lineWidth = 8; x.strokeRect(6, 6, w - 12, h - 12);
+    x.fillStyle = '#7CFFB2'; x.font = '800 30px sans-serif'; x.textAlign = 'center'; x.fillText('PRIVATE BAY', w / 2, 54);
+  });
+  const doorM = new THREE.MeshStandardMaterial({ map: doorT.tex, roughness: 0.55, metalness: 0.4, emissive: 0xffffff, emissiveMap: doorT.tex, emissiveIntensity: 0.15 });
+  add(doorM, r * (spot.depth / 2 - 0.36), 1.95, 1.4, 0.1, 3.9, 4.4, box, 'v410HideoutDoor');
+  // neon sign
+  const signT = v410NeonTex(768, 192, '#06100b', (x, w, h) => {
+    x.textAlign = 'left'; x.textBaseline = 'middle';
+    x.shadowColor = '#3fff9a'; x.shadowBlur = 22; x.fillStyle = '#8affc2';
+    v49FitFont(x, 'BROKER // 해커 아지트', w * 0.9, 74, 900); x.fillText('BROKER // 해커 아지트', 34, 78);
+    x.shadowBlur = 0; x.fillStyle = 'rgba(241,239,234,0.72)'; x.font = '700 28px sans-serif'; x.fillText('수배 삭제 · 카메라 무력화 · 번호판 스왑 · 3초 위장 도색', 36, 146);
+  });
+  v410State.tex.hideout = signT;
+  const signMat = new THREE.MeshStandardMaterial({ map: signT.tex, emissive: 0xffffff, emissiveMap: signT.tex, emissiveIntensity: 1.1, roughness: 0.5 });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 1.65), signMat);
+  sign.position.set(r * (spot.depth / 2 - 0.24), 4.55, 0); sign.rotation.y = r > 0 ? Math.PI / 2 : -Math.PI / 2; sign.name = 'v410HideoutSign'; g.add(sign);
+  add(trim, r * (spot.depth / 2 - 0.32), 4.55, 0, 0.16, 1.9, 6.9, box, 'v410HideoutSignBack');
+  // server rack glow behind side window
+  add(v410Std(0x06231a, 0.2, 0.5, 0x3fff9a, 1.1), r * (spot.depth / 2 - 0.34), 2.3, -4.6, 0.08, 1.5, 2.4, box, 'v410HideoutWindow');
+  for (let i = 0; i < 4; i += 1) add(v410Std(0x0a0d12, 0.5, 0.4, 0x7cffb2, 1.6), r * (spot.depth / 2 - 0.3), 1.75 + i * 0.36, -4.6, 0.05, 0.12, 2.1, box, 'v410HideoutRack');
+  // satellite dish + mast + AC units
+  const mast = add(steel, -r * 3.6, spot.h + 1.4, 4.6, 0.14, 2.8, 0.14, cyl, 'v410HideoutMast');
+  add(trim, -r * 3.6, spot.h + 2.9, 4.6, 0.16, 0.16, 0.16, box, 'v410HideoutMastTip');
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), v410Std(0xcfd4da, 0.4, 0.6));
+  dish.position.set(-r * 2.6, spot.h + 1.05, -4.4); dish.rotation.x = Math.PI * 0.72; dish.rotation.z = 0.5; dish.name = 'v410HideoutDish'; g.add(dish);
+  add(steel, -r * 2.6, spot.h + 0.55, -4.4, 0.12, 1.1, 0.12, cyl, 'v410HideoutDishPost');
+  add(trim, -r * 1.6, spot.h + 0.7, 3.6, 2.2, 0.8, 2.6, box, 'v410HideoutAC');
+  // alley clutter
+  for (const zz of [-5.8, 5.9]) { add(v410Std(0x1f2a24, 0.7, 0.3), r * 4.4, 0.55, zz, 0.7, 1.1, 0.7, cyl, 'v410HideoutBin'); add(trim, r * 4.4, 1.14, zz, 0.8, 0.1, 0.8, cyl, 'v410HideoutBinLid'); }
+  add(v410Std(0x14161b, 0.9, 0.05), -r * 4.6, 0.35, -5.2, 0.9, 0.7, 0.9, box, 'v410HideoutTireStack');
+  add(v410Std(0x14161b, 0.9, 0.05), -r * 4.6, 1.02, -5.2, 0.86, 0.6, 0.86, box, 'v410HideoutTireStack');
+  add(v410Std(0xffb24a, 1, 0.1, 0xffa13a, 2.2), r * (spot.depth / 2 - 0.2), 0.4, 0, 0.08, 0.14, spot.len - 2.2, box, 'v410HideoutNeon');
+  const L1 = new THREE.PointLight(0x3fff9a, 14, 24, 1.7); L1.position.set(r * 5.6, 4.4, 0); L1.name = 'v410HideoutLightGreen'; g.add(L1);
+  const L2 = new THREE.PointLight(0xffb24a, 10, 20, 1.7); L2.position.set(r * 5.2, 2.0, 4.0); L2.name = 'v410HideoutLightAmber'; g.add(L2);
+  try { world.addCollider(spot.ci, { s: spot.s, lat: spot.lat, halfS: spot.len / 2, halfLat: spot.depth / 2, kind: 'building', id: 'hideout' }); } catch (e) { /* */ }
+  g.userData = { neon: [signMat], neonBase: [1.1], lights: [L1, L2] };
+  return g;
+}
+
+// ------------------------------------------------------------------ 3D: MIDNIGHT ABANDONED FACTORY (hidden Stage 3 tuning)
+function v410BuildFactory(spot) {
+  const g = new THREE.Group(); g.name = 'v410Factory';
+  const f = mainTrack.sample(spot.s, {});
+  let gy = 0; try { gy = world.groundY(spot.s, spot.latFront); } catch (e) { gy = 0; }
+  const baseY = Math.max(0.15, (gy || 0) + 0.05);
+  g.position.set(f.px + f.rx * spot.lat, baseY, f.pz + f.rz * spot.lat); g.rotation.y = f.yaw;
+  const r = spot.lat < 0 ? 1 : -1;
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 16), sph = new THREE.SphereGeometry(0.5, 10, 8);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  const rust = v410Std(0x3a332f, 0.92, 0.12), dark = v410Std(0x15181e, 0.65, 0.3), steel = v410Std(0x3a414c, 0.5, 0.6), roofM = v410Std(0x2a2e35, 0.8, 0.25);
+  add(v410Std(0x2c3037, 0.95, 0.05), 0, -1.4, 0, spot.depth + 1.8, 3.0, spot.len + 1.8, box, 'v410FactoryPlinth');
+  add(rust, 0, 4.1, 0, spot.depth - 1.0, 8.2, spot.len - 1.0, box, 'v410FactoryHall');
+  // sawtooth roof (3 slanted bays)
+  for (let i = 0; i < 3; i += 1) {
+    const rz = -spot.len / 2 + 3.9 + i * 7.0;
+    const sl = add(roofM, 0, 9.35, rz, spot.depth - 0.4, 0.3, 6.2, box, 'v410FactoryRoof'); sl.rotation.x = -0.42;
+    add(dark, -r * (spot.depth / 2 - 2.2), 9.55, rz + 2.3, 9.6, 1.4, 0.24, box, 'v410FactoryRoofGlass');
+  }
+  // smokestack
+  const stack = add(v410Std(0x4a403a, 0.92, 0.1), -r * 5.2, 12.2, -8.6, 2.6, 15.0, 2.6, cyl, 'v410FactoryStack');
+  add(v410Std(0x2a2622, 0.9, 0.1), -r * 5.2, 19.8, -8.6, 3.0, 0.5, 3.0, cyl, 'v410FactoryStackRim');
+  add(v410Std(0xff3a2a, 1, 0.1, 0xff2a1a, 2.8), -r * 5.2, 20.5, -8.6, 0.5, 0.5, 0.5, sph, 'v410FactoryBeacon');
+  // lit window bands on road-facing wall
+  for (const wz of [-7.2, 0, 7.2]) add(v410Std(0x2a2114, 0.25, 0.4, 0xffb24a, 1.25), r * (spot.depth / 2 - 0.46), 5.7, wz, 0.1, 1.5, 5.2, box, 'v410FactoryWindow');
+  add(dark, r * (spot.depth / 2 - 0.44), 1.9, 7.4, 0.12, 3.8, 4.6, box, 'v410FactoryDoor');
+  const shutter = add(roofM, r * (spot.depth / 2 - 0.3), 3.8, 7.4, 0.12, 0.3, 4.8, box, 'v410FactoryShutter'); shutter.rotation.z = 0.5;
+  // pipes
+  add(steel, r * (spot.depth / 2 - 0.42), 3.1, -3.4, 0.14, 0.14, 9.0, cyl, 'v410FactoryPipe'); 
+  add(steel, r * (spot.depth / 2 - 0.42), 3.5, -3.4, 0.1, 0.1, 9.0, cyl, 'v410FactoryPipe');
+  // crane beam + hook
+  add(steel, r * (spot.depth / 2 + 1.2), 8.2, -4.0, 0.55, 0.55, 12.0, box, 'v410FactoryCrane');
+  add(steel, r * (spot.depth / 2 + 4.6), 7.0, -4.0, 0.42, 2.6, 0.42, box, 'v410FactoryCraneLeg');
+  add(steel, r * (spot.depth / 2 + 1.2), 6.2, 1.6, 0.08, 4.0, 0.08, cyl, 'v410FactoryCable');
+  add(v410Std(0xffb24a, 0.5, 0.5, 0xffa13a, 0.6), r * (spot.depth / 2 + 1.2), 4.2, 1.6, 0.42, 0.58, 0.42, box, 'v410FactoryHook');
+  // sign
+  const signT = v410NeonTex(1024, 220, '#120c04', (x, w, h) => {
+    x.textAlign = 'left'; x.textBaseline = 'middle';
+    x.shadowColor = '#ffb24a'; x.shadowBlur = 24; x.fillStyle = '#ffd28a';
+    v49FitFont(x, 'STAGE 3 // 폐공장 히든 튜닝', w * 0.92, 82, 900); x.fillText('STAGE 3 // 폐공장 히든 튜닝', 34, 84);
+    x.shadowBlur = 0; x.fillStyle = 'rgba(241,239,234,0.72)'; x.font = '700 28px sans-serif'; x.fillText('심야 한정 · 엔진 · 터보 · 브레이크 · 에어로 — 정식 상점에 없는 파츠', 36, 162);
+  });
+  v410State.tex.factory = signT;
+  const signMat = new THREE.MeshStandardMaterial({ map: signT.tex, emissive: 0xffffff, emissiveMap: signT.tex, emissiveIntensity: 1.15, roughness: 0.5 });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 2.06), signMat);
+  sign.position.set(r * (spot.depth / 2 - 0.22), 8.2, 0); sign.rotation.y = r > 0 ? Math.PI / 2 : -Math.PI / 2; sign.name = 'v410FactorySign'; g.add(sign);
+  add(steel, r * (spot.depth / 2 - 0.34), 8.2, 0, 0.16, 2.4, 10.1, box, 'v410FactorySignBack');
+  // barrels + fence posts
+  for (let i = 0; i < 3; i += 1) add(v410Std(0x5a3a22, 0.8, 0.2), r * (spot.depth / 2 + 1.8), 0.6, -10.4 + i * 1.2, 0.7, 1.2, 0.7, cyl, 'v410FactoryBarrel');
+  for (let i = 0; i < 5; i += 1) add(steel, r * (spot.depth / 2 + 1.6), 0.9, 4.2 + i * 1.6, 0.12, 1.8, 0.12, box, 'v410FactoryFencePost');
+  add(v410Std(0x3a414c, 0.6, 0.5, 0, 0), r * (spot.depth / 2 + 1.6), 1.5, 7.4, 0.06, 0.06, 6.6, box, 'v410FactoryFenceRail');
+  const L1 = new THREE.PointLight(0xffb24a, 18, 36, 1.7); L1.position.set(r * (spot.depth / 2), 6.8, 0); L1.name = 'v410FactoryLightSodium'; g.add(L1);
+  const L2 = new THREE.PointLight(0x5f9cff, 9, 22, 1.7); L2.position.set(r * 1.0, 3.2, 7.4); L2.name = 'v410FactoryLightBlue'; g.add(L2);
+  try { world.addCollider(spot.ci, { s: spot.s, lat: spot.lat, halfS: spot.len / 2, halfLat: spot.depth / 2, kind: 'building', id: 'factory' }); } catch (e) { /* */ }
+  g.userData = { neon: [signMat], neonBase: [1.15], lights: [L1, L2] };
+  return g;
+}
+
+// ------------------------------------------------------------------ 3D: POLICE IMPOUND LOT (fenced yard, office, sweeping floodlight cones)
+function v410BuildImpound(spot) {
+  const g = new THREE.Group(); g.name = 'v410Impound';
+  const f = mainTrack.sample(spot.s, {});
+  const baseY = 0.02;
+  g.position.set(f.px + f.rx * spot.lat, baseY, f.pz + f.rz * spot.lat); g.rotation.y = f.yaw;
+  const r = spot.lat < 0 ? 1 : -1;
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 14), sph = new THREE.SphereGeometry(0.5, 10, 8);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  const asphalt = v410Std(0x1b1e24, 0.92, 0.05), concrete = v410Std(0x30343c, 0.9, 0.05), dark = v410Std(0x12151b, 0.6, 0.25), steel = v410Std(0x47505c, 0.5, 0.6), fenceM = v410Std(0x1c2a3a, 0.7, 0.4);
+  const padW = spot.depth - 1.2, padL = spot.len - 1.6;
+  add(asphalt, 0, 0, 0, padW, 0.04, padL, box, 'v410ImpoundPad');
+  add(concrete, 0, 0.05, 0, padW + 1.2, 0.06, 0.5, box, 'v410ImpoundCurb'); // decorative edge
+  // perimeter fence: back + sides + front segments with a center gate gap (z ∈ [-3, 3])
+  for (let i = 0; i < 8; i += 1) {
+    add(steel, -r * (spot.depth / 2 - 1.4), 1.1, -padL / 2 + 1.0 + i * (padL - 2.0) / 7, 0.16, 2.2, 0.16, box, 'v410ImpoundPost');
+    add(fenceM, -r * (spot.depth / 2 - 1.4), 1.15, -padL / 2 + 2.2 + i * (padL - 4.4) / 6.9, 0.06, 1.9, (padL - 2.0) / 7, box, 'v410ImpoundFence');
+  }
+  for (const sz of [-padL / 2 + 1.4, padL / 2 - 1.4]) for (let i = 0; i < 5; i += 1) add(steel, -r * (spot.depth / 2 - 3.2) + i * 2.5 * r, 1.1, sz, 0.16, 2.2, 0.16, box, 'v410ImpoundPost');
+  for (const sz of [-padL / 2 + 1.4, padL / 2 - 1.4]) { add(fenceM, 0, 1.15, sz, padW - 2.2, 1.9, 0.06, box, 'v410ImpoundFence'); }
+  // road-facing fence with gate gap (front edge x = +r*(depth/2 - 1.4))
+  const fx = r * (spot.depth / 2 - 1.4);
+  for (const seg of [[-padL / 2 + 1.2, -3.0], [3.0, padL / 2 - 1.2]]) {
+    const zc = (seg[0] + seg[1]) / 2, len = Math.abs(seg[1] - seg[0]);
+    add(fenceM, fx, 1.15, zc, 0.06, 1.9, len, box, 'v410ImpoundFence');
+    add(steel, fx, 1.1, seg[0] + 0.1, 0.16, 2.2, 0.16, box, 'v410ImpoundPost');
+    add(steel, fx, 1.1, seg[1] - 0.1, 0.16, 2.2, 0.16, box, 'v410ImpoundPost');
+  }
+  // gate arch + sign
+  for (const gz of [-3.0, 3.0]) add(steel, fx, 2.6, gz, 0.3, 5.2, 0.3, box, 'v410ImpoundGatePost');
+  add(steel, fx, 5.2, 0, 0.34, 0.34, 6.4, box, 'v410ImpoundGateBeam');
+  const signT = v410NeonTex(1024, 192, '#08121f', (x, w, h) => {
+    x.textAlign = 'left'; x.textBaseline = 'middle';
+    x.shadowColor = '#5fb4ff'; x.shadowBlur = 18; x.fillStyle = '#9fd8ff';
+    v49FitFont(x, 'POLICE IMPOUND · 압류 보관소', w * 0.9, 72, 900); x.fillText('POLICE IMPOUND · 압류 보관소', 32, 78);
+    x.shadowBlur = 0; x.fillStyle = 'rgba(241,239,234,0.72)'; x.font = '700 28px sans-serif'; x.fillText('보증금 납부 또는 잠입 회수 — 압류 차량 직접 되찾기', 34, 148);
+  });
+  v410State.tex.impound = signT;
+  const signMat = new THREE.MeshStandardMaterial({ map: signT.tex, emissive: 0xffffff, emissiveMap: signT.tex, emissiveIntensity: 0.95, roughness: 0.5 });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.0, 1.12), signMat);
+  sign.position.set(fx + r * 0.22, 5.2, 0); sign.rotation.y = r > 0 ? Math.PI / 2 : -Math.PI / 2; sign.name = 'v410ImpoundSign'; g.add(sign);
+  // office booth at the back centre
+  add(dark, -r * (spot.depth / 2 - 2.6), 1.5, 0, 3.6, 3.0, 6.0, box, 'v410ImpoundOffice');
+  add(concrete, -r * (spot.depth / 2 - 2.6), 3.1, 0, 4.0, 0.24, 6.4, box, 'v410ImpoundOfficeRoof');
+  add(v410Std(0x0e2638, 0.15, 0.6, 0x5fb4ff, 1.0), -r * (spot.depth / 2 - 0.84), 1.9, 0, 0.08, 1.2, 3.8, box, 'v410ImpoundOfficeGlass');
+  add(v410Std(0x1a2230, 0.5, 0.3), -r * (spot.depth / 2 - 2.6), 1.1, 3.02, 1.0, 2.1, 0.06, box, 'v410ImpoundOfficeDoor');
+  // impounded dummy cars (2)
+  try {
+    const w1 = createTraffic('sedan', 31); w1.position.set(r * 2.2, 0.02, -7.2); w1.rotation.y = Math.PI / 2 + 0.12; w1.name = 'v410ImpoundDummyA'; g.add(w1);
+    const w2 = createTraffic('hatch', 32); w2.position.set(-r * 1.6, 0.02, 7.6); w2.rotation.y = -Math.PI / 2 - 0.08; w2.name = 'v410ImpoundDummyB'; g.add(w2);
+  } catch (e) { /* */ }
+  // 2 floodlight poles + sweeping cones (real pivots animated by the impound sneak minigame)
+  const tilt = 0.95, pivots = [], cones = [], lights = [];
+  const coneGeo = new THREE.ConeGeometry(3.0, 7.5, 22, 1, true); coneGeo.translate(0, -3.75, 0);
+  const poleDefs = [[-r * (spot.depth / 2 - 1.8), 5.8, -1.05, 0.85, 0.0, -r * Math.PI / 2], [-r * (spot.depth / 2 - 1.8), -5.8, 1.05, 1.1, 2.1, -r * Math.PI / 2]];
+  poleDefs.forEach((pd, i) => {
+    const [lx, lz, amp, speed, phase, yaw0] = pd;
+    add(steel, lx, 2.2, lz, 0.24, 4.4, 0.24, cyl, 'v410ImpoundPole');
+    add(dark, lx, 4.45, lz, 0.9, 0.34, 0.9, box, 'v410ImpoundLampHead');
+    const ld = new THREE.PointLight(0xffe2a0, 16, 26, 1.7); ld.position.set(lx + r * 0.3, 4.2, lz); ld.name = 'v410ImpoundLampLight'; g.add(ld); lights.push(ld);
+    const pivot = new THREE.Group(); pivot.position.set(lx, 4.15, lz); pivot.rotation.y = yaw0;
+    pivot.userData = { localHead: [lx, 4.15, lz], yaw0, amp, speed, phase };
+    const coneMat = new THREE.MeshBasicMaterial({ color: 0xffe2a0, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+    const cone = new THREE.Mesh(coneGeo, coneMat); cone.rotation.x = tilt; cone.name = 'v410ImpoundCone'; pivot.add(cone);
+    g.add(pivot); pivots.push(pivot); cones.push(cone);
+  });
+  try { world.addCollider(spot.ci, { s: spot.s, lat: spot.lat - r * (spot.depth / 2 - 2.6), halfS: 3.1, halfLat: 1.9, kind: 'building', id: 'impound_office' }); } catch (e) { /* */ }
+  g.userData = { pivots, cones, tilt, coneTan: 3.0 / 7.5, lights, r, padW, padL, fx };
+  return g;
+}
+
+// ------------------------------------------------------------------ 3D: CITY VAULT (bank facade + vault door)
+function v410BuildVault(spot) {
+  const g = new THREE.Group(); g.name = 'v410Vault';
+  const f = mainTrack.sample(spot.s, {});
+  let gy = 0; try { gy = world.groundY(spot.s, spot.latFront); } catch (e) { gy = 0; }
+  const baseY = Math.max(0.15, (gy || 0) + 0.05);
+  g.position.set(f.px + f.rx * spot.lat, baseY, f.pz + f.rz * spot.lat); g.rotation.y = f.yaw;
+  const r = spot.lat < 0 ? 1 : -1;
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 20), sph = new THREE.SphereGeometry(0.5, 10, 8);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  const stone = v410Std(0x272c36, 0.82, 0.12), stoneL = v410Std(0x3b424f, 0.75, 0.15), gold = v410Std(0xb08d4a, 0.3, 0.85), dark = v410Std(0x11141a, 0.55, 0.3), steel = v410Std(0x4a5260, 0.45, 0.7);
+  add(v410Std(0x2a2e36, 0.95, 0.05), 0, -1.4, 0, spot.depth + 1.8, 3.0, spot.len + 1.8, box, 'v410VaultPlinth');
+  add(stone, 0, spot.h / 2, 0, spot.depth - 1.0, spot.h, spot.len - 1.0, box, 'v410VaultBody');
+  add(stoneL, 0, spot.h + 0.2, 0, spot.depth - 0.5, 0.4, spot.len - 0.5, box, 'v410VaultRoof');
+  // pediment + columns
+  const ped = add(stoneL, r * (spot.depth / 2 - 0.3), spot.h - 0.7, 0, 0.9, 1.8, spot.len - 2.6, box, 'v410VaultPediment'); ped.rotation.z = 0;
+  const fx = r * (spot.depth / 2 + 0.4);
+  for (const cz of [-4.8, -1.7, 1.7, 4.8]) {
+    add(stoneL, fx, 3.6, cz, 0.78, 7.2, 0.78, cyl, 'v410VaultColumn');
+    add(stoneL, fx, 0.35, cz, 1.15, 0.5, 1.15, box, 'v410VaultColumnBase');
+    add(stoneL, fx, 7.35, cz, 1.15, 0.42, 1.15, box, 'v410VaultCapital');
+  }
+  // vault door (huge steel disc)
+  const door = new THREE.Mesh(cyl, new THREE.MeshStandardMaterial({ color: 0xa88a4a, roughness: 0.32, metalness: 0.85, emissive: 0x4a3a18, emissiveIntensity: 0.35 }));
+  door.scale.set(3.4, 0.5, 3.4); door.rotation.z = Math.PI / 2; door.position.set(r * (spot.depth / 2 - 0.4), 3.4, 0); door.name = 'v410VaultDoor'; g.add(door);
+  const inner = new THREE.Mesh(cyl, dark); inner.scale.set(2.2, 0.56, 2.2); inner.rotation.z = Math.PI / 2; inner.position.set(r * (spot.depth / 2 - 0.32), 3.4, 0); inner.name = 'v410VaultDoorInner'; g.add(inner);
+  const wheel = new THREE.Mesh(cyl, steel); wheel.scale.set(1.1, 0.6, 1.1); wheel.rotation.z = Math.PI / 2; wheel.position.set(r * (spot.depth / 2 - 0.24), 3.4, 0); wheel.name = 'v410VaultWheel'; g.add(wheel);
+  for (let i = 0; i < 6; i += 1) { const a = i * Math.PI / 3; add(gold, r * (spot.depth / 2 - 0.36), 3.4 + Math.sin(a) * 1.25, Math.cos(a) * 1.25, 0.14, 0.22, 0.22, box, 'v410VaultBolt'); }
+  // steps + gold stacks + lamps
+  for (let i = 0; i < 3; i += 1) add(stoneL, r * (spot.depth / 2 + 1.0 + i * 0.7), 0.2 - i * 0.16, 0, 0.7, 0.36, 5.2 - i * 0.4, box, 'v410VaultStep');
+  for (const gz of [-3.0, 3.0]) for (let i = 0; i < 3; i += 1) add(gold, r * (spot.depth / 2 + 2.6), 0.18 + i * 0.2, gz - 0.35 + i * 0.2, 0.42, 0.18, 0.2, box, 'v410VaultGoldBar');
+  for (const lz of [-6.6, 6.6]) { add(steel, r * (spot.depth / 2 + 2.4), 1.5, lz, 0.16, 3.0, 0.16, cyl, 'v410VaultLampPost'); add(v410Std(0xffe2a0, 0.9, 0.1, 0xffd28a, 2.4), r * (spot.depth / 2 + 2.4), 3.1, lz, 0.44, 0.44, 0.44, sph, 'v410VaultLamp'); }
+  // sign
+  const signT = v410NeonTex(896, 200, '#0d0a05', (x, w, h) => {
+    x.textAlign = 'left'; x.textBaseline = 'middle';
+    x.shadowColor = '#e3c98e'; x.shadowBlur = 20; x.fillStyle = '#F1DFB4';
+    v49FitFont(x, 'CITY VAULT · 지하 금고', w * 0.62, 78, 900); x.fillText('CITY VAULT · 지하 금고', 30, 84);
+    x.shadowBlur = 0; x.textAlign = 'right'; x.fillStyle = '#E3C98E'; x.font = '800 30px sans-serif'; x.fillText('잠입 · 레이저 그리드', w - 30, 62);
+    x.fillStyle = 'rgba(241,239,234,0.7)'; x.font = '700 24px sans-serif'; x.fillText('보안 레이저 5겹 · 경보 3회 · 24초 탈출', w - 30, 128);
+  });
+  v410State.tex.vault = signT;
+  const signMat = new THREE.MeshStandardMaterial({ map: signT.tex, emissive: 0xffffff, emissiveMap: signT.tex, emissiveIntensity: 1.0, roughness: 0.5 });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 1.83), signMat);
+  sign.position.set(r * (spot.depth / 2 + 0.5), spot.h - 0.55, 0); sign.rotation.y = r > 0 ? Math.PI / 2 : -Math.PI / 2; sign.name = 'v410VaultSign'; g.add(sign);
+  const L1 = new THREE.PointLight(0xffd28a, 16, 30, 1.7); L1.position.set(r * (spot.depth / 2 + 2.2), 4.4, 0); L1.name = 'v410VaultLightWarm'; g.add(L1);
+  const L2 = new THREE.PointLight(0x5fb4ff, 9, 22, 1.7); L2.position.set(r * (spot.depth / 2 + 0.4), 6.4, 0); L2.name = 'v410VaultLightCool'; g.add(L2);
+  try { world.addCollider(spot.ci, { s: spot.s, lat: spot.lat, halfS: spot.len / 2, halfLat: spot.depth / 2, kind: 'building', id: 'vault' }); } catch (e) { /* */ }
+  g.userData = { neon: [signMat], neonBase: [1.0], lights: [L1, L2] };
+  return g;
+}
+
+// ------------------------------------------------------------------ 3D: CHOP-SHOP WRECKS (3 abandoned cars + part crates)
+function v410BuildChop(spot) {
+  const g = new THREE.Group(); g.name = 'v410Chop_' + spot.id;
+  const f = mainTrack.sample(spot.s, {});
+  let gy = 0.15; try { gy = world.groundY(spot.s, spot.lat); } catch (e) { gy = 0.15; }
+  g.position.set(f.px + f.rx * spot.lat, gy + 0.02, f.pz + f.rz * spot.lat); g.rotation.y = f.yaw;
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  const dark = v410Std(0x1b1e25, 0.85, 0.15), steel = v410Std(0x434a55, 0.5, 0.6), rust = v410Std(0x5a3a28, 0.9, 0.1);
+  try { const wreck = createTraffic(spot.carK, spot.seed); wreck.position.set(0, 0.0, 0); wreck.rotation.y = (spot.seed % 2 ? 0.34 : -0.22); wreck.name = 'v410ChopWreck'; g.add(wreck); } catch (e) { /* */ }
+  // part crates + hoist hook + tire stack
+  add(rust, 2.6, 0.4, -1.2, 0.9, 0.8, 0.9, box, 'v410ChopCrate');
+  add(rust, 2.2, 0.35, 0.2, 0.8, 0.7, 0.8, box, 'v410ChopCrate');
+  add(steel, 2.4, 0.25, 1.5, 0.9, 0.5, 0.9, cyl, 'v410ChopTire');
+  add(steel, -2.4, 0.7, -0.6, 0.1, 1.4, 0.1, box, 'v410ChopMarkPost');
+  add(v410Std(0xffb24a, 0.6, 0.3, 0xffa13a, 1.0), -2.4, 1.45, -0.6, 0.5, 0.3, 0.5, box, 'v410ChopBeacon');
+  g.userData = { spotId: spot.id, value: spot.value };
+  return g;
+}
+
+// ------------------------------------------------------------------ 3D: UNDERGROUND VAULT CHAMBER (textured steel bank vault · thin laser grid · real CC0 intruder)
+function v410ChamberTex(kind) {
+  if (kind === 'steel') {
+    return v49Tex(512, 512, (x, w, h) => {
+      const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#414b58'); gr.addColorStop(0.5, '#2d3540'); gr.addColorStop(1, '#3a4350'); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+      for (let i = 0; i < 520; i += 1) { const yy = Math.random() * h; x.strokeStyle = `rgba(${170 + (Math.random() * 70 | 0)},${188 + (Math.random() * 55 | 0)},${208 + (Math.random() * 40 | 0)},${0.03 + Math.random() * 0.08})`; x.lineWidth = 0.6 + Math.random() * 1.4; x.beginPath(); x.moveTo(Math.random() * w, yy); x.lineTo(Math.random() * w, yy + (Math.random() - 0.5) * 3); x.stroke(); }
+      x.strokeStyle = 'rgba(8, 10, 14, 0.92)'; x.lineWidth = 6; x.strokeRect(2, 2, w - 4, h - 4); x.beginPath(); x.moveTo(0, h / 2); x.lineTo(w, h / 2); x.moveTo(w / 2, 0); x.lineTo(w / 2, h); x.stroke();
+      x.strokeStyle = 'rgba(150, 170, 190, 0.32)'; x.lineWidth = 1.5; x.strokeRect(7, 7, w - 14, h - 14); x.beginPath(); x.moveTo(8, h / 2); x.lineTo(w - 8, h / 2); x.moveTo(w / 2, 8); x.lineTo(w / 2, h - 8); x.stroke();
+      x.fillStyle = '#12161c'; for (const ry of [15, h / 2 - 15, h / 2 + 15, h - 15]) for (let rx = 18; rx < w; rx += 30) { x.beginPath(); x.arc(rx, ry, 2.8, 0, 6.283); x.fill(); }
+      for (let i = 0; i < 26; i += 1) { x.fillStyle = 'rgba(5, 7, 10, 0.12)'; x.fillRect(Math.random() * w, h * 0.5 + Math.random() * 24, 2 + Math.random() * 4, 50 + Math.random() * 120); }
+    });
+  }
+  if (kind === 'floor') {
+    return v49Tex(512, 512, (x, w, h) => {
+      x.fillStyle = '#232830'; x.fillRect(0, 0, w, h);
+      for (let i = 0; i < 9000; i += 1) { x.fillStyle = `rgba(${140 + (Math.random() * 80 | 0)},${150 + (Math.random() * 80 | 0)},${168 + (Math.random() * 70 | 0)},${0.02 + Math.random() * 0.055})`; x.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2.6, 1 + Math.random() * 2.6); }
+      for (let i = 0; i < 9; i += 1) { x.fillStyle = 'rgba(5, 7, 10, 0.16)'; x.beginPath(); x.ellipse(Math.random() * w, Math.random() * h, 26 + Math.random() * 60, 16 + Math.random() * 36, Math.random() * 3, 0, 6.283); x.fill(); }
+      x.strokeStyle = 'rgba(6, 8, 11, 0.9)'; x.lineWidth = 6; x.strokeRect(0, 0, w, h); x.beginPath(); x.moveTo(w / 2, 0); x.lineTo(w / 2, h); x.stroke();
+      x.strokeStyle = 'rgba(140, 160, 185, 0.16)'; x.lineWidth = 1.5; x.beginPath(); x.moveTo(w / 2 + 5, 0); x.lineTo(w / 2 + 5, h); x.stroke();
+    });
+  }
+  if (kind === 'ceiling') {
+    return v49Tex(256, 256, (x, w, h) => {
+      x.fillStyle = '#1c2129'; x.fillRect(0, 0, w, h);
+      x.fillStyle = '#11151b'; for (let yy = 10; yy < h; yy += 16) for (let xx = 10 + ((yy / 16) % 2) * 8; xx < w; xx += 16) { x.beginPath(); x.arc(xx, yy, 2.2, 0, 6.283); x.fill(); }
+      x.strokeStyle = 'rgba(8, 10, 14, 0.95)'; x.lineWidth = 6; x.strokeRect(0, 0, w, h);
+      x.strokeStyle = 'rgba(120, 138, 158, 0.24)'; x.lineWidth = 1.4; x.strokeRect(6, 6, w - 12, h - 12);
+    });
+  }
+  if (kind === 'vaultface') {
+    return v49Tex(512, 512, (x, w, h) => {
+      const cx = w / 2, cy = h / 2;
+      const rg = x.createRadialGradient(cx - 50, cy - 60, 12, cx, cy, 262); rg.addColorStop(0, '#d3dae2'); rg.addColorStop(0.5, '#939da8'); rg.addColorStop(1, '#4a525d');
+      x.fillStyle = rg; x.beginPath(); x.arc(cx, cy, 256, 0, 6.283); x.fill();
+      for (let i = 0; i < 800; i += 1) { const a = Math.random() * 6.283, r0 = 18 + Math.random() * 228; x.strokeStyle = `rgba(244, 248, 255, ${0.03 + Math.random() * 0.07})`; x.lineWidth = 0.7 + Math.random(); x.beginPath(); x.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); x.lineTo(cx + Math.cos(a) * (r0 + 8 + Math.random() * 26), cy + Math.sin(a) * (r0 + 8 + Math.random() * 26)); x.stroke(); }
+      for (const rr of [62, 138, 206]) { x.strokeStyle = 'rgba(10, 12, 16, 0.7)'; x.lineWidth = 5; x.beginPath(); x.arc(cx, cy, rr, 0, 6.283); x.stroke(); x.strokeStyle = 'rgba(235, 242, 250, 0.35)'; x.lineWidth = 1.6; x.beginPath(); x.arc(cx, cy, rr - 5, 0, 6.283); x.stroke(); }
+      x.fillStyle = '#1a2028'; for (let i = 0; i < 10; i += 1) { const a = i * Math.PI / 5 + 0.31; x.beginPath(); x.arc(cx + Math.cos(a) * 228, cy + Math.sin(a) * 228, 7.5, 0, 6.283); x.fill(); }
+      x.fillStyle = 'rgba(240, 200, 90, 0.85)'; x.font = '800 23px sans-serif'; x.textAlign = 'center'; x.fillText('CITY VAULT · SECURE', cx, cy + 168);
+    });
+  }
+  return v49Tex(64, 64, (x, w, h) => { x.fillStyle = '#222'; x.fillRect(0, 0, w, h); });
+}
+function v410TextureFrom(texHolder, rx, ry) { const t2 = texHolder.tex.clone(); t2.wrapS = THREE.RepeatWrapping; t2.wrapT = THREE.RepeatWrapping; t2.repeat.set(rx, ry); t2.needsUpdate = true; return t2; }
+
+function v410BuildChamber() {
+  const spot = v410Place.spots.vault; if (!spot || spot.missing) return null;
+  const g = new THREE.Group(); g.name = 'v410Chamber';
+  const f = mainTrack.sample(spot.s, {});
+  const cx = f.px + f.rx * spot.lat, cz = f.pz + f.rz * spot.lat;
+  g.position.set(cx, -12.5, cz); g.rotation.y = f.yaw;
+  v410StoreCenter('chamber', spot, -12.5);
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 16), sph = new THREE.SphereGeometry(0.5, 14, 12);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name, parent) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; (parent || g).add(m); return m; };
+  const W = VAULT_GEO.halfW, H = VAULT_GEO.halfH, zMin = VAULT_GEO.zMin, zMax = VAULT_GEO.zMax;
+  const len = zMax - zMin + 0.4, zc = (zMin + zMax) / 2;
+  // ---- canvas textures ----
+  const steelH = v410ChamberTex('steel'), floorH = v410ChamberTex('floor'), ceilH = v410ChamberTex('ceiling'), faceH = v410ChamberTex('vaultface');
+  v410State.tex.chamber = { steel: steelH, floor: floorH, ceiling: ceilH, vaultface: faceH };
+  const steelSide = new THREE.MeshStandardMaterial({ map: v410TextureFrom(steelH, 5, 1.25), roughness: 0.42, metalness: 0.74 });
+  const steelEnd = new THREE.MeshStandardMaterial({ map: v410TextureFrom(steelH, 1.3, 1.25), roughness: 0.42, metalness: 0.74 });
+  const floorMat = new THREE.MeshStandardMaterial({ map: v410TextureFrom(floorH, 1.6, 6), roughness: 0.3, metalness: 0.58 });
+  const ceilMat = new THREE.MeshStandardMaterial({ map: v410TextureFrom(ceilH, 2, 9), roughness: 0.5, metalness: 0.62 });
+  const ribM = v410Std(0x343b45, 0.42, 0.78), dark = v410Std(0x0c0e13, 0.6, 0.3), ductM = v410Std(0x59636f, 0.48, 0.7), rubber = v410Std(0x121418, 0.9, 0.05);
+  const goldM = new THREE.MeshStandardMaterial({ color: 0xffc84a, roughness: 0.24, metalness: 0.92, emissive: 0x3a2400, emissiveIntensity: 0.55 });
+  const woodM = v410Std(0x6b4a2e, 0.85, 0.02), chrome = v410Std(0xb9c2cc, 0.22, 0.95), housingM = v410Std(0x2a3038, 0.38, 0.82);
+  // ---- shell: concrete floor · brushed-steel walls · perforated ceiling ----
+  add(floorMat, 0, -0.1, zc, W * 2 + 0.5, 0.2, len, box, 'v410ChamberFloor');
+  add(steelSide, -W - 0.12, H / 2, zc, 0.24, H, len, box, 'v410ChamberWall');
+  add(steelSide, W + 0.12, H / 2, zc, 0.24, H, len, box, 'v410ChamberWall');
+  add(ceilMat, 0, H + 0.1, zc, W * 2 + 0.5, 0.2, len, box, 'v410ChamberCeiling');
+  add(steelEnd, 0, H / 2, zMax + 0.12, W * 2 + 0.5, H, 0.24, box, 'v410ChamberBackWall');
+  add(steelEnd, 0, H / 2, zMin - 0.12, W * 2 + 0.5, H, 0.24, box, 'v410ChamberEntryWall');
+  // kick plates / baseboard along both walls
+  add(ribM, -W + 0.04, 0.28, zc, 0.08, 0.56, len - 0.6, box, 'v410ChamberKick');
+  add(ribM, W - 0.04, 0.28, zc, 0.08, 0.56, len - 0.6, box, 'v410ChamberKick');
+  // entry doorway frame + EXIT sign
+  add(ribM, -0.85, 1.35, zMin + 0.14, 0.24, 2.7, 0.2, box, 'v410ChamberEntryJamb');
+  add(ribM, 0.85, 1.35, zMin + 0.14, 0.24, 2.7, 0.2, box, 'v410ChamberEntryJamb');
+  add(ribM, 0, 2.78, zMin + 0.14, 2.0, 0.24, 0.22, box, 'v410ChamberEntryLintel');
+  add(dark, 0, 1.3, zMin + 0.08, 1.5, 2.5, 0.1, box, 'v410ChamberExitDoor');
+  add(v410Std(0x06140c, 0.4, 0.2, 0x3fff9a, 2.2), 0, 2.3, zMin + 0.16, 0.62, 0.2, 0.05, box, 'v410ChamberExitSign');
+  // ceiling ribs + wall ducts + cable trays
+  for (let i = 0; i < 7; i += 1) add(ribM, 0, H - 0.15, zMin + 1.5 + i * 3.4, W * 2 + 0.1, 0.2, 0.3, box, 'v410ChamberRib');
+  for (const dx of [-W + 0.42, W - 0.42]) {
+    add(ductM, dx, H - 0.42, zc, 0.34, 0.3, len - 1.0, box, 'v410ChamberDuct');
+    add(rubber, dx + Math.sign(dx) * -0.26, H - 0.52, zc, 0.07, 0.07, len - 1.2, cyl, 'v410ChamberCable');
+    add(rubber, dx + Math.sign(dx) * -0.2, H - 0.62, zc, 0.045, 0.045, len - 1.2, cyl, 'v410ChamberCable');
+  }
+  // floor guide strips (cyan emissive) + hazard band at the vault core + lane dashes
+  for (const sx of [-W + 0.55, W - 0.55]) add(v410Std(0x14323e, 0.45, 0.3, 0x4fd8ff, 1.0), sx, 0.018, zc + 0.2, 0.055, 0.022, len - 3.2, box, 'v410ChamberStrip');
+  add(v410Std(0x3a2c10, 0.5, 0.2, 0xffb24a, 1.3), 0, 0.018, 16.35, W * 1.55, 0.02, 0.26, box, 'v410ChamberHazard');
+  for (let i = 0; i < 5; i += 1) add(v410Std(0x222a33, 0.62, 0.18, 0x27485a, 0.32), 0, 0.012, 2.2 + i * 3.4, 0.36, 0.014, 0.1, box, 'v410FloorDash');
+  // ceiling downlight fixtures (4) + 2 real point lights (lights off until the heist starts)
+  const chamberLights = [];
+  const downZ = [2.6, 6.4, 10.2, 14.6];
+  downZ.forEach((dz, i) => {
+    add(ribM, 0, H - 0.12, dz, 0.96, 0.1, 0.5, box, 'v410ChamberDownlightHousing');
+    add(v410Std(0xb9c6d8, 0.4, 0.2, 0xdce8ff, i % 2 === 0 ? 1.9 : 1.5), 0, H - 0.18, dz, 0.74, 0.03, 0.32, box, 'v410ChamberDownlight');
+  });
+  for (const dz of [4.6, 12.4]) { const dl = new THREE.PointLight(0xa9c0e8, 5.5, 10, 1.7); dl.position.set(0, H - 0.55, dz); dl.name = 'v410ChamberLightDown'; g.add(dl); chamberLights.push(dl); }
+  // ---- rotating warning beacon (ceiling centre) ----
+  add(ribM, 0, H - 0.26, 9.6, 0.34, 0.3, 0.34, cyl, 'v410BeaconBase');
+  add(v410Std(0x4a1a0c, 0.4, 0.3, 0xff5a2a, 2.2), 0, H - 0.44, 9.6, 0.4, 0.24, 0.4, sph, 'v410BeaconDome');
+  const beacon = new THREE.Group(); beacon.name = 'v410Beacon'; beacon.position.set(0, H - 0.5, 9.6); g.add(beacon);
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff7a3a, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+  for (const sg of [0, Math.PI]) { const bm = new THREE.Mesh(new THREE.ConeGeometry(0.2, 2.4, 10, 1, true), beaconMat); bm.rotation.z = sg + Math.PI / 2; bm.position.set(Math.cos(sg) * 1.2, 0, 0); bm.name = 'v410BeaconRay'; beacon.add(bm); }
+  const beaconLight = new THREE.PointLight(0xff5a2a, 5, 18, 1.6); beaconLight.position.set(0, -0.15, 0); beaconLight.name = 'v410ChamberLightBeacon'; beacon.add(beaconLight); chamberLights.push(beaconLight);
+  v410State.groups.beacon = beacon; v410State.groups.beaconLight = beaconLight;
+  // ---- walls: laser emitter housings at every gate + junction boxes + vertical conduit ----
+  VAULT_GATES.forEach((gate, i) => {
+    add(ribM, -W + 0.07, 1.4, gate.z, 0.14, 2.7, 0.3, box, 'v410BeamRail');
+    add(ribM, W - 0.07, 1.4, gate.z, 0.14, 2.7, 0.3, box, 'v410BeamRail');
+    for (const sx of [-1, 1]) {
+      const hx = sx * (W - 0.3);
+      add(housingM, hx, 1.5, gate.z + 0.32, 0.46, 0.56, 0.34, box, 'v410BeamHousing');
+      add(ribM, hx, 1.82, gate.z + 0.14, 0.5, 0.06, 0.56, box, 'v410BeamHood');
+      add(v410Std(0xff3a4a, 1, 0.1, 0xff2a3a, 2.6), sx * (W - 0.52), 1.5, gate.z, 0.1, 0.1, 0.1, sph, 'v410BeamLens');
+      add(rubber, sx * (W - 0.1), 2.2, gate.z + 0.32, 0.05, 0.05, 1.2, cyl, 'v410GateConduit');
+    }
+    // thin lasers: sharp core (r 0.02) + additive glow shell (r 0.085) — see VAULT_GEO.beamCoreR / beamGlowR
+    const coreGeo = new THREE.CylinderGeometry(VAULT_GEO.beamCoreR, VAULT_GEO.beamCoreR, W * 2 - 0.72, 6, 1, true); coreGeo.rotateZ(Math.PI / 2);
+    const glowGeo = new THREE.CylinderGeometry(VAULT_GEO.beamGlowR, VAULT_GEO.beamGlowR, W * 2 - 0.72, 8, 1, true); glowGeo.rotateZ(Math.PI / 2);
+    const coreMat = new THREE.MeshBasicMaterial({ color: 0xff3540, toneMapped: false });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0xff2632, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const grp = new THREE.Group(); grp.position.set(0, beamYAt(i, 0), gate.z); grp.name = 'v410Beam_' + i;
+    const core = new THREE.Mesh(coreGeo, coreMat); core.name = 'v410BeamCore'; grp.add(core);
+    const glow = new THREE.Mesh(glowGeo, glowMat); glow.name = 'v410BeamGlow'; grp.add(glow);
+    g.add(grp);
+    v410State.groups.beams[i] = { group: grp, coreMat, glowMat, gate };
+  });
+  // ---- steel bank vault door (real circular door: frame · bolts · wheel · status LED) ----
+  add(ribM, 0, 1.72, zMax - 0.28, W * 2 + 0.1, H, 0.14, box, 'v410ChamberDoorFrame');
+  const frameRing = new THREE.Mesh(new THREE.TorusGeometry(1.86, 0.14, 10, 40), ribM); frameRing.position.set(0, 1.72, zMax - 0.42); frameRing.name = 'v410ChamberVaultFrame'; g.add(frameRing);
+  const frameRing2 = new THREE.Mesh(new THREE.TorusGeometry(1.7, 0.07, 8, 36), goldM); frameRing2.position.set(0, 1.72, zMax - 0.46); frameRing2.name = 'v410ChamberVaultFrameGold'; g.add(frameRing2);
+  for (let i = 0; i < 8; i += 1) { const a = i * Math.PI / 4 + 0.4; add(chrome, Math.cos(a) * 1.86, 1.72 + Math.sin(a) * 1.86, zMax - 0.42, 0.14, 0.14, 0.3, box, 'v410VaultFrameBolt'); }
+  const doorGroup = new THREE.Group(); doorGroup.name = 'v410ChamberDoor'; doorGroup.position.set(0, 1.72, zMax - 0.52); g.add(doorGroup);
+  const faceMat = new THREE.MeshStandardMaterial({ map: faceH.tex, roughness: 0.28, metalness: 0.86 });
+  const sideMat = v410Std(0x6c7480, 0.3, 0.9);
+  const doorDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.22, 44), [sideMat, sideMat, faceMat]);
+  doorDisc.rotation.x = Math.PI / 2; doorDisc.name = 'v410ChamberDoorDisc'; doorGroup.add(doorDisc);
+  for (let i = 0; i < 10; i += 1) {
+    const a = i * Math.PI / 5 + 0.31;
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.14, 6), i % 2 ? goldM : chrome);
+    bolt.rotation.x = Math.PI / 2; bolt.position.set(Math.cos(a) * 1.32, Math.sin(a) * 1.32, -0.15); bolt.name = 'v410DoorBolt'; doorGroup.add(bolt);
+  }
+  const wheelG = new THREE.Group(); wheelG.name = 'v410VaultWheel'; wheelG.position.set(0, 0, -0.24); doorGroup.add(wheelG);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.055, 10, 28), chrome); rim.name = 'v410VaultWheelRim'; wheelG.add(rim);
+  for (let i = 0; i < 4; i += 1) { const sp = new THREE.Mesh(box, chrome); sp.scale.set(0.07, 0.07, 0.07); sp.scale.set(0.98, 0.07, 0.07); sp.rotation.z = i * Math.PI / 4; sp.name = 'v410VaultWheelSpoke'; wheelG.add(sp); }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.16, 14), chrome); hub.rotation.x = Math.PI / 2; hub.position.z = -0.05; hub.name = 'v410VaultWheelHub'; wheelG.add(hub);
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a, toneMapped: false });
+  const led = new THREE.Mesh(box, ledMat); led.scale.set(0.54, 0.09, 0.05); led.position.set(0, 1.36, -0.13); led.name = 'v410ChamberLED'; doorGroup.add(led);
+  for (const hy of [-0.95, 0.95]) { const hg = new THREE.Mesh(box, ribM); hg.scale.set(0.34, 0.52, 0.3); hg.position.set(-1.6, hy, -0.05); hg.name = 'v410DoorHinge'; doorGroup.add(hg); }
+  add(ribM, 0, 0.15, zMax - 0.5, 3.2, 0.14, 0.5, box, 'v410ChamberDoorSill');
+  v410State.groups.door = doorGroup; v410State.groups.vaultWheel = wheelG; v410State.groups.chamberLED = ledMat;
+  // ---- rewards: wooden pallets of stacked gold bars · security cases · soft gold spot ----
+  const pallet = (px, pz, ry) => {
+    add(woodM, px, 0.07, pz, 1.06, 0.12, 0.86, box, 'v410GoldPallet');
+    for (const oz of [-0.32, 0, 0.32]) add(v410Std(0x4b3320, 0.9, 0.02), px, 0.045, pz + oz, 1.1, 0.07, 0.12, box, 'v410GoldPalletRail');
+    for (let r = 0; r < 3; r += 1) { const n = 3 - r; for (let c = 0; c < n; c += 1) { const bar = add(goldM, px + (c - (n - 1) / 2) * 0.34 + (r === 1 ? 0.08 : 0), 0.19 + r * 0.115, pz + (r % 2 ? 0.06 : -0.02), 0.31, 0.11, 0.17, box, 'v410ChamberGold'); bar.rotation.y = ry + (r % 2 ? 0.04 : -0.03); } }
+  };
+  pallet(1.32, 16.7, 0.08); pallet(-1.32, 15.75, -0.06); pallet(1.36, 17.9, 0.02);
+  const caseM = v410Std(0x1d232c, 0.45, 0.6), caseTrim = v410Std(0x59636f, 0.35, 0.8), caseLed = v410Std(0x0a2634, 0.3, 0.3, 0x5fd4ff, 2.2);
+  for (const cy of [0.26, 0.82]) { add(caseM, -1.34, cy, 17.75, 0.78, 0.46, 0.56, box, 'v410ChamberCase'); add(caseTrim, -1.34, cy + 0.24, 17.75, 0.82, 0.06, 0.6, box, 'v410ChamberCaseTrim'); add(caseLed, -1.34, cy + 0.02, 17.46, 0.5, 0.06, 0.04, box, 'v410ChamberCaseLED'); }
+  const spotGold = new THREE.SpotLight(0xffd48a, 16, 10, 0.52, 0.55, 1.2); spotGold.position.set(0.4, H - 0.3, 16.6); spotGold.name = 'v410ChamberSpotGold'; g.add(spotGold);
+  const spotTarget = new THREE.Object3D(); spotTarget.position.set(0.6, 0, 16.9); g.add(spotTarget); spotGold.target = spotTarget;
+  chamberLights.push(spotGold);
+  // accent lights (entry blue · alarm red · core gold) — all toggled on only while the heist runs
+  const L1 = new THREE.PointLight(0x4fb4ff, 6.5, 13, 1.7); L1.position.set(0, 2.85, 1.2); L1.name = 'v410ChamberLightBlue'; g.add(L1); chamberLights.push(L1);
+  const L2 = new THREE.PointLight(0xff3040, 3.5, 13, 1.7); L2.position.set(0, 2.8, 8.6); L2.name = 'v410ChamberLightRed'; g.add(L2); chamberLights.push(L2);
+  v410State.groups.lightRed = L2;
+  const L3 = new THREE.PointLight(0xffc45a, 7.5, 14, 1.7); L3.position.set(0, 2.5, 17.1); L3.name = 'v410ChamberLightGold'; g.add(L3); chamberLights.push(L3);
+  const charLight = new THREE.PointLight(0xa8c2e8, 5.5, 8, 1.8); charLight.position.set(0, 2.2, 0); charLight.name = 'v410ChamberLightChar'; g.add(charLight); chamberLights.push(charLight);
+  v410State.groups.charLight = charLight;
+  chamberLights.forEach((l) => { l.visible = false; });
+  v410State.groups.chamberLights = chamberLights;
+  v410State.groups.chamberLightBase = chamberLights.map((l) => l.intensity);
+  // soft round blob shadow under the intruder (follows the CC0 character)
+  const blob = new THREE.Mesh(new THREE.CircleGeometry(0.42, 20), new THREE.MeshBasicMaterial({ color: 0x030406, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.set(0, 0.012, VAULT_GEO.intrudeStartZ); blob.name = 'v410IntruderShadow'; g.add(blob);
+  v410State.groups.intruderShadow = blob;
+  v410State.groups.intruder = null;
+  worldRoot.add(g);
+  v410State.groups.chamber = g;
+  return g;
+}
+
+function v410BuildGroups() {
+  for (const id of ['market', 'hideout', 'factory', 'impound', 'vault']) {
+    const spot = v410Place.spots[id]; if (!spot || spot.missing) continue;
+    try {
+      let g = null;
+      if (id === 'market') g = v410BuildMarket(spot);
+      else if (id === 'hideout') g = v410BuildHideout(spot);
+      else if (id === 'factory') g = v410BuildFactory(spot);
+      else if (id === 'impound') g = v410BuildImpound(spot);
+      else if (id === 'vault') g = v410BuildVault(spot);
+      if (g) { worldContent.add(g); v410State.groups[id] = g; v410StoreCenter(id, spot, g.position.y); }
+    } catch (e) { console.warn('v410 spot build failed', id, e); }
+  }
+  for (const c of v410Place.chop) {
+    if (c.missing) continue;
+    try { const g = v410BuildChop(c); worldContent.add(g); v410State.groups.chop[c.id] = g; } catch (e) { console.warn('v410 chop build failed', c.id, e); }
+  }
+  try { v410BuildChamber(); } catch (e) { console.warn('v410 chamber build failed', e); }
+}
+
+// ------------------------------------------------------------------ scanner HUD · minimap feed
+function v410SetText(el, txt) { if (el && el.textContent !== txt) el.textContent = txt; }
+function v410ScannerSync() {
+  const on = v410ScannerOn();
+  const show = on && state.mode === 'playing' && !v410State.laser.active && !altWorld() && state.appMode !== 'interior';
+  if (elV410ScannerHud) elV410ScannerHud.classList.toggle('open', !!show);
+  if (!show) return;
+  let cp = null, cam = null;
+  for (const c of V44_CHECKPOINT_DEFS) { const d = wrapDelta(c.s, state.s); const a = Math.abs(d); if (!cp || a < cp.a) cp = { name: c.name, d, a }; }
+  for (const c of world.speedCameras) { const d = wrapDelta(c.s, state.s); const a = Math.abs(d); if (!cam || a < cam.a) cam = { name: '단속 카메라', d, a, limit: c.limit }; }
+  const dirTxt = (d) => (d >= 0 ? `앞 ${fmtDist(Math.abs(d))}` : `뒤 ${fmtDist(Math.abs(d))}`);
+  v410SetText(elV410ScanLine1, cp ? `검문소 · ${cp.name} — ${dirTxt(cp.d)}` : '검문소 —');
+  v410SetText(elV410ScanLine2, cam ? `단속 카메라 · ${dirTxt(cam.d)} (제한 ${cam.limit} km/h)` : '단속 카메라 —');
+  const rm = v410.camsDisableRemainMs(Date.now());
+  v410SetText(elV410ScanInfo, rm > 0 ? `카메라 무력화 ${Math.ceil(rm / 1000)}s · 경찰 무전 도청 중` : `경찰 무전 도청 중 · 검문소 ${V44_CHECKPOINT_DEFS.length} · 카메라 ${world.speedCameras.length}`);
+}
+
+// ------------------------------------------------------------------ prompts (drive-mode spot interaction)
+function v410SetPrompt(kind, text) {
+  v410State.prompt = kind ? { kind, text } : null;
+  if (!elV410Prompt) return;
+  if (kind) {
+    if (!elV410Prompt.classList.contains('open')) elV410Prompt.classList.add('open');
+    if (elV410PromptTxt && elV410PromptTxt.textContent !== text) elV410PromptTxt.textContent = text;
+  } else if (elV410Prompt.classList.contains('open')) elV410Prompt.classList.remove('open');
+}
+function v410SpotNear() {
+  if (state.mode !== 'playing' || state.appMode !== 'drive' || state.photo.on || altWorld()) return null;
+  if (v48State.cruise.active || v48State.heli.active || v49State.island.active) return null;
+  if (v410.save.smuggle.active) return null;
+  if (v410State.bounty.active) return null;
+  for (const id of SPOT_IDS) {
+    const sp = v410Place.spots[id]; if (!sp || sp.missing) continue;
+    if (Math.abs(wrapDelta(state.s, sp.s)) <= sp.approachS) return { kind: 'spot', id, spot: sp };
+  }
+  for (const c of v410Place.chop) {
+    if (c.missing) continue;
+    if (Math.abs(wrapDelta(state.s, c.s)) <= V410_RULES.CHOP_APPROACH_M) return { kind: 'chop', id: c.id, spot: c };
+  }
+  return null;
+}
+function v410PromptLabel(hit) {
+  if (!hit) return '';
+  if (hit.kind === 'spot') {
+    if (hit.id === 'market') return '비밀 부두 암시장 · 히든 아이템 4종';
+    if (hit.id === 'hideout') return '해커·브로커 아지트 · 수배 삭제 · 카메라 무력화 · 번호판/위장';
+    if (hit.id === 'factory') return v410IsNight() ? '심야 폐공장 · Stage 3 히든 튜닝' : '심야 폐공장 — 밤에만 열립니다 (Stage 3 히든 튜닝)';
+    if (hit.id === 'impound') return v410.impoundActive() ? '경찰 압류 보관소 · 압류 차량 회수' : '경찰 압류 보관소 · 압류 차량 없음';
+    if (hit.id === 'vault') { const rm = v410.vaultCooldownRemainMs(Date.now()); return rm > 0 ? `시티 금고 · 보안 재충전 ${Math.ceil(rm / 1000)}초` : '시티 금고 잠입 (3D 레이저 그리드)'; }
+  }
+  if (hit.kind === 'chop') {
+    const l = v410.chopList(Date.now()).find((c) => c.id === hit.id);
+    if (l && l.ready) return `챕샵 부품 회수 (견인) · 부품 ${fmtNum(l.value)}코인`;
+    return `챕샵 — 회수 완료 (${Math.ceil((l ? l.cooldownRemainMs : 0) / 1000)}초 후 재등장)`;
+  }
+  return '';
+}
+function v410SpotInteract() {
+  const hit = v410SpotNear(); if (!hit) return { ok: false, reason: 'not_near' };
+  if (Math.abs(state.speed) * 3.6 > 6) { toast('정차 후 상호작용하세요', 1.3); return { ok: false, reason: 'moving' }; }
+  if (hit.kind === 'spot') {
+    if (hit.id === 'vault') return v410VaultInteract();
+    if (hit.id === 'impound' && v410.impoundActive()) { v410OpenPanel('under'); return { ok: true, opened: 'under', spot: hit.id }; }
+    v410OpenPanel('under');
+    if (hit.id === 'factory' && !v410IsNight()) toast('심야 폐공장 — 밤에만 Stage 3 히든 튜닝이 열립니다', 2.0);
+    return { ok: true, opened: 'under', spot: hit.id };
+  }
+  if (hit.kind === 'chop') return v410ChopRecover(hit.id);
+  return { ok: false, reason: 'unknown' };
+}
+
+// ------------------------------------------------------------------ chop shop recover / sell
+function v410SyncChopVisual(nowMs) {
+  const t = nowMs == null ? Date.now() : nowMs;
+  for (const c of v410Place.chop) {
+    if (c.missing) continue;
+    const g = v410State.groups.chop[c.id]; if (!g) continue;
+    const ready = v410.chopReady(c.id, t);
+    if (g.visible !== ready) g.visible = ready;
+  }
+}
+function v410ChopRecover(id) {
+  const c = v410Place.chop.find((x) => x.id === id); if (!c) return { ok: false, reason: 'unknown' };
+  const now = Date.now();
+  const l = v410.chopList(now).find((x) => x.id === id);
+  if (!l || !l.ready) { toast(`챕샵 — 이미 회수한 차량입니다 (${Math.ceil((l ? l.cooldownRemainMs : 0) / 1000)}초 후 재등장)`, 1.5); return { ok: false, reason: 'cooldown', remainMs: l ? l.cooldownRemainMs : 0 }; }
+  if (v410State.chop.active) return { ok: false, reason: 'busy' };
+  v410State.chop.active = id; v410State.chop.t = 0;
+  toast(`견인 훅 연결 — 정차 유지 (${v410State.chop.need.toFixed(1)}초) → 부품 회수`, 1.5); audio.click(420);
+  return { ok: true, started: id, needSec: v410State.chop.need };
+}
+function v410ChopTick(dt) {
+  const a = v410State.chop.active; if (!a) return;
+  const c = v410Place.chop.find((x) => x.id === a); if (!c) { v410State.chop.active = null; return; }
+  const near = Math.abs(wrapDelta(state.s, c.s)) <= V410_RULES.CHOP_APPROACH_M + 4 && Math.abs(state.speed) * 3.6 <= 5;
+  if (!near) { v410State.chop.active = null; toast('견인 회수 취소 — 차량을 정차하고 가까이 유지하세요', 1.4); return; }
+  v410State.chop.t += dt;
+  if (v410State.chop.t < v410State.chop.need) return;
+  v410State.chop.active = null;
+  const r = v410.recoverChop(a, Date.now());
+  if (r.ok) {
+    toast(`챕샵 부품 회수 완료 — ${r.name} · 부품 +${fmtNum(r.value)}코인 (미현금화 ${fmtNum(r.pendingTotal)}코인)`, 2.2);
+    audio.chime(); v410SyncChopVisual(); v410AfterChange();
+  } else toast('회수할 수 없습니다', 1.3);
+}
+function v410SellChop() {
+  const r = v410.sellChopParts(Date.now());
+  if (r.ok) { refreshWalletUI(); toast(`부품 현금화 — ${r.count}개 · +${fmtNum(r.total)}코인`, 1.9); audio.chime(); }
+  else toast('현금화할 부품이 없습니다', 1.3);
+  v410AfterChange();
+  return r;
+}
+
+// ------------------------------------------------------------------ hideout actions
+function v410EraseRecord() {
+  const r = v410.eraseRecord(Date.now());
+  if (r.ok) {
+    state.wanted = 0; state.fine = 0; state.wantedEscape = 0; state.lastCrime = null; clearPolice(); updateWantedUI();
+    refreshWalletUI(); toast(`수배 기록 삭제 완료 — ${fmtNum(r.cost)}코인 · 블랙리스트 열기 ${r.heatBefore} → 0 · 수배 해제`, 2.2); audio.chime();
+  } else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : '삭제할 수 없습니다', 1.7);
+  v410AfterChange();
+  return r;
+}
+function v410DisableCams() {
+  const r = v410.disableCams(Date.now());
+  if (r.ok) { refreshWalletUI(); toast(`단속 카메라 90초 무력화 — ${fmtNum(r.cost)}코인 · 90초간 과속 단속 무효`, 2.2); audio.chime(); }
+  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : '실행할 수 없습니다', 1.7);
+  v410AfterChange();
+  return r;
+}
+function v410SwapDisguise(opts = {}) {
+  const now = opts.now != null ? opts.now : Date.now();
+  let origEq = null; try { origEq = save.v47 && save.v47.plates ? save.v47.plates.equipped : null; } catch (e) { origEq = null; }
+  const r = v410.swapDisguise(garage.plate, origEq, now);
+  if (!r.ok) {
+    if (r.reason === 'cooldown') toast(`위장 도색 쿨다운 — ${(r.remainMs / 1000).toFixed(1)}초 후 다시`, 1.4);
+    else toast('위장을 적용할 수 없습니다', 1.4);
+    return r;
+  }
+  // real plate swap (clears an equipped rare plate; remembered for restore) + immediate paint change
+  try { setGarageValue('plate', r.plate); } catch (e) { garage.plate = r.plate; saveGarage(); try { car.setPlate(r.plate, null); } catch (e2) { /* */ } }
+  try { garage.paint = r.paintId; car.applyGarage({ paint: r.paintId }); const pm = car && car.M ? car.M.paint : null; if (pm && pm.userData) { pm.userData.v46BaseSrc = ''; delete pm.userData.v46Base; } saveGarage(); syncGarageUI(); } catch (e) { /* */ }
+  // wanted level drops immediately by one star
+  let dropped = 0;
+  if (state.wanted > 0) {
+    const before = state.wanted;
+    state.wanted = Math.max(0, state.wanted - V410_RULES.DISGUISE_WANTED_DROP);
+    state.fine = state.wanted * FINE_PER_STAR; state.wantedEscape = 0;
+    if (state.wanted === 0) clearPolice(); else if (state.policeActive > state.wanted) { const p = policePool.find((x) => x && x.active); if (p) { p.active = false; p.group.visible = false; p.light.intensity = 0; } }
+    updateWantedUI(); dropped = before - state.wanted;
+    if (dropped > 0) v410.noteDisguiseDrop(dropped);
+  }
+  toast(`긴급 위장 도색 — 번호판 ${r.plate} · ${r.paintName} · 수배 ${dropped > 0 ? `-${dropped}★ (${state.wanted}★)` : '변동 없음'}`, 2.3);
+  audio.click(560);
+  v410AfterChange();
+  return { ...r, dropped, wanted: state.wanted, plate: garage.plate, paintId: garage.paint };
+}
+function v410RestorePlate() {
+  const r = v410.restorePlate(Date.now());
+  if (!r.ok) { toast('복원할 원래 번호판이 없습니다', 1.3); return r; }
+  try { setGarageValue('plate', r.plate); } catch (e) { garage.plate = r.plate; saveGarage(); try { car.setPlate(r.plate, null); } catch (e2) { /* */ } }
+  if (r.originalEquippedId) { try { v47PlateEquip(r.originalEquippedId); } catch (e) { /* */ } }
+  toast(`원래 번호판 복원 — ${r.plate}`, 1.7); audio.click(420);
+  v410AfterChange();
+  return r;
+}
+
+// ------------------------------------------------------------------ hidden items / stage 3 wrappers
+function v410BuyItem(id) {
+  const r = v410.buyItem(id);
+  if (r.ok) { refreshWalletUI(); toast(`암시장 구매 — ${r.name} (${fmtNum(r.price)}코인) · 장착 완료`, 2.1); audio.chime(); }
+  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_owned' ? '이미 보유한 아이템입니다' : '구매할 수 없습니다', 1.7);
+  v410AfterChange();
+  return r;
+}
+function v410ToggleItem(id) {
+  const cur = v410.itemEquipped(id);
+  const r = v410.setItemEquipped(id, !cur);
+  if (r.ok) { toast(`${itemDef(id).name} — ${r.equipped ? '장착' : '해제'}`, 1.5); audio.click(r.equipped ? 560 : 380); }
+  v410AfterChange();
+  return r;
+}
+function v410BuyStage3(id) {
+  const r = v410.buyStage3(id, Date.now());
+  if (r.ok) { refreshWalletUI(); resetTuningCaches(); toast(`히든 Stage 3 해금 — ${r.name} (${fmtNum(r.price)}코인) · 현재 차량에 장착하세요`, 2.2); audio.chime(); }
+  else toast(r.reason === 'not_night' ? '심야 폐공장 — 밤에만 Stage 3 파츠를 해금할 수 있습니다 (시간대 밤 또는 자동 밤)' : r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_owned' ? '이미 보유한 파츠입니다' : '해금할 수 없습니다', 2.0);
+  v410AfterChange();
+  return r;
+}
+function v410ToggleStage3(id) {
+  const cur = v410.stage3EquippedIds(state.carId).includes(id);
+  const r = v410.equipStage3(id, state.carId, !cur, Date.now());
+  if (r.ok) { resetTuningCaches(); const st = v410.stage3Stats(state.carId); toast(`${stage3Def(id).name} — ${r.equipped ? '장착' : '해제'} · 이 차 ${st.count}개 (${(st.effective.top).toFixed(3)}× / ${(st.effective.accel).toFixed(3)}×)`, 1.8); audio.click(r.equipped ? 560 : 380); }
+  else toast(r.reason === 'not_owned' ? '먼저 심야 폐공장에서 해금하세요' : '장착할 수 없습니다', 1.5);
+  v410AfterChange();
+  return r;
+}
+
+// ------------------------------------------------------------------ smuggling run runtime
+function v410SmuggleHudSync() {
+  const a = v410.save.smuggle.active;
+  const on = !!a && state.appMode === 'drive' && !v410State.laser.active && state.mode === 'playing';
+  if (elV410SmuggleHud) elV410SmuggleHud.classList.toggle('open', on);
+  if (!on) return;
+  const remain = ((a.toS - state.s) % L + L) % L;
+  const r = v410.routeById(a.id) || {};
+  v410SetText(elV410SmTitle, `SMUGGLING RUN · ${a.name || r.name || ''}`);
+  v410SetText(elV410SmDist, `남은 거리 ${fmtDist(remain)} → ${a.toName || ''}`);
+  const tl = Math.max(0, a.timeLeft); const mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
+  v410SetText(elV410SmTime, `제한 ${mm}:${String(ss).padStart(2, '0')}`);
+  const pct = Math.max(0, Math.min(100, Math.round(a.cargo)));
+  if (elV410SmCargoFill) { elV410SmCargoFill.style.width = pct + '%'; elV410SmCargoFill.classList.toggle('low', pct <= 35); }
+  v410SetText(elV410SmCargoTxt, `적재 내구도 ${pct}%`);
+  const rm = v410.camsDisableRemainMs(Date.now());
+  v410SetText(elV410SmInfo, `위험도 ${r.risk || '—'} · 수배 ${state.wanted}★ (2★ 이상 단속 시 압류) · 벌금 ${fmtNum(r.fine || 0)}코인${rm > 0 ? ` · 카메라 무력화 ${Math.ceil(rm / 1000)}s` : ''} · 충돌·단속 시 내구도 하락`);
+}
+function v410StartSmuggle(routeId, opts = {}) {
+  const now = opts.now != null ? opts.now : Date.now();
+  const r0 = v410.routeById(routeId); if (!r0) return { ok: false, reason: 'unknown_route' };
+  // must be near the route's origin (the panel offers a "출발 지점으로 이동" button)
+  if (!opts.force && Math.abs(wrapDelta(state.s, r0.fromS)) > 40) { toast(`출발 지점으로 이동하세요 — ${r0.fromName} (${fmtDist(wrapDelta(r0.fromS, state.s))})`, 1.9); return { ok: false, reason: 'not_at_origin', fromS: r0.fromS }; }
+  if (state.appMode !== 'drive') return { ok: false, reason: 'not_drive' };
+  if (state.photo.on) togglePhoto(false);
+  if (state.auto) setAuto(false);
+  const r = v410.startSmuggle(routeId, now);
+  if (!r.ok) { toast(r.reason === 'already_active' ? '이미 극비 화물을 운송 중입니다' : '운송을 시작할 수 없습니다', 1.6); return r; }
+  v410State.smuggle.scanT = 0; v410State.smuggle.lastWanted = state.wanted;
+  v410State.smuggle.lastCollideT = state.lastCollide ? state.lastCollide.t : -1;
+  v410ClosePanel('under');
+  refreshWalletUI();
+  toast(`극비 화물 적재 완료 — ${r.active.name} · 제한 ${Math.round(r.active.timeLeft)}초 · 도착지 ${r.active.toName} (적재 내구도 100%)`, 2.6);
+  audio.click(560);
+  v410AfterChange();
+  return { ok: true, active: r.active };
+}
+function v410CompleteSmuggle() {
+  const r = v410.completeSmuggle(Date.now());
+  if (r.ok) { refreshWalletUI(); toast(`극비 화물 인도 완료 — +${fmtNum(r.reward)}코인 (화물 ${r.record.cargoPct}% · 남은 시간 ${r.record.timeLeft}s)`, 2.6); audio.chime(); }
+  v410SmuggleHudSync(); v410AfterChange();
+  return r;
+}
+function v410FailSmuggle(reason) {
+  const r = v410.failSmuggle(reason, state.wanted, Date.now());
+  if (r.ok) {
+    refreshWalletUI();
+    toast(reason === 'timeout' ? `시간 초과 — 화물 압수 · 벌금 ${fmtNum(r.paid)}코인` : reason === 'abort' ? `운송 포기 — 벌금 ${fmtNum(r.paid)}코인` : `단속 적발 — 화물 압수 · 벌금 ${fmtNum(r.paid)}코인${r.impound ? ' · 차량 압류!' : ''}`, 2.5);
+    audio.click(200);
+    if (r.impound) v410State.pendingImpound = 'smuggling';
+  }
+  v410SmuggleHudSync(); v410AfterChange();
+  return r;
+}
+function v410OnWanted(n, reason) {
+  try { v410.recordWanted(n); } catch (e) { /* */ }
+  const a = v410.save.smuggle.active;
+  if (!a) return;
+  if (String(reason || '').includes('과속')) return;   // camera violation applies its own cargo damage
+  const r = v410.damageCargo(V410_RULES.SMUGGLE_WANTED_DAMAGE * Math.max(1, Math.round(n || 1)), 'wanted');
+  if (r.ok && r.damage > 0) {
+    if (r.busted) v410FailSmuggle('bust');
+    else toast(`수배 상승 — 화물 내구도 -${r.damage}% (${r.cargo}%)`, 1.6);
+  }
+}
+function v410OnCameraViolation() {
+  const a = v410.save.smuggle.active; if (!a) return;
+  const r = v410.damageCargo(V410_RULES.SMUGGLE_CAM_DAMAGE, 'camera');
+  if (!r.ok) return;
+  if (r.busted) v410FailSmuggle('bust');
+  else toast(`단속 카메라 적발 — 화물 내구도 -${r.damage}% (${r.cargo}%)`, 1.8);
+}
+function v410SmuggleStep(dt) {
+  const a = v410.save.smuggle.active; if (!a) return;
+  const tk = v410.tickSmuggle(dt);
+  if (tk.expired) { v410FailSmuggle('timeout'); return; }
+  // wanted rising (in case addWanted was called from a path before the hook) — hook handles damage; just track
+  v410State.smuggle.lastWanted = state.wanted;
+  // checkpoint scans: while wanted ≥ 1 inside a checkpoint radius, a scan ticks every 1.5 s and damages the cargo
+  if (state.wanted > 0) {
+    const scanR = 45 * v410.detectRadiusMul();
+    for (const cp of V44_CHECKPOINT_DEFS) {
+      if (Math.abs(wrapDelta(cp.s, state.s)) <= scanR) {
+        v410State.smuggle.scanT += dt;
+        if (v410State.smuggle.scanT >= V410_RULES.SMUGGLE_CHECKPOINT_TICK_SEC) {
+          v410State.smuggle.scanT = 0;
+          const dr = v410.damageCargo(V410_RULES.SMUGGLE_CHECKPOINT_DAMAGE, 'checkpoint');
+          if (dr.busted) { v410FailSmuggle('bust'); return; }
+          toast(`검문소 단속 스캔 (${cp.name}) — 화물 내구도 -${dr.damage}% (${dr.cargo}%)`, 1.7); audio.click(260);
+        }
+        break;
+      }
+    }
+  }
+  // collision damage
+  if (state.lastCollide && state.lastCollide.t !== v410State.smuggle.lastCollideT) {
+    v410State.smuggle.lastCollideT = state.lastCollide.t;
+    const dmg = Math.min(V410_RULES.SMUGGLE_COLLISION_CAP, Math.round(4 + Math.max(0, state.lastCollide.impact || 0) * 1.2));
+    const dr = v410.damageCargo(dmg, 'collision');
+    if (dr.busted) { v410FailSmuggle('bust'); return; }
+    toast(`충돌 — 화물 내구도 -${dr.damage}% (${dr.cargo}%)`, 1.5);
+  }
+  // arrival
+  const remain = ((a.toS - state.s) % L + L) % L;
+  if (remain <= V410_RULES.SMUGGLE_ARRIVE_M && Math.abs(state.speed) * 3.6 <= V410_RULES.SMUGGLE_ARRIVE_KMH) { v410CompleteSmuggle(); return; }
+  v410SmuggleHudSync();
+}
+
+// ------------------------------------------------------------------ informant · bounty chase runtime
+function v410RemoveRival() {
+  const g = v410State.bounty.group;
+  if (g) { try { worldContent.remove(g); } catch (e) { /* */ } }
+  v410State.bounty.group = null; v410State.groups.rival = null;
+}
+function v410SpawnRival(target) {
+  v410RemoveRival();
+  let g = null;
+  try { g = createTraffic(target.car, 21 + Math.max(0, BOUNTY_IDS.indexOf(target.id))); } catch (e) { g = createTraffic('sedan', 21); }
+  g.name = 'v410Rival_' + target.id;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.35, 1.95, 24), new THREE.MeshBasicMaterial({ color: 0xff3fa0, transparent: true, opacity: 0.55, side: THREE.DoubleSide, toneMapped: false, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06; ring.name = 'v410RivalRing'; g.add(ring);
+  const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), new THREE.MeshBasicMaterial({ color: 0xff4fd2, toneMapped: false }));
+  beacon.position.y = 2.3; beacon.name = 'v410RivalBeacon'; g.add(beacon);
+  const light = new THREE.PointLight(0xff4fd2, 8, 16, 1.8); light.position.y = 1.6; light.name = 'v410RivalLight'; g.add(light);
+  worldContent.add(g);
+  v410State.bounty.group = g; v410State.groups.rival = g;
+  return g;
+}
+function v410UpdateRivalMesh(dt) {
+  const a = v410State.bounty.active; const g = v410State.bounty.group;
+  if (!a || !g) return;
+  const f = mainTrack.sample(a.s, {});
+  g.position.set(f.px + f.rx * a.lat, 0.015, f.pz + f.rz * a.lat);
+  g.rotation.y = f.yaw;
+  const ring = g.getObjectByName('v410RivalRing'); if (ring) ring.material.opacity = 0.4 + 0.22 * Math.sin(state.time * 6);
+  const bc = g.getObjectByName('v410RivalBeacon'); if (bc) { bc.rotation.y += dt * 2.4; bc.position.y = 2.3 + Math.sin(state.time * 3.2) * 0.12; }
+}
+function v410AcceptBounty(id) {
+  if (v410State.bounty.active) { toast('이미 현상금 추격 중입니다', 1.4); return { ok: false, reason: 'busy' }; }
+  if (state.appMode !== 'drive' || altWorld()) { toast('도로에서 의뢰하세요', 1.4); return { ok: false, reason: 'not_drive' }; }
+  const now = Date.now();
+  const r = v410.acceptBounty(id, now);
+  if (!r.ok) { toast(r.reason === 'cooldown' ? `정보상 — 재정비 중 (${Math.ceil(r.remainMs / 1000)}초 후 다시 의뢰 가능)` : '의뢰할 수 없습니다', 1.7); return r; }
+  const t = r.target;
+  const ahead = (((state.s + 140) % L) + L) % L;
+  const dAhead = Math.abs(wrapDelta(t.startS, state.s));
+  const spawnS = dAhead < 2600 ? t.startS : ahead;
+  try { v410SpawnRival(t); } catch (e) { /* */ }
+  v410State.bounty.active = { id, target: t, s: spawnS, lat: 1.8, v: t.speedKmh / 3.6, timeLeft: V410_RULES.BOUNTY_CHASE_SEC, holdT: 0 };
+  v410State.bounty.timeLeft = v410State.bounty.active.timeLeft;
+  v410UpdateRivalMesh(0.016);
+  v410ClosePanel('under');
+  toast(`현상금 추격 — ${t.name} (${fmtNum(t.bounty)}코인) · 9 m 안에 1.2초 유지하세요!`, 2.2); audio.click(560);
+  v410AfterChange();
+  return { ok: true, target: t, spawnS: Math.round(spawnS) };
+}
+function v410EndBounty(success) {
+  const a = v410State.bounty.active; if (!a) return { ok: false, reason: 'no_chase' };
+  const r = v410.endBounty(a.id, success, Date.now());
+  v410RemoveRival();
+  v410State.bounty.active = null;
+  if (success) { refreshWalletUI(); toast(`현상금 회수! ${a.target.name} — +${fmtNum(r.reward)}코인`, 2.4); audio.chime(); }
+  else toast(`현상금 추격 실패 — ${a.target.name}를 놓쳤습니다`, 1.8);
+  v410AfterChange();
+  return r;
+}
+function v410BountyStep(dt) {
+  const a = v410State.bounty.active; if (!a) return;
+  if (altWorld() || v48State.cruise.active || v48State.heli.active || v49State.island.active) { v410EndBounty(false); return; }
+  a.timeLeft = Math.max(0, a.timeLeft - dt);
+  if (a.timeLeft <= 0) { v410EndBounty(false); return; }
+  a.s = (a.s + a.v * dt) % L;
+  a.lat = clamp(1.8 * Math.sin(a.s * 0.0013 + 0.6), -4.6, 4.6);
+  v410UpdateRivalMesh(dt);
+  const dS = wrapDelta(a.s, state.s), dLat = a.lat - state.lat;
+  const dist = Math.hypot(dS, dLat);
+  if (dist <= V410_RULES.BOUNTY_CATCH_M) a.holdT += dt; else a.holdT = 0;
+  if (a.holdT >= V410_RULES.BOUNTY_HOLD_SEC) { v410EndBounty(true); return; }
+  v410SetPrompt('bounty', `현상금 추격 — ${a.target.name} · 거리 ${dist.toFixed(0)} m · 남은 ${Math.ceil(a.timeLeft)}s · 9 m 유지 ${Math.min(V410_RULES.BOUNTY_HOLD_SEC, a.holdT).toFixed(1)}/${V410_RULES.BOUNTY_HOLD_SEC}s`);
+}
+
+// ------------------------------------------------------------------ underground vault: 3D laser grid minigame
+function v410VaultHudSync() {
+  const L = v410State.laser;
+  v410SetText(elV410VaultPhase, L.phase === 'escape' ? '탈출 · 입구로 (24초)' : '잠입 · 금고 코어로');
+  v410SetText(elV410VaultAlarms, `경보 ${L.alarms}/${V410_RULES.VAULT_MAX_ALARMS}`);
+  const cleared = L.cleared.filter(Boolean).length;
+  v410SetText(elV410VaultTimer, L.phase === 'escape' ? `탈출 ${Math.max(0, L.escapeTime).toFixed(1)}s` : `게이트 ${cleared}/${VAULT_GATES.length}`);
+  v410SetText(elV410VaultInfo, `위치 ${L.z.toFixed(1)} m / ${VAULT_GEO.vaultZ} m · 자세 ${L.crouch ? '숙임(웅크림)' : '서기'} · 3인칭 잠입 · WASD 이동 · C 숙이${L.alarms >= 2 ? ' · 경보 임박!' : ''}`);
+  if (elV410VaultCrouch) { elV410VaultCrouch.classList.toggle('on', L.crouch); elV410VaultCrouch.textContent = L.crouch ? '일어서기 (C)' : '숙이 (C)'; }
+}
+function v410VaultInteract() {
+  if (v410State.laser.active) return { ok: false, reason: 'already_active' };
+  if (state.appMode !== 'drive') return { ok: false, reason: 'not_drive' };
+  const now = Date.now();
+  const rm = v410.vaultCooldownRemainMs(now);
+  if (rm > 0) { toast(`시티 금고 — 보안 재충전 ${Math.ceil(rm / 1000)}초`, 1.5); return { ok: false, reason: 'cooldown', remainMs: rm }; }
+  if (state.auto) setAuto(false);
+  if (state.gear !== 'P') setGear('P');
+  state.speed = 0; state.latVel = 0;
+  const r = v410.startVaultRun(now);
+  if (!r.ok) return r;
+  return v410LaserBegin();
+}
+// ------------------------------------------------------------------ V4.10 vault: real CC0 V4.5.1 character (Walk/Run/strafe clips · FK crouch · grounded feet)
+const _v410Axis = new THREE.Vector3(), _v410Q1 = new THREE.Quaternion(), _v410Q2 = new THREE.Quaternion();
+function v410CharRig() {
+  const pc = playerChar; if (!pc) return null;
+  if (!v410State.char || v410State.char.pc !== pc) {
+    const bones = {};
+    pc.group.traverse((o) => { if (o.isBone && /^(pelvis|spine_0[123]|neck_01|head|thigh_[lr]|calf_[lr]|foot_[lr])$/.test(o.name)) bones[o.name] = o; });
+    v410State.char = { pc, bones, ankleBase: null, crouchAmt: 0 };
+  }
+  return v410State.char;
+}
+function v410BoneRotWorld(bone, axis, angle) {
+  if (!bone || Math.abs(angle) < 1e-4) return;
+  bone.updateWorldMatrix(true, false);
+  _v410Q1.setFromRotationMatrix(bone.parent.matrixWorld);
+  _v410Q2.setFromAxisAngle(axis, angle);
+  _v410Q1.invert().multiply(_v410Q2).multiply(_v410Q1);
+  bone.quaternion.premultiply(_v410Q1);
+  bone.updateMatrixWorld(true);
+}
+function v410CharFeetY(rig) {
+  const fl = rig.bones.foot_l, fr = rig.bones.foot_r; let m = Infinity;
+  if (fl) m = Math.min(m, fl.matrixWorld.elements[13]);
+  if (fr) m = Math.min(m, fr.matrixWorld.elements[13]);
+  return m;
+}
+function v410LaserCharacter(dt, fwd, str) {
+  const pc = playerChar; const rig = v410CharRig(); if (!pc || !rig) return null;
+  const L = v410State.laser; const cc = v410State.center.chamber; if (!cc) return null;
+  const A = v410ChamberAbs(L.x, 0.0, L.z);
+  const groundY = cc.y;
+  pc.group.visible = true;
+  // facing: forward = toward the vault (+z local) · walking backward turns the body around
+  const targetRot = fwd < 0 ? cc.yaw + Math.PI : cc.yaw;   // model forward = local +Z → yaw = chamber yaw faces the vault
+  let dy = targetRot - pc.group.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+  pc.group.rotation.y += dy * Math.min(1, dt * 10);
+  pc.group.position.set(A.x - w30Origin.ox, groundY, A.z - w30Origin.oz);
+  // clip: Run (standing + forward) · Walk (crouched) · WalkBack · Strafe L/R · Idle
+  let mode = 'idle';
+  if (fwd > 0) mode = L.crouch ? 'walk' : 'run';
+  else if (fwd < 0) mode = 'walk_back';
+  else if (str !== 0) mode = str > 0 ? 'strafe_right' : 'strafe_left';
+  pc.setMode(mode);
+  const mul = L.phase === 'escape' ? 1.15 : 1;
+  const spd = fwd !== 0 ? (L.crouch ? VAULT_GEO.crouchSpeed : VAULT_GEO.walkSpeed) * mul : (str !== 0 ? VAULT_GEO.strafeSpeed * mul : 0);
+  if (pc.actions.walk) pc.actions.walk.timeScale = clamp(Math.max(spd, 0.6) / 1.30, 0.8, 1.7);
+  if (pc.actions.run) pc.actions.run.timeScale = clamp(Math.max(spd, 0.6) / 2.91, 0.75, 1.5);
+  if (pc.actions.walk_back) pc.actions.walk_back.timeScale = clamp(Math.max(spd, 0.6) / 1.30, 0.8, 1.6);
+  if (pc.actions.strafe_left) pc.actions.strafe_left.timeScale = 1;
+  if (pc.actions.strafe_right) pc.actions.strafe_right.timeScale = 1;
+  pc.update(dt);
+  // real FK crouch pose on the CC0 skeleton (thighs fold · knees bend · spine leans · head up), smooth blend
+  rig.crouchAmt += ((L.crouch ? 1 : 0) - rig.crouchAmt) * Math.min(1, dt * 11);
+  const a = rig.crouchAmt;
+  if (a > 0.01) {
+    const axis = _v410Axis.set(cc.rx, 0, cc.rz);
+    const B = rig.bones;
+    v410BoneRotWorld(B.spine_01, axis, 0.24 * a); v410BoneRotWorld(B.spine_02, axis, 0.18 * a); v410BoneRotWorld(B.spine_03, axis, 0.12 * a);
+    v410BoneRotWorld(B.neck_01, axis, -0.22 * a); v410BoneRotWorld(B.head, axis, -0.12 * a);
+    v410BoneRotWorld(B.thigh_l, axis, -1.02 * a); v410BoneRotWorld(B.thigh_r, axis, -1.02 * a);
+    v410BoneRotWorld(B.calf_l, axis, 1.72 * a); v410BoneRotWorld(B.calf_r, axis, 1.72 * a);
+    v410BoneRotWorld(B.foot_l, axis, -0.72 * a); v410BoneRotWorld(B.foot_r, axis, -0.72 * a);
+  }
+  pc.group.updateMatrixWorld(true);
+  // feet grounding: measure the lowest foot bone (ankle) and keep the sole on the chamber floor (baseline = standing idle ankle)
+  const footY = v410CharFeetY(rig);
+  if (rig.ankleBase == null && footY > -1e8) rig.ankleBase = footY - pc.group.position.y;
+  if (rig.ankleBase != null && footY > -1e8) pc.group.position.y += (groundY + rig.ankleBase) - footY;
+  pc.group.updateMatrixWorld(true);
+  const footFinal = v410CharFeetY(rig);
+  const sh = v410State.groups.intruderShadow; if (sh) { sh.position.set(L.x, 0.012, L.z); const s = L.crouch ? 1.06 : 1; sh.scale.set(s, s, s); }
+  const cl = v410State.groups.charLight; if (cl) { cl.position.set(L.x - 0.45, 2.15, L.z - 2.2); cl.intensity = 5.5 + (L.crouch ? 1.4 : 0); }
+  L.charMode = pc.state.mode; L.charRot = pc.group.rotation.y; L.charPos = pc.group.position.toArray(); L.crouchAmt = rig.crouchAmt; L.footY = footY; L.footFinalY = footFinal; L.ankleBase = rig.ankleBase; L.groundY = groundY;
+  return pc;
+}
+function v410CharRestore() {
+  const pc = playerChar;
+  if (pc) { pc.group.visible = false; try { pc.setMode('idle'); } catch (e) { /* */ } pc.group.rotation.set(0, 0, 0); }
+  v410State.char = null;
+  const sh = v410State.groups.intruderShadow; if (sh) { sh.position.set(0, 0.012, VAULT_GEO.intrudeStartZ); sh.scale.set(1, 1, 1); }
+}
+function v410LaserBegin() {
+  const L = v410State.laser;
+  L.active = true; L.phase = 'infiltrate'; L.x = 0; L.z = VAULT_GEO.intrudeStartZ; L.crouch = false; L.alarms = 0; L.invuln = 0; L.escapeTime = 0; L.t = 0;
+  L.cleared = VAULT_GATES.map(() => false); L.doorOpen = 0; L.flash = 0; L.crouchAmt = 0;
+  L.touch = { fwd: false, back: false, left: false, right: false };
+  v410CloseAllPanels(); v410SetPrompt(null);
+  // darken the outdoor lighting while inside the underground chamber
+  L.saved = { sun: sun.intensity, hemi: hemi.intensity, fogD: fog.density, envI: scene.environmentIntensity };
+  sun.intensity = L.saved.sun * 0.03; hemi.intensity = L.saved.hemi * 0.12; fog.density = 0.0002; scene.environmentIntensity = 0.2;
+  document.body.classList.add('v410-vault');
+  if (elV410VaultHud) elV410VaultHud.classList.add('open');
+  const c = v410State.center.chamber;
+  if (c) { w30Recenter(c.x, c.z); world.update(state.s, true); }
+  // chamber lights on · door closed · status LED red · wheel reset
+  const cl = v410State.groups.chamberLights || []; const clb = v410State.groups.chamberLightBase || [];
+  cl.forEach((l, i) => { l.visible = true; if (clb[i] != null) l.intensity = clb[i]; });
+  if (v410State.groups.door) { v410State.groups.door.position.y = 1.72; }
+  if (v410State.groups.vaultWheel) v410State.groups.vaultWheel.rotation.z = 0;
+  if (v410State.groups.chamberLED) v410State.groups.chamberLED.color.setHex(0xff2a2a);
+  v410State.char = null;
+  if (playerChar) { playerChar.group.rotation.y = c ? c.yaw : 0; playerChar.setMode('idle'); }
+  v410LaserCharacter(1 / 60, 0, 0);
+  v410LaserCamera(); v410LaserBeams(0); v410VaultHudSync();
+  try { audio.click(600); } catch (e) { /* */ }
+  toast('지하 금고 잠입 — W/S 이동 · A/D 좌우 · C 숙이(빔이 높을 때 통과) · E 포기', 2.8);
+  return { ok: true, phase: L.phase, z: L.z };
+}
+function v410LaserBeams(dt) {
+  const L = v410State.laser;
+  const speedMul = L.phase === 'escape' ? VAULT_GEO.escapeSpeedMul : 1;
+  for (let i = 0; i < VAULT_GATES.length; i += 1) {
+    const b = v410State.groups.beams[i]; if (!b) continue;
+    const y = beamYAt(i, L.t * speedMul);
+    b.group.position.y = y;
+    b.glowMat.opacity = 0.2 + 0.1 * Math.sin(L.t * 9 + i) + (L.flash > 0 ? 0.24 : 0);
+    b.coreMat.color.setHex(L.flash > 0 ? 0xffffff : 0xff3540);
+  }
+  if (L.flash > 0) L.flash = Math.max(0, L.flash - dt);
+  const bc = v410State.groups.beacon; if (bc) bc.rotation.y = L.t * (2.6 + L.alarms * 0.9);
+  const bl = v410State.groups.beaconLight; if (bl) bl.intensity = 4.5 + L.alarms * 4.5 + (L.flash > 0 ? 9 : 0) + Math.sin(L.t * 12) * 1.4;
+  const lr = v410State.groups.lightRed; if (lr) lr.intensity = 3.2 + L.alarms * 2.6 + (L.flash > 0 ? 6 : 0);
+}
+function v410LaserCamera() {
+  const L = v410State.laser;
+  const camZ = Math.max(VAULT_GEO.zMin + 0.35, L.z - 3.25);
+  const camY = L.crouch ? 1.28 : 1.86;
+  const P = v410ChamberAbs(L.x * 0.72 + 0.5, camY, camZ);
+  const T = v410ChamberAbs(L.x * 0.82, L.crouch ? 0.8 : 1.14, L.z + 2.4);
+  camera.near = 0.06; camera.fov = 60; camera.updateProjectionMatrix();
+  camera.position.set(P.x, P.y, P.z);
+  camLookAt(T.x, T.y, T.z);
+  camera.updateMatrixWorld();
+}
+function v410LaserStep(dt) {
+  const L = v410State.laser; if (!L.active) return;
+  L.t += dt; if (L.invuln > 0) L.invuln = Math.max(0, L.invuln - dt);
+  const fwd = ((keys.up || L.touch.fwd) ? 1 : 0) - ((keys.down || L.touch.back) ? 1 : 0);
+  const str = ((keys.right || L.touch.right) ? 1 : 0) - ((keys.left || L.touch.left) ? 1 : 0);
+  const mul = L.phase === 'escape' ? 1.15 : 1;
+  const spZ = (L.crouch ? VAULT_GEO.crouchSpeed : VAULT_GEO.walkSpeed) * mul;
+  const spX = (L.crouch ? VAULT_GEO.crouchStrafe : VAULT_GEO.strafeSpeed) * mul;
+  L.z = clamp(L.z + fwd * spZ * dt, VAULT_GEO.zClampMin, VAULT_GEO.zClampMax);
+  L.x = clamp(L.x + str * spX * dt, -VAULT_GEO.xClamp, VAULT_GEO.xClamp);
+  // beam sweep + collision (beam height vs the intruder's current standing/crouched height)
+  const speedMul = L.phase === 'escape' ? VAULT_GEO.escapeSpeedMul : 1;
+  const height = L.crouch ? VAULT_GEO.crouchH : VAULT_GEO.standH;
+  for (let i = 0; i < VAULT_GATES.length; i += 1) {
+    const gate = VAULT_GATES[i];
+    const y = beamYAt(i, L.t * speedMul);
+    if (Math.abs(L.z - gate.z) <= VAULT_GEO.gateHalf && y < height + 0.05 && y > 0.02 && L.invuln <= 0) {
+      L.alarms += 1; L.invuln = 0.95; L.flash = 0.55;
+      L.z = clamp(gate.z + (L.phase === 'infiltrate' ? -0.85 : 0.85), VAULT_GEO.zClampMin, VAULT_GEO.zClampMax);
+      try { audio.crash(); } catch (e) { /* */ }
+      toast(`레이저 피격! 경보 ${L.alarms}/${V410_RULES.VAULT_MAX_ALARMS} — 빔이 높을 때 지나가세요`, 1.5);
+      if (L.alarms >= V410_RULES.VAULT_MAX_ALARMS) { v410LaserFinish(false, 'alarm'); return; }
+      break;
+    }
+    if (!L.cleared[i] && L.z > gate.z + 0.5) { L.cleared[i] = true; try { audio.click(760); } catch (e) { /* */ } }
+  }
+  v410LaserBeams(dt);
+  if (L.phase === 'infiltrate' && L.z >= VAULT_GEO.vaultZ) {
+    L.phase = 'escape'; L.escapeTime = V410_RULES.VAULT_ESCAPE_SEC; L.doorOpen = 1;
+    try { audio.chime(); } catch (e) { /* */ }
+    toast('금고 개방 — 금괴 확보! 24초 안에 입구로 탈출하세요', 2.4);
+  } else if (L.phase === 'escape') {
+    L.escapeTime = Math.max(0, L.escapeTime - dt);
+    if (L.escapeTime <= 0) { v410LaserFinish(false, 'timeout'); return; }
+    if (L.z <= VAULT_GEO.exitZ) { v410LaserFinish(true, 'escape'); return; }
+  }
+  // bank door rises · wheel spins · status LED turns green · CC0 character pose · camera · HUD
+  const door = v410State.groups.door;
+  if (door) { const ty = L.doorOpen ? 1.72 + 3.1 : 1.72; door.position.y += (ty - door.position.y) * Math.min(1, dt * 4.5); }
+  const wh = v410State.groups.vaultWheel; if (wh) { const tt = L.doorOpen ? -Math.PI * 1.5 : 0; wh.rotation.z += (tt - wh.rotation.z) * Math.min(1, dt * 3.2); }
+  const led = v410State.groups.chamberLED; if (led) led.color.setHex(L.doorOpen ? 0x3fff9a : 0xff2a2a);
+  v410LaserCharacter(dt, fwd, str);
+  v410LaserCamera(); v410VaultHudSync();
+  try { audio.update({ rpm: 0.06, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: 0.7 }); } catch (e) { /* */ }
+}
+function v410LaserExitScene() {
+  const L = v410State.laser;
+  L.active = false; L.touch = { fwd: false, back: false, left: false, right: false };
+  if (L.saved) {
+    sun.intensity = L.saved.sun; hemi.intensity = L.saved.hemi; fog.density = L.saved.fogD; scene.environmentIntensity = L.saved.envI;
+    L.saved = null;
+  }
+  document.body.classList.remove('v410-vault');
+  if (elV410VaultHud) elV410VaultHud.classList.remove('open');
+  (v410State.groups.chamberLights || []).forEach((l) => { l.visible = false; });
+  if (v410State.groups.door) v410State.groups.door.position.y = 1.72;
+  if (v410State.groups.vaultWheel) v410State.groups.vaultWheel.rotation.z = 0;
+  if (v410State.groups.chamberLED) v410State.groups.chamberLED.color.setHex(0xff2a2a);
+  v410CharRestore();
+  snapCamera();
+  refreshModeUI();
+}
+
+function v410LaserFinish(success, reason) {
+  const L = v410State.laser; if (!L.active) return { ok: false, reason: 'not_active' };
+  const res = v410.finishVault(success, L.alarms, Date.now());
+  v410LaserExitScene();
+  refreshWalletUI(); updateWantedUI();
+  if (success) {
+    toast(`금고 탈출 성공 — +${fmtNum(res.reward)}코인 (경보 ${res.alarms}회 감점 ${fmtNum(V410_RULES.VAULT_ALARM_PENALTY * res.alarms)}코인) · 다음 입장 ${Math.round(res.cooldownMs / 60000)}분 후`, 2.8);
+    audio.chime();
+  } else {
+    addWanted(1, '금고 경보');
+    toast(`금고 경보 발동 — 검거! 벌금 ${fmtNum(res.paid)}코인 · 수배 +1 · 재시도 ${Math.round(res.cooldownMs / 1000)}초 후`, 2.6);
+    audio.click(200);
+  }
+  L.lastResult = { success, reason, alarms: L.alarms, ...res };
+  v410AfterChange();
+  return { ok: true, success, reason, ...res };
+}
+function v410LaserAbort() {
+  const L = v410State.laser; if (!L.active) return { ok: false, reason: 'not_active' };
+  v410.abortVault(Date.now());
+  v410LaserExitScene();
+  toast('금고 잠입 포기 — 15초 후 재시도', 1.6);
+  L.lastResult = { success: false, reason: 'abort' };
+  v410AfterChange();
+  return { ok: true, aborted: true };
+}
+
+// ------------------------------------------------------------------ impound lot runtime (on-foot sneak minigame)
+function v410ImpoundHudSync() {
+  const active = v410.impoundActive();
+  if (elV410ImpoundHud) elV410ImpoundHud.classList.toggle('open', !!active);
+  if (!active) return;
+  const L = v410State.impound; const im = v410.impoundView();
+  if (L.sneak) {
+    v410SetText(elV410ImTitle, 'POLICE IMPOUND · 잠입 회수');
+    v410SetText(elV410ImTag, `감지 ${Math.round(L.detect)}%`);
+    v410SetText(elV410ImInfo, `경비 조명을 피해 압류 차량으로 — 남은 ${L.timeLeft.toFixed(1)}s · 차량까지 ${(state.walk.carDist || 0).toFixed(1)} m (3.3 m 이내 회수)`);
+    if (elV410ImDetectFill) { elV410ImDetectFill.style.width = Math.max(0, Math.min(100, L.detect)) + '%'; }
+    if (elV410ImSneak) elV410ImSneak.textContent = '잠입 중지';
+    if (elV410ImPay) elV410ImPay.disabled = true;
+  } else {
+    v410SetText(elV410ImTitle, `차량 압류 — ${im.carName || '내 차량'}`);
+    v410SetText(elV410ImTag, '압류 중');
+    const cd = Math.max(0, L.cooldownUntil - Date.now());
+    v410SetText(elV410ImInfo, `보증금 ${fmtNum(im.fee)}코인 납부 또는 잠입 회수(30초 · 조명 회피) · 차량까지 ${(state.walk.carDist || 0).toFixed(1)} m${cd > 0 ? ` · 경비 교대 ${Math.ceil(cd / 1000)}s` : ''}`);
+    if (elV410ImDetectFill) elV410ImDetectFill.style.width = '0%';
+    if (elV410ImSneak) elV410ImSneak.textContent = cd > 0 ? `잠입 회수 (${Math.ceil(cd / 1000)}s)` : '잠입 회수 시작';
+    if (elV410ImPay) { elV410ImPay.disabled = false; elV410ImPay.textContent = `보증금 납부 ${fmtNum(im.fee)}코인`; }
+  }
+}
+function v410ImpoundCar(reason) {
+  if (v410.impoundActive()) return { ok: false, reason: 'already' };
+  const carId = state.carId; let carName = carId; try { carName = (getBrandInfo(carId) || {}).fullName || carId; } catch (e) { /* */ }
+  const r = v410.impoundCar(carId, carName, reason || 'smuggling', Date.now());
+  if (!r.ok) return r;
+  state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice(); updateWantedUI();
+  v410State.impound.sneak = false; v410State.impound.detect = 0; v410State.impound.cooldownUntil = 0;
+  v410ApplyImpoundPosition();
+  v410SetPrompt(null);
+  toast(`차량 압류! 경찰 압류 보관소 — 보증금 ${fmtNum(r.fee)}코인 납부 또는 잠입 회수로 되찾으세요`, 2.8);
+  audio.click(220);
+  v410AfterChange();
+  return r;
+}
+function v410ApplyImpoundPosition() {
+  const spot = v410Place.spots.impound; if (!spot || spot.missing) return { ok: false, reason: 'no_spot' };
+  const s = spot.s;
+  const carLat = spot.side * (WORLD30.front + spot.depth / 2);   // centre of the fenced yard
+  if (state.photo.on) togglePhoto(false);
+  if (state.auto) setAuto(false);
+  if (state.appMode === 'interior') { try { exitInterior(); } catch (e) { /* */ } }
+  state.s = s; state.prevS = s; state.lat = carLat; state.latVel = 0; state.speed = 0; state.gear = 'P';
+  try { v422ResetState(vd); } catch (e) { /* */ }
+  resetTraffic();
+  state.appMode = 'walk';
+  const f = mainTrack.sample(s, {});
+  const w = state.walk; w.s = s; w.lat = spot.side * (WORLD30.front - 0.5); w.yaw = f.yaw + (spot.side < 0 ? Math.PI / 2 : -Math.PI / 2); w.pitch = -0.04; w.moveSpeed = 0; w.moveYaw = null;
+  if (playerChar) { playerChar.group.visible = state.walkCam !== 'first'; playerChar.setMode('idle'); }
+  world.update(state.s, true); props.update(state.s);
+  w30Recenter(f.px + f.rx * w.lat, f.pz + f.rz * w.lat);
+  refreshModeUI(); updateWalkCamera(0.016); snapCamera(); updateWantedUI();
+  v410ImpoundHudSync();
+  return { ok: true, s: Math.round(s), carLat: +state.lat.toFixed(2), walkLat: +w.lat.toFixed(2) };
+}
+function v410PayImpound() {
+  const r = v410.payImpound(Date.now());
+  if (r.ok) { refreshWalletUI(); toast(`보증금 ${fmtNum(r.paid)}코인 납부 — 압류 해제! 차량으로 걸어가 E 로 탑승`, 2.4); audio.chime(); v410AfterChange(); }
+  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — 보증금 ${fmtNum(r.need)}코인 필요` : '압류된 차량이 없습니다', 1.8);
+  v410ImpoundHudSync();
+  return r;
+}
+function v410StartSneak() {
+  if (!v410.impoundActive()) return { ok: false, reason: 'not_impounded' };
+  if (state.appMode !== 'walk') { toast('압류 보관소에 내려서서 시작하세요', 1.5); return { ok: false, reason: 'not_walk' }; }
+  const now = Date.now(); const L = v410State.impound;
+  if (now < L.cooldownUntil) { toast(`경비 교대 중 — ${Math.ceil((L.cooldownUntil - now) / 1000)}초 후 재시도`, 1.4); return { ok: false, reason: 'cooldown', remainMs: L.cooldownUntil - now }; }
+  const spot = v410Place.spots.impound;
+  if (spot) { state.walk.s = spot.s; state.walk.lat = spot.side * (WORLD30.front - 0.5); }
+  L.sneak = true; L.t = 0; L.detect = 0; L.timeLeft = V410_RULES.IMPOUND_SNEAK_SEC;
+  toast('잠입 회수 시작 — 경비 조명을 피해 압류 차량으로 (30초 · 3.3 m 이내)', 2.2); audio.click(520);
+  v410ImpoundHudSync();
+  return { ok: true, timeSec: L.timeLeft };
+}
+function v410SneakFail(reason) {
+  const L = v410State.impound; L.sneak = false; L.detect = 0; L.cooldownUntil = Date.now() + V410_RULES.IMPOUND_SNEAK_COOLDOWN_MS;
+  v410.noteImpoundSneakFail(Date.now());
+  const fine = Math.min(save.coins, V410_RULES.IMPOUND_CAUGHT_FINE);
+  if (fine > 0) { spendCoins(save, fine); persist(); refreshWalletUI(); }
+  toast(reason === 'timeout' ? `시간 초과 — 경비에게 발각! 잠입 회수 실패 · 벌금 ${fmtNum(fine)}코인` : `경비에게 발각! 잠입 회수 실패 · 벌금 ${fmtNum(fine)}코인`, 2.4);
+  audio.click(200);
+  v410AfterChange(); v410ImpoundHudSync();
+}
+function v410WalkStep(dt) {
+  v410ScannerSync();
+  const impActive = v410.impoundActive();
+  if (impActive) {
+    const L = v410State.impound;
+    const g = v410State.groups.impound;
+    // spotlights sweep all the time; detection only while sneaking
+    if (g && g.userData && g.userData.pivots) {
+      const pivots = g.userData.pivots, cones = g.userData.cones, tilt = g.userData.tilt, tanHalf = g.userData.coneTan;
+      let inCone = false;
+      let wf = null, px = 0, pz = 0, py = 0;
+      L.t += dt;   // floodlights sweep continuously (idle + while sneaking)
+      if (L.sneak) { wf = track.sample(state.walk.s, {}); px = wf.px + wf.rx * state.walk.lat; pz = wf.pz + wf.rz * state.walk.lat; py = world.groundY(state.walk.s, state.walk.lat) + 0.9; }
+      for (let i = 0; i < pivots.length; i += 1) {
+        const pv = pivots[i]; const ud = pv.userData;
+        const yaw = ud.yaw0 + Math.sin(L.t * ud.speed + ud.phase) * ud.amp;
+        pv.rotation.y = yaw;
+        cones[i].material.opacity = L.sneak ? 0.3 : 0.12;
+        if (!L.sneak) continue;
+        const head = v410LocAbs('impound', ud.localHead[0], ud.localHead[1], ud.localHead[2]);
+        // group-local direction → world direction
+        const sT = Math.sin(tilt), cT = Math.cos(tilt);
+        const lx = -sT * Math.sin(yaw), lz = -sT * Math.cos(yaw);
+        const cc = v410State.center.impound;
+        const dx = lx * cc.rx + lz * (-cc.tx), dz = lx * cc.rz + lz * (-cc.tz), dy = -cT;
+        const vx = px - head.x, vy = py - head.y, vz = pz - head.z;
+        const tA = vx * dx + vy * dy + vz * dz;
+        if (tA > 0.4 && tA < 13) {
+          const rx2 = vx - tA * dx, ry2 = vy - tA * dy, rz2 = vz - tA * dz;
+          const radial = Math.hypot(rx2, ry2, rz2);
+          if (radial < tA * tanHalf + 0.35) { inCone = true; break; }
+        }
+      }
+      if (L.sneak) {
+        L.timeLeft = Math.max(0, L.timeLeft - dt);
+        if (inCone) L.detect = Math.min(100, L.detect + 55 * dt); else L.detect = Math.max(0, L.detect - 30 * dt);
+        const gLight = g.userData.lights || []; for (const ld of gLight) ld.intensity = 14 + (inCone ? 12 : 0);
+        if (L.detect >= 100) { v410SneakFail('detect'); return; }
+        if (L.timeLeft <= 0) { v410SneakFail('timeout'); return; }
+        if (Number.isFinite(state.walk.carDist) && state.walk.carDist <= V410_RULES.IMPOUND_GRAB_M) {
+          const r = v410.releaseImpoundBySneak(Date.now());
+          L.sneak = false; L.detect = 0; L.lastResult = 'rescue';
+          toast(`잠입 회수 성공 — 압류 해제! (누적 구조 ${r.rescueCount}회)`, 2.2); audio.chime();
+          v410AfterChange();
+          try { enterCar(); } catch (e) { /* */ }
+          v410ImpoundHudSync();
+          return;
+        }
+      }
+    }
+    v410ImpoundHudSync();
+  } else if (elV410ImpoundHud && elV410ImpoundHud.classList.contains('open')) {
+    elV410ImpoundHud.classList.remove('open');
+  }
+  // keep the vault door / lights idle (no-op) — panels refresh handled in drive step
+}
+
+// ------------------------------------------------------------------ menus / panel open-close / navigation
+function v410TravelTo(s, name) {
+  if (state.mode !== 'playing') return { ok: false, reason: 'not_playing' };
+  if (state.photo.on) togglePhoto(false);
+  if (state.auto) setAuto(false);
+  if (v410State.laser.active) { v410LaserAbort(); }
+  if (v410State.impound.sneak) { v410State.impound.sneak = false; }
+  if (v48State.cruise.active) v48ExitYacht();
+  if (v48State.heli.active) v48ExitHeli();
+  if (v49State.island.active) v49ExitIsland();
+  try { if (inje.active || (v45 && v45.winding.active)) v45ExitAnyCourse(); } catch (e) { /* */ }
+  if (state.appMode === 'interior') { try { closeInterior(); } catch (e) { /* */ } }
+  if (v410.impoundActive()) { toast('차량이 압류 중입니다 — 보증금 납부 또는 잠입 회수로 먼저 되찾으세요', 1.9); return { ok: false, reason: 'impounded' }; }
+  v410ClosePanel('under');
+  state.appMode = 'drive'; if (playerChar) playerChar.group.visible = false;
+  state.s = ((s % L) + L) % L; state.prevS = state.s; state.lat = 0; state.latVel = 0; state.speed = 0; state.gear = 'P'; state.steerVis = 0; state.tunnel = 0;
+  try { v422ResetState(vd); } catch (e) { /* */ }
+  world.update(state.s, true); props.update(state.s); resetTraffic(); clearSkids(); clearTrails();
+  const tf = mainTrack.sample(state.s, {}); w30Recenter(tf.px + tf.rx * state.lat, tf.pz + tf.rz * state.lat);
+  refreshModeUI(); snapCamera(); elGearBadge.textContent = 'P';
+  toast(`이동 — ${name}`, 1.5); audio.click(600);
+  return { ok: true, s: Math.round(state.s) };
+}
+function v410CloseAllPanels(except) {
+  if (except === 'under') return;
+  if (v410State.panels.under) { v410State.panels.under = false; if (elV410Panel) elV410Panel.classList.remove('open'); }
+}
+function v410OpenPanel(k) {
+  if ((k || 'under') !== 'under') return;
+  setMenuOpen(false);
+  try { v43ClosePanelsExcept('v410-under'); } catch (e) { /* */ }
+  try { v46CloseSalonPanel && v46CloseSalonPanel(); v46CloseFashionPanel && v46CloseFashionPanel(); } catch (e) { /* */ }
+  try { v48CloseAllPanels(); } catch (e) { /* */ }
+  try { v49ClosePanel(); } catch (e) { /* */ }
+  v410State.panels.under = true;
+  if (elV410Panel) elV410Panel.classList.add('open');
+  v410RenderPanel();
+  try { audio.click(520); } catch (e) { /* */ }
+}
+function v410ClosePanel() { v410State.panels.under = false; if (elV410Panel) elV410Panel.classList.remove('open'); }
+if ($('v410UndergroundBtn')) $('v410UndergroundBtn').addEventListener('click', (e) => { e.stopPropagation(); v410OpenPanel('under'); });
+if (elV410Close) elV410Close.addEventListener('click', (e) => { e.stopPropagation(); v410ClosePanel(); });
+if (elV410Panel) elV410Panel.addEventListener('pointerdown', (e) => e.stopPropagation());
+function v410AfterChange() {
+  try { refreshWalletUI(); } catch (e) { /* */ }
+  v410UpdateMenus();
+  if (v410State.panels.under) v410RenderPanel();
+  v410ScannerSync();
+}
+function v410UpdateMenus() {
+  if (!elV410MenuVal) return;
+  let owned = 0; for (const id of ITEM_IDS) if (v410.itemOwned(id)) owned += 1;
+  let s3 = 0; for (const id of STAGE3_IDS) if (v410.stage3Owned(id)) s3 += 1;
+  const imp = v410.impoundActive() ? '압류!' : `수배 ${state.wanted}★`;
+  elV410MenuVal.textContent = `아이템 ${owned}/4 · S3 ${s3}/4 · ${imp}`;
+}
+
+// ------------------------------------------------------------------ panel (createElement + textContent only)
+function v410RenderPanel() {
+  if (!elV410Body) return;
+  v46Clear(elV410Body);
+  const now = Date.now();
+  const snap = v410.snapshot(now);
+  const st = v410.save;
+  if (elV410Note) { elV410Note.textContent = '로컬 · 안전 픽션'; elV410Note.dataset.state = 'off'; }
+  const activeInputs = [];
+  const pushSec = (sec) => elV410Body.appendChild(sec);
+  const cardRow = (card, btns) => { const row = v46El('div', 'v4-row'); for (const b of btns) if (b) row.appendChild(b); card.appendChild(row); return row; };
+
+  // 1) summary
+  {
+    const a = snap.assets; const sm = st.smuggle.stats;
+    const sec = v44Sec('언더그라운드 포트폴리오', `히든 파츠·아이템 장부가 ${fmtNum(a.total)}코인 (V4.8 총자산 합산) · ${v410IsNight() ? '심야' : '주간'} · ${v410.impoundActive() ? '차량 압류 중' : '차량 정상'}`);
+    const kv = v46El('div', 'v4-kv');
+    v44Kv(kv, '히든 아이템', `${snap.items.list.filter((i) => i.owned).length}/4 보유 · ${snap.items.list.filter((i) => i.equipped).length} 장착 · 장부가 ${fmtNum(a.items)}코인`);
+    v44Kv(kv, 'Stage 3 히든 튜닝', `${st.stage3.stats.unlocked}/4 해금 · 현재 차량 ${v410.stage3EquippedIds(state.carId).length}/4 장착 · 장부가 ${fmtNum(a.hiddenParts)}코인`);
+    v44Kv(kv, '극비 화물 운송', `성공 ${sm.success} / 실패 ${sm.failed} · 수익 ${fmtNum(sm.earned)}코인 · 벌금 ${fmtNum(sm.fines)}코인`);
+    v44Kv(kv, '수배 · 블랙리스트', `수배 ${state.wanted}★ · 블랙리스트 열기 ${snap.heat} · 카메라 무력화 ${snap.hideout.camsRemainMs > 0 ? Math.ceil(snap.hideout.camsRemainMs / 1000) + 's' : '대기'}${snap.disguise.active ? ` · 위장 번호판 ${snap.disguise.plate}` : ''}`, snap.heat > 0 ? '' : 'ok');
+    v44Kv(kv, 'V4.8 총자산 합산', `+${fmtNum(a.total)}코인 (차량 버킷에 실시간 합산 → 억만장자 리더보드)`, 'ok');
+    sec.appendChild(kv); pushSec(sec);
+  }
+  // 2) black market
+  {
+    const sec = v44Sec('비밀 부두 암시장 — 히든 아이템 4종', `해안도로 외곽 3D 컨테이너 마켓(s ${Math.round(v410Place.spots.market ? v410Place.spots.market.s : 0)}) · 구매 즉시 장착 · 효과는 실제 게임플레이에 적용`);
+    for (const it of snap.items.list) {
+      const card = v46El('div', 'v44-card' + (it.owned ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(document.createTextNode(it.name)); bb.appendChild(v46El('i', 'v44-tag ' + (it.equipped ? 'owned' : 'gold'), it.equipped ? '장착 중' : (it.owned ? '보유' : '매물')));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(it.price)}코인`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', `${it.desc} — 효과: ${it.effect}`));
+      if (!it.owned) cardRow(card, [v45Btn(`구매 ${fmtNum(it.price)}코인`, 'v4-btn', () => v410BuyItem(it.id), 'v410ItemBuy_' + it.id)]);
+      else cardRow(card, [v45Btn(it.equipped ? '장착 해제' : '장착', 'v4-chip' + (it.equipped ? ' on' : ''), () => v410ToggleItem(it.id), 'v410ItemEq_' + it.id)]);
+      sec.appendChild(card);
+    }
+    pushSec(sec);
+  }
+  // 3) smuggling routes
+  {
+    const a = st.smuggle.active;
+    const sec = v44Sec('극비 화물 운송 — 3개 난이도', '부두↔도심↔인제 산악 구간 · 제한 시간 · 적재 내구도 100% · 과속 카메라 25% / 검문소 스캔 14% / 수배·충돌 시 하락 · 도착 정산 · 실패 시 벌금 + 수배 2★ 이상 압류');
+    if (a) {
+      const card = v46El('div', 'v44-card me');
+      card.appendChild(v46El('div', 'c-desc', `운송 중 — ${a.name} · ${a.toName} · 남은 시간 ${Math.ceil(a.timeLeft)}s · 적재 ${Math.round(a.cargo)}%`));
+      cardRow(card, [v45Btn('운송 포기 (벌금 절반)', 'v4-chip', () => v410FailSmuggle('abort'), 'v410SmAbort')]);
+      sec.appendChild(card);
+    }
+    for (const r of snap.smuggle.routes) {
+      const card = v46El('div', 'v44-card');
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(document.createTextNode(r.name)); bb.appendChild(v46El('i', 'v44-tag ' + (r.riskStars >= 4 ? 'warn' : 'gold'), r.risk));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(r.reward)}코인`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', `${r.desc} — ${r.fromName} → ${r.toName} · 제한 ${Math.floor(r.timeSec / 60)}분 ${r.timeSec % 60 ? (r.timeSec % 60) + '초' : ''} · 실패 벌금 ${fmtNum(r.fine)}코인 · 수배 ${r.riskStars}★ 압박`));
+      cardRow(card, [
+        v45Btn('출발지로 이동', 'v4-chip', () => v410TravelTo(r.fromS, r.fromName), 'v410SmGo_' + r.id),
+        v45Btn(`운송 시작 ${fmtNum(r.reward)}코인`, 'v4-btn', () => { v410StartSmuggle(r.id); }, 'v410SmStart_' + r.id),
+      ]);
+      sec.appendChild(card);
+    }
+    pushSec(sec);
+  }
+  // 4) hideout
+  {
+    const d = snap.disguise, h = snap.hideout;
+    const sec = v44Sec('해커·브로커 아지트 — 세탁 · 위장', `도심 뒷골목 3D 차고(s ${Math.round(v410Place.spots.hideout ? v410Place.spots.hideout.s : 0)}) · 수배 기록 삭제 · 단속 카메라 90초 무력화 · 번호판 스왑 & 3초 긴급 위장 도색`);
+    const card = v46El('div', 'v44-card' + (snap.heat > 0 || state.wanted > 0 ? ' me' : ''));
+    card.appendChild(v46El('div', 'c-desc', `수배 ${state.wanted}★ · 블랙리스트 열기 ${snap.heat} · 기록 삭제 ${h.erases}회 · 카메라 무력화 ${h.camDisables}회${h.camsRemainMs > 0 ? ` (남은 ${Math.ceil(h.camsRemainMs / 1000)}s)` : ''}`));
+    cardRow(card, [
+      v45Btn(`수배 기록 삭제 ${fmtNum(V410_RULES.HIDEOUT_ERASE_COST)}코인`, 'v4-btn', () => v410EraseRecord(), 'v410HideErase'),
+      v45Btn(`카메라 90초 무력화 ${fmtNum(V410_RULES.HIDEOUT_CAM_DISABLE_COST)}코인`, 'v4-chip', () => v410DisableCams(), 'v410HideCams'),
+    ]);
+    sec.appendChild(card);
+    const dc = v46El('div', 'v44-card' + (d.active ? ' me' : ''));
+    dc.appendChild(v46El('div', 'c-desc', `번호판 스왑 & 3초 긴급 위장 도색 — 현재 번호판 ${garage.plate} · 도장 ${garage.paint}${d.active ? ` · 위장 번호판 ${d.plate} · 위장 도색 ${d.paintId} (${d.count}회)` : ' · 대기'} · 쿨다운 ${(d.cooldownRemainMs / 1000).toFixed(1)}s · 위장 시 수배 −1★ 즉시`));
+    cardRow(dc, [
+      v45Btn(d.cooldownRemainMs > 0 ? `위장 쿨다운 ${(d.cooldownRemainMs / 1000).toFixed(1)}s` : '번호판 스왑 + 긴급 위장 도색', 'v4-btn', () => v410SwapDisguise(), 'v410DisguiseBtn'),
+      d.active ? v45Btn('원래 번호판 복원', 'v4-chip', () => v410RestorePlate(), 'v410RestorePlate') : null,
+    ]);
+    sec.appendChild(dc);
+    pushSec(sec);
+  }
+  // 5) chop shop
+  {
+    const ch = snap.chop;
+    const sec = v44Sec('챕샵 — 방치차 부품 회수', `월드 방치/폐차 3곳 · 도로변 정차 후 E 견인 회수(2.4초) → 부품 현금화 · 차량당 5분 쿨다운 재등장 · 폭력적 절도 없음(아케이드 회수)`);
+    for (const c of ch.list) {
+      const card = v46El('div', 'v44-card' + (c.ready ? '' : ' me'));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(document.createTextNode(c.name)); bb.appendChild(v46El('i', 'v44-tag ' + (c.ready ? 'gold' : 'owned'), c.ready ? '회수 가능' : `재등장 ${Math.ceil(c.cooldownRemainMs / 1000)}s`));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `부품 ${fmtNum(c.value)}코인`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', `${c.desc} — 누적 회수 ${c.recoveredCount}회 · ${(() => { const cs = v410Place.chop.find((x) => x.id === c.id); return cs && Number.isFinite(cs.s) ? `s ${fmtNum(Math.round(cs.s))}` : '월드 야드'; })()} · ${c.ready ? '정차 후 E 로 견인 회수' : '회수 완료 — 곧 새 차량 등장'}`));
+      sec.appendChild(card);
+    }
+    const card = v46El('div', 'v44-card');
+    card.appendChild(v46El('div', 'c-desc', `미현금화 부품 ${ch.pending.length}개 · ${fmtNum(ch.pendingTotal)}코인 · 누적 회수 ${ch.stats.recovered} · 판매 ${ch.stats.sold} · 수익 ${fmtNum(ch.stats.earned)}코인`));
+    cardRow(card, [v45Btn(`부품 현금화 +${fmtNum(ch.pendingTotal)}코인`, 'v4-btn', () => v410SellChop(), 'v410ChopSell')]);
+    sec.appendChild(card);
+    pushSec(sec);
+  }
+  // 6) midnight factory · stage 3
+  {
+    const s3 = snap.stage3;
+    const sec = v44Sec('심야 폐공장 — 히든 Stage 3 튜닝', `도심 외곽 폐공장(s ${Math.round(v410Place.spots.factory ? v410Place.spots.factory.s : 0)}) · ${s3.night ? '심야 개방 중' : '주간 — 밤에만 해금 가능'} · 정식 상점에 없는 4파츠 · 실제 물리 스펙 상승 · 현재 차량(${state.carId}) 기준`);
+    for (const p of s3.list) {
+      const eq = v410.stage3EquippedIds(state.carId).includes(p.id);
+      const card = v46El('div', 'v44-card' + (p.equipped ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(document.createTextNode(p.name)); bb.appendChild(v46El('i', 'v44-tag ' + (p.equipped ? 'owned' : (p.owned ? 'gold' : 'gold')), `${p.slotName} · ${p.owned ? (eq ? '장착 중' : '보유') : '미해금'}`));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(p.price)}코인`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', `${p.desc} — ${p.effect}${p.owned ? (eq ? ` · 장착 중 (${(p.mods.top).toFixed(3)}× / ${(p.mods.accel).toFixed(3)}× / ${(p.mods.grip).toFixed(3)}× / ${(p.mods.brake).toFixed(3)}×)` : '') : ''}`));
+      if (!p.owned) cardRow(card, [v45Btn(s3.night ? `해금 ${fmtNum(p.price)}코인` : '심야(밤)에만 해금', 'v4-btn', () => v410BuyStage3(p.id), 'v410S3Buy_' + p.id)]);
+      else cardRow(card, [v45Btn(eq ? '장착 해제' : '현재 차량에 장착', 'v4-chip' + (eq ? ' on' : ''), () => v410ToggleStage3(p.id), 'v410S3Eq_' + p.id)]);
+      sec.appendChild(card);
+    }
+    const stt = v410.stage3Stats(state.carId);
+    sec.appendChild(v46El('div', 'c-desc', `현재 차량 Stage 3 배수 — 최고속 ×${stt.effective.top} · 가속 ×${stt.effective.accel} · 그립 ×${stt.effective.grip} · 무게 ×${stt.effective.weight} · 제동 ×${stt.effective.brake} (기본 튜닝 배수 위에 곱해짐)`));
+    pushSec(sec);
+  }
+  // 7) vault
+  {
+    const v = snap.vault; const vs = v410Place.spots.vault;
+    const sec = v44Sec('지하 금고 잠입 — 3D 레이저 그리드', `도심 시티 금고(s ${Math.round(vs ? vs.s : 0)}) · 5겹 왕복 레이저 빔 · 경보 3회 실패 · 금고 코어 → 24초 탈출 · 성공 ${fmtNum(V410_RULES.VAULT_REWARD)}코인(경보 1회당 -${fmtNum(V410_RULES.VAULT_ALARM_PENALTY)}) · 발각 벌금 ${fmtNum(V410_RULES.VAULT_CAUGHT_FINE)}코인+수배`);
+    const card = v46El('div', 'v44-card');
+    card.appendChild(v46El('div', 'c-desc', `시도 ${v.runs} · 성공 ${v.success} · 발각 ${v.caught} · 누적 ${fmtNum(v.earned)}코인 · 최고 보상 ${v.best ? fmtNum(v.best) + '코인' : '—'} · ${v.ready ? '입장 가능' : `보안 재충전 ${Math.ceil(v.cooldownRemainMs / 1000)}초`}`));
+    cardRow(card, [
+      v45Btn('금고로 이동', 'v4-chip', () => v410TravelTo(vs.s - 6, '시티 금고'), 'v410VaultGo'),
+      v45Btn(v.ready ? '잠입 시작' : `재충전 ${Math.ceil(v.cooldownRemainMs / 1000)}s`, 'v4-btn', () => { v410ClosePanel(); v410TravelTo(vs.s, '시티 금고'); setTimeout(() => { try { v410VaultInteract(); } catch (e) { /* */ } }, 60); }, 'v410VaultStart'),
+    ]);
+    sec.appendChild(card);
+    pushSec(sec);
+  }
+  // 8) impound
+  {
+    const im = snap.impound; const isp = v410Place.spots.impound;
+    const sec = v44Sec('경찰 압류 보관소 — 압류 차량 회수', `도심 외곽 철망 야드(s ${Math.round(isp ? isp.s : 0)}) · 보증금 ${fmtNum(V410_RULES.IMPOUND_FEE)}코인 납부 또는 잠입 회수(경비 조명 회피 30초) · 수배 2★ 이상 단속 실패 시 압류`);
+    const card = v46El('div', 'v44-card' + (im.active ? ' me' : ''));
+    card.appendChild(v46El('div', 'c-desc', im.active ? `압류 중 — ${im.carName} · 보증금 ${fmtNum(im.fee)}코인 · 사유 ${im.reason} · 누적 압류 ${im.count}회 · 보증금 납부 ${im.paidCount}회 · 잠입 구조 ${im.rescueCount}회` : `압류 차량 없음 · 누적 압류 ${im.count}회 · 보증금 납부 ${im.paidCount}회 · 잠입 구조 ${im.rescueCount}회`));
+    if (im.active) cardRow(card, [
+      v45Btn(`보증금 납부 ${fmtNum(im.fee)}코인`, 'v4-btn', () => v410PayImpound(), 'v410ImPayBtn'),
+      v45Btn('잠입 회수 시작 (보관소 도보)', 'v4-chip', () => { v410ClosePanel(); if (state.appMode !== 'walk') v410ApplyImpoundPosition(); v410StartSneak(); }, 'v410ImSneakBtn'),
+    ]);
+    sec.appendChild(card);
+    pushSec(sec);
+  }
+  // 9) informant · blacklist
+  {
+    const bn = snap.bounty; const active = v410State.bounty.active;
+    const sec = v44Sec('정보상 · 블랙리스트 — 현상금 보드', BOUNTY_HONEST_LABEL);
+    sec.appendChild(v46El('div', 'c-desc', `${BOUNTY_HONEST_LABEL} · 누적 의뢰 ${bn.accepted} · 성공 ${bn.caught} · 실패 ${bn.failed} · 수익 ${fmtNum(bn.earned)}코인 · 내 수배 현상금 ${fmtNum(state.wanted * FINE_PER_STAR)}코인 (${state.wanted}★)`));
+    for (const t of bn.list) {
+      const card = v46El('div', 'v44-card' + (active && active.id === t.id ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(document.createTextNode(`${t.name} · ${t.carName}`)); bb.appendChild(v46El('i', 'v44-tag ' + (t.heat >= 4 ? 'warn' : 'gold'), `${'★'.repeat(t.heat)}`));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(t.bounty)}코인`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', `${t.desc} — 최고 ${t.speedKmh} km/h · 성공 ${t.caught} / 실패 ${t.failed} · ${t.ready ? '의뢰 가능' : `재정비 ${Math.ceil(t.cooldownRemainMs / 1000)}s`}`));
+      if (active && active.id === t.id) cardRow(card, [v46El('span', 'v47-plate-chip gold', `추격 중 · 남은 ${Math.ceil(active.timeLeft)}s · ${active.holdT.toFixed(1)}/${V410_RULES.BOUNTY_HOLD_SEC}s`), v45Btn('추격 포기', 'v4-chip', () => v410EndBounty(false), 'v410BountyDrop')]);
+      else cardRow(card, [v45Btn(t.ready ? `현상금 추격 의뢰 ${fmtNum(t.bounty)}코인` : `재정비 ${Math.ceil(t.cooldownRemainMs / 1000)}s`, 'v4-btn', () => v410AcceptBounty(t.id), 'v410Bounty_' + t.id)]);
+      sec.appendChild(card);
+    }
+    pushSec(sec);
+  }
+}
+
+// ------------------------------------------------------------------ per-frame hook (drive mode, after v49Step)
+function v410Step(dt) {
+  if (v410State.pendingImpound) { const why = v410State.pendingImpound; v410State.pendingImpound = null; v410ImpoundCar(why); return; }
+  // 1 s cadence: chop respawn visibility · menus · scanner HUD
+  v410State.tickT += dt;
+  if (v410State.tickT >= 1) { v410State.tickT = 0; v410SyncChopVisual(Date.now()); v410UpdateMenus(); v410ScannerSync(); }
+  // neon flicker on the underground signs
+  for (const id of ['market', 'hideout', 'factory', 'vault']) {
+    const g = v410State.groups[id]; if (!g || !g.userData || !g.userData.neon) continue;
+    for (let i = 0; i < g.userData.neon.length; i += 1) {
+      const base = g.userData.neonBase[i] || 1;
+      g.userData.neon[i].emissiveIntensity = base * (0.86 + 0.14 * Math.sin(state.time * 6.5 + i * 1.7));
+    }
+  }
+  // chop tow-hook progress
+  if (v410State.chop.active) v410ChopTick(dt);
+  // smuggling run
+  if (v410.save.smuggle.active) v410SmuggleStep(dt);
+  else if (elV410SmuggleHud && elV410SmuggleHud.classList.contains('open')) elV410SmuggleHud.classList.remove('open');
+  // bounty chase
+  if (v410State.bounty.active) v410BountyStep(dt);
+  // prompt priority: chop progress > bounty > spots
+  if (v410State.chop.active) {
+    const c = v410Place.chop.find((x) => x.id === v410State.chop.active);
+    const pct = Math.min(100, Math.round((v410State.chop.t / v410State.chop.need) * 100));
+    v410SetPrompt('chop_progress', `견인 회수 중… ${pct}% — 정차 유지 (${c ? c.name : ''})`);
+  } else if (v410State.bounty.active) {
+    // label set in v410BountyStep
+  } else if (v410State.prompt && v410State.prompt.kind === 'chop_progress') {
+    v410SetPrompt(null);
+  } else {
+    const hit = v410SpotNear();
+    if (hit) v410SetPrompt(hit.kind, v410PromptLabel(hit));
+    else if (v410State.prompt) v410SetPrompt(null);
+  }
+  // impound HUD hidden in drive mode unless active
+  if (elV410ImpoundHud && !v410.impoundActive() && elV410ImpoundHud.classList.contains('open')) elV410ImpoundHud.classList.remove('open');
+  // scanner HUD every frame (text only changes when needed)
+  v410ScannerSync();
+  // panel auto refresh (1 s)
+  if (v410State.panels.under && (v410State.panelT += dt) >= 1.0) { v410State.panelT = 0; v410RenderPanel(); }
+}
+
+// ------------------------------------------------------------------ key / touch handlers for the minigames
+function v410ModeKeyDown(c) {
+  if (v410State.laser.active) {
+    if (c === 'KeyC') { v410State.laser.crouch = !v410State.laser.crouch; v410VaultHudSync(); return true; }
+    if (c === 'KeyE' || c === 'Escape') { v410LaserAbort(); return true; }
+    return true;
+  }
+  if (v410State.impound.sneak) {
+    if (c === 'KeyE' || c === 'Escape') {
+      v410State.impound.sneak = false; v410State.impound.detect = 0; v410State.impound.cooldownUntil = Date.now() + 3000;
+      toast('잠입 회수 중단', 1.3); v410ImpoundHudSync(); return true;
+    }
+    return false;
+  }
+  return false;
+}
+function v410ResetModes() {
+  if (v410State.laser.active) { try { v410LaserExitScene(); } catch (e) { /* */ } }
+  v410State.laser.active = false; v410State.chop.active = null;
+  v410State.impound.sneak = false; v410State.impound.detect = 0;
+  if (v410State.bounty.active) { v410RemoveRival(); v410State.bounty.active = null; }
+  if (v410.save.smuggle.active) { v410.save.smuggle.active = null; }
+  v410SetPrompt(null);
+  v410ClosePanel();
+  if (elV410SmuggleHud) elV410SmuggleHud.classList.remove('open');
+  if (elV410VaultHud) elV410VaultHud.classList.remove('open');
+  document.body.classList.remove('v410-vault');
+}
+if (elV410VaultHud) {
+  elV410VaultHud.addEventListener('pointerdown', (e) => e.stopPropagation());
+  const hold = (id, key) => {
+    const b = $(id); if (!b) return;
+    const dn = (e) => { e.preventDefault(); e.stopPropagation(); v410State.laser.touch[key] = true; try { b.setPointerCapture(e.pointerId); } catch (e2) { /* */ } };
+    const up = (e) => { e.stopPropagation(); v410State.laser.touch[key] = false; };
+    b.addEventListener('pointerdown', dn); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+  };
+  hold('v410VaultFwd', 'fwd'); hold('v410VaultBack', 'back'); hold('v410VaultLeft', 'left'); hold('v410VaultRight', 'right');
+  if (elV410VaultCrouch) elV410VaultCrouch.addEventListener('click', (e) => { e.stopPropagation(); v410State.laser.crouch = !v410State.laser.crouch; v410VaultHudSync(); });
+  if (elV410VaultExit) elV410VaultExit.addEventListener('click', (e) => { e.stopPropagation(); v410LaserAbort(); });
+}
+if (elV410ImpoundHud) {
+  elV410ImpoundHud.addEventListener('pointerdown', (e) => e.stopPropagation());
+  if (elV410ImPay) elV410ImPay.addEventListener('click', (e) => { e.stopPropagation(); v410PayImpound(); });
+  if (elV410ImSneak) elV410ImSneak.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (v410State.impound.sneak) { v410State.impound.sneak = false; v410State.impound.detect = 0; v410State.impound.cooldownUntil = Date.now() + 3000; toast('잠입 회수 중단', 1.3); v410ImpoundHudSync(); }
+    else v410StartSneak();
+  });
+}
+
+// ------------------------------------------------------------------ boot
+function v410Boot() {
+  // re-apply a persisted emergency disguise (the boot garage validator resets unowned paints / the custom plate to free defaults)
+  try {
+    const dg = v410.save.disguise;
+    if (dg && dg.active && dg.plate) {
+      garage.plate = dg.plate;
+      if (dg.paintId && disguisePaintDef(dg.paintId)) garage.paint = dg.paintId;
+      car.applyGarage({ plate: garage.plate, paint: garage.paint });
+      const pm = car && car.M ? car.M.paint : null; if (pm && pm.userData) { pm.userData.v46BaseSrc = ''; delete pm.userData.v46Base; }
+      saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } try { v47ApplyPlate(true); } catch (e) { /* */ }
+    }
+  } catch (e) { /* */ }
+  try { resetTuningCaches(); } catch (e) { /* */ }
+  try { v410SyncChopVisual(Date.now()); } catch (e) { /* */ }
+  v410UpdateMenus(); v410ScannerSync(); v410SmuggleHudSync(); v410ImpoundHudSync();
+  if (v410.impoundActive()) { try { v410ApplyImpoundPosition(); } catch (e) { /* */ } }
+}
+
+// ------------------------------------------------------------------ debug / test API (__game.v410)
+const v410DebugApi = {
+  constants: { ...V410_RULES },
+  defs: () => ({
+    items: ITEM_DEFS.map((i) => ({ ...i })),
+    spots: SPOT_DEFS.map((s) => ({ ...s, cands: undefined })),
+    chop: CHOP_DEFS.map((c) => ({ ...c })),
+    routes: v410Routes.map((r) => ({ ...r })),
+    stage3: STAGE3_PARTS.map((p) => ({ ...p, mods: { ...p.mods } })),
+    disguisePaints: DISGUISE_PAINTS.map((p) => ({ ...p })),
+    vaultGates: VAULT_GATES.map((g) => ({ ...g })), vaultGeo: { ...VAULT_GEO },
+    bountyTargets: BOUNTY_TARGETS.map((t) => ({ ...t })), bountyHonestLabel: BOUNTY_HONEST_LABEL,
+    checkpoints: V44_CHECKPOINT_DEFS.map((c) => ({ ...c })),
+  }),
+  place: () => ({
+    spots: Object.fromEntries(Object.entries(v410Place.spots).map(([k, v]) => [k, { id: v.id, zone: v.zone, ci: v.ci, s: v.s == null ? null : Math.round(v.s), side: v.side, lat: v.lat == null ? null : Math.round(v.lat * 100) / 100, len: v.len, depth: v.depth, h: v.h, approachS: v.approachS, missing: !!v.missing }])),
+    chop: v410Place.chop.map((c) => ({ id: c.id, ci: c.ci, s: Math.round(c.s), side: c.side, lat: c.lat == null ? null : Math.round(c.lat * 100) / 100, value: c.value, missing: !!c.missing })),
+    pulloffs: v410Place.pulloffs.map((p) => ({ ...p })),
+    audit: { ...v410Place.audit }, routes: v410Routes.map((r) => ({ ...r })),
+  }),
+  state: (ms) => v410.snapshot(ms == null ? Date.now() : ms),
+  save: () => JSON.parse(JSON.stringify(save.v410)),
+  assets: () => ({ ...v410.assetsV410(), v48: v48.assetsBreakdown(), v48total: v48.membership().total }),
+  // ---- items
+  buyItem: (id) => v410BuyItem(id), toggleItem: (id) => v410ToggleItem(id), setItemEquipped: (id, on) => { const r = v410.setItemEquipped(id, on); v410AfterChange(); return r; },
+  items: () => v410.itemsList(), effects: () => ({ nitroMul: v410.nitroMul(), detectRadiusMul: v410.detectRadiusMul(), detectRadiusM: v410.detectRadiusM(), wantedEscapeMul: v410.wantedEscapeMul(), wantedEscapeSec: v410.wantedEscapeSec(), scanner: v410.hasScanner() }),
+  // ---- hideout
+  eraseRecord: () => v410EraseRecord(), disableCams: () => v410DisableCams(), camsDisabled: (ms) => v410.camsDisabled(ms == null ? Date.now() : ms), camsRemainMs: (ms) => v410.camsDisableRemainMs(ms == null ? Date.now() : ms),
+  swapDisguise: (opts) => v410SwapDisguise(opts || {}), restorePlate: () => v410RestorePlate(), disguiseInfo: () => ({ active: v410.save.disguise.active, count: v410.save.disguise.count, plate: garage.plate, paintId: garage.paint, paintHex: car && car.M && car.M.paint ? '#' + car.M.paint.color.getHexString() : null, cooldownRemainMs: v410.disguiseCooldownRemainMs(Date.now()), wanted: state.wanted, save: JSON.parse(JSON.stringify(v410.save.disguise)) }),
+  // ---- smuggling
+  startSmuggle: (routeId, opts) => v410StartSmuggle(routeId, opts || {}), failSmuggle: (reason) => v410FailSmuggle(reason || 'abort'), completeSmuggle: () => v410CompleteSmuggle(),
+  smuggle: () => ({ ...v410.smuggleView(), hud: { open: !!(elV410SmuggleHud && elV410SmuggleHud.classList.contains('open')), title: elV410SmTitle ? elV410SmTitle.textContent : '', dist: elV410SmDist ? elV410SmDist.textContent : '', time: elV410SmTime ? elV410SmTime.textContent : '', cargo: elV410SmCargoFill ? elV410SmCargoFill.style.width : '', cargoTxt: elV410SmCargoTxt ? elV410SmCargoTxt.textContent : '', info: elV410SmInfo ? elV410SmInfo.textContent : '' } }),
+  damageCargo: (n, reason) => { const r = v410.damageCargo(n, reason || 'debug'); if (r.busted) v410FailSmuggle('bust'); return r; },
+  // ---- chop
+  chop: () => ({ ...v410.snapshot().chop, active: v410State.chop.active, t: +v410State.chop.t.toFixed(2), groupVisible: Object.fromEntries(Object.entries(v410State.groups.chop).map(([k, g]) => [k, !!g.visible])) }),
+  recoverChop: (id) => v410ChopRecover(id), sellChop: () => v410SellChop(),
+  // ---- stage 3
+  stage3: () => ({ ...v410.snapshot().stage3, equippedCurrent: v410.stage3EquippedIds(state.carId), stats: v410.stage3Stats(state.carId), carId: state.carId, physics: { ...carPhysics() }, tuningEffective: { ...currentTuningStats().effective } }),
+  buyStage3: (id) => v410BuyStage3(id), toggleStage3: (id) => v410ToggleStage3(id), setStage3: (id, on) => { const r = v410.equipStage3(id, state.carId, on !== false, Date.now()); resetTuningCaches(); v410AfterChange(); return r; },
+  // ---- vault laser minigame
+  vault: () => ({ ...v410.snapshot().vault, active: v410State.laser.active, phase: v410State.laser.phase, x: +v410State.laser.x.toFixed(2), z: +v410State.laser.z.toFixed(2), crouch: v410State.laser.crouch, alarms: v410State.laser.alarms, escapeTime: +v410State.laser.escapeTime.toFixed(2), t: +v410State.laser.t.toFixed(2), cleared: v410State.laser.cleared.slice(), beams: VAULT_GATES.map((g, i) => +beamYAt(i, v410State.laser.t * (v410State.laser.phase === 'escape' ? VAULT_GEO.escapeSpeedMul : 1)).toFixed(3)), beamMeshY: v410State.groups.beams.map((b) => b ? +b.group.position.y.toFixed(3) : null), doorY: v410State.groups.door ? +v410State.groups.door.position.y.toFixed(2) : null, cam: camera.position.toArray().map((x) => +x.toFixed(2)), hud: { open: !!(elV410VaultHud && elV410VaultHud.classList.contains('open')), phase: elV410VaultPhase ? elV410VaultPhase.textContent : '', alarms: elV410VaultAlarms ? elV410VaultAlarms.textContent : '', timer: elV410VaultTimer ? elV410VaultTimer.textContent : '', info: elV410VaultInfo ? elV410VaultInfo.textContent : '', crouchBtn: elV410VaultCrouch ? elV410VaultCrouch.textContent : '' }, bodyClass: document.body.classList.contains('v410-vault'), lastResult: v410State.laser.lastResult,
+    char: (() => {
+      const pc = playerChar; const rig = v410State.char;
+      let skinned = 0; if (pc) pc.group.traverse((o) => { if (o.isSkinnedMesh) skinned += 1; });
+      const cc = v410State.center.chamber || {};
+      const camA = camera.position; const pcA = pc ? pc.group.position : null;
+      return {
+        using: pc ? 'CC0 V4.5.1 playerChar (assets/character/cc)' : 'none', present: !!pc, visible: !!(pc && pc.group.visible), skinned,
+        height: pc ? +pc.height.toFixed(3) : null, mode: pc ? pc.state.mode : null, clipMode: v410State.laser.charMode || null,
+        pos: pc ? pc.group.position.toArray().map((x) => +x.toFixed(3)) : null, rotY: pc ? +pc.group.rotation.y.toFixed(3) : null,
+        facingYaw: cc.yaw != null ? +cc.yaw.toFixed(3) : null,
+        groundY: cc.y != null ? +cc.y.toFixed(3) : null, footY: v410State.laser.footY != null ? +v410State.laser.footY.toFixed(3) : null,
+        ankleBase: v410State.laser.ankleBase != null ? +v410State.laser.ankleBase.toFixed(3) : null,
+        footFinalY: v410State.laser.footFinalY != null ? +v410State.laser.footFinalY.toFixed(4) : null,
+        groundErr: (v410State.laser.footFinalY != null && v410State.laser.ankleBase != null && cc.y != null) ? +Math.abs(v410State.laser.footFinalY - (cc.y + v410State.laser.ankleBase)).toFixed(4) : null,
+        poseY: pc ? +pc.group.position.y.toFixed(3) : null,
+        crouchAmt: v410State.laser.crouchAmt != null ? +v410State.laser.crouchAmt.toFixed(3) : null,
+        bones: rig ? Object.keys(rig.bones).length : 0,
+        camPos: camA ? camA.toArray().map((x) => +x.toFixed(2)) : null, camFov: +camera.fov.toFixed(1),
+        camScenePos: [camA.x - w30Origin.ox, camA.y, camA.z - w30Origin.oz].map((x) => +x.toFixed(2)),
+        camDist: pcA ? +Math.hypot((camA.x - w30Origin.ox) - pcA.x, (camA.z - w30Origin.oz) - pcA.z).toFixed(2) : null,
+        cameraBehindChar: (() => { if (!pcA || cc.yaw == null) return null; const dx = (camA.x - w30Origin.ox) - pcA.x, dz = (camA.z - w30Origin.oz) - pcA.z; const fx = Math.sin(cc.yaw), fz = Math.cos(cc.yaw); return +(dx * fx + dz * fz).toFixed(2); })(),
+        camHeightAboveChar: pcA ? +(camA.y - pcA.y).toFixed(2) : null,
+      };
+    })(),
+    beamRadii: { core: VAULT_GEO.beamCoreR, glow: VAULT_GEO.beamGlowR },
+    doorInfo: (() => { const d = v410State.groups.door; if (!d) return null; return { name: d.name, y: +d.position.y.toFixed(2), discRadius: 1.6, bolts: d.children.filter((c) => c.name === 'v410DoorBolt').length, children: d.children.map((c) => c.name) }; })(),
+    led: v410State.groups.chamberLED ? '#' + v410State.groups.chamberLED.color.getHexString() : null,
+    wheelRot: v410State.groups.vaultWheel ? +v410State.groups.vaultWheel.rotation.z.toFixed(2) : null,
+    lightsVisible: (v410State.groups.chamberLights || []).filter((l) => l.visible).length,
+  }),
+  startVault: () => v410VaultInteract(), abortVault: () => v410LaserAbort(), setLaser: (o = {}) => { const L = v410State.laser; if (o.x != null) L.x = o.x; if (o.z != null) L.z = o.z; if (o.crouch != null) L.crouch = !!o.crouch; if (o.phase != null) { L.phase = o.phase; L.doorOpen = o.phase === 'escape' ? 1 : 0; } if (o.escapeTime != null) L.escapeTime = o.escapeTime; if (o.invuln != null) L.invuln = o.invuln; if (o.t != null) L.t = o.t; return { x: L.x, z: L.z, crouch: L.crouch, phase: L.phase }; },
+  laserInput: (o = {}) => { const tt = v410State.laser.touch; if (o.fwd != null) tt.fwd = !!o.fwd; if (o.back != null) tt.back = !!o.back; if (o.left != null) tt.left = !!o.left; if (o.right != null) tt.right = !!o.right; return { ...tt }; },
+  // ---- impound
+  impound: () => ({ ...v410.impoundView(), sneak: v410State.impound.sneak, detect: +v410State.impound.detect.toFixed(1), timeLeft: +v410State.impound.timeLeft.toFixed(2), cooldownUntil: v410State.impound.cooldownUntil, lastResult: v410State.impound.lastResult, carDist: +(state.walk.carDist || 0).toFixed(2), appMode: state.appMode, walk: { s: Math.round(state.walk.s), lat: +state.walk.lat.toFixed(2) }, car: { s: Math.round(state.s), lat: +state.lat.toFixed(2) }, hud: { open: !!(elV410ImpoundHud && elV410ImpoundHud.classList.contains('open')), title: elV410ImTitle ? elV410ImTitle.textContent : '', tag: elV410ImTag ? elV410ImTag.textContent : '', info: elV410ImInfo ? elV410ImInfo.textContent : '', detect: elV410ImDetectFill ? elV410ImDetectFill.style.width : '', sneakBtn: elV410ImSneak ? elV410ImSneak.textContent : '', payDisabled: elV410ImPay ? elV410ImPay.disabled : null }, cones: typeof v410ConesInfo === 'function' ? v410ConesInfo() : null }),
+  forceImpound: (reason) => v410ImpoundCar(reason || 'debug'), payImpound: () => v410PayImpound(), startSneak: () => v410StartSneak(), stopSneak: () => { v410State.impound.sneak = false; v410State.impound.detect = 0; v410ImpoundHudSync(); return true; }, applyImpoundPos: () => v410ApplyImpoundPosition(),
+  setWalk: (s, lat) => { if (s != null) state.walk.s = ((s % L) + L) % L; if (lat != null) state.walk.lat = lat; return { s: Math.round(state.walk.s), lat: +state.walk.lat.toFixed(2) }; },
+  // ---- bounty
+  bounty: () => { const a = v410State.bounty.active; const g = v410State.bounty.group; return { ...v410.snapshot().bounty, active: a ? { id: a.id, name: a.target.name, s: Math.round(a.s), lat: +a.lat.toFixed(2), v: +a.v.toFixed(2), timeLeft: +a.timeLeft.toFixed(2), holdT: +a.holdT.toFixed(2), dist: +Math.hypot(wrapDelta(a.s, state.s), a.lat - state.lat).toFixed(2) } : null, group: g ? { name: g.name, inWorld: !!g.parent, pos: g.position.toArray().map((x) => +x.toFixed(2)), ring: !!g.getObjectByName('v410RivalRing'), beacon: !!g.getObjectByName('v410RivalBeacon') } : null }; },
+  acceptBounty: (id) => v410AcceptBounty(id), endBounty: (ok) => v410EndBounty(!!ok), moveRival: (s) => { const a = v410State.bounty.active; if (!a) return null; if (s != null) a.s = ((s % L) + L) % L; v410UpdateRivalMesh(0.016); return { s: Math.round(a.s) }; },
+  bountySetTime: (t) => { const a = v410State.bounty.active; if (a) a.timeLeft = Math.max(0, Number(t) || 0); return a ? a.timeLeft : null; },
+  impoundSetCooldown: (t) => { v410State.impound.cooldownUntil = Number(t) || 0; return v410State.impound.cooldownUntil; },
+  setVaultCooldown: (until) => { g_save_v410_vault_cooldown(until); return v410.save.vault.cooldownUntil; },
+  // ---- world 3D
+  world: () => {
+    const sum = (g) => { if (!g) return null; const names = {}; let meshes = 0; g.traverse((o) => { if (o.isMesh) meshes += 1; if (o.name) names[o.name] = (names[o.name] || 0) + 1; }); return { meshes, names, inScene: !!g.parent, visible: g.visible, pos: g.position.toArray().map((x) => +x.toFixed(2)) }; };
+    const out = {}; for (const id of ['market', 'hideout', 'factory', 'impound', 'vault', 'chamber']) out[id] = sum(v410State.groups[id]);
+    out.chop = {}; for (const k of Object.keys(v410State.groups.chop)) out.chop[k] = sum(v410State.groups.chop[k]);
+    const ch = v410State.groups.chamber;
+    out.chamberDetail = ch ? {
+      beams: v410State.groups.beams.map((b) => b ? { y: +b.group.position.y.toFixed(3), name: b.group.name, children: b.group.children.map((c) => c.name), coreR: +b.group.children[0].geometry.parameters.radiusTop.toFixed(3), glowR: +b.group.children[1].geometry.parameters.radiusTop.toFixed(3) } : null),
+      intruder: v410State.groups.intruder ? { name: v410State.groups.intruder.name } : null,
+      character: (() => { const pc = playerChar; if (!pc) return null; let sk = 0, bones = 0; pc.group.traverse((o) => { if (o.isSkinnedMesh) sk += 1; if (o.isBone) bones += 1; }); return { using: 'CC0 V4.5.1 playerChar', skinned: sk, bones, height: +pc.height.toFixed(3), visible: !!pc.group.visible, mode: pc.state.mode, clips: pc.clipNames }; })(),
+      characterShadow: !!v410State.groups.intruderShadow,
+      door: v410State.groups.door ? { name: v410State.groups.door.name, y: +v410State.groups.door.position.y.toFixed(2), inScene: !!v410State.groups.door.parent, children: v410State.groups.door.children.map((c) => c.name), bolts: v410State.groups.door.children.filter((c) => c.name === 'v410DoorBolt').length } : null,
+      vaultWheel: !!v410State.groups.vaultWheel, chamberLED: !!v410State.groups.chamberLED, beacon: !!v410State.groups.beacon,
+      lights: v410State.groups.chamberLights.map((l) => ({ name: l.name, intensity: +l.intensity.toFixed(1), visible: !!l.visible })),
+      textures: Object.keys(v410State.tex.chamber || {}),
+    } : null;
+    const imp = v410State.groups.impound;
+    out.impoundDetail = imp ? { pivots: imp.userData.pivots.map((p) => ({ yaw: +p.rotation.y.toFixed(3), yaw0: +p.userData.yaw0.toFixed(3), amp: p.userData.amp })), coneOpacity: imp.userData.cones.map((c) => +c.material.opacity.toFixed(2)), tilt: imp.userData.tilt } : null;
+    out.marketLights = v410State.groups.market ? v410State.groups.market.userData.lights.map((l) => +l.intensity.toFixed(1)) : null;
+    out.marketSignCanvas = v410State.tex.market ? { w: v410State.tex.market.w, h: v410State.tex.market.h, drawable: true } : null;
+    return out;
+  },
+  conesGround: () => {
+    const imp = v410State.groups.impound; const spot = v410Place.spots.impound;
+    if (!imp || !imp.userData.pivots || !spot) return [];
+    const f0 = mainTrack.sample(spot.s, {}); const cc = v410State.center.impound;
+    const tilt = imp.userData.tilt, sT = Math.sin(tilt), cT = Math.cos(tilt);
+    return imp.userData.pivots.map((pv) => {
+      const ud = pv.userData; const yaw = pv.rotation.y;
+      const head = v410LocAbs('impound', ud.localHead[0], ud.localHead[1], ud.localHead[2]);
+      const lx = -sT * Math.sin(yaw), lz = -sT * Math.cos(yaw);
+      const dx = lx * cc.rx + lz * (-cc.tx), dz = lx * cc.rz + lz * (-cc.tz), dy = -cT;
+      const tG = (0.9 - head.y) / dy;
+      const Px = head.x + dx * tG, Pz = head.z + dz * tG;
+      return { i: ud.phase, yaw: +yaw.toFixed(3), s: spot.s + (Px - f0.px) * f0.tx + (Pz - f0.pz) * f0.tz, lat: (Px - f0.px) * f0.rx + (Pz - f0.pz) * f0.rz };
+    });
+  },
+  // ---- misc
+  prompt: () => ({ open: !!(elV410Prompt && elV410Prompt.classList.contains('open')), text: elV410PromptTxt ? elV410PromptTxt.textContent : '', kind: v410State.prompt ? v410State.prompt.kind : null }),
+  spotNear: () => { const h = v410SpotNear(); return h ? { kind: h.kind, id: h.id } : null; },
+  interact: () => v410SpotInteract(),
+  scanner: () => ({ on: v410ScannerOn(), hudOpen: !!(elV410ScannerHud && elV410ScannerHud.classList.contains('open')), l1: elV410ScanLine1 ? elV410ScanLine1.textContent : '', l2: elV410ScanLine2 ? elV410ScanLine2.textContent : '', info: elV410ScanInfo ? elV410ScanInfo.textContent : '' }),
+  travelTo: (s, name) => v410TravelTo(s, name || '목적지'),
+  setNight: (on) => { if (on) { setTimeOfDay('night'); } else { setTimeOfDay('day'); } return v410IsNight(); },
+  driveKeys: (o = {}) => { for (const k of ['up', 'down', 'left', 'right', 'nitro']) if (o[k] != null) keys[k] = !!o[k]; return { ...keys }; },
+  isNight: () => v410IsNight(),
+  panel: () => { const body = elV410Body, el = elV410Panel; return { open: v410State.panels.under, domOpen: !!(el && el.classList.contains('open')), note: elV410Note ? elV410Note.textContent : '', cards: body ? body.querySelectorAll('.v44-card').length : 0, buttons: body ? body.querySelectorAll('button').length : 0, text: body ? body.textContent.slice(0, 14000) : '', html: body ? body.innerHTML.length : 0 }; },
+  open: (k) => v410OpenPanel(k || 'under'), close: () => v410ClosePanel(), menuVal: () => (elV410MenuVal ? elV410MenuVal.textContent : ''),
+  hudOpen: () => ({ vault: !!(elV410VaultHud && elV410VaultHud.classList.contains('open')), smuggle: !!(elV410SmuggleHud && elV410SmuggleHud.classList.contains('open')), impound: !!(elV410ImpoundHud && elV410ImpoundHud.classList.contains('open')), scanner: !!(elV410ScannerHud && elV410ScannerHud.classList.contains('open')) }),
+};
+function v410ConesInfo() {
+  const g = v410State.groups.impound; if (!g || !g.userData.pivots) return null;
+  return g.userData.pivots.map((p) => +p.rotation.y.toFixed(3));
+}
+function g_save_v410_vault_cooldown(until) { v410.save.vault.cooldownUntil = Number(until) || 0; }
+try { v410BuildGroups(); } catch (e) { console.warn('v410 groups init failed', e); }
+
 // ------------------------------------------------------------------ panels open / close
 function v47CloseAllPanels(except) {
   for (const k of ['plate', 'event', 'party']) { if (k === except) continue; if (v47State.panels[k]) { v47State.panels[k] = false; const el = k === 'plate' ? elV47PlatePanel : k === 'event' ? elV47EventPanel : elV47PartyPanel; if (el) el.classList.remove('open'); } }
@@ -14165,6 +16077,8 @@ try { v47Boot(); } catch (e) { /* */ }
 try { v48Boot(); } catch (e) { /* */ }
 // V4.9: restore brand logos/signs/decal · island mood · billboard ads · settle franchise accrual & billboard expiry
 try { v49Boot(); } catch (e) { /* */ }
+// V4.10: restore hidden item effects · Stage 3 tuning caches · impound position · scanner HUD
+try { v410Boot(); } catch (e) { /* */ }
 state.speed = 0;
 
 const clock = new THREE.Clock();
@@ -14524,6 +16438,8 @@ window.__game = {
   v48: v48DebugApi,
   // ---- V4.9 hooks: private island villa · custom brand + tuning franchise · city LED billboards
   v49: v49DebugApi,
+  // ---- V4.10 hooks: underground & black market — hidden dock market · smuggling · hideout · chop shop · Stage 3 · vault · impound · bounty
+  v410: v410DebugApi,
 };
 
 if (AUTORUN) startGame();

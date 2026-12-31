@@ -10,6 +10,7 @@ import { defaultV47Guerrilla, migrateV47Guerrilla } from './guerrilla_event.js';
 import { defaultV47Party, migrateV47Party } from './home_party.js';
 import { defaultV48Save, migrateV48 } from './luxury_assets.js';
 import { defaultV49Save, migrateV49 } from './ownership_v49.js';
+import { defaultV410Save, migrateV410 } from './underground_v410.js';
 export const SAVE_VERSION = 1;
 export const STARTER_COINS = 1500;
 // V3.6: starter pair upgraded from the boxy Kenney k_sedan to realistic vinish models
@@ -74,6 +75,8 @@ export function defaultSave() {
     v48: defaultV48Save(),
     // ---- V4.9: ownership & landmark display — private island villa · custom brand + tuning franchise · city LED billboards
     v49: defaultV49Save(),
+    // ---- V4.10: underground & black market (Play Store safe fiction) — hidden dock market · smuggling · hideout · chop shop · Stage 3 · vault · impound · bounty
+    v410: defaultV410Save(),
   };
 }
 
@@ -296,6 +299,8 @@ export function migrateSave(raw) {
   out.v48 = migrateV48(raw.v48);
   // V4.9: ownership & landmark display
   out.v49 = migrateV49(raw.v49);
+  // V4.10: underground & black market
+  out.v410 = migrateV410(raw.v410);
   out.v = SAVE_VERSION;
   return out;
 }

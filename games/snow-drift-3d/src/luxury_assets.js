@@ -629,8 +629,11 @@ export function createLuxurySystem(opts = {}) {
     const island = Math.max(0, Math.round(num(x49.island, 0)));
     const brand = Math.max(0, Math.round(num(x49.brand, 0)));
     const billboard = Math.max(0, Math.round(num(x49.billboard, 0)));
-    const total = cash + cars + properties + commercial + limited + yacht + heli + island + brand + billboard;
-    return { cash, cars, properties, commercial, limited, yacht, heli, island, brand, billboard, total };
+    // V4.10: hidden black-market items + Stage 3 parts book value is folded into the vehicle-asset bucket (cars)
+    const x410 = extra.v410 && typeof extra.v410 === 'object' ? extra.v410 : {};
+    const hiddenParts = Math.max(0, Math.round(num(x410.hiddenParts, 0)));
+    const total = cash + cars + hiddenParts + properties + commercial + limited + yacht + heli + island + brand + billboard;
+    return { cash, cars: cars + hiddenParts, hiddenParts, properties, commercial, limited, yacht, heli, island, brand, billboard, total };
   }
   function membership() {
     const breakdown = assetsBreakdown();

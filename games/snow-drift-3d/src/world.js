@@ -2731,8 +2731,15 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   };
 
   // lateral driving limits (rest-stop apron widens the right side)
+  world.v410Pulloffs = null;   // V4.10: underground pull-off pads (police impound yard) that widen drive / walk limits
   world.latLimits = function (s) {
     const ss = ((s % L) + L) % L;
+    if (world.v410Pulloffs) {
+      for (const z of world.v410Pulloffs) {
+        let d = (ss - z.s) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L;
+        if (Math.abs(d) < z.halfS) return { min: z.driveMin, max: z.driveMax };
+      }
+    }
     if (ss > parkS0 + 6 && ss < parkS1 - 6) return { min: -5.85, max: 25.0 };
     // V4.6: self car wash bay pull-off on the city roadside (paved pad off the carriageway)
     const bay = world.v46Bay;
@@ -2747,6 +2754,13 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   // walking limits + ground height
   world.walkLimits = function (s) {
     const b = world.biomeAt(s);
+    if (world.v410Pulloffs) {
+      const ss = ((s % L) + L) % L;
+      for (const z of world.v410Pulloffs) {
+        let d = (ss - z.s) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L;
+        if (Math.abs(d) < z.halfS) return { min: z.walkMin, max: z.walkMax };
+      }
+    }
     const bay = world.v46Bay;
     if (bay) {
       const ss = ((s % L) + L) % L;
@@ -2762,6 +2776,14 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   world.groundY = function (s, lat) {
     const a = Math.abs(lat);
     if (a <= 7.0) return 0.0;
+    // V4.10: underground pull-off pads are flat (police impound yard)
+    if (world.v410Pulloffs) {
+      const ss = ((s % L) + L) % L;
+      for (const z of world.v410Pulloffs) {
+        let d = (ss - z.s) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L;
+        if (Math.abs(d) < z.halfS && lat >= Math.min(z.walkMin, z.driveMin) && lat <= Math.max(z.walkMax, z.driveMax)) return 0.02;
+      }
+    }
     const b = world.biomeAt(s);
     if (b === 0) return terrainHeight(s, a);
     if (b === 1) {
