@@ -2085,18 +2085,30 @@ function buildLandmarksForChunk(group, track, ci, mats, world, texOn, assets) {
 
     // ---- ground height (same rule as the civic landmark builder)
     let baseY = 0.15, plinthBottom = -0.95;
+    let gHi = 0, gLo = 0, gLoWide = 0;
     {
       let hi = -1e9, lo = 1e9;
       for (const ds of [-len / 2, 0, len / 2]) for (const k of [1, depth / 2, depth]) {
         const gy = world.groundY(rec.s + ds, side * (Math.abs(lf) + k));
         hi = Math.max(hi, gy); lo = Math.min(lo, gy);
       }
+      // V4.3 grounding: sample a WIDER apron to find the real downhill ground level, then bury a concrete
+      // foundation skirt below it so the pad never shows a floating slab edge on a slope.
+      let loWide = lo;
+      for (const ds of [-len / 2 - 2.5, -len / 4, 0, len / 4, len / 2 + 2.5]) for (const k of [0.4, depth / 2, depth, depth + 3.5]) {
+        loWide = Math.min(loWide, world.groundY(rec.s + ds, side * (Math.abs(lf) + k)));
+      }
+      gHi = hi; gLo = lo; gLoWide = loWide;
       baseY = Math.max(hi, 0.15);
-      plinthBottom = Math.min(-0.95, (lo - 1.6) - baseY);
+      plinthBottom = Math.min(-0.95, (lo - 1.6) - baseY, (loWide - 2.2) - baseY);
     }
     g.position.set(f.px, baseY, f.pz); g.rotation.y = f.yaw;
     const cx = side * (Math.abs(lf) + depth / 2);       // building centre in local lateral coordinates
     const bottom = plinthBottom, top = 0;
+    // V4.3: concrete foundation skirt — wider than the pad, buried ≥ 2.2 m under the lowest apron ground
+    const skirtMat = tmpMat({ color: 0x33363c, roughness: 0.94, metalness: 0.02 });
+    add(skirtMat, cx, (bottom + 0.03) / 2, 0, depth + 3.2, 0.03 - bottom, len + 3.2);
+    const audit = { id: rec.id, kind, baseY: 0, hi: 0, lo: 0, loWide: 0, plinthBottomLocal: 0, footBottomY: 0, skirtDepth: 0 };
 
     if (kind === 'rescue' || kind === 'portal' || kind === 'reststop' || kind === 'market') {
       // ---- box building with plinth, roof slab, accent band, glass front strip, door, sign
@@ -2185,19 +2197,33 @@ function buildLandmarksForChunk(group, track, ci, mats, world, texOn, assets) {
       add(accent, cx - side * (depth / 2 + 0.4), 1.6, -len / 2 + 2, 0.14, 1.6, 2.6);
       world.addCollider(ci, { s: rec.s, lat: cx, halfS: len / 2 + 0.2, halfLat: depth / 2 + 0.2, kind: 'building' });
     } else if (kind === 'lighthouse') {
-      // ---- lighthouse: octagonal base + tapered tower + gallery + lantern + beam glow
+      // ---- lighthouse: octagonal base + pedestal + tapered tower (V4.3: tower runs down INTO the pedestal — no gap) + gallery + lantern
       add(wall, cx, (bottom + 0.4) / 2 + 0.2, 0, depth * 0.92, 0.4 - bottom, depth * 0.92);
       add(wall, cx, 1.3, 0, depth * 0.72, 2.2, depth * 0.72);
-      const tower = add(tmpMat({ color: 0xe8ecf0, roughness: 0.6 }), cx, h * 0.56, 0, depth * 0.5, h * 0.72, depth * 0.5, cyl);
-      const stripe = add(accent, cx, h * 0.52, 0, depth * 0.512, h * 0.16, depth * 0.512, cyl);
+      const pedestalTop = 2.4;                                   // top of the pedestal block (local)
+      const towerBot = 1.2, towerTop = h * 0.92;                 // V4.3: was h*0.20 (3.6 m) → 1.2 m gap above the pedestal
+      add(tmpMat({ color: 0xe8ecf0, roughness: 0.6 }), cx, (towerBot + towerTop) / 2, 0, depth * 0.5, towerTop - towerBot, depth * 0.5, cyl);
+      const stripe = add(accent, cx, towerTop - h * 0.10, 0, depth * 0.512, h * 0.16, depth * 0.512, cyl);
+      add(accent, cx, towerBot + 0.35, 0, depth * 0.53, 0.22, depth * 0.53, cyl);   // base collar
       add(roof, cx, h * 0.93, 0, depth * 0.66, 0.34, depth * 0.66, cyl);
       add(glow, cx, h * 0.99, 0, depth * 0.34, 1.2, depth * 0.34, cyl);
       add(accent, cx, h * 1.08, 0, depth * 0.44, 0.7, depth * 0.44, cone);
+      // door + 2 tower windows on the road-facing side
+      add(tmpMat({ color: 0x1c2229, roughness: 0.6 }), cx - side * (depth * 0.36 + 0.02), 1.25, 0, 0.08, 1.5, 0.8);
+      add(glow, cx - side * (depth * 0.25 + 0.02), h * 0.42, 0, 0.08, 0.9, 0.55);
+      add(glow, cx - side * (depth * 0.25 + 0.02), h * 0.66, 0, 0.08, 0.9, 0.55);
+      audit.towerBotLocal = towerBot; audit.pedestalTopLocal = pedestalTop; audit.towerGap = Math.max(0, +(towerBot - pedestalTop).toFixed(3));
       world.addCollider(ci, { s: rec.s, lat: cx, halfS: depth * 0.5, halfLat: depth * 0.5, kind: 'building' });
     }
     // landing pad under the building group so nothing opens to the sky on slopes
     add(wall, cx, plinthBottom - 0.3, 0, depth + 1.5, 0.6, len + 1.5);
     group.add(g);
+    // V4.3 grounding audit (verified by tools/functest.py): skirt reaches below the lowest apron ground, tower gap 0
+    audit.baseY = +baseY.toFixed(2); audit.hi = +gHi.toFixed(2); audit.lo = +gLo.toFixed(2); audit.loWide = +gLoWide.toFixed(2);
+    audit.plinthBottomLocal = +plinthBottom.toFixed(2); audit.footBottomY = +(baseY + plinthBottom).toFixed(2);
+    audit.skirtDepth = +((baseY + plinthBottom) - gLoWide).toFixed(2);
+    if (!world.landmarkAudit) world.landmarkAudit = [];
+    world.landmarkAudit = world.landmarkAudit.filter((x) => x.id !== rec.id); world.landmarkAudit.push(audit);
     world.landmarkBuilt = world.landmarkBuilt.filter((x) => x.id !== rec.id); world.landmarkBuilt.push({ id: rec.id, kind, ci, s: Math.round(rec.s), lat: +lf.toFixed(1) });
     ls.built++; ls.byKind[kind] = (ls.byKind[kind] || 0) + 1;
   }

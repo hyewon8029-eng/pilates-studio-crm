@@ -50,6 +50,10 @@ import { FloatingOrigin, ChunkLodPool } from './floating_origin.js';
 import { createMpUI } from './mp_ui.js';
 // V4.2.2: 2D dynamic bicycle handling model (slip angles → Pacejka lateral force → yaw rate & body lateral speed)
 import { V422, v422CreateState, v422ResetState, v422BuildParams, v422Step, v422PurePursuit, v422SteerLimit } from './vehicle_dynamics.js';
+// V4.3: season leaderboard (local + online protocol) · BOV / anti-lag audio system · spectator drone camera
+import { createLeaderboard, LB_BOARDS, LB_BOARD_IDS, boardDef, fmtLbValue, LB_STORAGE_KEY } from './leaderboard.js';
+import { createBovSystem, bovClassFor, BOV_LIFT_RPM } from './bov_system.js';
+import { createDrone } from './drone.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -91,6 +95,13 @@ const elStampsPanel = $('stampsPanel'), elStampsBody = $('stampsBody'), elStamps
 const elGarageToShop = $('garageToShop');
 // V3.6 DOM
 const elRadar = $('radar'), elRadarWrap = $('radarWrap'), elRadarFilters = $('radarFilters'), elRadarRange = $('radarRange');
+// V4.3 DOM: car meet · body panels · passenger · drone · leaderboard
+const elMeetBtn = $('meetBtn'), elMeetMenuVal = $('meetMenuVal'), elMeetPanel = $('meetPanel'), elMeetBody = $('meetBody'), elMeetClose = $('meetClose'), elMeetStatus = $('meetStatus');
+const elDroneBtn = $('droneBtn'), elDroneMenuVal = $('droneMenuVal'), elBoardBtn = $('boardBtn'), elBoardMenuVal = $('boardMenuVal');
+const elBoardPanel = $('boardPanel'), elBoardBody = $('boardBody'), elBoardClose = $('boardClose'), elBoardTabs = $('boardTabs'), elBoardNote = $('boardNote'), elBoardFoot = $('boardFoot'), elBoardReset = $('boardReset');
+const elMeetHud = $('meetHud'), elMeetHudName = $('meetHudName'), elMeetHudInfo = $('meetHudInfo'), elMeetPrompt = $('meetPrompt');
+const elDroneHud = $('droneHud'), elDhAlt = $('dhAlt'), elDhSpd = $('dhSpd'), elDhDist = $('dhDist'), elDhMode = $('dhMode'), elDhTarget = $('dhTarget'), elDhModeBtn = $('dhModeBtn'), elDhUp = $('dhUp'), elDhDown = $('dhDown'), elDhTargetBtn = $('dhTargetBtn'), elDhExit = $('dhExit'), elDhHint = $('dhHint');
+const elPaxHud = $('paxHud'), elPaxTag = $('paxTag'), elPaxHint = $('paxHint'), elPaxExit = $('paxExit');
 const elWanted = $('wanted'), elWantedStars = $('wantedStars'), elWantedInfo = $('wantedInfo');
 const elHealthFill = $('healthFill'), elFuelFill = $('fuelFill');
 const elPhoneBtn = $('phoneBtn'), elPhonePanel = $('phonePanel'), elPhoneBody = $('phoneBody'), elPhoneClose = $('phoneClose'), elPhoneClock = $('phoneClock'), elPhoneApps = $('phoneApps');
@@ -119,7 +130,7 @@ function setMenuOpen(on) {
 elMenuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(!elMenuTray.classList.contains('open')); });
 elMenuTray.addEventListener('pointerdown', (e) => e.stopPropagation());
 // V4.1.5: in-app CC BY 4.0 / CC0 1.0 license & credits modal (credits_view.js injects its own CSS, zero innerHTML)
-const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: 'SNOW DRIFT 3D · V4.2.2' });
+const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: 'SNOW DRIFT 3D · V4.3' });
 if (elCreditsBtn) elCreditsBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); creditsModal.open(); audio.click(520); });
 const STAR_PATH = 'M12 3.4l2.55 5.4 5.9.75-4.35 4.15 1.1 5.9L12 16.75 6.8 19.6l1.1-5.9L3.55 9.55l5.9-.75z';
 function setWantedStars(n) { if (elWantedStars) elWantedStars.innerHTML = [0, 1, 2].map((i) => `<svg class="${i < n ? 'lit' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`).join(''); }
@@ -521,6 +532,7 @@ function selectCar(id, opts = {}) {
     car = next;
     worldRoot.add(car.group);
     state.carId = spec.id; state.carSpec = spec;
+    try { v43BuildPanels(car); } catch (e) { /* V4.3 body panels: never block a car swap */ }
     v420OnCarChange();     // V4.2.0: fuel tank · tyre set · wash state · saved livery follow the mounted car
     carVisits[spec.id] = (carVisits[spec.id] || 0) + 1;
     carBuilds++;
@@ -1091,6 +1103,11 @@ const state = {
   policeActive: 0, sirenOn: false,
   jobSiren: false,            // V4.1.2: siren from a job (paramedic / police) — OR'ed into the wanted siren state
   w30: { ox: 0, oz: 0, recenters: 0 },   // V4.2.1 floating-origin snapshot (render root offset = −ox,−oz)
+  // ---- V4.3: car meet · body panels (0 닫힘 → 1 열림) · passenger (조수석) · spectator drone
+  meet: { active: false, spotId: null, near: null, rev: false, revPhase: 0, revRpm: 0.12, prevRevRpm: 0, antilagT: 0, entered: 0, remote: {}, msg: null, lastSend: -9 },
+  panels: { hood: 0, trunk: 0, doorL: 0, doorR: 0 },
+  passenger: { mode: null, targetId: null, targetName: null, lookYaw: 0, lookPitch: 0, incoming: [], onboard: [], requests: 0, boardings: 0, since: 0 },
+  droneOn: false,
 };
 
 // V4.1.2: per-job unique mechanic system (created at the bottom once every module helper exists)
@@ -1451,11 +1468,16 @@ function refreshModeUI() {
 
 // ------------------------------------------------------------------ cameras
 const CAM_ORDER = ['chase', 'cockpit', 'hood', 'cinematic'];
-const CAM_NAMES = { chase: '추격', cockpit: '운전석', hood: '보닛', cinematic: '시네마' };
+const CAM_NAMES = { chase: '추격', cockpit: '운전석', hood: '보닛', cinematic: '시네마', drone: '드론', passenger: '조수석' };
 // V3.3: cockpit / hood eye positions come from car.cameraRig (per-car: 911 constants, vinish cars derived
 // from the model's steering wheel + roof height).
 function setCamera(m) {
-  if (!CAM_ORDER.includes(m)) return;
+  // V4.3: 'drone' (spectator drone) and 'passenger' (조수석) are extra camera modes on top of the 4 driving cameras
+  if (!CAM_ORDER.includes(m) && m !== 'drone' && m !== 'passenger') return;
+  if (m === 'drone') { droneEnter(); return; }
+  if (state.cameraMode === 'drone') droneExit(false);
+  if (state.passenger.mode && m !== 'passenger') passengerExit(false);
+  if (m === 'passenger') { state.cameraMode = m; elCamTxt.textContent = CAM_NAMES[m]; car.setCockpitGlass(false); snapCamera(); return; }
   state.cameraMode = m;
   elCamTxt.textContent = CAM_NAMES[m];
   car.setCockpitGlass(m === 'cockpit');
@@ -1510,6 +1532,18 @@ function updateCamera(dt, f) {
   // of the cabin are not cropped; applied every frame (V4.1.3 computed fovT but never wrote it to the camera).
   const aspectF = Math.max(0, Math.min(1, (1.35 - camera.aspect) / 0.55));
   const mode = CAM_OVERRIDE && CAM_OVERRIDE !== 'chase' ? CAM_OVERRIDE : state.cameraMode;
+  if (mode === 'drone') {
+    // V4.3 spectator drone: camera sits at the drone's absolute coords (render pos = pos − floating origin)
+    v43Drone.applyCamera(camera, w30Origin, camLookAt);
+    camera.near = 0.25;
+    fovT = 62;
+    camera.fov += (fovT - camera.fov) * Math.min(1, dt * 5);
+    camera.updateProjectionMatrix();
+    camPos.copy(camera.position);
+    camLook.set(v43Drone._st.x + v43Drone.info().fwd[0] * 10, v43Drone._st.y + v43Drone.info().fwd[1] * 10, v43Drone._st.z + v43Drone.info().fwd[2] * 10);
+    return;
+  }
+  if (mode === 'passenger') { updatePassengerCamera(dt, f); return; }
   const near = (mode === 'cockpit' || mode === 'hood') ? 0.06 : 0.25;
   if (Math.abs(camera.near - near) > 1e-4) { camera.near = near; camera.updateProjectionMatrix(); }
 
@@ -1719,6 +1753,14 @@ elGearBar.querySelectorAll('.gear-btn').forEach((b) => {
 
 // ------------------------------------------------------------------ game reset / start
 function resetGame() {
+  // V4.3: close car meet / passenger / drone / body panels before the state reset
+  try { if (state.meet && state.meet.active) v43ExitMeet(''); } catch (e) { /* */ }
+  try { if (state.passenger && state.passenger.mode) v43PassengerExit(false); } catch (e) { /* */ }
+  try { if (state.droneOn || state.cameraMode === 'drone') droneExit(false); } catch (e) { /* */ }
+  if (state.meet) { state.meet.rev = false; state.meet.revPhase = 0; state.meet.prevRevRpm = 0; state.meet.antilagT = 0; state.meet.remote = {}; }
+  if (state.panels) { state.panels.hood = 0; state.panels.trunk = 0; state.panels.doorL = 0; state.panels.doorR = 0; }
+  if (state.passenger) { state.passenger.lookYaw = 0; state.passenger.lookPitch = 0; state.passenger.incoming = []; state.passenger.onboard = []; }
+  if (typeof v43BuildPanels === 'function' && car) { try { v43BuildPanels(car); } catch (e) { /* */ } }
   state.s = 0; state.lat = 0; state.latVel = 0; state.speed = 0; state.steer = 0; state.steerVis = 0;
   v422ResetState(vd);   // V4.2.2: clear the bicycle state (θ · r · v · δ · roll/pitch)
   wheelAngle = 0; wheelAngleVel = 0; wheelSteer = 0; wheelDragId = null;
@@ -2035,6 +2077,8 @@ function step(dt) {
     nitroIn = !!(keys.nitro || touchNitro) && state.nitro > 0.02 && !brake && !handbrake && state.gear === 'D';
   }
   if (inje.active && inje.countdown && inje.countdown.t < 3) { steerIn = 0; throttle = 0; brake = true; handbrake = false; state.speed = 0; state.latVel = 0; }
+  // V4.3: while the spectator drone is flying, WASD/arrows steer the drone (not the car) — manual driving coasts to rest
+  if (state.cameraMode === 'drone' && !state.auto) { steerIn = 0; throttle = 0; brake = false; handbrake = false; nitroIn = false; }
 
   // ---------------- longitudinal
   v422UPrev = state.speed;        // V4.2.2: before the engine/brake update → a_long drives the weight transfer
@@ -2207,6 +2251,7 @@ function step(dt) {
 
   // ---------------- car visual & world
   updateCarVisual(dt, f);
+  if (state.droneOn) v43DroneTick(dt);   // V4.3: fly the spectator drone BEFORE the camera is placed (same-frame camera == drone)
   updateCamera(dt, f);
   if (!inje.active) w30Recenter(f.px + f.rx * state.lat, f.pz + f.rz * state.lat);
   updateBiome(dt);
@@ -2236,6 +2281,8 @@ function step(dt) {
   if (!inje.active && !v420StreetStarted && Math.abs(((state.s - (world.parkS0 + 136) + L * 1.5) % L) - L * 0.5) < 450) { v420StreetStarted = true; v420PlaceStreetProps(); }
 
   // ---------------- audio
+  // V4.3: car meet / panels / drone / passenger / leaderboard per-frame hook (rev showcase overrides rpm+throttle first)
+  v43Step(dt, f);
   audio.update({
     rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
     nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
@@ -2244,6 +2291,9 @@ function step(dt) {
   // V4.1.5: per-car engine voice — lazily attach as soon as the audio context exists (first gesture)
   if (audio.ready && !carVoice) attachCarVoice(state.carId);
   updateEngineVoice(dt);
+  // V4.3: turbo blow-off valve + anti-lag / popcorn bang (proportional to the real boost pressure)
+  { const _p = getAudioProfile(state.carId);
+    v43Bov.update(dt, { rpm: state.rpm, redline: _p.redline || 7000, throttle: state.mode === 'playing' ? state.throttle : 0, gear: state.gearIdx, exhaust: garage.exhaust, engineStage: garage.engine, profileId: _p.profileId, meetRev: state.meet.active && state.meet.rev }); }
 }
 
 function updateCameraEffectsDecay(dt) {
@@ -2900,7 +2950,11 @@ window.addEventListener('keydown', (e) => {
   if (c === 'KeyM') { audio.setMuted(!audio.muted); updateMuteUI(); }
   if (c === 'KeyC') { if (state.appMode === 'walk' || state.appMode === 'interior') toggleWalkCam(); else cycleCamera(); }
   if (c === 'KeyG') elGaragePanel.classList.toggle('open');
-  if (c === 'KeyE') { if (state.appMode === 'interior') { if (state.interiorAct) runInteriorAction(); else exitInterior(); } else if (state.appMode === 'walk') enterCar(); else exitCar(); }
+  if (c === 'KeyE') {
+    if (state.cameraMode === 'drone') v43DroneKeys.down = true;   // V4.3 drone: E = altitude down
+    else if (state.appMode === 'interior') { if (state.interiorAct) runInteriorAction(); else exitInterior(); } else if (state.appMode === 'walk') enterCar(); else exitCar();
+  }
+  if (c === 'KeyU' && e.repeat === false) { if (state.mode === 'playing' && state.appMode === 'drive') { if (state.cameraMode === 'drone') droneExit(); else droneEnter(); } }   // V4.3 spectator drone toggle
   if (c === 'Tab') { e.preventDefault(); if (state.phone.open) closePhone(); else if (state.mode === 'playing') openPhone(); }
   if (c === 'KeyT') { if (state.appMode === 'drive') setAuto(!state.auto); }
   // V3.3 env hotkeys: L cycles radio, N cycles time of day, B cycles weather
@@ -2916,11 +2970,15 @@ window.addEventListener('keydown', (e) => {
   // V3.5 hotkeys: O photo mode · H hazard lights · J interact (NPC on foot / building while driving) · Esc close
   if (c === 'KeyO') togglePhoto();
   if (c === 'KeyH') toggleHazard();
-  if (c === 'KeyQ') { if (jobMech) jobMech.keyDown(); }
+  if (c === 'KeyQ') { if (state.cameraMode === 'drone') v43DroneKeys.up = true; else if (jobMech) jobMech.keyDown(); }
   if (c === 'KeyJ') { if (!state.photo.on) { if (state.appMode === 'interior') { if (state.interiorAct) runInteriorAction(); else if (state.interior.kind !== 'building' && state.interior.owned) restAtHome(); }
     else if (state.appMode === 'walk') { if (nearNpc) interactNpc(nearNpc); else if (nearBldg) enterBuilding(nearBldg); else if (nearDoor) enterProperty(nearDoor); } else interactBuilding(); } }
   if (c === 'Escape') {
     if (state.photo.on) togglePhoto(false);
+    else if (state.cameraMode === 'drone') droneExit();
+    else if (state.passenger.mode) v43PassengerExit();
+    else if (elMeetPanel && elMeetPanel.classList.contains('open')) v43CloseMeet();
+    else if (elBoardPanel && elBoardPanel.classList.contains('open')) v43CloseBoard();
     else if (elPremiumModal.classList.contains('open')) closePremiumModal();
     else if (state.phone.open) closePhone();
     else if (elPropPanel.classList.contains('open')) closeProperties();
@@ -2938,7 +2996,9 @@ window.addEventListener('keyup', (e) => {
   if (c === 'KeyK') keys.handbrake = false;
   if (c === 'Space' || c === 'ShiftLeft' || c === 'ShiftRight') keys.nitro = false;
   if (c === 'ShiftLeft' || c === 'ShiftRight') keys.sprint = false;
-  if (c === 'KeyQ' && jobMech) jobMech.keyUp();
+  if (c === 'KeyQ' && !(state.cameraMode === 'drone')) { if (jobMech) jobMech.keyUp(); }
+  if (c === 'KeyQ' && state.cameraMode === 'drone') v43DroneKeys.up = false;
+  if (c === 'KeyE' && state.cameraMode === 'drone') v43DroneKeys.down = false;
 });
 
 // ------------------------------------------------------------------ input: touch pedals & gear
@@ -3048,7 +3108,7 @@ elJoyBase.addEventListener('pointerup', endJoy);
 elJoyBase.addEventListener('pointercancel', endJoy);
 
 function isUiTarget(e) {
-  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud, #radarWrap, #phonePanel, #propPanel, #homeBtn, #bldgBtn, #interiorUI, #interiorAct, #npcChoices, #phoneBtn, #propTabs, #fsdViewBtn, #fsdHud, #jobMech, #jmViewfinder, #trialHud, .sd-credits-overlay');
+  return e.target && e.target.closest && e.target.closest('button, #fxPanel, #nav, #garagePanel, #steerWheel, .pedal, #gearBar, #exitBtn, #enterBtn, #joyBase, .overlay, .hud-tr, #envPanel, #shopPanel, #jobsPanel, #stampsPanel, #premiumModal, #photoBar, #npcBox, #nearbyBtn, #wallet, #missionHud, #radarWrap, #phonePanel, #propPanel, #homeBtn, #bldgBtn, #interiorUI, #interiorAct, #npcChoices, #phoneBtn, #propTabs, #fsdViewBtn, #fsdHud, #jobMech, #jmViewfinder, #trialHud, .sd-credits-overlay, #meetHud, #droneHud, #paxHud, #meetPrompt, #meetPanel, #boardPanel');
 }
 // walk look drag on the canvas
 window.addEventListener('pointerdown', (e) => {
@@ -3057,6 +3117,9 @@ window.addEventListener('pointerdown', (e) => {
   if (state.mode === 'ready') { startGame(); return; }
   if (elMenuTray.classList.contains('open')) setMenuOpen(false);
   if (state.photo.on) { photoDragId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; return; }
+  // V4.3: passenger look-around drag / spectator drone rotate drag
+  if (state.cameraMode === 'passenger') { dragLookId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; return; }
+  if (state.cameraMode === 'drone') { dragLookId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; return; }
   if (state.appMode === 'walk' || state.appMode === 'interior') { dragLookId = e.pointerId; lookLastX = e.clientX; lookLastY = e.clientY; }
 });
 window.addEventListener('pointermove', (e) => {
@@ -3066,6 +3129,22 @@ window.addEventListener('pointermove', (e) => {
     PHOTO.yaw -= dx * 0.006;
     PHOTO.pitch = clamp(PHOTO.pitch + dy * 0.004, 0.02, 1.25);
     updatePhotoCamera();
+    return;
+  }
+  // V4.3: passenger look-around (yaw ±120°, pitch ±40°) — held in state.passenger so tests can inspect it
+  if (state.cameraMode === 'passenger' && e.pointerId === dragLookId) {
+    const dx = e.clientX - lookLastX, dy = e.clientY - lookLastY;
+    lookLastX = e.clientX; lookLastY = e.clientY;
+    state.passenger.lookYaw = clamp(state.passenger.lookYaw - dx * 0.0042, -2.1, 2.1);
+    state.passenger.lookPitch = clamp(state.passenger.lookPitch - dy * 0.0035, -0.7, 0.7);
+    return;
+  }
+  // V4.3: spectator drone rotation (drag dx = yaw, dy = pitch)
+  if (state.cameraMode === 'drone' && e.pointerId === dragLookId) {
+    const dx = e.clientX - lookLastX, dy = e.clientY - lookLastY;
+    lookLastX = e.clientX; lookLastY = e.clientY;
+    v43DroneDrag.dyaw += -dx * 0.0042;
+    v43DroneDrag.dpitch += -dy * 0.0035;
     return;
   }
   if (state.appMode === 'walk' && e.pointerId === dragLookId) {
@@ -3890,6 +3969,8 @@ function completeJob(a) {
   const penalty = mres ? Math.max(0, Math.round(mres.penalty || 0)) : 0;
   const total = Math.max(1, def.reward + bonus - penalty);
   gainCoins(total, 'job');
+  // V4.3 season leaderboard: cumulative real job income (save.stats.jobCoins) enters the job-income board
+  try { if (save.stats && save.stats.jobCoins > 0) v43LbSubmit('job_income', save.stats.jobCoins, { name: '내 기록' }); } catch (e) { /* */ }
   save.jobsDone[def.id] = (save.jobsDone[def.id] || 0) + 1; save.stats.jobsDone++;
   let gem = 0;
   if (first) { gem = def.gem || 1; gainDiamonds(gem); }
@@ -5714,6 +5795,7 @@ function v420EnterInje() {
         if (o.visible) { inje.hidden.push(o); o.visible = false; }
       }
     }
+    if (v43InjeMeet) v43InjeMeet.visible = true;   // V4.3: Inje paddock car-meet spot lives on the circuit
     // floating origin: save the world offset, park the render origin at (0,0) while on the circuit
     inje.saved.origin = { ox: w30Origin.ox, oz: w30Origin.oz, recenters: w30Origin.recenters, maxRenderDist: w30Origin.maxRenderDist };
     w30Origin.ox = 0; w30Origin.oz = 0;
@@ -5753,6 +5835,8 @@ function v420ExitInje() {
   if (inje.circuit) { try { inje.circuit.dispose(); } catch (e) { /* noop */ } inje.circuit = null; }
   if (inje.propsGroup) { while (inje.propsGroup.children.length) inje.propsGroup.remove(inje.propsGroup.children[0]); worldRoot.remove(inje.propsGroup); inje.propsGroup = null; }
   for (const o of inje.hidden) o.visible = true; inje.hidden = [];
+  if (v43InjeMeet) v43InjeMeet.visible = false;   // V4.3: the Inje paddock spot is circuit-only
+  if (state.meet.active && (V43_SPOTS.find((s) => s.id === state.meet.spotId) || {}).inje) v43ExitMeet('서킷 퇴장');
   track = mainTrack; L = mainTrack.L;
   mmBase = null; mmMap = null;
   if (inje.saved) { state.s = inje.saved.s; state.lat = inje.saved.lat; state.speed = 0; state.latVel = 0; state.prevS = state.s; state.biome = inje.saved.biome; setDestIdx(inje.saved.destIdx); }
@@ -5824,6 +5908,8 @@ function v420InjeZoneClose() {
   if (inje.drift.score > (save.injeBest.driftScore || 0)) save.injeBest.driftScore = Math.round(inje.drift.score);
   if ((d.bestCombo || 0) > (save.injeBest.bestCombo || 0)) save.injeBest.bestCombo = d.bestCombo;
   persist();
+  // V4.3 season leaderboard: a real drift-zone run score enters the Inje drift board
+  try { if (inje.drift && inje.drift.score > 0) v43LbSubmit('inje_drift', Math.round(inje.drift.score), { name: '내 기록' }); } catch (e) { /* */ }
   d.zoneId = null; d.zoneScore = 0; d.combo = 0; d.comboT = 0; d.prog = 0; d.clipHit = false;
 }
 function v420OnLapCross() {
@@ -5837,6 +5923,8 @@ function v420OnLapCross() {
   save.injeBest.driftScore = Math.max(save.injeBest.driftScore || 0, Math.round(inje.drift.score));
   save.injeBest.bestCombo = Math.max(save.injeBest.bestCombo || 0, inje.drift.bestCombo || 0);
   persist();
+  // V4.3 season leaderboard: a real completed Inje lap enters the lap-time board (lowest time wins)
+  try { if (inje.lap.lastLap && isFinite(inje.lap.lastLap) && inje.lap.lastLap > 5) v43LbSubmit('inje_lap', Math.round(inje.lap.lastLap * 100) / 100, { name: '내 기록' }); } catch (e) { /* */ }
   inje.lap.startTime = state.time; inje.lap.time = 0;
   v420InjeMsg(`LAP ${inje.lap.laps} · ${ui420 ? ui420.fmtT(inje.lap.lastLap) : inje.lap.lastLap.toFixed(2)} s`);
   audio.chime();
@@ -6040,7 +6128,11 @@ mpUI = createMpUI({
   getCharSpec: () => (playerChar ? playerChar.spec : null),
   getLocalState: mpLocalState,
   makeRemoteCar: mpMakeRemoteCar,
-  onRender: () => { if (elMpMenuVal) elMpMenuVal.textContent = mpUI && mpUI.state().status === 'online' ? '온라인' : (mpUI && mpUI.state().joined ? '온라인' : '오프라인'); },
+  onRender: () => { if (elMpMenuVal) elMpMenuVal.textContent = mpUI && mpUI.state().status === 'online' ? '온라인' : (mpUI && mpUI.state().joined ? '오프라인' : '오프라인'); },
+  // V4.3: car meet state · passenger routing · leaderboard snapshot callbacks from the multiplayer client
+  onCarMeet: (id, state) => v43OnCarMeet(id, state),
+  onPassenger: (msg) => v43OnPassenger(msg),
+  onLeaderboard: (msg) => v43OnLeaderboard(msg),
 });
 if (elMpBtn) elMpBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); mpUI.open(); });
 
@@ -6114,6 +6206,773 @@ if (elPhysRealBtn) elPhysRealBtn.addEventListener('click', (e) => { e.stopPropag
 if (elPhysArcadeBtn) elPhysArcadeBtn.addEventListener('click', (e) => { e.stopPropagation(); v422SetMode('arcade'); });
 v422UpdateMenuVal();
 
+// ==================================================================================================
+// V4.3 — car meet (3 spots) · body panels (hood / trunk / doors) · passenger (solo FSD + multiplayer)
+//        · turbo blow-off valve & anti-lag (Web Audio) · spectator drone · season leaderboard TOP 10
+// ==================================================================================================
+const v43El = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+const v43Clear = (n) => { while (n && n.firstChild) n.removeChild(n.firstChild); };
+
+// ---- 1) season leaderboard (local records + online snapshot)
+const v43LB = createLeaderboard({ storageKey: LB_STORAGE_KEY, max: 10 });
+const v43BoardUI = { open: false, board: LB_BOARD_IDS[0], resetArmed: false, resetUntil: 0 };
+function v43CarLabel() {
+  const b = getBrandInfo(state.carId);
+  return { carId: state.carId, carName: b.fullName || state.carId, brand: b.brand || '' };
+}
+function v43LbSubmit(boardId, value, extra = {}) {
+  const r = v43LB.submit(boardId, value, { ...v43CarLabel(), ...extra });
+  if (r.accepted) {
+    const def = boardDef(boardId);
+    toast(`${def ? def.name : boardId} 기록 등록 — ${fmtLbValue(boardId, value)}${def ? ' ' + def.unit : ''} (${r.rank}위)`, 1.8);
+    if (v43BoardUI.open) v43RenderBoard();
+    v43BoardMenu();
+  }
+  v43MpSendLeaderboard(boardId, value);
+  return r;
+}
+function v43BoardMenu() {
+  if (!elBoardMenuVal) return;
+  const st = v43LB.state();
+  elBoardMenuVal.textContent = st.onlineActive ? '온라인 공유' : `로컬 ${st.localCounts.inje_lap || 0}건`;
+  if (elBoardNote) { elBoardNote.textContent = st.onlineActive ? '온라인 공유 중' : '로컬 기록'; elBoardNote.dataset.state = st.onlineActive ? 'online' : 'local'; }
+  if (elBoardFoot) {
+    v43Clear(elBoardFoot);
+    elBoardFoot.appendChild(document.createTextNode(st.onlineActive ? '로컬 + 온라인(서버 중계) 합산 순위 · 가짜 기록 없음 ' : '로컬 기록 (온라인 서버 연동 시 실시간 공유) · 가짜 기록 없음 '));
+    const b = v43El('button', 'foot-btn', '기록 초기화'); b.id = 'boardReset';
+    b.addEventListener('click', (e) => { e.stopPropagation(); v43BoardResetClick(); });
+    elBoardFoot.appendChild(b);
+  }
+}
+function v43BoardResetClick() {
+  const now = performance.now();
+  if (!v43BoardUI.resetArmed || now > v43BoardUI.resetUntil) {
+    v43BoardUI.resetArmed = true; v43BoardUI.resetUntil = now + 4000;
+    toast('한 번 더 누르면 이 보드의 로컬 기록을 초기화합니다', 1.6);
+    const b = document.getElementById('boardReset'); if (b) b.textContent = '초기화 확인';
+    return;
+  }
+  v43BoardUI.resetArmed = false;
+  v43LB.reset(v43BoardUI.board);
+  toast('로컬 기록 초기화 완료', 1.4);
+  v43RenderBoard(); v43BoardMenu(); audio.click(420);
+}
+function v43RenderBoard() {
+  if (!elBoardBody || !elBoardTabs) return;
+  v43Clear(elBoardTabs);
+  for (const b of LB_BOARDS) {
+    const t = v43El('button', 'lb-tab' + (b.id === v43BoardUI.board ? ' on' : ''), b.name);
+    t.dataset.board = b.id;
+    t.addEventListener('click', (e) => { e.stopPropagation(); v43BoardUI.board = b.id; v43BoardUI.resetArmed = false; v43RenderBoard(); audio.click(520); });
+    elBoardTabs.appendChild(t);
+  }
+  v43Clear(elBoardBody);
+  const def = boardDef(v43BoardUI.board);
+  const rows = v43LB.list(v43BoardUI.board);
+  const sec = v43El('div', 'v4-sec');
+  const h = v43El('div', 'v4-h'); h.appendChild(v43El('b', null, def.en)); h.appendChild(v43El('span', null, def.hint)); sec.appendChild(h);
+  if (!rows.length) {
+    sec.appendChild(v43El('div', 'lb-empty', '아직 기록이 없습니다. 실제 주행으로 기록을 세우면 여기 TOP 10에 자동 등록됩니다. — 인제 서킷 완주 / 드리프트 존 / 30 km 최고속도 / 직업 완료 수익'));
+  } else {
+    const head = v43El('div', 'lb-head');
+    for (const t of ['#', '이름', '기록', '차종 · 출처']) head.appendChild(v43El('span', null, t));
+    sec.appendChild(head);
+    for (const r of rows) {
+      const row = v43El('div', 'lb-row' + (r.source === 'local' ? ' me' : ''));
+      row.dataset.rank = String(r.rank); row.dataset.source = r.source;
+      row.appendChild(v43El('span', 'r', String(r.rank)));
+      const nameCell = v43El('span', 'n');
+      nameCell.appendChild(document.createTextNode(r.source === 'local' ? '내 기록' : (r.name || '플레이어')));
+      const src = v43El('span', 'src ' + r.source, r.source === 'local' ? '로컬' : '온라인');
+      nameCell.appendChild(src);
+      row.appendChild(nameCell);
+      row.appendChild(v43El('span', 'v', fmtLbValue(v43BoardUI.board, r.value) + (def.unit === 's' ? '' : ' ' + def.unit)));
+      const carCell = v43El('span', 'c');
+      carCell.appendChild(document.createTextNode((r.brand ? r.brand + ' · ' : '') + (r.carName || r.carId || '—')));
+      const dt = v43El('div', 'lb-carname', (r.date || '') + (r.source === 'local' ? ' · 내 주행' : ''));
+      const wrap = v43El('span', 'c'); wrap.appendChild(carCell); wrap.appendChild(dt);
+      row.appendChild(wrap);
+      sec.appendChild(row);
+    }
+  }
+  elBoardBody.appendChild(sec);
+  const sec2 = v43El('div', 'v4-sec');
+  const sub = v43El('div', 'v4-sub', v43LB.state().onlineActive ? '온라인 방에 연결되어 있어 같은 방 플레이어의 기록도 서버 중계로 함께 표시됩니다 (출처 배지: 온라인).' : '현재 온라인 방에 연결되어 있지 않아 로컬 기록만 표시됩니다. 멀티플레이 서버에 연결하면 서버 중계 기록이 합산됩니다.');
+  sec2.appendChild(sub);
+  elBoardBody.appendChild(sec2);
+  v43BoardMenu();
+}
+function v43OpenBoard() { if (!elBoardPanel) return; setMenuOpen(false); v43ClosePanelsExcept('board'); elBoardPanel.classList.add('open'); v43BoardUI.open = true; v43RenderBoard(); audio.click(520); }
+function v43CloseBoard() { if (elBoardPanel) elBoardPanel.classList.remove('open'); v43BoardUI.open = false; }
+
+// ---- 2) BOV / anti-lag system (Web Audio)
+const v43Bov = createBovSystem({
+  audio,
+  onPop: (intensity) => { try { playPopSound(intensity); } catch (e) { /* */ } },
+  onFlame: () => { try { emitFlames(0.10); } catch (e) { /* */ } },
+});
+
+// ---- 3) spectator drone camera
+const v43Drone = createDrone({});
+const v43DroneKeys = { up: false, down: false };
+const v43DroneDrag = { dyaw: 0, dpitch: 0 };
+const v43DroneHud = { alt: 0, spd: 0, dist: null, mode: 'free', target: 'self' };
+
+// ---- 4) car meet spots (3) — city plaza · coast parking · Inje paddock
+const V43_SPOTS = [
+  { id: 'city-plaza', name: '도심 광장', en: 'CITY PLAZA', s: 25520, lat: 4.35, radius: 14, inje: false },
+  { id: 'coast-parking', name: '해안 주차장', en: 'COAST PARKING', s: 19080, lat: -4.35, radius: 14, inje: false },
+  { id: 'inje-paddock', name: '인제 패독', en: 'INJE PADDOCK', s: 120, lat: -10.4, radius: 16, inje: true },
+];
+const v43MeetGroup = new THREE.Group(); v43MeetGroup.name = 'carmeet_main';
+worldContent.add(v43MeetGroup);
+let v43InjeMeet = new THREE.Group(); v43InjeMeet.name = 'carmeet_inje'; v43InjeMeet.visible = false; worldRoot.add(v43InjeMeet);
+const v43Spot3D = {};         // spotId → { x, y, z, yaw, group, ring, light, beam, sign }
+const v43MeetCars = [];       // parked bystander cars placed around the active spot
+const v43MeetUi = { open: false };
+
+function v43SpotGround(spot) {
+  if (spot.inje) { const p = INJE.sampleTrack(spot.s, {}); return { x: p.x + p.rx * spot.lat, z: p.z + p.rz * spot.lat, y: p.y, yaw: p.yaw, tx: p.tx, tz: p.tz, rx: p.rx, rz: p.rz }; }
+  const f = mainTrack.sample(spot.s, {});
+  const gy = world.groundY ? world.groundY(spot.s, spot.lat) : 0.02;
+  return { x: f.px + f.rx * spot.lat, z: f.pz + f.rz * spot.lat, y: Math.max(0.02, gy), yaw: f.yaw, tx: f.tx, tz: f.tz, rx: f.rx, rz: f.rz };
+}
+function v43BuildSpots() {
+  for (const spot of V43_SPOTS) {
+    const c = v43SpotGround(spot);
+    const g = new THREE.Group(); g.name = 'carmeet_' + spot.id; g.position.set(c.x, c.y, c.z); g.rotation.y = c.yaw;
+    const R = spot.radius;
+    const gold = new THREE.MeshBasicMaterial({ color: 0xC8A96A, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
+    const goldDim = new THREE.MeshBasicMaterial({ color: 0xE0C080, transparent: true, opacity: 0.30, side: THREE.DoubleSide, depthWrite: false, toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(R * 0.55, R * 0.60, 56), gold); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; g.add(ring);
+    const ring2 = new THREE.Mesh(new THREE.RingGeometry(R * 0.20, R * 0.225, 40), goldDim); ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.06; g.add(ring2);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.5, metalness: 0.5 });
+    const accMat = new THREE.MeshStandardMaterial({ color: 0xC8A96A, roughness: 0.35, metalness: 0.5, emissive: 0xC8A96A, emissiveIntensity: 0.35 });
+    for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 4.6, 0.28), postMat); post.position.set(sx * R * 0.66, 2.3, 0); g.add(post); const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.6, 0.32), accMat); strip.position.set(sx * (R * 0.66 - 0.16 * sx), 2.4, 0); g.add(strip); }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(R * 1.32 + 0.5, 0.30, 0.34), postMat); beam.position.set(0, 4.7, 0); g.add(beam);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(Math.min(7.5, R * 0.5), 0.62, 0.10), accMat); sign.position.set(0, 5.15, 0); g.add(sign);
+    const light = new THREE.PointLight(0xffd9a0, 0, 34, 1.6); light.position.set(0, 4.4, 0); g.add(light);
+    const beamMat = new THREE.MeshBasicMaterial({ color: 0xffe2b4, transparent: true, opacity: 0.0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(R * 0.55, 6.4, 28, 1, true), beamMat); cone.position.set(0, 3.4, 0); g.add(cone);
+    (spot.inje ? v43InjeMeet : v43MeetGroup).add(g);
+    v43Spot3D[spot.id] = { x: c.x, y: c.y, z: c.z, yaw: c.yaw, group: g, ring, ring2, light, beamMat, sign, post: postMat, acc: accMat, cone, R };
+  }
+}
+v43BuildSpots();
+
+function v43NearestSpot(allowInje) {
+  const f = track.sample(state.s, frame);
+  const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
+  let near = null, nearD = 1e9;
+  for (const spot of V43_SPOTS) {
+    if (!!spot.inje !== !!inje.active) continue;
+    const c = v43Spot3D[spot.id];
+    const d = Math.hypot(c.x - cx, c.z - cz);
+    if (d < nearD) { nearD = d; near = { spot, d }; }
+  }
+  return near ? { spot: near.spot, dist: near.d } : null;
+}
+function v43SpawnMeetCars(spot) {
+  v43ClearMeetCars();
+  const c = v43Spot3D[spot.id];
+  const kinds = ['sport', 'suv', 'k_taxi', 'rgs_muscle'];
+  const offs = [[-R_OFF(spot) * 0.62, 0, 0.35], [R_OFF(spot) * 0.60, 0, -0.3], [0, 0, R_OFF(spot) * 0.74], [0, 0, -R_OFF(spot) * 0.72]];
+  const parent = spot.inje ? v43InjeMeet : worldContent;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const obj = mpMakeRemoteCar(kinds[i], 90 + i);
+      const o = offs[i];
+      // local (x = lateral, z = along the road) → absolute; face the spot centre
+      const px = c.x + Math.cos(c.yaw) * o[0] + Math.sin(c.yaw) * o[2];
+      const pz = c.z - Math.sin(c.yaw) * o[0] + Math.cos(c.yaw) * o[2];
+      obj.position.set(px, c.y + 0.02, pz);
+      obj.rotation.y = Math.atan2(c.x - px, c.z - pz) + Math.PI;   // front (-Z) faces the centre
+      obj.visible = true;
+      parent.add(obj);
+      const light = new THREE.PointLight(i === 0 ? 0x6fd0ff : i === 1 ? 0xff7a5a : 0xC8A96A, 14, 9, 2.0); light.position.set(px, c.y + 0.45, pz); parent.add(light);
+      v43MeetCars.push({ obj, light, parent });
+    } catch (e) { /* */ }
+  }
+}
+function R_OFF(spot) { return spot.radius * 0.66; }
+function v43ClearMeetCars() {
+  for (const mc of v43MeetCars) {
+    try { if (mc.obj.parent) mc.obj.parent.remove(mc.obj); if (mc.light && mc.light.parent) mc.light.parent.remove(mc.light); } catch (e) { /* */ }
+  }
+  v43MeetCars.length = 0;
+}
+function v43EnterMeet(spotId) {
+  const spot = V43_SPOTS.find((s) => s.id === (spotId || (state.meet.near || '')));
+  if (!spot) { toast('카밋 스팟 근처에서 입장할 수 있습니다'); return false; }
+  if (!!spot.inje !== !!inje.active) { if (spot.inje) { if (!v420EnterInje()) return false; } else if (inje.active) v420ExitInje(); }
+  if (state.appMode !== 'drive') return false;
+  if (state.photo.on) togglePhoto(false);
+  if (state.cameraMode === 'drone') droneExit(false);
+  state.meet.active = true; state.meet.spotId = spot.id; state.meet.entered++; state.meet.msg = `${spot.name} 카밋 시작`;
+  state.meet.rev = false; state.meet.revPhase = 0; state.meet.prevRevRpm = 0;
+  v43SpawnMeetCars(spot);
+  if (elMeetHud) elMeetHud.classList.add('open');
+  if (elMeetHudName) elMeetHudName.textContent = 'CAR MEET · ' + spot.name;
+  if (elMeetMenuVal) elMeetMenuVal.textContent = '진행 중';
+  v43MeetLightSync();
+  audio.chime();
+  toast(`${spot.name} 카밋 입장 — 레브 / 안티랙 / 본넷·트렁크·도어 / 조수석`, 2.2);
+  v43RenderMeetPanel();
+  return true;
+}
+function v43MeetLightSync() {
+  for (const spot of V43_SPOTS) {
+    const c = v43Spot3D[spot.id]; if (!c) continue;
+    const on = state.meet.active && state.meet.spotId === spot.id;
+    c.light.intensity = on ? 55 : 0;
+    c.beamMat.opacity = on ? 0.10 : 0.0;
+    c.ring.material.opacity = on ? 0.85 : 0.5;
+    c.acc.emissiveIntensity = on ? 1.3 : 0.35;
+  }
+}
+function v43ExitMeet(reason = '') {
+  if (!state.meet.active) return false;
+  const name = (V43_SPOTS.find((s) => s.id === state.meet.spotId) || {}).name || '카밋';
+  state.meet.active = false; state.meet.spotId = null; state.meet.rev = false; state.meet.msg = reason || null;
+  v43ClearMeetCars();
+  if (elMeetHud) elMeetHud.classList.remove('open');
+  if (elMeetMenuVal) elMeetMenuVal.textContent = '대기';
+  v43MeetLightSync();
+  if (reason) toast(`${name} 종료 — ${reason}`, 1.5);
+  v43RenderMeetPanel();
+  return true;
+}
+function v43SetMeetRev(on) {
+  if (!state.meet.active) { toast('카밋에 입장해야 레브 쇼케이스가 켜집니다'); return false; }
+  state.meet.rev = !!on; if (on) { state.meet.revPhase = 0; state.meet.prevRevRpm = 0; }
+  audio.click(on ? 560 : 360);
+  v43RenderMeetPanel();
+  return state.meet.rev;
+}
+function v43MeetAntilag() {
+  const r = v43Bov.antilagBurst(6);
+  state.meet.antilagT = 0.9;
+  audio.click(300);
+  toast('안티랙 — 팝콘 뱅 6연발', 1.0);
+  return r;
+}
+function v43TogglePanel(k) {
+  if (!(k in state.panels)) return null;
+  if (state.appMode !== 'drive') { toast('차량에 탑승한 상태에서 개폐할 수 있습니다'); return null; }
+  state.panels[k] = state.panels[k] ? 0 : 1;
+  audio.click(state.panels[k] ? 420 : 320);
+  v43RenderMeetPanel(); v43MeetHudSync();
+  v43MpSendMeet(true);
+  return state.panels[k];
+}
+
+// ---- 5) body panels (hood / trunk / doors): real GLB node pivot when the model has one, else a kinematic overlay lid
+let v43Panels = { hood: null, trunk: null, doorL: null, doorR: null };
+const v43PanelAnim = { hood: 0, trunk: 0, doorL: 0, doorR: 0 };
+const V43_PANEL_RE = {
+  hood: /^(hood|bonnet)([^a-z]|$)/i,
+  trunk: /^(trunk|boot|luggage|cargo_?lid)([^a-z]|$)/i,
+  doorL: /^(door[^a-z]?l(eft)?|left[^a-z]?door|door_l)([^a-z]|$)/i,
+  doorR: /^(door[^a-z]?r(ight)?|right[^a-z]?door|door_r)([^a-z]|$)/i,
+};
+function v43BuildPanels(rig) {
+  v43Panels = { hood: null, trunk: null, doorL: null, doorR: null };
+  if (!rig || !rig.body) return;
+  const spec = rig.spec || {}; const len = spec.len || 4.5, width = spec.width || 1.85, H = spec.height || 1.3;
+  const halfLen = len / 2, halfW = width / 2;
+  const body = rig.body;
+  rig.group.updateMatrixWorld(true);
+  const bodyInv = new THREE.Matrix4().copy(body.matrixWorld).invert();
+  const nodes = []; rig.group.traverse((o) => { if (o !== rig.group && o.name && o !== body) nodes.push(o); });
+  const pick = (re) => {
+    let best = null;
+    for (const o of nodes) {
+      if (!re.test(o.name)) continue;
+      let p = o.parent, anc = false; while (p && p !== rig.group) { if (p.name && re.test(p.name)) { anc = true; break; } p = p.parent; }
+      if (anc) continue;
+      let hasMesh = false; o.traverse((c) => { if (c.isMesh) hasMesh = true; });
+      if (!hasMesh) continue;
+      const bb = new THREE.Box3().setFromObject(o); const sz = bb.getSize(new THREE.Vector3());
+      if (Math.max(sz.x, sz.y, sz.z) < 0.16) continue;
+      if (!best || o.name.length < best.name.length) best = o;
+    }
+    return best;
+  };
+  const paintCol = rig.M && rig.M.paint && rig.M.paint.color ? rig.M.paint.color.clone() : new THREE.Color(0xb00d14);
+  const yH = Math.max(0.55, Math.min(1.25, H * 0.52));
+  for (const k of ['hood', 'trunk', 'doorL', 'doorR']) {
+    const node = pick(V43_PANEL_RE[k]);
+    try {
+      if (node) {
+        // real GLB part → hinge pivot at the part's bbox edge (all in body space)
+        const wb = new THREE.Box3().setFromObject(node);
+        const lb = new THREE.Box3(); const v = new THREE.Vector3();
+        for (let i = 0; i < 8; i++) { v.set(i & 1 ? wb.max.x : wb.min.x, i & 2 ? wb.max.y : wb.min.y, i & 4 ? wb.max.z : wb.min.z).applyMatrix4(bodyInv); lb.expandByPoint(v); }
+        const ctr = lb.getCenter(new THREE.Vector3());
+        const hinge = new THREE.Vector3(ctr.x, ctr.y, k === 'hood' || k === 'doorL' || k === 'doorR' ? lb.max.z : lb.min.z);
+        if (k === 'doorL') hinge.x = lb.min.x; else if (k === 'doorR') hinge.x = lb.max.x;
+        const pivot = new THREE.Group(); pivot.name = 'v43_pivot_' + k; body.add(pivot); pivot.position.copy(hinge); pivot.updateMatrixWorld(true);
+        pivot.attach(node);
+        v43Panels[k] = { kind: 'node', pivot, nodeName: node.name, maxAngle: k === 'hood' ? 1.0 : k === 'trunk' ? 0.95 : 1.0, angle: 0 };
+      } else {
+        // no separate GLB part → kinematic overlay lid (visible only while opening)
+        const mat = new THREE.MeshStandardMaterial({ color: paintCol, roughness: 0.34, metalness: 0.35, envMapIntensity: 0.7 });
+        const pivot = new THREE.Group(); pivot.name = 'v43_pivot_' + k; body.add(pivot);
+        let mesh;
+        if (k === 'hood') { pivot.position.set(0, yH, -halfLen + len * 0.30); mesh = new THREE.Mesh(new THREE.BoxGeometry(width * 0.68, 0.035, len * 0.30), mat); mesh.position.set(0, 0, -len * 0.15); }
+        else if (k === 'trunk') { pivot.position.set(0, yH + 0.02, halfLen - len * 0.24); mesh = new THREE.Mesh(new THREE.BoxGeometry(width * 0.66, 0.035, len * 0.24), mat); mesh.position.set(0, 0, len * 0.12); }
+        else { const sx = k === 'doorL' ? -1 : 1; const dh = Math.max(0.45, Math.min(0.75, H * 0.36)); const dl = len * 0.32; pivot.position.set(sx * (halfW + 0.02), Math.max(0.42, H * 0.32), -len * 0.14); mesh = new THREE.Mesh(new THREE.BoxGeometry(0.03, dh, dl), mat); mesh.position.set(0, dh * 0.4, dl * 0.5); }
+        mesh.visible = false; pivot.add(mesh);
+        v43Panels[k] = { kind: 'overlay', pivot, mesh, mat, maxAngle: k === 'hood' ? 1.05 : k === 'trunk' ? 0.95 : 1.0, angle: 0 };
+      }
+    } catch (e) { v43Panels[k] = null; }
+  }
+  for (const k of ['hood', 'trunk', 'doorL', 'doorR']) v43ApplyPanel(k, v43PanelAnim[k]);
+}
+function v43ApplyPanel(k, a) {
+  const P = v43Panels && v43Panels[k]; if (!P) return;
+  if (P.kind === 'node') {
+    if (k === 'hood') P.pivot.rotation.x = a * P.maxAngle;
+    else if (k === 'trunk') P.pivot.rotation.x = -a * P.maxAngle;
+    else if (k === 'doorL') P.pivot.rotation.y = -a * P.maxAngle;
+    else P.pivot.rotation.y = a * P.maxAngle;
+  } else {
+    if (P.mesh) P.mesh.visible = a > 0.02;
+    if (k === 'hood') P.pivot.rotation.x = a * P.maxAngle;
+    else if (k === 'trunk') P.pivot.rotation.x = -a * P.maxAngle;
+    else if (k === 'doorL') P.pivot.rotation.y = -a * P.maxAngle;
+    else P.pivot.rotation.y = a * P.maxAngle;
+    if (P.mat && car && car.M && car.M.paint) P.mat.color.copy(car.M.paint.color);
+  }
+  P.angle = (k === 'hood' || k === 'trunk') ? P.pivot.rotation.x : P.pivot.rotation.y;
+}
+function v43PanelInfo() {
+  const out = {};
+  for (const k of ['hood', 'trunk', 'doorL', 'doorR']) {
+    const P = v43Panels && v43Panels[k];
+    out[k] = P ? { kind: P.kind, open: state.panels[k] ? 1 : 0, anim: +v43PanelAnim[k].toFixed(3), angleDeg: +(P.angle * 180 / Math.PI).toFixed(1), node: P.nodeName || null, visible: P.kind === 'node' ? true : !!(P.mesh && P.mesh.visible) } : null;
+  }
+  return out;
+}
+
+// ---- 6) passenger (조수석): solo FSD showcase + multiplayer request/accept/board
+function v43PassengerSolo() {
+  if (state.appMode !== 'drive' || state.mode !== 'playing') { toast('운전 중에만 조수석 체험을 켤 수 있습니다'); return false; }
+  if (state.passenger.mode === 'solo') { v43PassengerExit(); return false; }
+  if (state.passenger.mode) v43PassengerExit(false);
+  if (state.cameraMode === 'drone') droneExit(false);
+  if (state.photo.on) togglePhoto(false);
+  if (!state.auto) setAuto(true);              // FSD auto drives while you ride shotgun
+  state.passenger.mode = 'solo'; state.passenger.targetId = null; state.passenger.targetName = null;
+  state.passenger.lookYaw = 0; state.passenger.lookPitch = 0; state.passenger.since = state.time; state.passenger.boardings++;
+  state.cameraMode = 'passenger'; elCamTxt.textContent = CAM_NAMES.passenger;
+  document.body.classList.add('pax-mode');
+  if (elPaxHud) { elPaxHud.classList.add('open'); elPaxTag.textContent = '조수석 · FSD 오토'; elPaxHint.textContent = '드래그로 둘러보기 · 오토 드라이브가 운전 중'; }
+  car.setCockpitGlass(false);
+  audio.click(480);
+  toast('조수석 탑승 — FSD 오토 드라이브 · 드래그로 둘러보기', 2.0);
+  v43RenderMeetPanel();
+  return true;
+}
+function v43PassengerRequest(peerId) {
+  const st = mpUI ? mpUI.state() : null;
+  const peer = st && st.peers ? st.peers.find((p) => p.id === peerId) : null;
+  if (!st || st.status !== 'online' || !peer) { toast('멀티 온라인 상태에서 다른 플레이어 차량에 동승 요청을 보낼 수 있습니다'); return { ok: false, reason: 'offline' }; }
+  state.passenger.requests++;
+  const sent = v43MpSendPassenger('request', peerId);
+  toast(`${peer.name || '플레이어'}에게 동승 요청을 보냈습니다`, 1.6);
+  return { ok: !!sent, sent, peer: peerId };
+}
+function v43PassengerAccept(fromId) {
+  state.passenger.incoming = state.passenger.incoming.filter((r) => r.from !== fromId);
+  const ok = v43MpSendPassenger('accept', fromId);
+  if (ok && !state.passenger.onboard.includes(fromId)) state.passenger.onboard.push(fromId);
+  toast('동승 요청 수락 — 같은 방 플레이어가 조수석에 탑승합니다', 1.6);
+  v43RenderMeetPanel();
+  return ok;
+}
+function v43PassengerDecline(fromId) {
+  state.passenger.incoming = state.passenger.incoming.filter((r) => r.from !== fromId);
+  v43MpSendPassenger('decline', fromId);
+  v43RenderMeetPanel();
+  return true;
+}
+function v43PassengerBoard(fromId, name) {
+  if (state.passenger.mode) v43PassengerExit(false);
+  if (state.cameraMode === 'drone') droneExit(false);
+  if (state.photo.on) togglePhoto(false);
+  state.passenger.mode = 'remote'; state.passenger.targetId = fromId; state.passenger.targetName = name || fromId;
+  state.passenger.lookYaw = 0; state.passenger.lookPitch = 0; state.passenger.since = state.time; state.passenger.boardings++;
+  state.cameraMode = 'passenger'; elCamTxt.textContent = CAM_NAMES.passenger;
+  document.body.classList.add('pax-mode');
+  if (elPaxHud) { elPaxHud.classList.add('open'); elPaxTag.textContent = `조수석 · ${name || ''}`; elPaxHint.textContent = '다른 플레이어 차량 동승 중 · 드래그로 둘러보기'; }
+  car.setCockpitGlass(false);
+  audio.click(480);
+  toast(`${name || '플레이어'} 차량 조수석에 탑승했습니다`, 1.8);
+  v43RenderMeetPanel();
+  return true;
+}
+function v43PassengerExit(restore = true) {
+  if (!state.passenger.mode) return false;
+  const wasRemote = state.passenger.mode === 'remote';
+  const tid = state.passenger.targetId;
+  state.passenger.mode = null; state.passenger.targetId = null; state.passenger.targetName = null; state.passenger.lookYaw = 0; state.passenger.lookPitch = 0;
+  document.body.classList.remove('pax-mode');
+  if (elPaxHud) elPaxHud.classList.remove('open');
+  if (wasRemote && tid) v43MpSendPassenger('leave', tid);
+  if (restore && state.cameraMode === 'passenger') { state.cameraMode = 'chase'; elCamTxt.textContent = CAM_NAMES.chase; snapCamera(); }
+  v43RenderMeetPanel();
+  return true;
+}
+function updatePassengerCamera(dt, f) {
+  const rig = car.cameraRig;
+  let px, py, pz, yaw, pitch;
+  if (state.passenger.mode === 'remote' && state.passenger.targetId) {
+    const st = mpUI ? mpUI.state() : null;
+    const peer = st && st.peers ? st.peers.find((p) => p.id === state.passenger.targetId) : null;
+    if (!peer || !peer.pos || !peer.visible) {
+      // the host car went offline / disappeared → leave the seat cleanly (no stuck passenger camera)
+      if (peer && peer.hasObj) toast('상대 차량 연결이 끊겨 하차했습니다', 1.6);
+      v43PassengerExit(false);
+      if (state.cameraMode === 'passenger') { state.cameraMode = 'chase'; elCamTxt.textContent = CAM_NAMES.chase; snapCamera(); }
+      return;
+    }
+    const ey = peer.yaw || 0; const lx = 0.36, lz = 0.18;
+    px = peer.pos[0] + lx * Math.cos(ey) + lz * Math.sin(ey);
+    pz = peer.pos[2] - lx * Math.sin(ey) + lz * Math.cos(ey);
+    py = 1.06;
+    yaw = ey + state.passenger.lookYaw; pitch = -0.04 + state.passenger.lookPitch;
+  } else {
+    const local = rig.cockpit.clone();
+    local.x = -local.x + (Math.abs(local.x) < 0.05 ? 0.36 : 0);
+    local.y += car.body.position.y;
+    tmpV.copy(local); car.group.localToWorld(tmpV);
+    tmpV.x += w30Origin.ox; tmpV.z += w30Origin.oz;
+    px = tmpV.x; py = tmpV.y; pz = tmpV.z;
+    yaw = f.yaw + state.passenger.lookYaw; pitch = rig.cockpitPitch * 0.45 + state.passenger.lookPitch;
+  }
+  // camera.position is in the ABSOLUTE frame (camera is a child of worldRoot, shifted by −origin) — same as the cockpit branch
+  camera.position.set(px, py, pz);
+  camera.near = 0.08; camera.fov += (70 - camera.fov) * Math.min(1, dt * 6); camera.updateProjectionMatrix();
+  const cp = Math.cos(pitch);
+  const dx = -Math.sin(yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(yaw) * cp;
+  camLookAt(px + dx * 10, py + dy * 10, pz + dz * 10);
+  camera.rotation.z += car.body.rotation.z * 0.2;
+  camera.updateMatrixWorld();
+  camPos.set(px, py, pz); camLook.set(px + dx * 10, py + dy * 10, pz + dz * 10);
+}
+// ---- 7) spectator drone hooks
+function v43DroneTargetPose() {
+  if (v43Drone._st.targetKey !== 'self') {
+    const st = mpUI ? mpUI.state() : null;
+    const peer = st && st.peers ? st.peers.find((p) => p.id === v43Drone._st.targetKey) : null;
+    if (peer && peer.pos) return { x: peer.pos[0], y: 0.3, z: peer.pos[2], yaw: peer.yaw || 0 };
+  }
+  const f = track.sample(state.s, frame);
+  const x = f.px + f.rx * state.lat, z = f.pz + f.rz * state.lat;
+  const y = inje.active ? (f.y || 0) : 0.02;
+  return { x, y, z, yaw: f.yaw };
+}
+function droneEnter() {
+  if (state.cameraMode === 'drone') return true;
+  if (state.photo.on) togglePhoto(false);
+  if (state.passenger.mode) v43PassengerExit(false);
+  const t = v43DroneTargetPose();
+  const by = t.yaw;
+  v43Drone.enter({ x: t.x + Math.sin(by) * 13 - Math.cos(by) * 5, y: t.y + 7.5, z: t.z + Math.cos(by) * 13 + Math.sin(by) * 5, yaw: by, pitch: -0.36 });
+  state.cameraMode = 'drone'; state.droneOn = true;
+  elCamTxt.textContent = CAM_NAMES.drone;
+  document.body.classList.add('drone-mode');
+  if (elDroneHud) elDroneHud.classList.add('open');
+  if (elDroneMenuVal) elDroneMenuVal.textContent = 'ON';
+  if (elDhHint) elDhHint.textContent = 'WASD 이동 · Q/E 고도 · 드래그 회전';
+  car.setCockpitGlass(false);
+  audio.click(600);
+  toast('관전 드론 — WASD 이동 · Q/E 고도 · 드래그 회전 · 모드(자유/추적/궤도)', 2.2);
+  v43DroneHudSync();
+  return true;
+}
+function droneExit(restore = true) {
+  if (!state.droneOn && state.cameraMode !== 'drone') return false;
+  state.droneOn = false; v43Drone.exit();
+  v43DroneKeys.up = false; v43DroneKeys.down = false; v43DroneDrag.dyaw = 0; v43DroneDrag.dpitch = 0;
+  document.body.classList.remove('drone-mode');
+  if (elDroneHud) elDroneHud.classList.remove('open');
+  if (elDroneMenuVal) elDroneMenuVal.textContent = 'OFF';
+  if (restore && state.cameraMode === 'drone') { state.cameraMode = 'chase'; elCamTxt.textContent = CAM_NAMES.chase; snapCamera(); }
+  audio.click(420);
+  return true;
+}
+function v43DroneCycleTarget() {
+  const targets = [{ id: 'self', label: '내 차량' }];
+  const st = mpUI ? mpUI.state() : null;
+  if (st && st.peers) for (const p of st.peers) if (p.visible) targets.push({ id: p.id, label: p.name || p.id.slice(0, 6) });
+  const i = targets.findIndex((t) => t.id === v43Drone._st.targetKey);
+  const n = targets[(i + 1) % targets.length];
+  v43Drone.setTarget(n.id, n.label);
+  return n.id;
+}
+function v43DroneHudSync() {
+  const inf = v43Drone.info();
+  v43DroneHud.alt = inf.alt; v43DroneHud.spd = inf.speed; v43DroneHud.dist = inf.dist; v43DroneHud.mode = inf.mode; v43DroneHud.target = inf.target;
+  if (!elDroneHud) return;
+  if (elDhAlt) elDhAlt.textContent = inf.alt.toFixed(1) + ' m';
+  if (elDhSpd) elDhSpd.textContent = inf.speed.toFixed(1) + ' m/s';
+  if (elDhDist) elDhDist.textContent = inf.dist == null ? '—' : inf.dist.toFixed(1) + ' m';
+  if (elDhMode) elDhMode.textContent = inf.mode === 'free' ? 'FREE' : inf.mode === 'follow' ? 'FOLLOW' : 'ORBIT';
+  if (elDhTarget) elDhTarget.textContent = inf.targetLabel;
+  if (elDhModeBtn) elDhModeBtn.textContent = '모드 ' + (inf.mode === 'free' ? 'FREE' : inf.mode === 'follow' ? 'FOLLOW' : 'ORBIT');
+}
+
+// ---- 8) multiplayer hooks for car meet state · passenger · leaderboard
+function v43MpClient() { try { return (mpUI && mpUI.state().status === 'online') ? mpUI.client : null; } catch (e) { return null; } }
+function v43MpSendMeet(force = false) {
+  const c = v43MpClient(); if (!c || !c.joined) return false;
+  if (!force && state.time - state.meet.lastSend < 0.25) return false;
+  state.meet.lastSend = state.time;
+  const payload = { spot: state.meet.spotId || null, open: { hood: state.panels.hood ? 1 : 0, trunk: state.panels.trunk ? 1 : 0, doorL: state.panels.doorL ? 1 : 0, doorR: state.panels.doorR ? 1 : 0 }, rev: state.meet.rev ? 1 : 0, antilag: state.meet.antilagT > 0 ? 1 : 0 };
+  try { return !!c.sendCarMeet(payload); } catch (e) { return false; }
+}
+function v43MpSendPassenger(action, target) {
+  const c = v43MpClient(); if (!c || !c.joined || !target) return false;
+  try { return !!c.sendPassenger(action, target); } catch (e) { return false; }
+}
+function v43MpSendLeaderboard(boardId, value) {
+  const c = v43MpClient(); if (!c || !c.joined) return false;
+  try { return !!c.sendLeaderboard(boardId, value, v43CarLabel()); } catch (e) { return false; }
+}
+function v43OnCarMeet(id, st) {
+  if (!id || id === (mpUI && mpUI.state().selfId)) return;
+  state.meet.remote[id] = { ...st, at: state.time };
+  if (v43MeetUi.open) v43RenderMeetPanel();
+}
+function v43OnPassenger(msg) {
+  if (!msg || !msg.from) return;
+  const act = msg.action;
+  if (act === 'request') {
+    if (!state.passenger.incoming.some((r) => r.from === msg.from)) state.passenger.incoming.push({ from: msg.from, name: msg.name || msg.from.slice(0, 6) });
+    toast(`${msg.name || '플레이어'}가 조수석 동승을 요청했습니다 — ≡ → 카밋에서 수락/거절`, 2.4);
+    audio.chime();
+    v43RenderMeetPanel();
+  } else if (act === 'accept') {
+    v43PassengerBoard(msg.from, msg.name || msg.from.slice(0, 6));
+  } else if (act === 'decline') {
+    toast('동승 요청이 거절되었습니다', 1.5);
+  } else if (act === 'leave') {
+    state.passenger.onboard = state.passenger.onboard.filter((x) => x !== msg.from);
+    if (state.passenger.mode === 'remote' && state.passenger.targetId === msg.from) { toast('상대가 하차했습니다', 1.4); v43PassengerExit(); }
+    v43RenderMeetPanel();
+  }
+}
+function v43OnLeaderboard(snap) {
+  if (snap && typeof snap === 'object' && !Array.isArray(snap)) v43LB.setOnlineSnapshot(snap.boards || snap);
+  if (v43BoardUI.open) v43RenderBoard(); v43BoardMenu();
+}
+
+// ---- 9) meet / board panel UI (createElement + textContent only — no innerHTML)
+function v43ClosePanelsExcept(which) {
+  if (which !== 'meet' && elMeetPanel) { elMeetPanel.classList.remove('open'); v43MeetUi.open = false; }
+  if (which !== 'board' && elBoardPanel) { elBoardPanel.classList.remove('open'); v43BoardUI.open = false; }
+  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
+}
+function v43OpenMeet() { if (!elMeetPanel) return; setMenuOpen(false); v43ClosePanelsExcept('meet'); elMeetPanel.classList.add('open'); v43MeetUi.open = true; v43RenderMeetPanel(); audio.click(520); }
+function v43CloseMeet() { if (elMeetPanel) elMeetPanel.classList.remove('open'); v43MeetUi.open = false; }
+function v43MeetHudSync() {
+  const set = (id, on) => { const b = $(id); if (b) b.classList.toggle('on', !!on); };
+  set('mhHood', state.panels.hood); set('mhTrunk', state.panels.trunk); set('mhDoorL', state.panels.doorL); set('mhDoorR', state.panels.doorR);
+  set('mhRev', state.meet.rev); set('mhPax', state.passenger.mode === 'solo');
+  if (elMeetHudInfo) elMeetHudInfo.textContent = state.meet.active ? `부스트 ${v43Bov.stats().boost.toFixed(2)} · BOV ${v43Bov.stats().bov} · 팝콘 ${v43Bov.stats().pops}` : '—';
+}
+function v43Kv(box, k, v, cls) { box.appendChild(v43El('span', null, k)); box.appendChild(v43El('b', cls || null, v)); }
+function v43RenderMeetPanel() {
+  if (!elMeetBody) return;
+  v43Clear(elMeetBody);
+  const near = v43NearestSpot();
+  if (elMeetStatus) {
+    elMeetStatus.dataset.state = state.meet.active ? 'on' : 'off';
+    elMeetStatus.textContent = state.meet.active ? ('진행 중 · ' + ((V43_SPOTS.find((s) => s.id === state.meet.spotId) || {}).name || '')) : (state.meet.near ? '스팟 근접' : '대기');
+  }
+  // --- spots
+  { const sec = v43El('div', 'v4-sec'); const h = v43El('div', 'v4-h'); h.appendChild(v43El('b', null, 'CAR MEET SPOTS')); h.appendChild(v43El('span', null, '도심 광장 · 해안 주차장 · 인제 패독')); sec.appendChild(h);
+    for (const sp of V43_SPOTS) {
+      const c = v43Spot3D[sp.id]; const f = track.sample(state.s, frame);
+      const d = Math.hypot(c.x - (f.px + f.rx * state.lat), c.z - (f.pz + f.rz * state.lat));
+      const row = v43El('div', 'mp-row' + (state.meet.spotId === sp.id ? ' me' : ''));
+      row.appendChild(v43El('b', null, `${sp.name} · ${sp.en}`));
+      const right = v43El('span', null, `${sp.inje ? '인제 서킷' : '본 월드'} · ${Math.round(d)} m`); row.appendChild(right);
+      sec.appendChild(row);
+      const btns = v43El('div', 'v4-row');
+      const go = v43El('button', 'v4-chip', sp.inje ? '인제 패독으로 이동' : '이동');
+      go.addEventListener('click', (e) => { e.stopPropagation(); if (sp.inje) { if (!inje.active) v420EnterInje(); state.s = sp.s; state.lat = sp.lat; state.latVel = 0; state.speed = 0; state.prevS = state.s; snapCamera(); } else { if (inje.active) v420ExitInje(); teleportS(sp.s); state.lat = sp.lat; snapCamera(); } toast(`${sp.name}으로 이동 — 카밋 입장 버튼을 누르세요`, 1.6); v43RenderMeetPanel(); });
+      const enter = v43El('button', 'v4-btn', state.meet.active && state.meet.spotId === sp.id ? '카밋 종료' : '카밋 입장');
+      enter.addEventListener('click', (e) => { e.stopPropagation(); if (state.meet.active && state.meet.spotId === sp.id) v43ExitMeet('종료'); else v43EnterMeet(sp.id); v43RenderMeetPanel(); });
+      btns.appendChild(go); btns.appendChild(enter); sec.appendChild(btns);
+    }
+    sec.appendChild(v43El('div', 'v4-sub', near ? `가장 가까운 스팟: ${near.spot.name} (${Math.round(near.dist)} m)` : '스팟 없음'));
+    elMeetBody.appendChild(sec); }
+  // --- body panels
+  { const sec = v43El('div', 'v4-sec'); const h = v43El('div', 'v4-h'); h.appendChild(v43El('b', null, 'BODY PANELS')); h.appendChild(v43El('span', null, '본넷 · 트렁크 · 도어 개폐')); sec.appendChild(h);
+    const row = v43El('div', 'v4-row');
+    for (const [k, label] of [['hood', '본넷'], ['trunk', '트렁크'], ['doorL', '도어 좌'], ['doorR', '도어 우']]) {
+      const P = v43Panels[k];
+      const b = v43El('button', 'v4-chip' + (state.panels[k] ? ' on' : ''), `${label} ${state.panels[k] ? 'ON' : 'OFF'}`);
+      b.dataset.panel = k;
+      b.addEventListener('click', (e) => { e.stopPropagation(); v43TogglePanel(k); });
+      row.appendChild(b);
+      sec.appendChild(v43El('div', 'v4-sub', `${label}: ${P ? (P.kind === 'node' ? '모델 실제 파트 피벗 (' + (P.nodeName || '') + ')' : '키네마틱 오버레이 리드 (GLB 분리 파트 없음)') : '없음'}`));
+    }
+    sec.appendChild(row);
+    elMeetBody.appendChild(sec); }
+  // --- exhaust showcase + BOV
+  { const sec = v43El('div', 'v4-sec'); const h = v43El('div', 'v4-h'); h.appendChild(v43El('b', null, 'EXHAUST SHOWCASE')); h.appendChild(v43El('span', null, '레브 매칭 · 안티랙 · BOV')); sec.appendChild(h);
+    const row = v43El('div', 'v4-row');
+    const revB = v43El('button', 'v4-chip' + (state.meet.rev ? ' on' : ''), state.meet.rev ? '레브 ON' : '레브 ON (쇼케이스)');
+    revB.addEventListener('click', (e) => { e.stopPropagation(); v43SetMeetRev(!state.meet.rev); });
+    const alB = v43El('button', 'v4-btn', '안티랙 팝콘 뱅');
+    alB.addEventListener('click', (e) => { e.stopPropagation(); v43MeetAntilag(); });
+    row.appendChild(revB); row.appendChild(alB); sec.appendChild(row);
+    const bs = v43Bov.stats(); const prof = getAudioProfile(state.carId);
+    const kv = v43El('div', 'v4-kv');
+    v43Kv(kv, '오디오 프로파일', `${prof.name} (${bovClassFor(prof.profileId)})`);
+    v43Kv(kv, '부스트 압력', `${bs.boost.toFixed(2)} / 1.00 (피크 ${bs.peakBoost.toFixed(2)})`);
+    v43Kv(kv, 'BOV / 팝콘', `${bs.bov}회 / ${bs.pops}회 · 화염 ${bs.flames}`);
+    v43Kv(kv, '트리거 기준', `${BOV_LIFT_RPM} rpm+ 가속 후 스로틀 오프·변속`);
+    v43Kv(kv, '액티브 노드', `${bs.active} (누수 ${bs.leaks})`);
+    sec.appendChild(kv);
+    sec.appendChild(v43El('div', 'v4-sub', prof.profileId === 'ev_whine' ? '전기차 — BOV·팝콘 무음(모터 사운드만).' : '튜닝(배기 sport/track 또는 엔진 스테이지)이면 스로틀 오프 시 안티랙 팝콘＋백파이어 화염이 추가로 터집니다.'));
+    elMeetBody.appendChild(sec); }
+  // --- passenger
+  { const sec = v43El('div', 'v4-sec'); const h = v43El('div', 'v4-h'); h.appendChild(v43El('b', null, 'PASSENGER — 조수석 동승')); h.appendChild(v43El('span', null, 'FSD 오토 · 멀티 요청/수락')); sec.appendChild(h);
+    const row = v43El('div', 'v4-row');
+    const sB = v43El('button', 'v4-chip' + (state.passenger.mode === 'solo' ? ' on' : ''), state.passenger.mode === 'solo' ? '조수석 체험 종료' : '조수석 체험 (FSD 오토)');
+    sB.addEventListener('click', (e) => { e.stopPropagation(); v43PassengerSolo(); });
+    row.appendChild(sB); sec.appendChild(row);
+    const kv = v43El('div', 'v4-kv');
+    v43Kv(kv, '현재', state.passenger.mode === 'solo' ? '조수석 (FSD 오토 드라이브)' : state.passenger.mode === 'remote' ? `다른 플레이어 차량 조수석 (${state.passenger.targetName || state.passenger.targetId || ''})` : '운전석 (직접 운전)');
+    v43Kv(kv, '체험 횟수', `${state.passenger.boardings}회 · 요청 송신 ${state.passenger.requests}회`);
+    sec.appendChild(kv);
+    const st = mpUI ? mpUI.state() : null;
+    if (st && st.status === 'online' && st.peers && st.peers.length) {
+      sec.appendChild(v43El('div', 'v4-sub', '온라인 플레이어 차량 — 동승 요청'));
+      for (const p of st.peers) {
+        const row2 = v43El('div', 'mp-row'); row2.appendChild(v43El('b', null, `${p.name || p.id.slice(0, 6)} · ${p.carId || ''}`));
+        const rb = v43El('button', 'v4-chip', '동승 요청'); rb.addEventListener('click', (e) => { e.stopPropagation(); v43PassengerRequest(p.id); });
+        row2.appendChild(rb); sec.appendChild(row2);
+      }
+    } else sec.appendChild(v43El('div', 'v4-sub', '온라인 방에 연결된 플레이어가 없습니다 — 솔로에서는 위 “조수석 체험 (FSD 오토)”로 조수석 시점을 체험할 수 있습니다.'));
+    if (state.passenger.incoming.length) {
+      sec.appendChild(v43El('div', 'v4-sub', '받은 동승 요청'));
+      for (const r of state.passenger.incoming) {
+        const row3 = v43El('div', 'mp-row'); row3.appendChild(v43El('b', null, r.name || r.from.slice(0, 6)));
+        const ok = v43El('button', 'v4-chip', '수락'); ok.addEventListener('click', (e) => { e.stopPropagation(); v43PassengerAccept(r.from); });
+        const no = v43El('button', 'v4-chip', '거절'); no.addEventListener('click', (e) => { e.stopPropagation(); v43PassengerDecline(r.from); });
+        row3.appendChild(ok); row3.appendChild(no); sec.appendChild(row3);
+      }
+    }
+    elMeetBody.appendChild(sec); }
+  // --- multiplayer meet state
+  { const sec = v43El('div', 'v4-sec'); const h = v43El('div', 'v4-h'); h.appendChild(v43El('b', null, 'MULTIPLAYER · car_meet_state')); h.appendChild(v43El('span', null, '개폐 · 배기 트리거 · 동승 요청 동기화')); sec.appendChild(h);
+    const st = mpUI ? mpUI.state() : null;
+    const online = !!(st && st.status === 'online');
+    sec.appendChild(v43El('div', 'v4-sub', online ? '온라인 — 카밋 상태(개폐/레브/안티랙/동승)가 같은 방 플레이어에게 car_meet_state 로 전송됩니다.' : '오프라인 — 서버 미연결 시 로컬로만 동작합니다. 멀티플레이에 연결하면 car_meet_state · passenger · leaderboard 프로토콜로 동기화됩니다.'));
+    const rem = Object.entries(state.meet.remote || {});
+    if (!rem.length) sec.appendChild(v43El('div', 'v4-sub', '수신된 원격 카밋 상태 없음'));
+    for (const [id, r] of rem) {
+      const o = r.open || {};
+      sec.appendChild(v43El('div', 'mp-row', `${id.slice(0, 8)} · 개폐 ${o.hood ? '본넷 ' : ''}${o.trunk ? '트렁크 ' : ''}${o.doorL ? '도어L ' : ''}${o.doorR ? '도어R ' : ''}${r.rev ? '· 레브 ' : ''}${r.antilag ? '· 안티랙' : ''}`.trim()));
+    }
+    elMeetBody.appendChild(sec); }
+  v43MeetHudSync();
+}
+
+// ---- 10) V4.3 per-frame hook (called from step())
+const v43Rt = { topBest: 0, hudT: 0, panelSyncT: 0 };
+function v43DroneTick(dt) {
+  const inp = { fwd: keys.up, back: keys.down, left: keys.left, right: keys.right, up: v43DroneKeys.up, down: v43DroneKeys.down, dyaw: v43DroneDrag.dyaw, dpitch: v43DroneDrag.dpitch, orbitDir: keys.right ? 1 : keys.left ? -1 : 1 };
+  v43DroneDrag.dyaw = 0; v43DroneDrag.dpitch = 0;
+  v43Drone.update(dt, inp, v43DroneTargetPose());
+  return v43Drone._st;
+}
+function v43Step(dt, f) {
+  // (a) panels animation
+  let panelsMoving = false;
+  for (const k of ['hood', 'trunk', 'doorL', 'doorR']) {
+    const tgt = state.panels[k] ? 1 : 0;
+    if (v43PanelAnim[k] !== tgt) { v43PanelAnim[k] += (tgt - v43PanelAnim[k]) * Math.min(1, dt * 6.5); if (Math.abs(tgt - v43PanelAnim[k]) < 0.003) v43PanelAnim[k] = tgt; panelsMoving = true; }
+    v43ApplyPanel(k, v43PanelAnim[k]);
+  }
+  // (b) meet proximity / prompt / lights
+  if (state.appMode === 'drive' && state.mode === 'playing') {
+    const near = inje.active || state.biome !== undefined ? v43NearestSpot() : null;
+    state.meet.near = near && near.dist <= near.spot.radius + 6 ? near.spot.id : null;
+    if (elMeetPrompt) { const show = !!state.meet.near && !state.meet.active; elMeetPrompt.classList.toggle('open', show); if (show) elMeetPrompt.textContent = `카밋 입장 — ${near.spot.name}`; }
+    if (state.meet.active) {
+      const c = v43Spot3D[state.meet.spotId];
+      if (c) {
+        const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
+        const d = Math.hypot(c.x - cx, c.z - cz);
+        if (d > 95) v43ExitMeet('스팟 이탈');
+      }
+      if (state.meet.antilagT > 0) state.meet.antilagT = Math.max(0, state.meet.antilagT - dt);
+      const c3 = v43Spot3D[state.meet.spotId];
+      if (c3) { const pulse = 0.5 + 0.5 * Math.sin(state.time * 3.2); c3.light.intensity = 40 + pulse * 28; c3.acc.emissiveIntensity = 1.0 + pulse * 0.7; c3.beamMat.opacity = 0.07 + pulse * 0.05; }
+      v43MpSendMeet(false);
+    }
+    // (c) meet rev showcase → engine voice rpm/throttle override (real sound + pops on the drop)
+    if (state.meet.active && state.meet.rev) {
+      state.meet.revPhase += dt * 1.55;
+      const ph = 0.5 - 0.5 * Math.cos(state.meet.revPhase);
+      const revRpm = 0.30 + 0.68 * ph; const prev = state.meet.prevRevRpm;
+      if (prev > 0.80 && revRpm <= 0.80) { try { playPopSound(0.95); } catch (e) { /* */ } if (FX.particles) emitFlames(0.10); }
+      state.meet.revRpm = state.meet.revRpm + (revRpm - state.meet.revRpm) * Math.min(1, dt * 18); state.meet.prevRevRpm = revRpm;
+      // throttle blips wide open down to 55 % of the rev sweep, then snaps shut → the BOV / anti-lag hear a real lift at ~5,500 rpm
+      state.rpm = Math.max(state.rpm, state.meet.revRpm); state.throttle = Math.max(state.throttle, ph > 0.55 ? 1 : 0);
+    }
+    // (d) 30 km top speed leaderboard record (real driving)
+    const kmh = Math.abs(state.speed) * 3.6;
+    if (kmh > state.topSpeedKmh) state.topSpeedKmh = kmh;
+    if (kmh >= 25 && kmh > v43Rt.topBest + 0.9) {
+      v43Rt.topBest = kmh;
+      const cur = v43LB.list('top_speed'); const best = cur.length ? Math.max(...cur.map((r) => r.value)) : 0;
+      if (kmh > best) v43LB.submit('top_speed', Math.round(kmh * 10) / 10, { ...v43CarLabel(), name: '내 기록' });
+    }
+  }
+  // (e) drone HUD (the flight itself runs in v43DroneTick right before updateCamera so the camera matches the drone)
+  if (state.droneOn) {
+    v43Rt.hudT += dt; if (v43Rt.hudT > 0.1) { v43Rt.hudT = 0; v43DroneHudSync(); }
+  }
+  // (f) meet HUD counters (throttled)
+  if (state.meet.active) { v43Rt.panelSyncT += dt; if (v43Rt.panelSyncT > 0.2) { v43Rt.panelSyncT = 0; v43MeetHudSync(); } }
+  // (f2) online leaderboard presence (throttled 0.5 s): online rows only exist while the room is connected
+  v43Rt.onlT = (v43Rt.onlT || 0) + dt;
+  if (v43Rt.onlT > 0.5) { v43Rt.onlT = 0; const on = !!(mpUI && mpUI.state().status === 'online'); if (on !== v43LB.state().onlineActive) { v43LB.setOnlineActive(on); v43BoardMenu(); if (v43BoardUI.open) v43RenderBoard(); } }
+  // (g) remote passengers on my car
+  if (state.passenger.onboard.length) { /* host keeps list; remote seat riders are shown in the panel */ }
+  return panelsMoving;
+}
+
+// ---- 11) V4.3 UI wiring
+if (elMeetBtn) elMeetBtn.addEventListener('click', (e) => { e.stopPropagation(); v43OpenMeet(); });
+if (elMeetClose) elMeetClose.addEventListener('click', (e) => { e.stopPropagation(); v43CloseMeet(); });
+if (elBoardBtn) elBoardBtn.addEventListener('click', (e) => { e.stopPropagation(); v43OpenBoard(); });
+if (elBoardClose) elBoardClose.addEventListener('click', (e) => { e.stopPropagation(); v43CloseBoard(); });
+if (elDroneBtn) elDroneBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); if (state.cameraMode === 'drone') droneExit(); else droneEnter(); });
+if (elMeetPrompt) elMeetPrompt.addEventListener('click', (e) => { e.stopPropagation(); if (state.meet.near) v43EnterMeet(state.meet.near); });
+for (const [id, k] of [['mhHood', 'hood'], ['mhTrunk', 'trunk'], ['mhDoorL', 'doorL'], ['mhDoorR', 'doorR']]) { const b = $(id); if (b) b.addEventListener('click', (e) => { e.stopPropagation(); v43TogglePanel(k); }); }
+{ const b = $('mhRev'); if (b) b.addEventListener('click', (e) => { e.stopPropagation(); v43SetMeetRev(!state.meet.rev); }); }
+{ const b = $('mhAntilag'); if (b) b.addEventListener('click', (e) => { e.stopPropagation(); v43MeetAntilag(); }); }
+{ const b = $('mhPax'); if (b) b.addEventListener('click', (e) => { e.stopPropagation(); v43PassengerSolo(); }); }
+{ const b = $('mhExit'); if (b) b.addEventListener('click', (e) => { e.stopPropagation(); v43ExitMeet('종료'); }); }
+if (elPaxExit) elPaxExit.addEventListener('click', (e) => { e.stopPropagation(); v43PassengerExit(); });
+if (elDhModeBtn) elDhModeBtn.addEventListener('click', (e) => { e.stopPropagation(); v43Drone.cycleMode(); v43DroneHudSync(); });
+if (elDhTargetBtn) elDhTargetBtn.addEventListener('click', (e) => { e.stopPropagation(); v43DroneCycleTarget(); v43DroneHudSync(); });
+if (elDhExit) elDhExit.addEventListener('click', (e) => { e.stopPropagation(); droneExit(); });
+if (elDhUp) { const on = (e) => { e.preventDefault(); e.stopPropagation(); v43DroneKeys.up = true; }; const off = () => { v43DroneKeys.up = false; };
+  elDhUp.addEventListener('pointerdown', on); elDhUp.addEventListener('pointerup', off); elDhUp.addEventListener('pointercancel', off); elDhUp.addEventListener('pointerleave', off); }
+if (elDhDown) { const on = (e) => { e.preventDefault(); e.stopPropagation(); v43DroneKeys.down = true; }; const off = () => { v43DroneKeys.down = false; };
+  elDhDown.addEventListener('pointerdown', on); elDhDown.addEventListener('pointerup', off); elDhDown.addEventListener('pointercancel', off); elDhDown.addEventListener('pointerleave', off); }
+v43BoardMenu();
+v43MeetLightSync();
 
 // ------------------------------------------------------------------ boot
 buildEnvUI();
@@ -6397,6 +7256,9 @@ window.__game = {
     layout: () => ({ summary: worldLayout.summary, audit: { ok: worldLayout.audit.ok, buildings: worldLayout.audit.buildings, roadOverlaps: worldLayout.audit.roadOverlaps.length, buildingOverlaps: worldLayout.audit.buildingOverlaps.length, houseJobOverlaps: worldLayout.audit.houseJobOverlaps.length, minBuildingGap: +worldLayout.audit.minBuildingGap.gap.toFixed(2), minRoadClearance: +worldLayout.audit.minRoadClearance.value.toFixed(2) }, problems: worldLayout.problems }),
     streaming: () => world.streaming(),
     landmarks: () => world.landmarkBuilt.slice(), landmarkStats: () => { const byKind = {}; for (const l of world.landmarkBuilt) byKind[l.kind] = (byKind[l.kind] || 0) + 1; return { built: world.landmarkBuilt.length, total: world.landmarks.length, parts: world.landmarkStats.parts, byKind }; },
+    // V4.3: grounding audit per built landmark (baseY · apron ground hi/lo · skirt depth · lighthouse tower gap)
+    landmarkAudit: () => (world.landmarkAudit || []).slice(),
+    landmarkSlots: () => world.landmarks.map((l) => ({ id: l.id, kind: l.kind, ci: l.ci, s: Math.round(l.s), side: l.side, latFront: l.latFront, len: l.len, depth: l.depth, h: l.h })),
     fuel: () => ({ built: world.fuelBuilt.slice(), stats: { ...world.fuelStats }, slots: world.fuelSlots.map((f) => ({ id: f.id, s: Math.round(f.s), side: f.side })) }),
     chunks: () => ({ current: world.current, active: world.activeChunks ? world.activeChunks.slice() : [], built: [...world.chunks.keys()].sort((a, b) => a - b), slots: world.pool ? world.pool.stats : null, lod: world.streamer ? world.streamer.lodHistogram() : null }),
     worldXZ: (s, lat) => { const f = mainTrack.sample(s, {}); return [f.px + f.rx * (lat || 0), f.pz + f.rz * (lat || 0)]; },
@@ -6430,6 +7292,42 @@ window.__game = {
     input: (o = {}) => { if (o.steer != null) wheelSteer = clamp(o.steer, -1, 1); if (o.handbrake != null) keys.handbrake = !!o.handbrake; },
     constants: V422,
     stepLimit: (v) => v422SteerLimit(v, v422LastParams || v422CurParams || v422BuildParams({ spec: state.carSpec, ph: carPhysics(), gripRebased: 1, weightMul: 1 })),
+  },
+  // ---- V4.3 hooks: car meet · body panels · passenger · spectator drone · season leaderboard · BOV/anti-lag
+  v43: {
+    spots: () => V43_SPOTS.map((s) => ({ id: s.id, name: s.name, en: s.en, s: s.s, lat: s.lat, radius: s.radius, inje: !!s.inje, x: +v43Spot3D[s.id].x.toFixed(2), z: +v43Spot3D[s.id].z.toFixed(2), y: +v43Spot3D[s.id].y.toFixed(2) })),
+    near: () => { const n = v43NearestSpot(); return n ? { id: n.spot.id, dist: +n.dist.toFixed(2) } : null; },
+    meet: () => ({ active: state.meet.active, spotId: state.meet.spotId, near: state.meet.near, rev: state.meet.rev, revRpm: +state.meet.revRpm.toFixed(3), antilagT: +state.meet.antilagT.toFixed(2), entered: state.meet.entered,
+      cars: v43MeetCars.length, lightOn: state.meet.active && v43Spot3D[state.meet.spotId] ? +v43Spot3D[state.meet.spotId].light.intensity.toFixed(1) : 0, remote: Object.keys(state.meet.remote),
+      hudOpen: !!(elMeetHud && elMeetHud.classList.contains('open')), promptOpen: !!(elMeetPrompt && elMeetPrompt.classList.contains('open')), menuVal: elMeetMenuVal ? elMeetMenuVal.textContent : '',
+      panelOpen: !!(elMeetPanel && elMeetPanel.classList.contains('open')), hudInfo: elMeetHudInfo ? elMeetHudInfo.textContent : '', panelText: elMeetBody ? elMeetBody.textContent.slice(0, 900) : '' }),
+    enterMeet: (id) => v43EnterMeet(id), exitMeet: (r) => v43ExitMeet(r || ''), setRev: (on) => v43SetMeetRev(on), antilag: () => v43MeetAntilag(), openPanel: () => v43OpenMeet(), closePanel: () => v43CloseMeet(),
+    panels: { toggle: (k) => v43TogglePanel(k), info: () => v43PanelInfo(), targets: () => ({ ...state.panels }), reset: () => { for (const k of ['hood', 'trunk', 'doorL', 'doorR']) state.panels[k] = 0; return true; } },
+    passenger: {
+      solo: () => v43PassengerSolo(), exit: () => v43PassengerExit(), request: (id) => v43PassengerRequest(id), accept: (id) => v43PassengerAccept(id), decline: (id) => v43PassengerDecline(id),
+      state: () => ({ mode: state.passenger.mode, targetId: state.passenger.targetId, targetName: state.passenger.targetName, lookYaw: +state.passenger.lookYaw.toFixed(3), lookPitch: +state.passenger.lookPitch.toFixed(3), incoming: state.passenger.incoming.slice(), onboard: state.passenger.onboard.slice(), requests: state.passenger.requests, boardings: state.passenger.boardings, cameraMode: state.cameraMode, paxHudOpen: !!(elPaxHud && elPaxHud.classList.contains('open')), bodyClass: document.body.classList.contains('pax-mode'), tag: elPaxTag ? elPaxTag.textContent : '' }),
+      look: (yaw, pitch) => { state.passenger.lookYaw = clamp(yaw, -2.1, 2.1); state.passenger.lookPitch = clamp(pitch, -0.7, 0.7); return [state.passenger.lookYaw, state.passenger.lookPitch]; },
+      onMessage: (msg) => v43OnPassenger(msg), wire: (from, name, action) => v43OnPassenger({ from, name, action }),
+    },
+    drone: {
+      enter: () => droneEnter(), exit: () => droneExit(), active: () => !!state.droneOn, info: () => v43Drone.info(), mode: (m) => v43Drone.setMode(m), cycleMode: () => v43Drone.cycleMode(),
+      input: (o = {}) => { if (o.yaw != null) v43DroneDrag.dyaw += o.yaw; if (o.pitch != null) v43DroneDrag.dpitch += o.pitch; if (o.up != null) v43DroneKeys.up = !!o.up; if (o.down != null) v43DroneKeys.down = !!o.down; return true; },
+      target: (k) => { v43Drone.setTarget(k, k === 'self' ? '내 차량' : k); return v43Drone.info().target; }, cycleTarget: () => v43DroneCycleTarget(),
+      hud: () => ({ open: !!(elDroneHud && elDroneHud.classList.contains('open')), alt: elDhAlt ? elDhAlt.textContent : '', spd: elDhSpd ? elDhSpd.textContent : '', dist: elDhDist ? elDhDist.textContent : '', mode: elDhMode ? elDhMode.textContent : '', target: elDhTarget ? elDhTarget.textContent : '', hint: elDhHint ? elDhHint.textContent : '', btn: elDhModeBtn ? elDhModeBtn.textContent : '', menuVal: elDroneMenuVal ? elDroneMenuVal.textContent : '', bodyClass: document.body.classList.contains('drone-mode') }),
+      keys: v43DroneKeys, constants: v43Drone.constants, cameraPos: () => camera.position.toArray().map((v) => +v.toFixed(2)),
+    },
+    board: {
+      state: () => v43LB.state(), list: (id) => v43LB.list(id), submit: (id, v, meta) => v43LB.submit(id, v, meta || { ...v43CarLabel(), name: '내 기록' }),
+      reset: (id) => v43LB.reset(id), open: () => v43OpenBoard(), close: () => v43CloseBoard(),
+      openState: () => ({ open: v43BoardUI.open, board: v43BoardUI.board, tabs: elBoardTabs ? elBoardTabs.querySelectorAll('.lb-tab').length : 0, rows: elBoardBody ? elBoardBody.querySelectorAll('.lb-row').length : 0, note: elBoardNote ? elBoardNote.textContent : '', state: elBoardNote ? elBoardNote.dataset.state : '', foot: elBoardFoot ? elBoardFoot.textContent : '', bodyText: elBoardBody ? elBoardBody.textContent.slice(0, 600) : '', panelOpen: !!(elBoardPanel && elBoardPanel.classList.contains('open')) }),
+      select: (id) => { v43BoardUI.board = id; v43RenderBoard(); return v43BoardUI.board; }, resetClick: () => v43BoardResetClick(), key: LB_STORAGE_KEY,
+      onMessage: (msg) => v43OnLeaderboard(msg), onlineActive: () => v43LB.state().onlineActive, boards: LB_BOARDS, fmt: fmtLbValue,
+    },
+    bov: { stats: () => v43Bov.stats(), reset: () => v43Bov.reset(), fire: (cls, k) => v43Bov.playBov(cls || bovClassFor(getAudioProfile(state.carId).profileId), k == null ? 1 : k), burst: (n) => v43Bov.antilagBurst(n || 4), cls: () => bovClassFor(getAudioProfile(state.carId).profileId), constants: { BOV_LIFT_RPM }, tick: (dt, s) => v43Bov.update(dt, s), params: () => getAudioProfile(state.carId) },
+    onCarMeet: (id, st) => v43OnCarMeet(id, st),
+    mpSendMeet: (f) => v43MpSendMeet(f), mpSendPassenger: (a, t) => v43MpSendPassenger(a, t), mpSendLeaderboard: (b, v) => v43MpSendLeaderboard(b, v),
+    mpOnline: () => !!(mpUI && mpUI.state().status === 'online'),
+    resetTop: () => { v43Rt.topBest = 0; return true; },
   },
 };
 

@@ -252,4 +252,77 @@ export const CAR_META = {
     mats: { paint: ["Carbon_R"], glass: ["Glass", "GLS_AR"], rim: ["CRBN_JANTE", "material"], tire: ["pneu.005"], head: ["LIGT_BLC", "DTL_FER"], tail: ["LIGT_RED"], amber: [], caliper: [] },
   },
 };
+
+// ====================================================================== V4.3 cockpit sightline fixes
+// 48-car raycast audit (forward · forward ±10° · −8°, opaque geometry inside 0.05–2.5 m) found cars whose 1p view was
+// blocked. Each entry below is the minimal measured fix (eye / pitch / cockpit-only hide / opaque-glass clear):
+//   · cockpitEye      : eye position override in the car's local frame (applied BEFORE the shared rig is built)
+//   · cockpitPitch    : camera pitch override (rad)
+//   · cockpitHideNodes: model node/mesh names hidden ONLY in cockpit view (opaque shell over the windshield)
+//   · cockpitHideMats : material names hidden ONLY in cockpit view (opaque interior blockers)
+//   · cockpitClearMats: semi-opaque glass materials forced clear (opacity ≤ 0.12, depthWrite off) in cockpit view
+//   · cockpitFixNote  : honest note of what was wrong and what was changed.
+export const COCKPIT_FIX = {
+  // eye sat inside the opaque patient-compartment partition (mesh_0 panel 0.18 m ahead) → moved into the cab opening,
+  // the interior partition screen hidden in cockpit only
+  "k_ambulance": { cockpitEye: [-0.69, 1.9, -1.9], cockpitPitch: -0.05, cockpitHideMats: ["screen"], cockpitFixNote: "eye inside partition box → eye z −1.9 y 1.9, partition screen hidden in cockpit" },
+  // left front pillar/interior trim 0.73 m off-axis → eye shifted 10 cm toward the cab centre, pitch −0.05
+  "k_delivery_flat": { cockpitEye: [-0.49, 1.42, -0.2], cockpitPitch: -0.06, cockpitFixNote: "left cab interior at 0.73 m → eye moved to centre/back, y 1.42" },
+  // the cab windscreen is a 76 %-opaque glass material (material_7) → forced clear only in cockpit view
+  "rgs_ambulance": { cockpitClearMats: ["material_7"], cockpitFixNote: "windscreen material_7 opacity 0.76 → clear 0.12 in cockpit" },
+  // driver eye sat 0.20 m from the shared rig's left A-pillar → eye moved 16 cm toward the cab centre
+  "rgs_truck": { cockpitEye: [-0.72, 2.4, -6.38], cockpitFixNote: "left A-pillar at 0.80 m → eye x −0.88 → −0.72" },
+  // opaque interior shading shell (int_blocking_shad) 0.53 m ahead → hidden in cockpit only; pitch −0.07
+  "rgs_limousine": { cockpitHideMats: ["int_blocking_shad"], cockpitPitch: -0.07, cockpitFixNote: "int_blocking_shad dash shell 0.53 m → hidden in cockpit, pitch −0.07" },
+  // steering-wheel rim 0.69 m on the centre ray → eye raised 4 cm
+  "ferrari_288_gto": { cockpitEye: [-0.32, 0.94, 0.25], cockpitFixNote: "steering-wheel rim 0.69 m → eye +4 cm" },
+  // open-top 4x4: windshield-frame body panel 0.37 m at −8° → eye raised 4 cm
+  "lyricsz_jeep": { cockpitEye: [-0.44, 1.52, 0.15], cockpitFixNote: "body panel 0.37 m at −8° → eye +4 cm" },
+  // headrest right in front of the eye (seat back) → eye raised 2 cm, pitch −0.05
+  "k_sedan_sports": { cockpitEye: [-0.36, 1.1, 0.06], cockpitPitch: -0.05, cockpitFixNote: "headrest 0.53 m → eye +2 cm, pitch −0.05" },
+  // model bonnet edge 1.36–1.56 m at −6.6° → level camera (pitch 0)
+  "rgs_hatchback": { cockpitPitch: 0.0, cockpitFixNote: "bonnet edge at 1.45 m → pitch 0" },
+  // painted (opaque) windscreen glass 1.64 m → level camera clears it (pitch −0.03)
+  "rgs_suv": { cockpitPitch: -0.03, cockpitFixNote: "opaque paint_body screen at 1.64 m → pitch −0.03" },
+  // bonnet 1.69–1.84 m at −3.4° → pitch +0.02, eye +2 cm
+  "k_suv_luxury": { cockpitEye: [-0.4, 1.25, -0.35], cockpitPitch: 0.02, cockpitFixNote: "bonnet 1.7–1.8 m → pitch +0.02, eye +2 cm" },
+  // left pillar / steering 0.63 m at −5.7° → pitch −0.08
+  "k_truck_flat": { cockpitPitch: -0.08, cockpitFixNote: "cab pillar at 0.63 m → pitch −0.08" },
+  // open-cockpit buggy: roll bar 1.52 m at −6.9° → pitch −0.06
+  "rgs_monster_truck": { cockpitPitch: -0.06, cockpitFixNote: "roll cage at 1.52 m → pitch −0.06" },
+  // eye was parked behind the seat headrests and inside the opaque body-colour windscreen (Carbon_R shell) → eye moved
+  // into the open cabin between seat and dash; opaque shell meshes hidden in cockpit view only
+  "lamborghini_centenario": { cockpitEye: [-0.35, 1.28, -0.38], cockpitPitch: -0.06, cockpitHideNodes: ["mesh_62", "mesh_65"], cockpitFixNote: "eye behind headrests + opaque body-colour windscreen → eye z −0.38 y 1.28, body shell hidden in cockpit" },
+};
+// legacy / vinish builders (911 + traffic: & car: sources): forward centre ray hit the nav screen / dash trim 0.51–0.62 m
+// ahead at the old −0.10 rad pitch. dp raises the camera pitch (pitch = −0.10 + dp), dy raises the eye.
+export const VINISH_COCKPIT_FIX = {
+  "911": { pitch: -0.105, dy: 0.02, fixNote: "steering-wheel rim 0.51 m on centre ray → eye +2 cm, pitch −0.105" },
+  sport: { pitch: 0.0, dy: 0.02 }, sedan: { pitch: -0.02, dy: 0.04 }, suv: { pitch: 0.0, dy: 0.02 }, hatch: { pitch: -0.07, dy: 0.06 },
+  limo: { pitch: -0.02, dy: 0.04 }, offroader: { pitch: -0.02, dy: 0.02 }, coupe: { pitch: 0.0, dy: 0.02 }, gt: { pitch: 0.0, dy: 0.02 },
+  muscle: { pitch: 0.0, dy: 0.06 }, city: { pitch: 0.0, dy: 0.0 }, ev: { pitch: -0.05, dy: 0.04 }, supercar: { pitch: -0.10, dy: 0.06 },
+};
+for (const id of Object.keys(COCKPIT_FIX)) {
+  if (CAR_META[id]) Object.assign(CAR_META[id], COCKPIT_FIX[id]);
+}
+// ====================================================================== V4.3 body panels — real GLB part availability
+// Probed on all 48 cars at runtime (car.js v43BuildPanels): a matching part node (hood/bonnet · trunk/boot · door_L/R)
+// gets a real hinge pivot; every other panel uses the kinematic overlay-lid fallback (visible only while opening).
+// 10 / 48 cars carry at least one real part node; the remaining 38 cars (incl. 911 · sedan · hatch) use the overlay fallback
+// for all four panels — recorded here honestly so the UI can say which is which.
+export const BODY_PARTS_META = {
+  "k_ambulance": { hood: "overlay", trunk: "overlay", doorL: "part", doorR: "part" },
+  "k_garbage_truck": { hood: "overlay", trunk: "overlay", doorL: "part", doorR: "part" },
+  "k_hatchback_sports": { hood: "part", trunk: "part", doorL: "part", doorR: "part" },
+  "k_race_future": { hood: "part", trunk: "overlay", doorL: "overlay", doorR: "overlay" },
+  "rgs_ambulance": { hood: "part", trunk: "overlay", doorL: "overlay", doorR: "overlay" },
+  "rgs_suv": { hood: "part", trunk: "overlay", doorL: "overlay", doorR: "overlay" },
+  "rgs_truck": { hood: "overlay", trunk: "overlay", doorL: "part", doorR: "part" },
+  "rgs_van": { hood: "overlay", trunk: "overlay", doorL: "part", doorR: "part" },
+  "lyricsz_jeep": { hood: "overlay", trunk: "overlay", doorL: "part", doorR: "part" },
+  "lamborghini_centenario": { hood: "overlay", trunk: "overlay", doorL: "part", doorR: "overlay" },
+};
+for (const id of Object.keys(BODY_PARTS_META)) {
+  if (CAR_META[id]) CAR_META[id].bodyParts = BODY_PARTS_META[id];
+}
 export function carMeta(id) { return CAR_META[id] || null; }

@@ -1,3 +1,18 @@
+# snow-drift-3d V4.3 배포 안내 (카밋·개폐·동승 · BOV/안티랙 · 관전 드론 · 시즌 랭킹 TOP 10 · 1인칭 시야 48종 전수 수정 · 랜드마크 접지 — 배포 총 55.83 MB · 148파일 (+3 src: bov_system·drone·leaderboard))
+
+**V4.3 (2026-12-31)** — 겉모습이 아니라 실제로 동작하는 5기능 + 긴급 1인칭 시야 수정:
+- **1인칭 시야 (긴급 지시)**: 48종 레이캐스트 감사에서 26/48 정면 차단(내비 스크린·핸들 림·격벽 안 eye·준불투명 앞유리 material_7 0.76·헤드레스트·A필러·카본 셸 앞유리) → `car_meta.js` `COCKPIT_FIX`·`VINISH_COCKPIT_FIX` + `car.js` cockpit 전용 hide/clear 재질·공용 리그 생성 전 eye 덮어쓰기 → **0/48 차단**, −8° 최소 히트 0.51 m. `shots/v43_cockpit_visibility_sheet.png`.
+- **랜드마크 접지** `src/world.js`: 등대 타워 하단 1.2 m(기단 상단 2.4 m 안으로 매설, gap 0) + 비터널 9곳 콘크리트 기초 스커트 −2.2 m(확장 apron 최저 지반 기준), `w30.landmarkAudit` 기록. `shots/v43_landmarks_grounded.png`.
+- **카밋·개폐·동승**: 스팟 3곳(도심 광장 s 25,520 · 해안 주차장 s 19,080 · 인제 패독 s 120) 3D 링·아치·조명·바이스탠더 차 3대, 카밋 HUD·프롬프트·패널. 본넷/트렁크/도어 4종 힌지 피벗(실 GLB 파트 10종 · 오버레이 리드 38종, `BODY_PARTS_META`). 조수석: 솔로 FSD 오토 + 조수석 시점(`cameraMode 'passenger'`, 드래그 둘러보기), 멀티 `passenger` request/accept/decline/leave. `car_meet` 0.25 s 스로틀 동기화. `shots/v43_carmeet_open.png` · `shots/v43_passenger_view.png`.
+- **BOV/안티랙** `src/bov_system.js`: 부스트압 모델(터보/디젤 스풀) · 6클래스(super_crisp·sport_crisp·muscle_deep·turbo·diesel·ev 무음) · 4,200 rpm+ 스로틀 오프/변속 시 밴드패스 노이즈 스위프+플러터+휘슬 · 튜닝(track/sport·stage1/2) 또는 카밋 레브 시 팝콘 뱅 1~4연발 + `emitFlames` 화염 · onended disconnect(누수 0) · `audio.master` 경유.
+- **관전 드론** `src/drone.js`: FREE/FOLLOW/ORBIT · WASD·Q/E(고도)·드래그 · 대상 전환 · HUD(고도·속도·거리·모드·대상) · 절대 좌표(월드루트 −origin, `updateCamera` 직전 같은 프레임 비행) → Floating Origin 재중심 Δ0.000. `shots/v43_drone_cam.png`.
+- **시즌 랭킹** `src/leaderboard.js`: 4보드(인제 랩타임 낮을수록·드리프트·30 km 최고속·직업 누적 수익) TOP 10, 실제 런 자동 등록(`v420OnLapCross`·`v420InjeZoneClose`·`v43Step`·`completeJob`), localStorage `snowdrift3d.leaderboard.v1` + 온라인 스냅샷 합산(출처 배지 로컬/온라인), **가짜 유저 없음**, 오프라인 시 `로컬 기록 (온라인 서버 연동 시 실시간 공유)` 표기, 초기화 2클릭. `shots/v43_leaderboard.png`.
+- **서버** `server/src/protocol.js`·`room_core.js`(RoomDO 경유): `car_meet` 중계(송신자 제외)·`passenger` 대상 라우팅·`leaderboard_submit` 보드별 TOP 10 + `welcome.leaderboard` 스냅샷. `src/mp_client.js` = `server/client_protocol.js` 동기화(`sendCarMeet/sendPassenger/sendLeaderboard`, `onCarMeet/onPassenger/onLeaderboard`). 서버 테스트 **131/131**.
+- **검증**: `tools/functest.py` **330 체크**(313 + V4.3 17) → **329/330 통과 · errors 0** (실패 1건: 헤드리스 SwiftShader `CONTEXT_LOST_WEBGL` 콘솔 경고 체크 — V4.2.0 이래 동일, 경고 414건은 전부 컨텍스트 손실 연쇄) · 실행 269.7 s · 서버 131/131 · 캡처 `tools/capture_v43.py`.
+- **한계**: 실제 파트 노드 10/48(911 포함 38종은 오버레이 리드) · 랭킹 온라인 행은 방 세션 메모리(공개 Cloudflare 서버 미배포) · 절벽 랜드마크(야시장 등)는 도로 쪽 기초 벽이 높다 · 원격 동승은 와이어 흐름·보간 위치 기반 테스트(실서버 2인 실기 검증은 미실시).
+
+---
+
 # snow-drift-3d V4.2.2 배포 안내 (2D 바이시클 핸들링 물리 리뉴얼 · 리얼 ↔ 아케이드 비교 모드 — 배포 총 55.71 MB · 146파일 (V4.2.1 55.66 MB · 145파일 + src/vehicle_dynamics.js 1파일 · main/index/README 증가))
 
 **V4.2.2 (2026-12-31)** — 1D 레일 조향을 2D 다이내믹 바이시클 모델로 교체(껍데기 없음 — 물리 수치·테스트·인게임 캡처로 입증):

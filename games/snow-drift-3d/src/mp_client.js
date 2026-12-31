@@ -114,6 +114,12 @@ export class MultiplayerClient {
     this.onError = options.onError || null;
     this.onOpen = options.onOpen || null;
     this.onClose = options.onClose || null;
+    // V4.3: car meet state · passenger request routing · season leaderboard snapshot
+    this.onCarMeet = options.onCarMeet || null;
+    this.onPassenger = options.onPassenger || null;
+    this.onLeaderboard = options.onLeaderboard || null;
+    this.lastCarMeet = null;
+    this.leaderboard = null;
 
     this.status = 'idle'; // idle | connecting | open | reconnecting | closed
     this.joined = false;   // true after the server's welcome (join accepted)
@@ -329,6 +335,26 @@ export class MultiplayerClient {
   sendFinish() { return this._sendAction({ t: 'finish' }); }
   sendRematch() { return this._sendAction({ t: 'rematch' }); }
   sendPing() { return this._sendRaw({ t: 'ping', ts: this.now() }); }
+  // V4.3 — car meet state (body panels · rev · anti-lag · spot), passenger routing, leaderboard submit
+  sendCarMeet(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    const open = payload.open || {};
+    return this._sendAction({ t: 'car_meet', spot: payload.spot ? String(payload.spot).slice(0, 24) : null,
+      open: { hood: open.hood ? 1 : 0, trunk: open.trunk ? 1 : 0, doorL: open.doorL ? 1 : 0, doorR: open.doorR ? 1 : 0 }, rev: payload.rev ? 1 : 0, antilag: payload.antilag ? 1 : 0 });
+  }
+  sendPassenger(action, target) {
+    if (!['request', 'accept', 'decline', 'leave'].includes(action) || !target) return false;
+    return this._sendAction({ t: 'passenger', action, target: String(target).slice(0, 32) });
+  }
+  sendLeaderboard(board, value, meta = {}) {
+    if (!['inje_lap', 'inje_drift', 'top_speed', 'job_income'].includes(board)) return false;
+    const v = Number(value); if (!isFinite(v) || v <= 0) return false;
+    const msg = { t: 'leaderboard_submit', board, value: Math.round(v * 100) / 100 };
+    if (meta && meta.carId) msg.carId = String(meta.carId).slice(0, 32);
+    if (meta && meta.carName) msg.carName = String(meta.carName).slice(0, 40);
+    if (meta && meta.brand) msg.brand = String(meta.brand).slice(0, 24);
+    return this._sendAction(msg);
+  }
 
   // ───────────────────────────── receiving ─────────────────────────────
 
@@ -351,6 +377,7 @@ export class MultiplayerClient {
         this.reconnectAttempt = 0;
         this.status = 'open';
         this._setRoom(msg.room);
+        if (msg.leaderboard && typeof this.onLeaderboard === 'function') this.onLeaderboard({ boards: msg.leaderboard });
         if (typeof this.onWelcome === 'function') this.onWelcome(msg);
         break;
       case 'room':
@@ -389,6 +416,17 @@ export class MultiplayerClient {
         break;
       case 'pong':
         if (typeof msg.ts === 'number') this.latencyMs = Math.max(0, this.now() - msg.ts);
+        break;
+      case 'car_meet':
+        this.lastCarMeet = msg;
+        if (typeof this.onCarMeet === 'function') this.onCarMeet(msg.id, msg.state || {});
+        break;
+      case 'passenger':
+        if (typeof this.onPassenger === 'function') this.onPassenger(msg);
+        break;
+      case 'leaderboard':
+        this.leaderboard = msg;
+        if (typeof this.onLeaderboard === 'function') this.onLeaderboard(msg);
         break;
       case 'error':
         this.lastError = msg;

@@ -256,6 +256,10 @@ export function createMpUI(ctx) {
       onTandemTick: (msg) => { st.tick = msg; if (st.open) queueRender(); },
       onTandemResult: (msg) => { st.result = msg; st.run = null; st.tick = null; queueRender(); try { if (audio && audio.chime) audio.chime(); } catch { /* */ } },
       onTandemDissolved: (msg) => { st.tandem = null; st.run = null; st.countdown = null; st.dissolved = msg; queueRender(); },
+      // V4.3: car meet state · passenger request routing · leaderboard snapshot → forwarded to the game
+      onCarMeet: (id, state) => { if (ctx.onCarMeet) { try { ctx.onCarMeet(id, state); } catch { /* */ } } },
+      onPassenger: (msg) => { if (ctx.onPassenger) { try { ctx.onPassenger(msg); } catch { /* */ } } },
+      onLeaderboard: (msg) => { if (ctx.onLeaderboard) { try { ctx.onLeaderboard(msg); } catch { /* */ } } },
       onError: (err) => {
         st.error = err || null;
         st.lastErrorText = err ? `${err.code || 'error'}${err.reason ? ' · ' + err.reason : ''}${err.fatal ? ' (fatal)' : ''}` : '';

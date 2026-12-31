@@ -6,7 +6,7 @@
 //  • Traffic: Kenney Car Kit CC0 sedan/SUV/taxi/van/hatch GLBs + Cesium truck & milk van.
 import * as THREE from 'three';
 import { makeCarbonTexture, makeGlowTexture, drawPlate, makePlateTexture, makeMirrorGradientTexture, makeGrilleTexture, mulberry32 } from './textures.js';
-import { CAR_META } from './car_meta.js';
+import { CAR_META, VINISH_COCKPIT_FIX } from './car_meta.js';
 import {
   findOpt, PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, AMBIENTS,
 } from './config.js';
@@ -750,7 +750,7 @@ export function makePlayerCar(gltf, assets) {
     setBrake, setPBRAll, updateWheels, applyGarage, garageSetters, setCockpitGlass, updateCluster,
     getBodyMaterialType() { const s = swapList.find((x) => x.key === 'paint'); return s ? s.mesh.material.type : ''; },
     // V3.3 unified camera rig / collision extents (same fields as the generic vinish cars)
-    cameraRig: { cockpit: new THREE.Vector3(-0.326, 1.035, 0.25), hood: new THREE.Vector3(0.0, 1.045, -1.16), cockpitPitch: -0.115, hoodPitch: -0.095,
+    cameraRig: { cockpit: new THREE.Vector3(-0.326, 1.055, 0.25), hood: new THREE.Vector3(0.0, 1.045, -1.16), cockpitPitch: -0.105, hoodPitch: -0.095,
       mirrorPos: new THREE.Vector3(0, 1.27, 1.52), mirrorLook: new THREE.Vector3(0, 0.72, 26) },
     halfExtents: { collideS: 2.15, collideLat: 0.92, trafficS: 2.25, trafficLat: 1.95 },
     brakeLightMax: 14,
@@ -1044,6 +1044,10 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
   { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.094), clusterMat); m.renderOrder = 14; clusterPivot.add(m); }
   const mirrorPivot = new THREE.Object3D();
   const eyeBase = new THREE.Vector3(steerCenter.x, Math.min(height - 0.12, Math.max(0.78, steerCenter.y + 0.24)), steerCenter.z + 0.46);
+  // V4.3 cockpit sightline audit — legacy / traffic cars: measured pitch + eye lift (VINISH_COCKPIT_FIX in car_meta.js)
+  const cfix = VINISH_COCKPIT_FIX[spec.id] || null;
+  if (cfix) eyeBase.y += (cfix.dy || 0);
+  const cockpitPitchFix = cfix && cfix.pitch != null ? cfix.pitch : -0.10;
   mirrorPivot.position.set(0, Math.min(height - 0.08, eyeBase.y + 0.20), Math.max(-halfLen * 0.35, eyeBase.z - 0.70));
   mirrorPivot.quaternion.setFromUnitVectors(Z_AXIS, new THREE.Vector3(0, 0.22, 0.975).normalize());
   body.add(mirrorPivot); clusterPivot.visible = false; mirrorPivot.visible = false;   // V4.1.6: 1p only (setCockpitGlass)
@@ -1190,7 +1194,7 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
   const cameraRig = {
     cockpit: eyeBase,
     hood: new THREE.Vector3(0, height * 0.84, -spec.len * 0.27),
-    cockpitPitch: -0.10, hoodPitch: -0.085,
+    cockpitPitch: cockpitPitchFix, hoodPitch: -0.085,
     mirrorPos: new THREE.Vector3(0, Math.min(height - 0.05, eyeBase.y + 0.24), Math.max(-halfLen * 0.2, eyeBase.z + 1.05)),
     mirrorLook: new THREE.Vector3(0, eyeBase.y - 0.30, eyeBase.z + 26),
   };
@@ -1536,6 +1540,13 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
       if (hit) cockpitHideMeshes.push(sw.mesh);
     }
   }
+  // V4.3 cockpit sightline audit: semi-opaque windscreen materials forced clear ONLY in cockpit view (restored in chase)
+  const cockpitClearMats = [];
+  if (Array.isArray(meta.cockpitClearMats) && meta.cockpitClearMats.length) {
+    for (const sw of swapList) if (sw.pbr && meta.cockpitClearMats.indexOf(sw.pbr.name) !== -1 && !cockpitClearMats.some((x) => x.mat === sw.pbr)) {
+      cockpitClearMats.push({ mat: sw.pbr, opacity: sw.pbr.opacity, transparent: sw.pbr.transparent, depthWrite: sw.pbr.depthWrite });
+    }
+  }
   const tintMat = new THREE.Color();
   if (!M.glass) {
     M.glass = glassMats[0] || new THREE.MeshPhysicalMaterial({ color: 0x070b10, transparent: true, opacity: 0.34 });
@@ -1675,6 +1686,8 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
       ez = Math.max(ez, steerCenter.z + 0.44);   // keep the per-car 0.44...0.56 m pull-back (never closer to the wheel)
       eyeBase.set(steerCenter.x, ey, ez);
     }
+    // V4.3: measured cockpit sightline fix (eye override) — see COCKPIT_FIX in car_meta.js
+    if (Array.isArray(meta.cockpitEye)) eyeBase.set(meta.cockpitEye[0], meta.cockpitEye[1], meta.cockpitEye[2]);
   } else {
     // k_suv: the model's 'steering_wheel' is just part of the body-colour shell → hide it, the rig wheel replaces it
     if (swNode && meta.id !== 'lyricsz_jeep' && !meta.interior && CAR_META[spec.id] && spec.id === 'k_suv') { swNode.visible = false; swNode = null; }
@@ -1699,6 +1712,8 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
       eye = new THREE.Vector3(-Math.max(0.28, spec.width * 0.27), height * 0.66, -spec.len * 0.08);
     }
     eyeBase.copy(eye);
+    // V4.3: measured cockpit sightline fix (eye override applied BEFORE the shared rig is built around it)
+    if (Array.isArray(meta.cockpitEye)) { eye.set(meta.cockpitEye[0], meta.cockpitEye[1], meta.cockpitEye[2]); eyeBase.copy(eye); }
     if (!NO_RIG.has(spec.id)) {
       const cw = Math.min(spec.width * 0.86, 2.15);
       const wheelC = swNode ? steerCenter : new THREE.Vector3(eye.x, eye.y - 0.255, eye.z - 0.50);
@@ -1952,8 +1967,13 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
     if (mirrorPivot) mirrorPivot.visible = !!on && !meta.noVirtualMirror;
     if (cockpitRigBuilt) {
       for (const m of modelGlassMeshes) m.visible = !on;   // rig cars: hide model glass panes in 1p (rig has its own windshield)
-      for (const m of cockpitHideMeshes) m.visible = !on;  // V4.1.6: model parts that would block the rig camera (see meta.cockpitHide*)
-      if (cockpitRigGroup) cockpitRigGroup.visible = !!on; // V4.1.4: shared 1p rig only ever shows in cockpit view (never chase/hood/cinematic/studio/showroom)
+    }
+    for (const m of cockpitHideMeshes) m.visible = !on;  // V4.1.6/V4.3: model parts that would block the 1p view (see meta.cockpitHide*)
+    if (cockpitRigBuilt && cockpitRigGroup) cockpitRigGroup.visible = !!on; // V4.1.4: shared 1p rig only ever shows in cockpit view (never chase/hood/cinematic/studio/showroom)
+    for (const c of cockpitClearMats) {
+      if (on) { c.mat.transparent = true; c.mat.opacity = Math.min(c.opacity, 0.12); c.mat.depthWrite = false; }
+      else { c.mat.transparent = c.transparent; c.mat.opacity = c.opacity; c.mat.depthWrite = c.depthWrite; }
+      c.mat.needsUpdate = true;
     }
   }
 
