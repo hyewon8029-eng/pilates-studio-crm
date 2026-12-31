@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.6</title>
+<title>SNOW DRIFT 3D — V4.7</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -273,13 +273,13 @@
   /* ---------------- slide-in sheets (garage / shop / jobs / stamps / properties) ---------------- */
   /* V4.4 mobile-artifact fix: a CLOSED drawer must not paint (no backdrop-filter / box-shadow / compositing layer off-screen —
      on Android Chrome a transformed backdrop-filter drawer produced a black gradient wall & vertical stretch blur on the right 40%). */
-  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel, #mpPanel, #physPanel, #meetPanel, #boardPanel, #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility .3s; display: flex; flex-direction: column; pointer-events: none; visibility: hidden; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel, #mpPanel, #physPanel, #meetPanel, #boardPanel, #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel, #v47PlatePanel, #v47EventPanel, #v47PartyPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility .3s; display: flex; flex-direction: column; pointer-events: none; visibility: hidden; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
   #charPanel { z-index: 22; }
   #shopPanel { z-index: 21; }
   #jobsPanel { z-index: 21; }
   #stampsPanel { z-index: 22; width: min(390px, 92vw); }
   #propPanel { z-index: 23; }
-  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open, #fuelPanel.open, #liveryPanel.open, #bayPanel.open, #mpPanel.open, #physPanel.open, #meetPanel.open, #boardPanel.open, #pursuitPanel.open, #marketPanel.open, #audioPanel.open, #restPanel.open, #seasonPanel.open, #showroomPanel.open, #windingPanel.open, #crewPanel.open, #campPanel.open { transform: translateX(0); visibility: visible; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); }
+  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open, #fuelPanel.open, #liveryPanel.open, #bayPanel.open, #mpPanel.open, #physPanel.open, #meetPanel.open, #boardPanel.open, #pursuitPanel.open, #marketPanel.open, #audioPanel.open, #restPanel.open, #seasonPanel.open, #showroomPanel.open, #windingPanel.open, #crewPanel.open, #campPanel.open, #v47PlatePanel.open, #v47EventPanel.open, #v47PartyPanel.open { transform: translateX(0); visibility: visible; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); }
 
   /* V4.1.1 character customisation panel */
   #charBody { flex: 1; overflow-y: auto; padding-bottom: 8px; }
@@ -822,7 +822,7 @@
   }
 
   /* ============================================================ V4.4 — pursuit · used-car market · drive audio rhythm · dawn rest stop */
-  #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel { z-index: 25; width: min(470px, 96vw); }
+  #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel, #v47PlatePanel, #v47EventPanel, #v47PartyPanel { z-index: 25; width: min(470px, 96vw); }
   #pursuitStatus, #marketNote, #audioNote, #restNote, #seasonNote, #showroomNote, #windingNote, #crewNote, #campNote { font-family: var(--sans); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 8px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.16); color: rgba(241,239,234,0.65); white-space: nowrap; }
   #pursuitStatus[data-state="chase"] { color: #FFB49E; border-color: rgba(224,104,74,0.6); }
   #pursuitStatus[data-state="patrol"] { color: #9BD8FF; border-color: rgba(127,198,224,0.55); }
@@ -986,6 +986,29 @@
     #v46WashHud, #v46TowHud { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 222px); left: 10px; min-width: 0; }
     #v46RealtimeHud { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 300px); }
   }
+
+  /* ================= V4.7: rare plate auction · guerrilla event · home party ================= */
+  #v47PlatePanel #v47PlateBody, #v47EventPanel #v47EventBody, #v47PartyPanel #v47PartyBody { flex: 1; overflow-y: auto; padding: 10px 14px 16px; scrollbar-width: thin; }
+  #v47PlateBody input#v47PlateCustomInput, #v47PartyBody input#v47PartyJoinInput { width: 100%; padding: 8px 10px; background: rgba(255,255,255,0.05); border: 1px solid var(--line); color: #F1EFEA; font-family: var(--sans); font-size: 12px; letter-spacing: 0.06em; border-radius: 2px; box-sizing: border-box; }
+  .v47-plate-chip { display: inline-block; padding: 2px 8px; border-radius: 2px; font-family: var(--sans); font-size: 10px; font-weight: 800; letter-spacing: 0.1em; border: 1px solid var(--line); margin-right: 5px; }
+  .v47-plate-chip.gold { background: linear-gradient(180deg, #1b1d24, #0d0f13); color: #f1d488; border-color: #c8a96a; }
+  .v47-plate-chip.pearl { background: #eef2f7; color: #15294d; border-color: #c8a96a; }
+  .v47-plate-chip.custom { background: rgba(200,169,106,0.14); color: var(--gold-hi); border-color: var(--gold); }
+  .v47-plate-chip.none { color: rgba(241,239,234,0.62); }
+  .v47-tag { display: inline-block; padding: 1px 6px; margin-left: 6px; border: 1px solid var(--line); border-radius: 2px; font-family: var(--sans); font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; color: rgba(241,239,234,0.72); }
+  .v47-tag.on { border-color: var(--gold); color: var(--gold-hi); }
+  .v47-tag.warn { border-color: rgba(224,104,74,0.7); color: #FFB49E; }
+  .v47-tag.ok { border-color: rgba(127,198,160,0.7); color: #9FE0C4; }
+  #v47EventHud { position: absolute; left: max(24px, env(safe-area-inset-left)); top: 336px; z-index: 9; display: none; align-items: center; gap: 8px; padding: 7px 11px; background: rgba(10, 12, 16, 0.86); border: 1px solid rgba(255, 193, 77, 0.55); border-radius: 4px; font-family: var(--sans); font-size: 11px; color: #F1EFEA; pointer-events: auto; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  #v47EventHud.open { display: flex; }
+  #v47EventHud b { color: #FFC14D; letter-spacing: 0.1em; font-size: 9.5px; font-weight: 800; }
+  #v47EventHud #v47EventHudName { font-weight: 700; }
+  #v47EventHud #v47EventHudDist { color: rgba(241,239,234,0.72); }
+  #v47EventHud #v47EventHudAct { padding: 3px 7px; border: 1px solid rgba(255,193,77,0.6); border-radius: 2px; color: #FFC14D; font-weight: 700; }
+  #v47PartyHud { position: absolute; left: max(24px, env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 150px); z-index: 9; max-width: calc(100vw - 40px); display: none; align-items: center; gap: 8px; padding: 6px 12px; background: rgba(10, 12, 16, 0.86); border: 1px solid rgba(143, 107, 255, 0.62); border-radius: 4px; font-family: var(--sans); font-size: 11px; color: #F1EFEA; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  #v47PartyHud.open { display: flex; }
+  #v47PartyHud b { color: #C7B3FF; letter-spacing: 0.1em; font-size: 9.5px; font-weight: 800; }
+  .v47-mood-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; border: 1px solid rgba(255,255,255,0.4); }
 </style>
 </head>
 <body>
@@ -1253,6 +1276,27 @@
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 16.5h17M5.5 16.5l1.6-5.2h9.8l1.6 5.2"/><circle cx="8" cy="18.3" r="1.5"/><circle cx="16" cy="18.3" r="1.5"/><path d="M8.2 8.2c1.4-1.8 3-2.6 4.8-2.6M14.6 5.2l-1.6-1.3M14.6 5.2l-1.2 1.7"/></svg>
           <span class="m-txt"><b>주행 물리</b><span class="m-en">Driving Physics</span></span>
           <span class="m-val" id="physicsMenuVal">리얼 2D</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="v47PlateBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="9" width="17" height="6.5" rx="1.2"/><path d="M7 12.2h1.6M11 12.2h1.6M15 12.2h2"/></svg>
+          <span class="m-txt"><b>번호판 경매</b><span class="m-en">Plate Auction</span></span>
+          <span class="m-val" id="v47PlateMenuVal">로컬 경매</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="v47EventBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5l2.2 4.8 5.2.6-3.9 3.5 1.1 5.1L12 15l-4.6 2.5 1.1-5.1L4.6 8.9l5.2-.6z"/><path d="M12 20.2v1.3"/></svg>
+          <span class="m-txt"><b>게릴라 이벤트</b><span class="m-en">Guerrilla Event</span></span>
+          <span class="m-val" id="v47EventMenuVal">대기</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="v47PartyBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4.2-7.4M20 20l-4.2-7.4M12 4.5v3M9.5 20h5M7.5 12.5h9"/><circle cx="12" cy="11" r="2.2"/></svg>
+          <span class="m-txt"><b>홈 파티</b><span class="m-en">Home Party</span></span>
+          <span class="m-val" id="v47PartyMenuVal">파티 없음</span>
         </button>
       </div>
       <div class="mrow">
@@ -1571,6 +1615,8 @@
     </div>
     <!-- V4.6 real time (Korea) · Open-Meteo weather HUD — shown only while the toggle is ON -->
     <div id="v46RealtimeHud"><b id="v46RtClock">— KST</b><span id="v46RtWeather">—</span></div>
+    <!-- V4.7 guerrilla event HUD + home party HUD -->
+    <div id="v47EventHud"><b>GUERRILLA</b><span id="v47EventHudName">—</span><span id="v47EventHudDist">—</span><span id="v47EventHudAct">E — 열기</span></div>
   </div>
 
   <!-- garage (my garage) -->
@@ -1738,6 +1784,30 @@
     <div class="garage-head"><span id="v46FashionTitle">FASHION — 3D 옷가게</span><span id="v46FashionNote" data-state="off">0 / 0</span><button id="v46FashionClose" aria-label="닫기">✕</button></div>
     <div id="v46FashionBody"></div>
     <div class="garage-foot">실제 CC0 의류 메쉬(티셔츠·후디·진·슈즈)에 컬러 · ccMask 보조색 · 패턴 텍스처 · 광택 프리셋 적용 — 피팅룸 360° 착용 미리보기 → 구매 → 착용/변경 → 저장 → 멀티 동기화</div>
+  </div>
+
+  <!-- V4.7 ① rare plate auction panel -->
+  <div id="v47PlatePanel">
+    <div class="garage-head"><span>PLATE AUCTION — 희귀 번호판 경매</span><span id="v47PlateNote" data-state="off">로컬 경매</span><button id="v47PlateClose" aria-label="닫기">✕</button></div>
+    <div id="v47PlateBody"></div>
+    <div class="garage-foot">희귀 번호판 4종(0001 · 7777 · 0404 · 1004) + 커스텀 문구 발급(150코인 · 욕설/중복 필터) · 입찰 · 즉시구매 · 낙찰 정산 → 보유·장착 → 차량 3D 번호판 텍스처 즉시 반영 · localStorage 영속 · 오프라인 '로컬 경매'(가짜 입찰자 없음) · 온라인 plate_* 프로토콜</div>
+  </div>
+
+  <!-- V4.7 ② guerrilla flash event panel -->
+  <div id="v47EventPanel">
+    <div class="garage-head"><span>GUERRILLA — 게릴라 번개 이벤트</span><span id="v47EventNote" data-state="off">대기</span><button id="v47EventClose" aria-label="닫기">✕</button></div>
+    <div id="v47EventBody"></div>
+    <div class="garage-foot">30분마다 정시(:00 · :30) 월드 랜덤 3D 스팟에 보물상자 · 히든 스페셜 랩 차량 · 야간 번개 모임 스팟 스폰 · 실제 주행 접근 후 E 상호작용 → 코인 · 부품 · 랩 · 스탬프 지급 · 중복 수령 차단 · 영속</div>
+  </div>
+
+  <!-- V4.7 home party HUD (outside #hud: #hud is hidden in interior mode) -->
+  <div id="v47PartyHud"><b>HOME PARTY</b><span id="v47PartyHudTxt">—</span></div>
+
+  <!-- V4.7 ③ home party panel -->
+  <div id="v47PartyPanel">
+    <div class="garage-head"><span>HOME PARTY — 내 집 멀티 홈 파티</span><span id="v47PartyNote" data-state="off">파티 없음</span><button id="v47PartyClose" aria-label="닫기">✕</button></div>
+    <div id="v47PartyBody"></div>
+    <div class="garage-foot">내 집(5룸 멀티룸)에서 홈 파티 열기 · 6자리 초대 코드 · 강퇴 · 닫기 · TV 채널 · 커피머신 · 테라스 야경 조명 무드 3종 · 파티 BGM → 실제 3D 실내 조명/라디오 + localStorage + 서버 브로드캐스트 · 오프라인 '로컬 홈 파티'(가짜 게스트 없음)</div>
   </div>
 
   <div id="fuelPanel">

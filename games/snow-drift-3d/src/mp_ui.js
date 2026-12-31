@@ -273,6 +273,15 @@ export function createMpUI(ctx) {
       // V4.6: real-player tow call protocol (tow_call / tow_accept) → forwarded to the game
       onTowCall: (msg) => { if (ctx.onTowCall) { try { ctx.onTowCall(msg); } catch { /* */ } } },
       onTowAccept: (msg) => { if (ctx.onTowAccept) { try { ctx.onTowAccept(msg); } catch { /* */ } } },
+      // V4.7: rare plate auction + home party broadcasts → forwarded to the game
+      onPlateList: (msg) => { if (ctx.onPlateList) { try { ctx.onPlateList(msg); } catch { /* */ } } },
+      onPlateBid: (msg) => { if (ctx.onPlateBid) { try { ctx.onPlateBid(msg); } catch { /* */ } } },
+      onPlateSold: (msg) => { if (ctx.onPlateSold) { try { ctx.onPlateSold(msg); } catch { /* */ } } },
+      onPlateExpired: (msg) => { if (ctx.onPlateExpired) { try { ctx.onPlateExpired(msg); } catch { /* */ } } },
+      onPartyList: (msg) => { if (ctx.onPartyList) { try { ctx.onPartyList(msg); } catch { /* */ } } },
+      onPartyOpen: (msg) => { if (ctx.onPartyOpen) { try { ctx.onPartyOpen(msg); } catch { /* */ } } },
+      onPartyState: (msg) => { if (ctx.onPartyState) { try { ctx.onPartyState(msg); } catch { /* */ } } },
+      onPartyClosed: (msg) => { if (ctx.onPartyClosed) { try { ctx.onPartyClosed(msg); } catch { /* */ } } },
       onError: (err) => {
         st.error = err || null;
         st.lastErrorText = err ? `${err.code || 'error'}${err.reason ? ' · ' + err.reason : ''}${err.fatal ? ' (fatal)' : ''}` : '';

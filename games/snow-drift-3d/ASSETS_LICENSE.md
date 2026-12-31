@@ -484,3 +484,22 @@ V4.2.0 본체 통합: 거리(5) · 실내(6) · 서킷/자연(4) · 직업(1). �
 | 실시간 시각 계산 | **자체 구현** (`src/v46_life.js` `kstParts` · `solarElevationDeg`) | 외부 라이브러리 없음 |
 
 **정직 표기** — ① V4.6은 라이선스 의무가 새로 생기는 에셋이 없습니다(CC0 재사용 + 절차 생성). ② Open-Meteo 무료 API는 개인·소규모 사용 범위의 공개 엔드포인트이며, 상업 배포 시에는 해당 약관(출처 표기 및 상업 플랜)을 확인해 UI에 `Weather data by Open-Meteo.com` 문구를 노출하는 것을 권장합니다. ③ V4.5.1의 CharacterCreator CC0 목록(Section 0)과 기존 CC0/CC BY 목록은 변경 없이 유지됩니다.
+
+---
+
+## 25. V4.7 경매·이벤트·소셜 — 신규 외부 에셋 0 (절차 생성 + 기존 CC0 재사용)
+
+**V4.7(2026-12-31)은 새로운 외부 다운로드·에셋 편입이 없습니다.** 새로 보이는 것은 전부 코드로 만든 절차 지오메트리/캔버스 텍스처와 기존 에셋 재사용입니다.
+
+| 항목 | 출처 / 라이선스 | 비고 |
+|---|---|---|
+| 희귀 번호판 텍스처 4종(`0001`·`7777` gold · `1004`·`0404` pearl) + 커스텀 문구 스타일 + `R` 배지 | **자체 절차 생성** (`src/textures.js` `drawPlate(canvas, text, style)` — Canvas2D 512×116) | 차량 3D `plateMesh`의 기존 `plateCanvas`/`PlateGeometry`(0.492×0.122 m) 재사용 · 외부 이미지 0 |
+| 3D 보물상자 크레이트(본체·뚜껑·황금 밴드 2·발광 코어) · 비콘 기둥 · 스팟 링 · 포인트 라이트 | **자체 절차 생성** (`src/main.js` `v47BuildEventGroup`, Box/Cylinder/Ring/Sphere + `PointLight`) | 외부 모델 없음 · 이모지 0 |
+| 히든 스페셜 랩 차량 | **기존 CC0/CC BY 트래픽 차량 리그 클론** (`createTraffic('sport', 0)` — 기존 `assets/cars/` 트래픽 GLB의 재질 복제 후 시안 랩 색·emissive 적용) | 새 차량 GLB 없음 · 원본 라이선스는 해당 차량의 기존 표기(Section 0~23) 그대로 · 트래픽 풀 원본 재질 불변 |
+| 야간 번개 모임 스팟(네온 아치 2포스트+상단 네온 · 콘 4 · 시안 포인트 라이트) | **자체 절차 생성** (`v47BuildEventGroup` night_meet — Cylinder/Box/Cone + `MeshBasicMaterial`) | — |
+| 파티 3D 키트(천장 네온 바 3 · 글로우 볼 · 바닥 링 · 포인트 라이트) | **자체 절차 생성** (`v47BuildPartyKit` — Box/Sphere/Ring + `MeshStandardMaterial` emissive + `PointLight`) | 기존 5룸 멀티룸 집 실내(절차 생성)에 추가 · 외부 에셋 0 |
+| 파티 조명 무드 3종·파티 BGM 4종·TV 채널 3종 | **자체 구현** (`src/home_party.js` · 기존 `setRadio` 라디오 채널 lofi/citypop/synthwave 재사용 · 기존 실내 TV 머티리얼) | 오디오도 기존 Web Audio 신스 라디오 그대로 — 새 외부 음원 없음 |
+| 욕설·금칙어 필터 목록 | **자체 내장 소규모 목록** (`src/plate_auction.js` `PROFANITY`) | 외부 사전 없음 · 우회 표기(숫자·기호) 일부 정규화만 처리(한계) |
+| 번호판 경매·홈 파티 서버 프로토콜 | **자체 구현** (`server/src/protocol.js` · `room_core.js` · `client_protocol.js`) | 외부 패키지 0 (Deno 표준 라이브러리만) |
+
+**정직 표기** — ① V4.7은 라이선스 의무가 새로 생기는 에셋이 없습니다(CC0 재사용 + 절차 생성 + 기존 차량 리그 재질 클론). ② 온라인 경매·홈 파티(`plate_*` · `party_*`)는 V4.2 Cloudflare Workers/Durable Objects 실서버가 배포돼야 실동작하며, 현재 라이브는 오프라인 `로컬 경매` / `로컬 홈 파티`가 기본입니다(가짜 유저·가짜 입찰자 없음). ③ V4.5.1 CharacterCreator CC0 목록(Section 0)과 기존 CC0/CC BY 목록은 변경 없이 유지됩니다.

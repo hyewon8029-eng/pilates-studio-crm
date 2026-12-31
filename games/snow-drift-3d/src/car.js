@@ -582,8 +582,10 @@ export function makePlayerCar(gltf, assets) {
     plateMesh.quaternion.setFromUnitVectors(Z_AXIS, n);
     body.add(plateMesh);
   }
-  function setPlate(text) {
-    drawPlate(plateCanvas, text);
+  let plateStyleLast = null;
+  function setPlate(text, style) {
+    plateStyleLast = style || null;
+    drawPlate(plateCanvas, text, plateStyleLast);
     plateTex.needsUpdate = true;
   }
 
@@ -746,7 +748,7 @@ export function makePlayerCar(gltf, assets) {
     clusterBoxes: () => clusterBoxes,
     ducktailVisible: () => stockDuckMeshes.some((m) => m.visible),
     clusterMat, clusterCanvas, mirrorPivot, ambientLight, ambientStrips,
-    plateMesh, plateCanvas, setPlate, exhaustTips,
+    plateMesh, plateCanvas, setPlate, plateStyle: () => plateStyleLast, exhaustTips,
     setBrake, setPBRAll, updateWheels, applyGarage, garageSetters, setCockpitGlass, updateCluster,
     getBodyMaterialType() { const s = swapList.find((x) => x.key === 'paint'); return s ? s.mesh.material.type : ''; },
     // V3.3 unified camera rig / collision extents (same fields as the generic vinish cars)
@@ -1015,7 +1017,8 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
     plateMesh.position.set(0, py, pz); plateMesh.quaternion.setFromUnitVectors(Z_AXIS, n);
     body.add(plateMesh);
   }
-  function setPlate(text) { drawPlate(plateCanvas, text); plateTex.needsUpdate = true; }
+  let plateStyleLast = null;
+  function setPlate(text, style) { plateStyleLast = style || null; drawPlate(plateCanvas, text, plateStyleLast); plateTex.needsUpdate = true; }
 
   // ---- exhaust tips (backfire flame origins) from the model's Exhaust material at the rear
   const exhaustTips = [];
@@ -1207,7 +1210,7 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
     mirrorGlass, mirrorStaticMat, mirrorRTMat, setMirrorTexture, getMirrorMode: () => mirrorMode,
     clusterBoxes: () => clusterBoxes, ducktailVisible: () => false,
     clusterMat, clusterCanvas, mirrorPivot, ambientLight, ambientStrips,
-    plateMesh, plateCanvas, setPlate, exhaustTips,
+    plateMesh, plateCanvas, setPlate, plateStyle: () => plateStyleLast, exhaustTips,
     setBrake, setPBRAll, updateWheels, applyGarage, garageSetters, setCockpitGlass, updateCluster,
     getBodyMaterialType() { const sw = swapList.find((x) => x.mesh.userData.paintMain); return sw ? sw.mesh.material.type : ''; },
     cameraRig, halfExtents, spec, brakeLightMax: BRAKE_GLOW,
@@ -1825,7 +1828,8 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
     plateMesh.position.set(0, py, pz); plateMesh.quaternion.setFromUnitVectors(Z_AXIS, n);
     body.add(plateMesh);
   }
-  function setPlate(text) { drawPlate(plateCanvas, text); plateTex.needsUpdate = true; }
+  let plateStyleLast = null;
+  function setPlate(text, style) { plateStyleLast = style || null; drawPlate(plateCanvas, text, plateStyleLast); plateTex.needsUpdate = true; }
 
   // ---- exhaust tips
   const exhaustTips = [];
@@ -2036,7 +2040,7 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
     mirrorGlass, mirrorStaticMat, mirrorRTMat, setMirrorTexture, getMirrorMode: () => mirrorMode,
     clusterBoxes: () => clusterBoxes, ducktailVisible: () => false,
     clusterMat, clusterCanvas, mirrorPivot, ambientLight, ambientStrips,
-    plateMesh, plateCanvas, setPlate, exhaustTips,
+    plateMesh, plateCanvas, setPlate, plateStyle: () => plateStyleLast, exhaustTips,
     setBrake, setPBRAll, updateWheels, applyGarage, garageSetters, setCockpitGlass, updateCluster,
     getBodyMaterialType() { return M.paint ? M.paint.type : ''; },
     cameraRig, halfExtents, spec, brakeLightMax: BRAKE_GLOW,

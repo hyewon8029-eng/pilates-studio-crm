@@ -332,7 +332,8 @@ function buildTemplate(slot, tpl, g, parts) {
     add(stoneM, -hw + 2.1, 1.02, 1.6, 2.0, 0.05, 1.0, 'dispTop');
     for (let k = 0; k < 4; k += 1) add(clothMats[k % clothMats.length], -hw + 2.1, 1.12 + (k % 2) * 0.12, 1.35 + (k % 2) * 0.42, 0.5, 0.1, 0.34, 'folded');
     // display podiums with mannequin torsos (boutique: 3 gold-trim podiums · shop: 2)
-    const podiums = lux ? [[-2.6, -1.4], [0, -1.4], [2.6, -1.4]] : [[0.2, -1.2], [2.4, 0.2]];
+    // V4.7: boutique mannequins moved to the back-left row (were in the middle of the floor and blocked the 360° fitting-room orbit)
+    const podiums = lux ? [[-4.5, -3.55], [-2.75, -3.85], [-1.0, -3.55]] : [[0.2, -1.2], [2.4, 0.2]];
     podiums.forEach(([px, pz], i) => {
       addGeo(new THREE.CylinderGeometry(0.52, 0.56, 0.36, 24), lux ? mat('b:v46podium', { color: 0x2b2a31, roughness: 0.2, metalness: 0.55, envMapIntensity: 1.1 }) : blackM, px, 0.18, pz, 1, 1, 1, 'mannequinPodium');
       if (lux) addGeo(new THREE.TorusGeometry(0.53, 0.015, 6, 32), goldM, px, 0.37, pz, 1, 1, 1, 'podiumRing').rotation.x = Math.PI / 2;
@@ -363,7 +364,8 @@ function buildTemplate(slot, tpl, g, parts) {
       addGeo(new THREE.TorusGeometry(0.7, 0.03, 8, 40), goldM, 0, h - 0.42, 0.4, 1, 1, 1, 'chandelier').rotation.x = Math.PI / 2;
       add(accentGlow, 0, h - 0.46, 0.4, 1.1, 0.05, 1.1, 'chandelierGlow');
     }
-    previewSpot = { x: hw - 3.1, z: -hd + 2.75 };
+    // V4.7: preview spot in the clear centre-front aisle (the old booth-front spot put the orbit camera into the rail / mannequin row)
+    previewSpot = lux ? { x: 0.6, z: 1.5 } : { x: -0.7, z: 2.3 };
   }
 
   // reception NPC stand point (the rigged CC0 character is placed here by main.js when the interior opens)
@@ -436,5 +438,5 @@ export function buildBuildingInterior(slot, opts = {}) {
   const key = new THREE.PointLight(0xffe2c0, 0, 20, 1.2); key.position.set(0, h - 0.5, 0.6); g.add(key);
   const fill = new THREE.PointLight(accent, 0, 12, 1.5); fill.position.set(0, 1.9, -hd + 1.2); g.add(fill);
   const dark = isShow;
-  return { group: g, bounds: { w, d, h }, door: { x: doorX, z: hd - 0.6 }, lights: { key, fill }, lightScale: tpl === 'showroom' ? 0.55 : (dark ? 0.62 : 1), ambientScale: tpl === 'showroom' ? 0.42 : (dark ? 0.5 : 1), items, template: tpl, templateName: T.name, interact: res.interact, npcPos: res.npcPos, previewSpot: res.previewSpot || null, geos: ownGeos, cars: opts.displayCars || [] };
+  return { group: g, bounds: { w, d, h }, door: { x: doorX, z: hd - 0.6 }, lights: { key, fill }, lightScale: tpl === 'showroom' ? 0.55 : (dark ? 0.62 : 1), ambientScale: tpl === 'showroom' ? 0.42 : (dark ? 0.5 : 1), items, template: tpl, templateName: T.name, interact: res.interact, npcPos: res.npcPos, previewSpot: res.previewSpot || null, ring: g.getObjectByName('interactRing') || null, geos: ownGeos, cars: opts.displayCars || [] };
 }

@@ -5,6 +5,9 @@
 
 export const SAVE_KEY = 'snowdrift3d.save.v1';
 import { HAIR_DYE_IDS, WARDROBE_IDS, WARDROBE, defaultV46Save } from './v46_life.js';
+import { defaultV47Plates, migrateV47Plates } from './plate_auction.js';
+import { defaultV47Guerrilla, migrateV47Guerrilla } from './guerrilla_event.js';
+import { defaultV47Party, migrateV47Party } from './home_party.js';
 export const SAVE_VERSION = 1;
 export const STARTER_COINS = 1500;
 // V3.6: starter pair upgraded from the boxy Kenney k_sedan to realistic vinish models
@@ -63,6 +66,8 @@ export function defaultSave() {
       carwash: { washes: 0, spent: 0, bays: 0, last: null },
       tow: { calls: 0, local: 0, online: 0, accepted: 0, spent: 0, last: null },
     },
+    // ---- V4.7: rare plate auction · guerrilla events · home party
+    v47: { plates: defaultV47Plates(), guerrilla: defaultV47Guerrilla(), party: defaultV47Party() },
   };
 }
 
@@ -270,6 +275,16 @@ export function migrateSave(raw) {
       if (v420PlainObj(r.tow)) { V46.tow.calls = num(r.tow.calls, 0); V46.tow.local = num(r.tow.local, 0); V46.tow.online = num(r.tow.online, 0); V46.tow.accepted = num(r.tow.accepted, 0); V46.tow.spent = num(r.tow.spent, 0); V46.tow.last = v420PlainObj(r.tow.last) ? r.tow.last : null; }
     }
     out.v46 = V46;
+  }
+  // V4.7: rare plate auction · guerrilla events · home party
+  {
+    const V47 = { plates: defaultV47Plates(), guerrilla: defaultV47Guerrilla(), party: defaultV47Party() };
+    if (v420PlainObj(raw.v47)) {
+      V47.plates = migrateV47Plates(raw.v47.plates);
+      V47.guerrilla = migrateV47Guerrilla(raw.v47.guerrilla);
+      V47.party = migrateV47Party(raw.v47.party);
+    }
+    out.v47 = V47;
   }
   out.v = SAVE_VERSION;
   return out;

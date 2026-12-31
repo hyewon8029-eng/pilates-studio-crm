@@ -68,6 +68,10 @@ import { createCamping, createInteriorCustom, CAMP_ZONES, CAMP, campZoneById, IN
 // V4.6: detail · life · monetization — 3D self car wash bay · breakdown & tow call · real Korea time/weather · hair salon · fashion boutique
 import * as L46 from './v46_life.js';
 import * as BRK from './breakdown.js';
+// V4.7: rare plate auction · guerrilla events · home party
+import { createPlateBook, RARE_PLATES, PLATE_RULES } from './plate_auction.js';
+import { createGuerrillaSystem, GUERRILLA, GUERRILLA_TYPES } from './guerrilla_event.js';
+import { createPartySystem, PARTY_MOODS, PARTY_BGM, PARTY_TV_CHANNELS, PARTY_RULES, moodById as v47MoodById, bgmById as v47BgmById, validateCode as v47PartyCode } from './home_party.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -1387,6 +1391,7 @@ function setGarageValue(key, val) {
     return;
   }
   garage[key] = val;
+  if (key === 'plate' && save.v47 && save.v47.plates && save.v47.plates.equipped) { save.v47.plates.equipped = null; try { v47Plate.save.equipped = null; } catch (e) { /* */ } persist(); try { v47AfterPlateChange(); } catch (e) { /* */ } }
   car.applyGarage({ [key]: val });
   saveGarage();
   syncGarageUI();
@@ -2348,6 +2353,8 @@ function step(dt) {
   v45Step(dt, f);
   // V4.6: self car wash bay · breakdown & tow · real Korea time/weather · salon/fashion preview
   v46Step(dt, f);
+  // V4.7: rare plate auction tick & 3D plate texture · guerrilla event 3D spawn/HUD
+  v47Step(dt);
   audio.update({
     rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
     nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
@@ -3038,6 +3045,7 @@ window.addEventListener('keydown', (e) => {
     else if (state.appMode === 'walk') enterCar();
     else if (v46State.bayActive) v46WashStartAuto();
     else if (v46State.bayNear && Math.abs(state.speed) < 2.5) v46WashEnterBay();
+    else if (v47EventNear()) v47EventInteract();
     else exitCar();
   }
   if (c === 'KeyU' && e.repeat === false) { if (state.mode === 'playing' && state.appMode === 'drive') { if (state.cameraMode === 'drone') droneExit(); else droneEnter(); } }   // V4.3 spectator drone toggle
@@ -4831,6 +4839,7 @@ function resetInteriorShared() {
 const TV_SHARED = { mat: null, chans: null, base: 0.75, ledMats: null };
 function closeInterior() {
   if (state.appMode !== 'interior') return false;
+  try { v47OnCloseInterior(); } catch (e) { /* */ }
   disposeBuildingInterior();
   props.exit();
   resetInteriorShared();
@@ -4967,7 +4976,9 @@ function homeAction(a) {
   if (id === 'coffee') {
     if (state.time - it.coffeeCd < 45) { toast(`커피머신 예열 중… ${Math.ceil(45 - (state.time - it.coffeeCd))}초`, 1.2); return { ok: false, cooldown: true, left: +(45 - (state.time - it.coffeeCd)).toFixed(1) }; }
     it.coffeeCd = state.time; audio.espresso();
-    gainCoins(30, 'bonus'); persist(); refreshWalletUI();
+    gainCoins(30, 'bonus');
+    if (save.v47 && save.v47.party && save.v47.party.open) { try { v47Party.brewCoffee(); v47State.party.appliedSig = ''; if (v47State.panels.party) v47RenderPartyPanel(); } catch (e) { /* */ } }
+    persist(); refreshWalletUI();
     toast('에스프레소 추출 — 리프레시! +30 코인', 1.6);
     return { ok: true, coins: save.coins, gained: 30 };
   }
@@ -5062,6 +5073,7 @@ function stepInterior(dt) {
   const it = state.interior; const info = interiorInfo();
   if (!info) { exitInterior(); return; }
   if (v46InteriorTick(dt)) return;   // V4.6: 360° salon / fitting-room preview camera inside the venue
+  v47InteriorStep(dt);               // V4.7: home party 3D lighting kit / TV / BGM / HUD inside an owned 5-room home
   const R = info.bounds;
   let mx = 0, mz = 0;
   if (joy.active) { mx = joy.x; mz = joy.y; }
@@ -6254,6 +6266,9 @@ mpUI = createMpUI({
   // V4.6: real-player tow call protocol (tow_call / tow_accept)
   onTowCall: (msg) => v46OnTowCall(msg),
   onTowAccept: (msg) => v46OnTowAccept(msg),
+  // V4.7: rare plate auction (plate_*) + home party (party_*) broadcasts → game systems
+  onPlateList: (msg) => v47OnPlateList(msg), onPlateBid: (msg) => v47OnPlateBid(msg), onPlateSold: (msg) => v47OnPlateSold(msg), onPlateExpired: (msg) => v47OnPlateExpired(msg),
+  onPartyList: (msg) => v47OnPartyList(msg), onPartyOpen: (msg) => v47OnPartyOpen(msg), onPartyState: (msg) => v47OnPartyState(msg), onPartyClosed: (msg) => v47OnPartyClosed(msg),
 });
 if (elMpBtn) elMpBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); mpUI.open(); });
 
@@ -6903,7 +6918,8 @@ function v43OnLeaderboard(snap) {
 function v43ClosePanelsExcept(which) {
   if (which !== 'meet' && elMeetPanel) { elMeetPanel.classList.remove('open'); v43MeetUi.open = false; }
   if (which !== 'board' && elBoardPanel) { elBoardPanel.classList.remove('open'); v43BoardUI.open = false; }
-  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel', 'pursuitPanel', 'marketPanel', 'audioPanel', 'restPanel', 'seasonPanel', 'showroomPanel', 'windingPanel', 'crewPanel', 'campPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
+  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel', 'pursuitPanel', 'marketPanel', 'audioPanel', 'restPanel', 'seasonPanel', 'showroomPanel', 'windingPanel', 'crewPanel', 'campPanel', 'v47PlatePanel', 'v47EventPanel', 'v47PartyPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
+  if (typeof v47State !== 'undefined' && v47State.panels) { const cur47 = String(which || '').startsWith('v47-') ? String(which).slice(4) : ''; for (const k of ['plate', 'event', 'party']) if (k !== cur47) v47State.panels[k] = false; }
   if (v44 && v44.panels) { if (which !== 'pursuit') v44.panels.pursuit = false; if (which !== 'market') v44.panels.market = false; if (which !== 'audio') v44.panels.audio = false; if (which !== 'rest') v44.panels.rest = false; }
   if (v45) { const cur = String(which || '').startsWith('v45-') ? String(which).slice(4) : ''; for (const k of Object.keys(v45.panels)) if (k !== cur) v45.panels[k] = false; }
 }
@@ -10396,6 +10412,7 @@ function v46OpenSalonPanel() {
   setMenuOpen(false); v43ClosePanelsExcept('v46-salon');
   if (elV46FashionPanel) elV46FashionPanel.classList.remove('open');
   elV46SalonPanel.classList.add('open'); v46State.panels.salon = true;
+  v46State.salon.previewT = 0; v46State.salon.footOff = null;   // V4.7: deterministic orbit start + re-measured foot offset
   v46State.salon.pv = { styleIdx: null, dyeTouched: false, dyeId: null };
   v46State.salon.base = { hairStyle: playerChar ? playerChar.spec.hairStyle : 0 };
   v46RenderSalonPanel(); audio.click(520);
@@ -10517,6 +10534,7 @@ function v46OpenFashionPanel(venue) {
   setMenuOpen(false); v43ClosePanelsExcept('v46-fashion');
   if (elV46SalonPanel) elV46SalonPanel.classList.remove('open');
   elV46FashionPanel.classList.add('open'); v46State.panels.fashion = true;
+  v46State.fashion.previewT = 0; v46State.fashion.footOff = null;   // V4.7: deterministic orbit start + re-measured foot offset
   v46State.fashion.pv = { top: undefined, bottom: undefined, shoes: undefined }; v46State.fashion.tryId = null;
   v46State.fashion.base = { topStyle: playerChar ? playerChar.spec.topStyle : 0 };
   v46RenderFashionPanel(); audio.click(520);
@@ -10582,27 +10600,40 @@ function v46InteriorTick(dt) {
   const isSalon = bldg === 'salon', isFash = bldg === 'street_shop' || bldg === 'boutique';
   if (!isSalon && !isFash) return false;
   const pv = (isSalon && v46State.panels.salon) || (isFash && v46State.panels.fashion);
+  // V4.7: the big accent interaction ring sits exactly under the preview spot and read as a slab cutting the character's legs — hide it while the preview camera runs
+  if (info.ring) info.ring.visible = !pv;
   if (!pv) return false;
   const O = props.INTERIOR_ORIGIN;
   const spot = info.previewSpot || info.interact;
   const st = isSalon ? v46State.salon : v46State.fashion;
   st.previewT = (st.previewT || 0) + dt;
+  // V4.7: the salon 360° podium's real top surface height (cylinder 0.14 m tall, centred at y 0.07) — the skinned foot lands exactly on it
+  const podiumTopY = isSalon ? 0.14 : 0.0;
   // character stands on the podium / fitting spot, slowly turning
   it.x = spot.x; it.z = spot.z; it.yaw = 0;
   if (playerChar) {
     playerChar.group.visible = true;
-    playerChar.group.position.set(O.x + spot.x - w30Origin.ox, O.y + (isSalon ? 0.14 : 0.0), O.z + spot.z - w30Origin.oz);
+    playerChar.group.position.set(O.x + spot.x - w30Origin.ox, O.y + podiumTopY, O.z + spot.z - w30Origin.oz);
     playerChar.group.rotation.y = it.yaw + Math.PI + st.previewT * 0.0;
     playerChar.setMode('idle'); playerChar.update(dt);
+    // V4.7: measure the real skinned foot height once per preview (idle pose) and offset the group so the sole rests on podiumTopY (no sink)
+    if (st.footOff == null) {
+      playerChar.group.updateMatrixWorld(true);
+      const m = playerChar.measure();
+      st.footOff = (m && Number.isFinite(m.minY)) ? (m.minY - playerChar.group.position.y) : 0;
+    }
+    playerChar.group.position.y = O.y + podiumTopY - st.footOff;
+    playerChar.group.updateMatrixWorld(true);
   }
   const R = info.bounds;
   const a = st.previewT * 0.85;
   const rad = isSalon ? 2.05 : 1.9;
   const cx = O.x + spot.x + Math.sin(a) * rad, cz = O.z + spot.z + Math.cos(a) * rad;
-  const cy = O.y + (isSalon ? 1.22 : 1.04) + Math.sin(a * 0.6) * 0.06;
+  // V4.7: frame the whole body — the old eye-height look target cropped the feet/shoes and podium top out of the bottom of the frame
+  const cy = O.y + (isSalon ? 1.0 : 0.94) + Math.sin(a * 0.6) * 0.05;
   camera.near = 0.05; camera.fov = isSalon ? 52 : 56; camera.updateProjectionMatrix();
   camera.position.set(cx, clamp(cy, O.y + 0.7, O.y + R.h - 0.2), cz);
-  camLookAt(O.x + spot.x, O.y + (isSalon ? 1.26 : 0.96), O.z + spot.z);
+  camLookAt(O.x + spot.x, O.y + (isSalon ? 0.97 : 0.9), O.z + spot.z);
   camera.updateMatrixWorld();
   // venue interior lighting (same as stepInterior's building light, with the venue ambient scale)
   const ambS = info.ambientScale || 1;
@@ -10739,6 +10770,792 @@ const v46DebugApi = {
   interior: () => ({ appMode: state.appMode, bldgId: state.interior.bldgId, kind: state.interior.kind, template: state.buildingInterior ? state.buildingInterior.template : null, previewSpot: state.buildingInterior ? state.buildingInterior.previewSpot : null, items: state.buildingInterior ? state.buildingInterior.items : 0, camPos: camera.position.toArray().map((x) => +x.toFixed(2)) }),
 };
 
+// =====================================================================================
+// V4.7 — 경매 · 이벤트 · 소셜
+//   ① 희귀 번호판 경매  src/plate_auction.js  + 서버 plate_* 프로토콜
+//   ② 게릴라 번개 이벤트 src/guerrilla_event.js — 3D 크레이트/비콘 · 히든 스페셜 랩 차량 · 야간 번개 모임 스팟
+//   ③ 내 집 멀티 홈 파티 src/home_party.js     + 서버 party_* 프로토콜
+// =====================================================================================
+const elV47PlatePanel = $('v47PlatePanel'), elV47PlateBody = $('v47PlateBody'), elV47PlateNote = $('v47PlateNote'), elV47PlateClose = $('v47PlateClose'), elV47PlateMenuVal = $('v47PlateMenuVal');
+const elV47EventPanel = $('v47EventPanel'), elV47EventBody = $('v47EventBody'), elV47EventNote = $('v47EventNote'), elV47EventClose = $('v47EventClose'), elV47EventMenuVal = $('v47EventMenuVal');
+const elV47PartyPanel = $('v47PartyPanel'), elV47PartyBody = $('v47PartyBody'), elV47PartyNote = $('v47PartyNote'), elV47PartyClose = $('v47PartyClose'), elV47PartyMenuVal = $('v47PartyMenuVal');
+const elV47EventHud = $('v47EventHud'), elV47EventHudName = $('v47EventHudName'), elV47EventHudDist = $('v47EventHudDist'), elV47EventHudAct = $('v47EventHudAct');
+const elV47PartyHud = $('v47PartyHud'), elV47PartyHudTxt = $('v47PartyHudTxt');
+
+function v47MpClient() { try { return (mpUI && mpUI.state().status === 'online') ? mpUI.client : null; } catch (e) { return null; } }
+function v47MpOnline() { try { const c = v47MpClient(); return !!(c && c.joined); } catch (e) { return false; } }
+function v47MpSelfId() { try { return (mpUI && mpUI.state().selfId) || 'me'; } catch (e) { return 'me'; } }
+
+const v47Plate = createPlateBook({
+  save, now: () => Date.now(), persist: () => persist(), getSelfId: () => v47MpSelfId(), isOnline: () => v47MpOnline(),
+  onSend: (t, p) => { const c = v47MpClient(); if (!c || !c.joined) return false; try { if (t === 'plate_sell') return !!c.sendPlateSell(p); } catch (e) { /* */ } return false; },
+});
+const v47Guerrilla = createGuerrillaSystem({ save, now: () => Date.now(), persist: () => persist(), refS: () => state.s });
+const v47Party = createPartySystem({
+  save, now: () => Date.now(), persist: () => persist(), getSelfId: () => v47MpSelfId(), getSelfName: () => ((mpUI && mpUI.state().name) || '호스트'),
+  isOnline: () => v47MpOnline(),
+  onSend: (t, p) => {
+    const c = v47MpClient(); if (!c || !c.joined) return false;
+    try {
+      if (t === 'party_open') return !!c.sendPartyOpen(p.code, p.homeId, p.homeName, p.state);
+      if (t === 'party_kick') return !!c.sendPartyKick(p.target);
+      if (t === 'party_state') return !!c.sendPartyState(p);
+      if (t === 'party_close') return !!c.sendPartyClose();
+    } catch (e) { /* */ }
+    return false;
+  },
+});
+
+const v47State = {
+  panels: { plate: false, event: false, party: false },
+  plateCustom: '', customMsg: '', customErr: false, joinCode: '', joinMsg: '', joinErr: false,
+  ev: { group: null, builtId: null, type: null, active: null, animT: 0, near: false },
+  party: { kit: null, appliedSig: '', orig: null },
+  auctionT: 0, seenEventT: 0, lastTickAt: 0,
+};
+
+// ------------------------------------------------------------------ ① plate auction
+const V47_PLATE_REASON = {
+  bid_too_low: '입찰가가 최소 입찰가보다 낮습니다', insufficient_coins: '코인이 부족합니다', own_listing: '내 매물에는 입찰할 수 없습니다', ended: '경매가 종료되었습니다',
+  already_owned: '이미 보유한 번호판입니다', online_listing: '온라인 경매 — 서버를 통해 처리됩니다', unknown_listing: '매물을 찾을 수 없습니다', listing_closed: '닫힌 경매입니다',
+  not_owned: '보유하지 않은 번호판입니다', equipped: '장착 중인 번호판은 먼저 장착 해제하세요', already_listed: '이미 경매에 등록된 번호판입니다', has_bids: '입찰이 있는 경매는 취소할 수 없습니다',
+  not_owner: '내 매물만 취소할 수 있습니다', buy_now_too_low: '즉시구매가는 시작가보다 높아야 합니다', no_buy_now: '즉시구매가 없는 경매입니다', max_customs: '커스텀 번호판은 최대 12장까지 발급할 수 있습니다', already_top_bidder: '이미 최고 입찰자입니다',
+  length: '번호판 문구는 2~8자여야 합니다', charset: '한글 · 영문 · 숫자 · 공백만 사용할 수 있습니다', profanity: '사용할 수 없는 문구가 포함되어 있습니다', duplicate: '이미 사용 중인 번호판 문구입니다', reserved: '기본 번호판 문구는 발급할 수 없습니다',
+};
+function v47PlateMsg(r) { return V47_PLATE_REASON[(r && r.reason) || ''] || '처리할 수 없습니다'; }
+function v47PlateFmtLeft(ms) { if (ms == null || !Number.isFinite(ms)) return '—'; const s = Math.max(0, Math.ceil(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
+function v47PlateRarityName(r) { return r === 'legendary' ? '전설' : r === 'epic' ? '에픽' : r === 'rare' ? '레어' : '커스텀'; }
+
+let v47PlateAppliedKey = '';
+function v47ApplyPlate(force) {
+  const def = v47Plate.equippedDef();
+  const text = def ? def.text : (garage.plate || PLATE_RULES.DEFAULT_TEXT);
+  const style = def ? def.style : null;
+  const key = text + '|' + (style || '');
+  if (!force && key === v47PlateAppliedKey) return false;
+  v47PlateAppliedKey = key;
+  if (def && garage.plate !== def.text) { garage.plate = def.text; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } }
+  try { if (car && car.setPlate) car.setPlate(text, style); } catch (e) { /* */ }
+  return true;
+}
+function v47AfterPlateChange() {
+  refreshWalletUI();
+  v47ApplyPlate(true);
+  v47UpdatePlateMenu();
+  if (v47State.panels.plate) v47RenderPlatePanel();
+}
+function v47UpdatePlateMenu() {
+  if (!elV47PlateMenuVal) return;
+  const def = v47Plate.equippedDef();
+  elV47PlateMenuVal.textContent = def ? `${def.text} 장착` : (v47MpOnline() ? '온라인 경매' : '로컬 경매');
+}
+function v47PlateEquip(plateId) {
+  const r = v47Plate.equip(plateId);
+  if (r.ok) { garage.plate = r.text; saveGarage(); v47AfterPlateChange(); try { syncGarageUI(); } catch (e) { /* */ } toast(`번호판 장착 — ${r.text}`, 1.4); audio.click(520); }
+  else toast(v47PlateMsg(r), 1.4);
+  return r;
+}
+function v47PlateUnequip() {
+  const r = v47Plate.equip(null);
+  garage.plate = PLATE_RULES.DEFAULT_TEXT; saveGarage(); v47AfterPlateChange(); try { syncGarageUI(); } catch (e) { /* */ }
+  toast(`번호판 해제 — 기본 ${PLATE_RULES.DEFAULT_TEXT}`, 1.3); audio.click(420);
+  return r;
+}
+function v47PlateIssue() {
+  const r = v47Plate.registerCustom(v47State.plateCustom || '');
+  if (r.ok) {
+    v47State.customMsg = `발급 완료 — ${r.text} (${r.fee}코인) · '내 번호판'에서 장착하세요`; v47State.customErr = false; v47State.plateCustom = '';
+    // auto-equip the freshly issued plate (real 3D plate texture reflects it immediately)
+    const eq = v47Plate.equip(r.id); if (eq.ok) { garage.plate = eq.text; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } }
+    toast(`커스텀 번호판 발급 — ${r.text}`, 1.6); audio.chime();
+  } else { v47State.customMsg = v47PlateMsg(r); v47State.customErr = true; toast(v47PlateMsg(r), 1.5); }
+  v47AfterPlateChange();
+  return r;
+}
+function v47PlateBid(listingId, amount) {
+  const l = v47Plate.listAll().find((x) => x.id === listingId);
+  if (!l) return { ok: false, reason: 'unknown_listing' };
+  const amt = amount != null ? Math.round(Number(amount)) : v47Plate.minBid(l);
+  if (l.source === 'online') {
+    const c = v47MpClient();
+    if (!c || !c.joined) { toast('온라인 경매 — 멀티 서버 연결이 필요합니다', 1.5); return { ok: false, reason: 'offline' }; }
+    if (save.coins < amt) { toast('코인이 부족합니다', 1.3); return { ok: false, reason: 'insufficient_coins' }; }
+    const sent = c.sendPlateBid(l.id, amt);
+    toast(sent ? `입찰 전송 — ${fmtNum(amt)}코인` : '입찰 전송 실패', 1.3);
+    return { ok: !!sent, online: true, amount: amt };
+  }
+  const r = v47Plate.bid(listingId, amt);
+  if (r.ok) { toast(`입찰 — ${fmtNum(r.amount)}코인 (최소 다음 ${fmtNum(r.min)}코인)`, 1.5); audio.click(560); v47AfterPlateChange(); }
+  else toast(v47PlateMsg(r), 1.5);
+  return r;
+}
+function v47PlateBuy(listingId) {
+  const l = v47Plate.listAll().find((x) => x.id === listingId);
+  if (!l) return { ok: false, reason: 'unknown_listing' };
+  if (l.source === 'online') {
+    const c = v47MpClient();
+    if (!c || !c.joined) { toast('온라인 경매 — 멀티 서버 연결이 필요합니다', 1.5); return { ok: false, reason: 'offline' }; }
+    if (l.buyNow == null) { toast('즉시구매가 없는 경매입니다', 1.3); return { ok: false, reason: 'no_buy_now' }; }
+    if (save.coins < l.buyNow) { toast('코인이 부족합니다', 1.3); return { ok: false, reason: 'insufficient_coins' }; }
+    const sent = c.sendPlateBuy(l.id);
+    toast(sent ? `즉시구매 전송 — ${fmtNum(l.buyNow)}코인` : '즉시구매 전송 실패', 1.3);
+    return { ok: !!sent, online: true, price: l.buyNow };
+  }
+  const r = v47Plate.buyNow(listingId);
+  if (r.ok) { garage.plate = r.text; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } toast(`번호판 즉시구매 — ${r.text} (${fmtNum(r.paid)}코인) · 장착 완료`, 1.8); audio.chime(); v47AfterPlateChange(); }
+  else toast(v47PlateMsg(r), 1.5);
+  return r;
+}
+function v47PlateList(plateId, cfg) {
+  const def = v47Plate.def(plateId); const rare = RARE_PLATES.find((p) => p.id === plateId);
+  const use = cfg || (rare ? { startPrice: rare.basePrice, bidStep: rare.bidStep, buyNow: rare.buyNow, durationMs: PLATE_RULES.DEFAULT_DURATION_MS } : { startPrice: 300, bidStep: 50, buyNow: null, durationMs: PLATE_RULES.DEFAULT_DURATION_MS });
+  const r = v47Plate.listPlate(plateId, use);
+  if (r.ok) { toast(r.online ? `경매 등록 전송 — ${def ? def.text : plateId}` : `로컬 경매 등록 — ${def ? def.text : plateId} (시작 ${fmtNum(use.startPrice)}코인 · ${Math.round(use.durationMs / 1000)}초)`, 1.6); audio.click(480); v47AfterPlateChange(); }
+  else toast(v47PlateMsg(r), 1.5);
+  return r;
+}
+function v47PlateCancel(listingId) {
+  const l = v47Plate.listAll().find((x) => x.id === listingId);
+  if (!l) return { ok: false, reason: 'unknown_listing' };
+  if (l.source === 'online') { const c = v47MpClient(); if (!c || !c.joined) return { ok: false, reason: 'offline' }; const sent = c.sendPlateCancel(l.id); toast(sent ? '경매 취소 전송' : '경매 취소 실패', 1.2); return { ok: !!sent, online: true }; }
+  const r = v47Plate.cancel(listingId);
+  if (r.ok) { toast('경매 취소 — 번호판이 보유 목록에 남습니다', 1.4); v47AfterPlateChange(); } else toast(v47PlateMsg(r), 1.5);
+  return r;
+}
+
+function v47RenderPlatePanel() {
+  if (!elV47PlateBody) return;
+  v46Clear(elV47PlateBody);
+  const now = Date.now();
+  const snap = v47Plate.snapshot();
+  const online = snap.onlineActive;
+  if (elV47PlateNote) { elV47PlateNote.textContent = online ? '온라인 경매' : '로컬 경매'; elV47PlateNote.dataset.state = online ? 'ok' : 'off'; }
+  // summary
+  { const sec = v44Sec('번호판 경매장', `보유 ${snap.owned.length}장 · 장착 ${snap.equippedDef ? snap.equippedDef.text : PLATE_RULES.DEFAULT_TEXT} · 지갑 ${fmtNum(save.coins)}코인`);
+    const kv = v46El('div', 'v4-kv');
+    v44Kv(kv, '모드', online ? '온라인 경매 — 같은 방 실제 플레이어와 입찰 · 즉시구매' : '로컬 경매 — 오프라인 (가짜 입찰자 없음) · 경매장 4종 입찰/즉시구매 + 커스텀 발급', online ? 'ok' : '');
+    v44Kv(kv, '장착 중', snap.equippedDef ? `${snap.equippedDef.text} · ${snap.equippedDef.name} (${v47PlateRarityName(snap.equippedDef.rarity)})` : `기본 · ${PLATE_RULES.DEFAULT_TEXT}`, snap.equippedDef ? 'ok' : '');
+    v44Kv(kv, '누적', `입찰 ${snap.stats.bids} · 낙찰 ${snap.stats.won} · 판매 ${snap.stats.sold} · 지출 ${fmtNum(snap.stats.spent)} · 수익 ${fmtNum(snap.stats.earned)} · 만료 ${snap.stats.expired}`);
+    sec.appendChild(kv); elV47PlateBody.appendChild(sec); }
+  // house stock — 4 rare plates
+  { const sec = v44Sec('경매장 매물 — 희귀 번호판 4종', '0001 · 7777 · 0404 · 1004 · 입찰(최고가 낙찰) 또는 즉시구매');
+    for (const p of RARE_PLATES) {
+      const owned = snap.owned.includes(p.id); const equipped = snap.equipped === p.id;
+      const card = v46El('div', 'v44-card' + (equipped ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(v46El('span', 'v47-plate-chip ' + p.style, p.text)); bb.appendChild(document.createTextNode(p.name));
+      bb.appendChild(v46El('i', 'v44-tag ' + (equipped ? 'owned' : owned ? 'local' : 'gold'), equipped ? '장착 중' : owned ? '보유' : v47PlateRarityName(p.rarity)));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `즉시 ${fmtNum(p.buyNow)}`)); card.appendChild(top);
+      const h = v47Plate.houseOffer(p.id);
+      let desc = p.desc;
+      if (owned) desc = `${p.desc} — 보유 중${equipped ? ' · 내 차량 3D 번호판에 장착됨' : ''}`;
+      else if (h && h.activeBid) desc = `진행 중 — 최고 입찰 ${fmtNum(h.topBid)}코인 · ${h.topBidderId === 'me' ? '나' : h.topBidderName} · 남은 ${v47PlateFmtLeft(h.endsAt - now)} · 다음 최소 ${fmtNum(h.topBid + h.bidStep)}코인`;
+      else desc = `${p.desc} — 시작가 ${fmtNum(p.startPrice)}코인 · 입찰 단위 ${fmtNum(p.bidStep)}코인`;
+      card.appendChild(v46El('div', 'c-desc', desc));
+      const row = v46El('div', 'v4-row');
+      if (!owned) {
+        const min = h.activeBid ? h.topBid + h.bidStep : h.startPrice;
+        const iAmTop = h.activeBid && h.topBidderId === 'me';
+        const bBid = v45Btn(iAmTop ? `최고 입찰자 · ${fmtNum(h.topBid)}코인` : `${h.activeBid ? '입찰' : '입찰 시작'} ${fmtNum(min)}코인`, 'v4-chip' + (iAmTop ? ' on' : ''), () => v47PlateBid('house:' + p.id), 'v47BidH_' + p.id);
+        if (iAmTop) { bBid.disabled = true; bBid.style.opacity = '0.55'; }
+        row.appendChild(bBid);
+        row.appendChild(v45Btn(`즉시구매 ${fmtNum(p.buyNow)}코인`, 'v4-btn', () => v47PlateBuy('house:' + p.id), 'v47BuyH_' + p.id));
+      } else if (equipped) row.appendChild(v45Btn('장착 해제', 'v4-chip', () => v47PlateUnequip(), 'v47UnequipH_' + p.id));
+      else row.appendChild(v45Btn('장착', 'v4-btn', () => v47PlateEquip(p.id), 'v47EquipH_' + p.id));
+      card.appendChild(row); sec.appendChild(card);
+    }
+    elV47PlateBody.appendChild(sec); }
+  // custom text issue
+  { const sec = v44Sec('커스텀 문구 번호판 발급', `2~8자 한글·영문·숫자·공백 · 욕설/중복 차단 · 발급비 ${PLATE_RULES.CUSTOM_FEE}코인`);
+    const inp = v46El('input', null, null); inp.id = 'v47PlateCustomInput'; inp.maxLength = 8; inp.placeholder = '원하는 번호판 문구 (예: SUNNY7)'; inp.value = v47State.plateCustom || ''; inp.spellcheck = false; inp.autocomplete = 'off';
+    inp.addEventListener('input', () => { v47State.plateCustom = inp.value; });
+    inp.addEventListener('pointerdown', (e) => e.stopPropagation());
+    sec.appendChild(inp);
+    const row = v46El('div', 'v4-row');
+    row.appendChild(v45Btn(`발급 · ${PLATE_RULES.CUSTOM_FEE}코인`, 'v4-btn', () => v47PlateIssue(), 'v47PlateIssueBtn'));
+    if (v47State.customMsg) row.appendChild(v46El('span', 'v47-tag ' + (v47State.customErr ? 'warn' : 'ok'), v47State.customMsg));
+    sec.appendChild(row);
+    elV47PlateBody.appendChild(sec); }
+  // my plates
+  { const sec = v44Sec('내 번호판', `보유 ${snap.owned.length}장 · 커스텀 ${snap.customs.length}/${PLATE_RULES.MAX_CUSTOMS}`);
+    if (!snap.owned.length) sec.appendChild(v46El('div', 'c-desc', '아직 보유한 번호판이 없습니다 — 경매장 매물에 입찰/즉시구매하거나 커스텀 문구를 발급하세요.'));
+    for (const def of v47Plate.ownedDefs()) {
+      const equipped = snap.equipped === def.id;
+      const listedLocal = snap.listings.some((l) => l.status === 'active' && l.plateId === def.id && l.source === 'local');
+      const listedOnline = online && snap.online.some((l) => l.sellerId === snap.selfId && l.plateId === def.id);
+      const card = v46El('div', 'v44-card' + (equipped ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(v46El('span', 'v47-plate-chip ' + (def.style || 'none'), def.text)); bb.appendChild(document.createTextNode(def.name !== def.text ? def.name : '커스텀 문구'));
+      top.appendChild(bb); top.appendChild(v46El('span', null, equipped ? '장착 중' : v47PlateRarityName(def.rarity))); card.appendChild(top);
+      const row = v46El('div', 'v4-row');
+      if (equipped) row.appendChild(v45Btn('장착 해제', 'v4-chip', () => v47PlateUnequip(), 'v47Unequip_' + def.id));
+      else row.appendChild(v45Btn('장착', 'v4-btn', () => v47PlateEquip(def.id), 'v47Equip_' + def.id));
+      if (!equipped && !listedLocal && !listedOnline) row.appendChild(v45Btn('경매 등록 (기본가)', 'v4-chip', () => v47PlateList(def.id), 'v47List_' + def.id));
+      if (listedLocal || listedOnline) row.appendChild(v46El('span', 'v47-tag on', '경매 등록 중'));
+      card.appendChild(row); sec.appendChild(card);
+    }
+    elV47PlateBody.appendChild(sec); }
+  // active local + online listings
+  { const act = v47Plate.listAll().filter((l) => l.source === 'local' || l.source === 'online' || (l.source === 'house' && l.activeBid));
+    const sec = v44Sec('진행 중인 경매', `${act.length}건 · ${online ? '온라인(실제 플레이어)' : '로컬 경매(가짜 입찰자 없음)'}`);
+    if (!act.length) sec.appendChild(v46El('div', 'c-desc', '진행 중인 경매가 없습니다.'));
+    for (const l of act) {
+      const mine = (l.source === 'local' && l.sellerId === 'me') || l.isMine;
+      const card = v46El('div', 'v44-card');
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(v46El('span', 'v47-plate-chip ' + (l.style || 'none'), l.text)); bb.appendChild(document.createTextNode(mine ? '내 경매' : `${l.sellerName}${l.source === 'online' ? ' · 온라인' : l.source === 'house' ? ' · 경매장' : ' · 로컬'}`));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `남은 ${v47PlateFmtLeft(l.endsAt - now)}`)); card.appendChild(top);
+      const bidTxt = l.topBid == null ? `입찰 없음 · 시작 ${fmtNum(l.startPrice)}` : `최고 입찰 ${fmtNum(l.topBid)}코인 (${(l.topBidderId === 'me' || (online && l.topBidderId === snap.selfId)) ? '나' : l.topBidderName}) · ${l.bidCount}회`;
+      card.appendChild(v46El('div', 'c-desc', `${bidTxt} · 입찰 단위 ${fmtNum(l.bidStep)}${l.buyNow != null ? ` · 즉시구매 ${fmtNum(l.buyNow)}` : ''} · 최소 다음 ${fmtNum(v47Plate.minBid(l))}`));
+      const row = v46El('div', 'v4-row');
+      if (mine) row.appendChild(v45Btn('경매 취소', 'v4-chip', () => v47PlateCancel(l.id), 'v47Cancel_' + l.id));
+      else {
+        if (!(l.topBidderId === 'me')) row.appendChild(v45Btn(`입찰 ${fmtNum(v47Plate.minBid(l))}코인`, 'v4-chip', () => v47PlateBid(l.id), 'v47Bid_' + l.id));
+        if (l.buyNow != null) row.appendChild(v45Btn(`즉시구매 ${fmtNum(l.buyNow)}코인`, 'v4-btn', () => v47PlateBuy(l.id), 'v47Buy_' + l.id));
+      }
+      card.appendChild(row); sec.appendChild(card);
+    }
+    elV47PlateBody.appendChild(sec); }
+}
+
+// ------------------------------------------------------------------ ② guerrilla event
+function v47EventWorldPos(ev) {
+  const f = mainTrack.sample(((ev.s % L) + L) % L, frameT);
+  return { x: f.px + f.rx * ev.lat, z: f.pz + f.rz * ev.lat, yaw: f.yaw || 0 };
+}
+function v47DisposeGroup(g) {
+  if (!g) return;
+  g.traverse((o) => { if (o.isMesh) { if (o.geometry && !(o.geometry.userData && o.geometry.userData.shared)) { try { o.geometry.dispose(); } catch (e) { /* */ } } if (o.material && !(o.material.userData && o.material.userData.shared)) { try { o.material.dispose(); } catch (e) { /* */ } } } if (o.isPointLight && o.dispose) { try { o.dispose(); } catch (e) { /* */ } } });
+  if (g.parent) g.parent.remove(g);
+}
+function v47BuildEventGroup(ev, type) {
+  const pos = v47EventWorldPos(ev);
+  const g = new THREE.Group(); g.name = 'v47Event_' + type.id;
+  g.position.set(pos.x, 0.03, pos.z); g.rotation.y = pos.yaw;
+  const beaconMat = new THREE.MeshBasicMaterial({ color: type.color, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide }); beaconMat.userData = { temp: 1 };
+  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.34, 34, 12, 1, true), beaconMat); beacon.position.y = 17; beacon.name = 'v47Beacon'; g.add(beacon);
+  const ringMat = new THREE.MeshBasicMaterial({ color: type.color, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false, fog: false }); ringMat.userData = { temp: 1 };
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.82, 44), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; ring.name = 'v47SpotRing'; g.add(ring);
+  const light = new THREE.PointLight(type.color, 5.5, 24, 1.6); light.position.set(0, 2.4, 0); g.add(light);
+  g.userData.light = light; g.userData.ring = ring; g.userData.beaconMat = beaconMat; g.userData.ringMat = ringMat; g.userData.typeId = type.id;
+  if (type.id === 'crate') {
+    const wood = new THREE.MeshStandardMaterial({ color: 0x6b4a22, metalness: 0.25, roughness: 0.55 }); wood.userData = { temp: 1 };
+    const gold = new THREE.MeshStandardMaterial({ color: 0xd9a94a, metalness: 0.95, roughness: 0.25, emissive: 0x6a4a10, emissiveIntensity: 0.5 }); gold.userData = { temp: 1 };
+    const glow = new THREE.MeshBasicMaterial({ color: 0xffd27a }); glow.userData = { temp: 1 };
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.62, 0.66), wood); body.position.y = 0.34; body.name = 'v47Crate'; g.add(body);
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.16, 0.72), gold); lid.position.set(0, 0.70, -0.04); lid.rotation.x = -0.10; lid.name = 'v47CrateLid'; g.add(lid);
+    for (const dx of [-0.44, 0.44]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.66, 0.70), gold); b.position.set(dx, 0.34, 0); b.name = 'v47CrateBand'; g.add(b); }
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), glow); core.position.y = 0.70; core.name = 'v47CrateCore'; g.add(core);
+    g.userData.core = core;
+  } else if (type.id === 'special_car') {
+    // a real 3D car (traffic rig clone) wrapped in a unique cyan livery — materials cloned so the traffic pool stays untouched
+    const carG = createTraffic('sport', 0);
+    let painted = 0;
+    carG.traverse((o) => {
+      if (!o.isMesh || !o.material || !o.material.color) return;
+      const nm = String((o.material && o.material.name) || o.name || '');
+      if (/glass|window|tyre|tire|tread|light|lens|led|amber|mirror|plate|chrome|disc|wheel|interior|seat/i.test(nm)) return;
+      o.material = o.material.clone();
+      o.material.color.setHex(0x1fc8ff);
+      if ('emissive' in o.material) { o.material.emissive = new THREE.Color(0x0d5f86); o.material.emissiveIntensity = 0.55; }
+      if ('metalness' in o.material) { o.material.metalness = 0.85; o.material.roughness = 0.22; }
+      painted += 1;
+    });
+    carG.position.set(0, 0.02, 0); carG.rotation.y = 0.38; carG.name = 'v47SpecialCar'; g.add(carG);
+    g.userData.painted = painted;
+  } else {
+    // night flash meet: neon arch + 4 cones + cyan lamp
+    const neon = new THREE.MeshBasicMaterial({ color: 0xb388ff }); neon.userData = { temp: 1 };
+    const neon2 = new THREE.MeshBasicMaterial({ color: 0x6fe3ff }); neon2.userData = { temp: 1 };
+    const steel = new THREE.MeshStandardMaterial({ color: 0x2a2d35, metalness: 0.8, roughness: 0.35 }); steel.userData = { temp: 1 };
+    const arch = new THREE.Group(); arch.name = 'v47MeetArch';
+    for (const dx of [-2.6, 2.6]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 3.4, 10), steel); post.position.set(dx, 1.7, 0); arch.add(post);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 3.0, 0.05), neon); strip.position.set(dx * 0.94, 1.7, 0.1); arch.add(strip);
+    }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.16, 0.3), steel); top.position.set(0, 3.42, 0); arch.add(top);
+    const topGlow = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.06, 0.34), neon2); topGlow.position.set(0, 3.32, 0); topGlow.name = 'v47MeetNeon'; arch.add(topGlow);
+    arch.position.z = -1.2; g.add(arch);
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xff6a2a, roughness: 0.6, emissive: 0x3a1600, emissiveIntensity: 0.4 }); coneMat.userData = { temp: 1 };
+    for (let i = 0; i < 4; i += 1) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 12), coneMat); c.position.set(-1.8 + i * 1.2, 0.25, 2.6); c.name = 'v47MeetCone'; g.add(c); }
+    const l2 = new THREE.PointLight(0x6fe3ff, 3.5, 18, 1.5); l2.position.set(0, 2.4, -0.6); g.add(l2); g.userData.light2 = l2;
+  }
+  worldContent.add(g);
+  return g;
+}
+function v47RemoveEventGroup() { if (v47State.ev.group) { v47DisposeGroup(v47State.ev.group); v47State.ev.group = null; } v47State.ev.builtId = null; v47State.ev.type = null; }
+function v47EventDistance(ev) { return Math.hypot(wrapDelta(state.s, ev.s), state.lat - ev.lat); }
+function v47EventNear() {
+  const ev = v47State.ev.active; if (!ev) return false;
+  return v47EventDistance(ev) <= GUERRILLA.CLAIM_RADIUS_M + 2.5;
+}
+function v47EventInteract() {
+  const ev = v47Guerrilla.activeEvent();
+  if (!ev) return { ok: false, reason: 'no_event' };
+  const ctx = { s: state.s, lat: state.lat, kmh: Math.abs(state.speed) * 3.6 };
+  const chk = v47Guerrilla.canClaim(ev, ctx);
+  if (!chk.ok) {
+    if (chk.reason === 'too_far') toast(`게릴라 스팟까지 ${chk.dist} m — 더 가까이`, 1.2);
+    else if (chk.reason === 'too_fast') toast(`정차에 가깝게 (${GUERRILLA.MAX_CLAIM_KMH} km/h 이하) — 현재 ${chk.kmh} km/h`, 1.3);
+    else if (chk.reason === 'already_claimed') toast('이미 수령한 이벤트입니다', 1.2);
+    else if (chk.reason === 'expired') toast('이벤트가 종료되었습니다', 1.2);
+    return { ok: false, reason: chk.reason, check: chk };
+  }
+  const res = v47Guerrilla.claim(ev, ctx);
+  if (res.ok) {
+    const r = res.reward; const parts = [`+${fmtNum(r.coins)}코인`];
+    if (r.part) parts.push(r.part.new ? `부품 ${r.part.name}` : `${r.part.name} (보유 중)`);
+    if (r.wrap) parts.push(r.wrap.new ? `랩 ${r.wrap.name}` : `${r.wrap.name} (보유 중)`);
+    if (r.stamp) parts.push(`스탬프 ${r.stamp.name}${r.stamp.new ? '' : ' (중복)'}`);
+    toast(`게릴라 ${r.typeName} 완료 — ${parts.join(' · ')}`, 2.4);
+    try { audio.chime(); } catch (e) { /* */ }
+    refreshWalletUI();
+    v47State.ev.seenT = save.v47.guerrilla.last ? save.v47.guerrilla.last.claimedAt : 0;
+    v47RemoveEventGroup();
+    v47UpdateEventMenu();
+    if (v47State.panels.event) v47RenderEventPanel();
+  }
+  return res;
+}
+function v47UpdateEventMenu() {
+  if (!elV47EventMenuVal) return;
+  const ev = v47Guerrilla.activeEvent(Date.now());
+  if (!ev) { const n = v47Guerrilla.nextSlotInfo(Date.now()); elV47EventMenuVal.textContent = `다음 ${Math.max(1, Math.ceil(n.inMs / 60000))}분`; return; }
+  const type = GUERRILLA_TYPES.find((t) => t.id === ev.typeId) || GUERRILLA_TYPES[0];
+  elV47EventMenuVal.textContent = `${type.name} ${Math.round(v47EventDistance(ev))}m`;
+}
+function v47GuerrillaTick(dt) {
+  const t = Date.now();
+  const playing = state.mode === 'playing' && state.appMode === 'drive' && !altWorld() && !state.photo.on;
+  const ev = playing ? v47Guerrilla.activeEvent(t) : null;
+  if (!ev) {
+    if (v47State.ev.group) v47RemoveEventGroup();
+    v47State.ev.active = null; v47State.ev.near = false;
+    if (elV47EventHud) elV47EventHud.classList.remove('open');
+    return;
+  }
+  if (v47State.ev.builtId !== ev.id) {
+    v47RemoveEventGroup();
+    const type = GUERRILLA_TYPES.find((x) => x.id === ev.typeId) || GUERRILLA_TYPES[0];
+    v47State.ev.group = v47BuildEventGroup(ev, type); v47State.ev.builtId = ev.id; v47State.ev.type = type; v47State.ev.animT = 0;
+  }
+  v47State.ev.active = ev;
+  const type = v47State.ev.type;
+  v47State.ev.animT += dt;
+  const g = v47State.ev.group;
+  if (g) {
+    const pulse = 0.5 + 0.5 * Math.sin(v47State.ev.animT * 2.4);
+    if (g.userData.beaconMat) g.userData.beaconMat.opacity = 0.24 + 0.24 * pulse;
+    if (g.userData.ring) g.userData.ring.rotation.z += dt * 0.55;
+    if (g.userData.ringMat) g.userData.ringMat.opacity = 0.5 + 0.35 * pulse;
+    if (g.userData.light) g.userData.light.intensity = 3.6 + 2.6 * pulse;
+    if (g.userData.core) { g.userData.core.scale.setScalar(1 + 0.12 * pulse); g.userData.core.position.y = 0.70 + 0.05 * pulse; }
+  }
+  const dist = v47EventDistance(ev);
+  const near = dist <= GUERRILLA.CLAIM_RADIUS_M;
+  v47State.ev.near = near;
+  if (elV47EventHud) {
+    elV47EventHud.classList.add('open');
+    if (elV47EventHudName) elV47EventHudName.textContent = type.name;
+    if (elV47EventHudDist) elV47EventHudDist.textContent = `${Math.round(dist)} m`;
+    if (elV47EventHudAct) elV47EventHudAct.textContent = near ? (Math.abs(state.speed) * 3.6 <= GUERRILLA.MAX_CLAIM_KMH ? 'E — 열기' : '정차 후 E') : '접근';
+  }
+  if (elV47EventMenuVal) elV47EventMenuVal.textContent = `${type.name} ${Math.round(dist)}m`;
+}
+
+function v47RenderEventPanel() {
+  if (!elV47EventBody) return;
+  v46Clear(elV47EventBody);
+  const now = Date.now();
+  const snap = v47Guerrilla.snapshot(now);
+  const ev = snap.active; const type = ev ? (GUERRILLA_TYPES.find((x) => x.id === ev.typeId) || GUERRILLA_TYPES[0]) : null;
+  if (elV47EventNote) { elV47EventNote.textContent = ev ? `진행 중 · ${type.name}` : `다음 ${Math.max(1, Math.ceil(snap.next.inMs / 60000))}분 후`; elV47EventNote.dataset.state = ev ? 'ok' : 'off'; }
+  { const sec = v44Sec('게릴라 이벤트 현황', `30분 주기 정시(:00 · :30) · 지속 12분 · 스탬프 ${snap.stamps.length}/3`);
+    const kv = v46El('div', 'v4-kv');
+    if (ev) {
+      const d = v47EventDistance(ev);
+      v44Kv(kv, '현재 이벤트', `${type.name} — 월드 s ${Math.round(ev.s)} · lat ${ev.lat.toFixed(1)} · ${Math.round(d)} m${ev.source === 'trigger' ? ' · 테스트 트리거' : ''}`, 'ok');
+      v44Kv(kv, '남은 시간', v47PlateFmtLeft(ev.expiresAt - now));
+      v44Kv(kv, '상호작용', `스팟 반경 ${GUERRILLA.CLAIM_RADIUS_M} m 안에서 ${GUERRILLA.MAX_CLAIM_KMH} km/h 이하 정차 → HUD의 E`, '');
+    } else {
+      v44Kv(kv, '현재 이벤트', '없음 — 다음 일정을 기다리는 중');
+      v44Kv(kv, '다음 일정', `${Math.max(1, Math.ceil(snap.next.inMs / 60000))}분 후 (${new Date(snap.next.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })})`);
+    }
+    v44Kv(kv, '누적 보상', `코인 ${fmtNum(snap.coins)} · 보물상자 ${snap.crates} · 랩 차량 ${snap.cars} · 번개 모임 ${snap.meets}`);
+    v44Kv(kv, '수집', `스탬프 ${snap.stamps.length}/3${snap.parts.length ? ` · 부품 ${snap.parts.join(', ')}` : ''}${snap.wraps.length ? ` · 랩 ${snap.wraps.join(', ')}` : ''}`);
+    sec.appendChild(kv); elV47EventBody.appendChild(sec); }
+  { const sec = v44Sec('이벤트 3종 — 실제 3D 스폰', '보물상자 · 히든 스페셜 랩 차량 · 야간 번개 모임 스팟');
+    for (const t of GUERRILLA_TYPES) {
+      const got = snap.stamps.includes(t.stamp);
+      const card = v46El('div', 'v44-card' + (ev && ev.typeId === t.id ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, t.name); bb.appendChild(v46El('i', 'v44-tag ' + (got ? 'owned' : 'gold'), got ? '스탬프 획득' : t.en)); top.appendChild(bb); top.appendChild(v46El('span', null, `+${fmtNum(t.coins)}코인`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', `${t.desc}${t.part ? ` · 부품: ${t.partName}` : ''}${t.wrap ? ` · 랩: ${t.wrapName}` : ''}`));
+      sec.appendChild(card);
+    }
+    elV47EventBody.appendChild(sec); }
+  { const sec = v44Sec('테스트 · 개발 트리거', '즉시 소환(전방 120~180 m 지점 — 실제 주행으로 접근) 또는 월드 랜덤 위치');
+    const row = v46El('div', 'v4-row');
+    for (const t of GUERRILLA_TYPES) row.appendChild(v45Btn(`테스트: ${t.name}`, 'v4-chip', () => v47EventTrigger(t.id), 'v47Trig_' + t.id));
+    sec.appendChild(row);
+    const row2 = v46El('div', 'v4-row');
+    row2.appendChild(v45Btn('테스트: 근처에 즉시 소환', 'v4-btn', () => v47EventTriggerNear(), 'v47TrigNear'));
+    row2.appendChild(v45Btn('트리거 취소', 'v4-chip', () => { v47Guerrilla.clearTrigger(); v47State.ev.active = null; v47RemoveEventGroup(); if (v47State.panels.event) v47RenderEventPanel(); toast('게릴라 트리거 취소', 1.0); }, 'v47TrigCancel'));
+    sec.appendChild(row2);
+    elV47EventBody.appendChild(sec); }
+  if (snap.log && snap.log.length) {
+    const sec = v44Sec('최근 수령 기록', `${snap.log.length}건`);
+    for (const e of snap.log.slice().reverse()) sec.appendChild(v46El('div', 'c-desc', `${e.typeName} · +${fmtNum(e.coins)}코인${e.part ? ` · ${e.part}` : ''}${e.stamp ? ` · ${e.stamp}` : ''} (${Math.round(e.dist)} m)`));
+    elV47EventBody.appendChild(sec);
+  }
+}
+function v47EventTrigger(typeId) {
+  const ev = v47Guerrilla.trigger(typeId);
+  const type = GUERRILLA_TYPES.find((t) => t.id === ev.typeId) || GUERRILLA_TYPES[0];
+  toast(`게릴라 테스트 트리거 — ${type.name} (s ${Math.round(ev.s)} · lat ${ev.lat})`, 1.8);
+  v47State.ev.builtId = null;   // force respawn next tick
+  if (v47State.panels.event) v47RenderEventPanel();
+  v47UpdateEventMenu();
+  return ev;
+}
+function v47EventTriggerNear() {
+  // deterministic near trigger: 130 m ahead on the road shoulder (dev/test convenience — still requires real driving to reach)
+  const evT = v47Guerrilla.trigger('crate');
+  const s = ((state.s + 130) % L + L) % L;
+  if (v47Guerrilla.save.trigger) { v47Guerrilla.save.trigger.s = Math.round(s); v47Guerrilla.save.trigger.lat = +(state.lat >= 0 ? 3.8 : -3.8).toFixed(2); persist(); }
+  v47Guerrilla.save.trigger = { ...v47Guerrilla.save.trigger, s: Math.round(s) };
+  persist();
+  v47State.ev.builtId = null;
+  toast(`게릴라 테스트 트리거 — 보물상자 · 전방 130 m (s ${Math.round(s)})`, 1.8);
+  if (v47State.panels.event) v47RenderEventPanel();
+  return v47Guerrilla.save.trigger;
+}
+
+// ------------------------------------------------------------------ ③ home party
+function v47PartyCanHostHere() {
+  const it = state.interior, info = interiorInfo();
+  return !!(state.appMode === 'interior' && it.kind === 'home' && it.owned && info && info.multiroom);
+}
+function v47PartyHostCtx() {
+  const it = state.interior, info = interiorInfo(); const pid = it.propId; const prop = pid ? props.byId[pid] : null;
+  return { homeId: pid || null, homeName: prop ? prop.name : (pid || '내 집'), owned: !!(it.kind === 'home' && it.owned), multiroom: !!(info && info.multiroom) };
+}
+function v47PartyOpen() {
+  const c = v47PartyHostCtx();
+  const r = v47Party.open(c);
+  if (r.ok) { toast(`홈 파티 열기 — 초대 코드 ${save.v47.party.code} · ${v47Party.label()}`, 2.2); try { audio.chime(); } catch (e) { /* */ } v47State.party.appliedSig = ''; v47UpdatePartyMenu(); if (v47State.panels.party) v47RenderPartyPanel(); }
+  else {
+    const m = { already_open: '이미 파티가 열려 있습니다', not_owned: '내 소유의 집에서만 파티를 열 수 있습니다', not_multiroom: '5룸 멀티룸 집에서만 홈 파티를 열 수 있습니다', no_home: '집 안에서 열어 주세요' }[r.reason] || '파티를 열 수 없습니다';
+    toast(m, 1.6);
+  }
+  return r;
+}
+function v47PartyClose() {
+  const r = v47Party.close();
+  if (r.ok) { toast('홈 파티 종료', 1.4); try { audio.click(360); if (state.radio !== 'off') setRadio('off'); } catch (e) { /* */ } v47State.party.appliedSig = ''; v47UpdatePartyMenu(); if (v47State.panels.party) v47RenderPartyPanel(); }
+  return r;
+}
+function v47PartySetMood(id) { const r = v47Party.setMood(id); if (r.ok) { toast(`테라스 야경 조명 — ${r.def.name}`, 1.2); v47State.party.appliedSig = ''; if (v47State.panels.party) v47RenderPartyPanel(); } return r; }
+function v47PartySetTv(on, ch) { const r = v47Party.setTv(on, ch); if (r.ok) { v47State.party.appliedSig = ''; if (v47State.panels.party) v47RenderPartyPanel(); } return r; }
+function v47PartySetBgm(id) { const r = v47Party.setBgm(id); if (r.ok) { toast(`파티 BGM — ${r.def.name}`, 1.2); v47State.party.appliedSig = ''; if (v47State.panels.party) v47RenderPartyPanel(); } return r; }
+function v47PartyKick(id) { const r = v47Party.kick(id); if (r.ok) { toast(`강퇴 — ${r.kicked}`, 1.4); v47State.party.appliedSig = ''; if (v47State.panels.party) v47RenderPartyPanel(); } return r; }
+function v47PartyJoin(code) {
+  const c = v47MpClient();
+  const norm = (v47PartyCode ? v47PartyCode(code) : null);
+  if (!c || !c.joined) { v47State.joinMsg = '온라인 멀티 서버에 연결되어야 코드로 참가할 수 있습니다'; v47State.joinErr = true; if (v47State.panels.party) v47RenderPartyPanel(); return { ok: false, reason: 'offline' }; }
+  if (!norm) { v47State.joinMsg = '초대 코드는 6자리 영문/숫자입니다'; v47State.joinErr = true; if (v47State.panels.party) v47RenderPartyPanel(); return { ok: false, reason: 'bad_code' }; }
+  const sent = c.sendPartyJoin(norm);
+  v47State.joinMsg = sent ? `참가 요청 전송 — 코드 ${norm}` : '참가 요청 실패'; v47State.joinErr = !sent;
+  if (sent) toast(`홈 파티 참가 요청 — ${norm}`, 1.5);
+  if (v47State.panels.party) v47RenderPartyPanel();
+  return { ok: !!sent, code: norm };
+}
+function v47UpdatePartyMenu() {
+  if (elV47PartyMenuVal) elV47PartyMenuVal.textContent = save.v47.party.open ? v47Party.label() : '파티 없음';
+}
+function v47UpdatePartyHud() {
+  if (!elV47PartyHud) return;
+  const p = save.v47.party;
+  const show = !!(p.open && state.appMode === 'interior' && state.interior.kind === 'home' && state.interior.owned);
+  elV47PartyHud.classList.toggle('open', show);
+  if (show && elV47PartyHudTxt) {
+    const md = v47MoodById(p.mood), bg = v47BgmById(p.bgm);
+    const txt = `${v47Party.label()} · ${p.code || '—'} · 게스트 ${p.guests.length} · 조명 ${md.name} · TV ${p.tvOn ? PARTY_TV_CHANNELS[p.tvCh] || '' : 'OFF'} · BGM ${bg.name} · 커피 ${p.coffee}`;
+    if (elV47PartyHudTxt.textContent !== txt) elV47PartyHudTxt.textContent = txt;
+  }
+}
+function v47BuildPartyKit(info) {
+  const g = new THREE.Group(); g.name = 'v47PartyKit';
+  const anchor = (info.lights && info.lights.key && info.lights.key.position) ? info.lights.key.position : new THREE.Vector3(0, 2.2, 0);
+  const cx = anchor.x, cz = anchor.z, cy = 2.45;
+  const barMat = new THREE.MeshBasicMaterial({ color: 0xff7a3c }); barMat.userData = { temp: 1 };
+  for (let i = 0; i < 3; i += 1) { const bar = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.05, 0.05), barMat); bar.position.set(cx - 1.1 + i * 1.1, cy, cz - 0.5); bar.rotation.y = i * 0.6; bar.name = 'v47PartyBar'; g.add(bar); }
+  const ballMat = new THREE.MeshStandardMaterial({ color: 0xff7a3c, emissive: 0xff7a3c, emissiveIntensity: 1.25, metalness: 0.85, roughness: 0.2 }); ballMat.userData = { temp: 1 };
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.15, 20, 14), ballMat); ball.position.set(cx, cy - 0.22, cz); ball.name = 'v47PartyBall'; g.add(ball);
+  const ringMat = new THREE.MeshBasicMaterial({ color: 0xff7a3c, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }); ringMat.userData = { temp: 1 };
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.75, 2.05, 48), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.set(cx, 0.045, cz); ring.name = 'v47PartyRing'; g.add(ring);
+  const pl = new THREE.PointLight(0xff7a3c, 2.4, 12, 1.4); pl.position.set(cx, cy - 0.35, cz); pl.name = 'v47PartyLight'; g.add(pl);
+  info.group.add(g);
+  return g;
+}
+function v47ApplyPartyMood() {
+  const info = interiorInfo(); if (!info || !info.lights) return;
+  const mood = v47MoodById(save.v47.party.mood);
+  if (!v47State.party.orig) v47State.party.orig = { key: info.lights.key ? info.lights.key.color.getHex() : null, fill: info.lights.fill ? info.lights.fill.color.getHex() : null, cove: info.lights.cove ? info.lights.cove.color.getHex() : null };
+  if (info.lights.key) info.lights.key.color.setHex(mood.key);
+  if (info.lights.fill) info.lights.fill.color.setHex(mood.fill);
+  if (info.lights.cove) info.lights.cove.color.setHex(mood.cove);
+  const kit = v47State.party.kit;
+  if (kit) kit.traverse((o) => { if (o.isMesh && o.material && o.material.color) { o.material.color.setHex(mood.party); if (o.material.emissive) o.material.emissive.setHex(mood.party); } if (o.isPointLight) o.color.setHex(mood.party); });
+  state.interior.lightPreset = 0; applyLightPreset();
+  if (info.tv) { state.interior.tvOn = !!save.v47.party.tvOn; state.interior.tvCh = save.v47.party.tvCh; applyTvState(); }
+}
+function v47RemovePartyKit() {
+  const kit = v47State.party.kit; if (kit) { v47DisposeGroup(kit); }
+  v47State.party.kit = null; v47State.party.appliedSig = '';
+  const info = interiorInfo();
+  if (v47State.party.orig && info && info.lights) {
+    const o = v47State.party.orig;
+    if (info.lights.key && o.key != null) info.lights.key.color.setHex(o.key);
+    if (info.lights.fill && o.fill != null) info.lights.fill.color.setHex(o.fill);
+    if (info.lights.cove && o.cove != null) info.lights.cove.color.setHex(o.cove);
+    try { applyLightPreset(); } catch (e) { /* */ }
+  }
+  v47State.party.orig = null;
+}
+function v47OnCloseInterior() { v47State.party.kit = null; v47State.party.appliedSig = ''; v47State.party.orig = null; if (elV47PartyHud) elV47PartyHud.classList.remove('open'); }
+function v47InteriorStep(dt) {
+  const it = state.interior, info = interiorInfo();
+  if (!info || it.kind !== 'home' || !it.owned || !info.multiroom) { if (elV47PartyHud) elV47PartyHud.classList.remove('open'); return; }
+  const p = save.v47.party;
+  if (!p.open) { if (v47State.party.kit) v47RemovePartyKit(); if (elV47PartyHud) elV47PartyHud.classList.remove('open'); return; }
+  if (!v47State.party.kit) { v47State.party.orig = null; v47State.party.appliedSig = ''; v47State.party.kit = v47BuildPartyKit(info); }
+  const sig = [p.mood, p.tvOn ? 1 : 0, p.tvCh, p.bgm, p.coffee, p.guests.length, p.code].join('|');
+  if (sig !== v47State.party.appliedSig) {
+    v47State.party.appliedSig = sig;
+    v47ApplyPartyMood();
+    const bg = v47BgmById(p.bgm); if (state.radio !== bg.radio) { try { setRadio(bg.radio); } catch (e) { /* */ } }
+    if (v47State.panels.party) v47RenderPartyPanel();
+  }
+  v47UpdatePartyHud();
+}
+function v47RenderPartyPanel() {
+  if (!elV47PartyBody) return;
+  v46Clear(elV47PartyBody);
+  const s = v47Party.snapshot();
+  if (elV47PartyNote) { elV47PartyNote.textContent = s.label; elV47PartyNote.dataset.state = s.open ? 'ok' : 'off'; }
+  const canHost = v47PartyCanHostHere();
+  { const sec = v44Sec('홈 파티', `${s.open ? `${s.label} · 초대 코드 ${s.code}` : '파티 없음'} · 내 집(5룸 멀티룸) 필요`);
+    const kv = v46El('div', 'v4-kv');
+    v44Kv(kv, '모드', s.open ? (s.mode === 'online' ? '온라인 홈 파티 — 같은 방 실제 플레이어와 초대 코드 · 상태 동기화' : '로컬 홈 파티 — 오프라인 (가짜 게스트 없음)') : (v47MpOnline() ? '온라인 접속됨 — 파티를 열면 온라인 홈 파티' : '오프라인 — 파티를 열면 로컬 홈 파티'), s.mode === 'online' ? 'ok' : '');
+    if (s.open) {
+      v44Kv(kv, '집', `${s.homeName || '—'} (${s.homeId || '—'})`);
+      v44Kv(kv, '초대 코드', s.code, 'ok');
+      v44Kv(kv, '호스트', `${s.hostId === s.selfId || s.hostId === 'me' ? '나' : (s.hostName || '—')} · 게스트 ${s.guests.length}/${PARTY_RULES.MAX_GUESTS}`);
+      v44Kv(kv, '상태', `조명 ${s.moodDef.name} · TV ${s.tvOn ? s.tvName : 'OFF'} · BGM ${s.bgmDef.name} · 커피 ${s.coffee}잔`);
+    } else {
+      v44Kv(kv, '내 위치', canHost ? `내 집 안 (${(v47PartyHostCtx().homeName)}) — 파티를 열 수 있습니다` : '내 소유 5룸 멀티룸 집 실내에서 파티를 열 수 있습니다', canHost ? 'ok' : 'warn');
+      v44Kv(kv, '누적', `연 파티 ${s.opened} · 닫음 ${s.closed} · 참가 ${s.joined} · 강퇴 ${s.kicked}`);
+    }
+    sec.appendChild(kv);
+    const row = v46El('div', 'v4-row');
+    if (!s.open) row.appendChild(v45Btn('홈 파티 열기', 'v4-btn', () => v47PartyOpen(), 'v47PartyOpenBtn'));
+    else row.appendChild(v45Btn('홈 파티 닫기', 'v4-btn', () => v47PartyClose(), 'v47PartyCloseBtn'));
+    sec.appendChild(row);
+    if (s.open) {
+      const share = v46El('div', 'v4-row');
+      share.appendChild(v45Btn('초대 문구 복사', 'v4-chip', () => { const txt = v47Party.inviteText(); try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt).then(() => toast('초대 문구를 복사했습니다', 1.3), () => toast(txt, 2.5)); } else toast(txt, 2.5); } catch (e) { toast(txt, 2.5); } return txt; }, 'v47PartyCopyBtn'));
+      share.appendChild(v46El('span', 'v47-tag on', `${s.code}`));
+      sec.appendChild(share);
+      sec.appendChild(v46El('div', 'c-desc', v47Party.inviteText()));
+    }
+    elV47PartyBody.appendChild(sec); }
+  if (s.open) {
+    { const sec = v44Sec('테라스 야경 조명 무드', '3종 — 실제 실내 조명 색 · 파티 키트 색이 바뀝니다');
+      const row = v46El('div', 'v4-row');
+      for (const m of s.moods) {
+        const b = v45Btn(m.name, 'v4-chip' + (s.mood === m.id ? ' on' : ''), () => v47PartySetMood(m.id), 'v47Mood_' + m.id);
+        const dot = v46El('span', 'v47-mood-dot'); dot.style.background = m.css; b.insertBefore(dot, b.firstChild);
+        row.appendChild(b);
+      }
+      sec.appendChild(row); sec.appendChild(v46El('div', 'c-desc', `${s.moodDef.desc} · ${v47State.party.kit ? '3D 파티 조명 적용 중' : '실내에서 3D 조명으로 적용됩니다'}`));
+      elV47PartyBody.appendChild(sec); }
+    { const sec = v44Sec('TV 채널', `현재 ${s.tvOn ? s.tvName : 'OFF'}`);
+      const row = v46El('div', 'v4-row');
+      row.appendChild(v45Btn(s.tvOn ? 'TV 끄기' : 'TV 켜기', 'v4-chip' + (s.tvOn ? ' on' : ''), () => v47PartySetTv(!s.tvOn, s.tvCh), 'v47TvToggle'));
+      for (let i = 0; i < s.tvChannels.length; i += 1) row.appendChild(v45Btn(s.tvChannels[i], 'v4-chip' + (s.tvOn && s.tvCh === i ? ' on' : ''), () => v47PartySetTv(true, i), 'v47TvCh_' + i));
+      sec.appendChild(row); elV47PartyBody.appendChild(sec); }
+    { const sec = v44Sec('파티 BGM', `현재 ${s.bgmDef.name} — 라디오로 실제 재생`);
+      const row = v46El('div', 'v4-row');
+      for (const b of s.bgms) row.appendChild(v45Btn(b.name, 'v4-chip' + (s.bgm === b.id ? ' on' : ''), () => v47PartySetBgm(b.id), 'v47Bgm_' + b.id));
+      sec.appendChild(row); elV47PartyBody.appendChild(sec); }
+    { const sec = v44Sec('게스트 · 커피머신', `게스트 ${s.guests.length}명 · 커피 ${s.coffee}잔`);
+      if (!s.guests.length) sec.appendChild(v46El('div', 'c-desc', s.mode === 'online' ? '아직 참가한 게스트가 없습니다 — 초대 코드를 공유하세요 (실제 플레이어만 표시).' : '로컬 홈 파티 — 게스트는 온라인 실제 플레이어만 표시됩니다 (가짜 게스트 없음).'));
+      for (const g of s.guests) {
+        const row = v46El('div', 'v4-row');
+        row.appendChild(v46El('span', 'v47-tag on', g.name));
+        row.appendChild(v45Btn('강퇴', 'v4-chip', () => v47PartyKick(g.id), 'v47Kick_' + g.id));
+        sec.appendChild(row);
+      }
+      sec.appendChild(v46El('div', 'c-desc', `커피머신: 집 안 커피머신(E)을 쓰면 파티 커피 잔 수가 늘고 모두에게 동기화됩니다. 현재 ${s.coffee}잔.`));
+      elV47PartyBody.appendChild(sec); }
+  }
+  if (v47MpOnline()) {
+    const sec = v44Sec('초대 코드로 참가', '온라인 실제 플레이어의 파티에 코드로 참가 (party_join)');
+    const inp = v46El('input', null, null); inp.id = 'v47PartyJoinInput'; inp.maxLength = 6; inp.placeholder = '초대 코드 6자리'; inp.value = v47State.joinCode || ''; inp.spellcheck = false; inp.autocomplete = 'off';
+    inp.addEventListener('input', () => { v47State.joinCode = inp.value.toUpperCase(); });
+    inp.addEventListener('pointerdown', (e) => e.stopPropagation());
+    sec.appendChild(inp);
+    const row = v46El('div', 'v4-row');
+    row.appendChild(v45Btn('코드로 참가', 'v4-btn', () => v47PartyJoin(v47State.joinCode), 'v47PartyJoinBtn'));
+    if (v47State.joinMsg) row.appendChild(v46El('span', 'v47-tag ' + (v47State.joinErr ? 'warn' : 'ok'), v47State.joinMsg));
+    sec.appendChild(row); elV47PartyBody.appendChild(sec);
+  }
+}
+
+// ------------------------------------------------------------------ online protocol hooks (real players only)
+function v47OnPlateList(msg) { try { v47Plate.applyServerList(msg && msg.listings ? msg.listings : []); } catch (e) { /* */ } if (v47State.panels.plate) v47RenderPlatePanel(); v47UpdatePlateMenu(); }
+function v47OnPlateBid(msg) {
+  const r = v47Plate.applyServerBid(msg);
+  if (r && r.ok) {
+    const last = v47Plate.save.last;
+    if (last && last.type === 'online_bid_me') toast(`입찰 성공 — ${fmtNum(last.amount)}코인 · 다음 최소 ${fmtNum(last.min)}코인`, 1.5);
+    else if (last && last.type === 'outbid') toast(`다른 입찰자에게 밀렸습니다 — ${fmtNum(last.amount)}코인 (${last.by})`, 1.6);
+  }
+  if (v47State.panels.plate) v47RenderPlatePanel();
+}
+function v47OnPlateSold(msg) {
+  const r = v47Plate.applyServerSold(msg || {});
+  const last = v47Plate.save.last;
+  if (last && last.type === 'won_online') { garage.plate = (v47Plate.equippedDef() || {}).text || garage.plate; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } toast(`온라인 낙찰 — ${last.text} · ${fmtNum(last.price)}코인 · 장착 완료`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+  else if (last && last.type === 'sold_online') toast(`내 번호판 판매 — ${last.text} · +${fmtNum(last.price)}코인 (${last.buyerName})`, 2.0);
+  else if (last && last.type === 'failed_funds') toast('낙찰했지만 코인이 부족해 번호판을 받지 못했습니다', 1.8);
+  v47AfterPlateChange();
+  return r;
+}
+function v47OnPlateExpired(msg) { v47Plate.applyServerExpired(msg || {}); if (v47State.panels.plate) v47RenderPlatePanel(); }
+function v47OnPartyList(msg) { /* room party list snapshot — informational */ }
+function v47OnPartyOpen(msg) { if (msg && msg.hostId !== v47MpSelfId()) v47Party.applyServerOpen(msg); }
+function v47OnPartyState(msg) {
+  if (!msg) return;
+  const me = v47MpSelfId();
+  const patch = { ...msg, open: true };
+  if (msg.hostId === me) { v47Party.applyServerState(patch); }
+  else {
+    v47Party.applyServerState(patch);
+    save.v47.party.mode = 'online'; save.v47.party.open = true;
+    if (msg.joinedId === me) { v47Party.save.joined += 0; toast(`홈 파티 참가 — ${msg.hostName || '호스트'}의 「${msg.homeName || '집'}」 (코드 ${msg.code})`, 1.8); }
+  }
+  v47State.party.appliedSig = '';
+  if (v47State.panels.party) v47RenderPartyPanel();
+  v47UpdatePartyMenu();
+}
+function v47OnPartyClosed(msg) { v47Party.applyServerClosed(msg || {}); v47State.party.appliedSig = ''; if (v47State.panels.party) v47RenderPartyPanel(); v47UpdatePartyMenu(); }
+
+// ------------------------------------------------------------------ panels open / close
+function v47CloseAllPanels(except) {
+  for (const k of ['plate', 'event', 'party']) { if (k === except) continue; if (v47State.panels[k]) { v47State.panels[k] = false; const el = k === 'plate' ? elV47PlatePanel : k === 'event' ? elV47EventPanel : elV47PartyPanel; if (el) el.classList.remove('open'); } }
+}
+function v47OpenPanel(k) {
+  setMenuOpen(false); v43ClosePanelsExcept('v47-' + k);
+  try { if (k !== 'plate' && v46State.panels.salon) v46CloseSalonPanel(); if (k !== 'party' && v46State.panels.fashion) v46CloseFashionPanel(); } catch (e) { /* */ }
+  v47CloseAllPanels(k);
+  v47State.panels[k] = true;
+  const el = k === 'plate' ? elV47PlatePanel : k === 'event' ? elV47EventPanel : elV47PartyPanel;
+  if (el) el.classList.add('open');
+  if (k === 'plate') { v47Plate.tick(Date.now()); v47RenderPlatePanel(); }
+  else if (k === 'event') v47RenderEventPanel();
+  else v47RenderPartyPanel();
+  try { audio.click(520); } catch (e) { /* */ }
+}
+function v47ClosePanel(k) { v47State.panels[k] = false; const el = k === 'plate' ? elV47PlatePanel : k === 'event' ? elV47EventPanel : elV47PartyPanel; if (el) el.classList.remove('open'); }
+if ($('v47PlateBtn')) $('v47PlateBtn').addEventListener('click', (e) => { e.stopPropagation(); v47OpenPanel('plate'); });
+if ($('v47EventBtn')) $('v47EventBtn').addEventListener('click', (e) => { e.stopPropagation(); v47OpenPanel('event'); });
+if ($('v47PartyBtn')) $('v47PartyBtn').addEventListener('click', (e) => { e.stopPropagation(); v47OpenPanel('party'); });
+if (elV47PlateClose) elV47PlateClose.addEventListener('click', (e) => { e.stopPropagation(); v47ClosePanel('plate'); });
+if (elV47EventClose) elV47EventClose.addEventListener('click', (e) => { e.stopPropagation(); v47ClosePanel('event'); });
+if (elV47PartyClose) elV47PartyClose.addEventListener('click', (e) => { e.stopPropagation(); v47ClosePanel('party'); });
+for (const id of ['v47PlatePanel', 'v47EventPanel', 'v47PartyPanel']) { const p = $(id); if (p) p.addEventListener('pointerdown', (e) => e.stopPropagation()); }
+
+// ------------------------------------------------------------------ per-frame V4.7 hook (called from step() in drive mode)
+function v47Step(dt) {
+  // (a) plate: 3D plate texture stays in sync even after garage re-applies · auction settlement tick (1 s)
+  v47ApplyPlate(false);
+  v47State.auctionT += dt;
+  if (v47State.auctionT >= 1.0) {
+    v47State.auctionT = 0;
+    const before = v47Plate.save.last ? `${v47Plate.save.last.type}|${v47Plate.save.last.t}` : '';
+    v47Plate.tick(Date.now());
+    const after = v47Plate.save.last ? `${v47Plate.save.last.type}|${v47Plate.save.last.t}` : '';
+    if (after !== before) {
+      const last = v47Plate.save.last;
+      if (last.type === 'won') { garage.plate = (v47Plate.equippedDef() || {}).text || garage.plate; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } toast(`낙찰 — ${last.text} · ${fmtNum(last.price)}코인 · 장착 완료`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+      else if (last.type === 'failed_funds') toast(`낙찰 실패 — 코인 부족 (${fmtNum(last.need)}코인 필요) · 번호판이 경매장으로 돌아갑니다`, 2.0);
+      else if (last.type === 'expired') toast(`경매 만료 — ${last.source === 'house' ? '경매장 매물' : '내 번호판'} (입찰자 없음)`, 1.6);
+      else if (last.type === 'won_remote') toast(`경매 낙찰 — ${last.buyerName} (${fmtNum(last.price)}코인)`, 1.6);
+      else if (last.type === 'sold') toast(`판매 완료 — ${fmtNum(last.price)}코인 · ${last.buyerName}`, 1.8);
+      v47AfterPlateChange();
+    }
+    if (v47State.panels.plate) { const now = Date.now(); v47State.panelRefresh = (v47State.panelRefresh || 0) + 1; if (v47State.panelRefresh % 2 === 0) v47RenderPlatePanel(); }
+  }
+  // (b) guerrilla event: spawn / despawn / animate + HUD
+  v47GuerrillaTick(dt);
+  // (c) drone / altWorld → hide the party HUD
+  if (elV47PartyHud && state.appMode !== 'interior') elV47PartyHud.classList.remove('open');
+}
+
+function v47Boot() {
+  // restore the equipped plate onto the freshly mounted car (3D plateMesh texture)
+  const def = v47Plate.equippedDef();
+  if (def) { garage.plate = def.text; }
+  v47ApplyPlate(true);
+  // settle auctions that ran out while the game was closed (offline honest settlement)
+  try { v47Plate.tick(Date.now()); } catch (e) { /* */ }
+  v47UpdatePlateMenu(); v47UpdateEventMenu(); v47UpdatePartyMenu();
+  if (v47State.seenEventT === 0 && save.v47.guerrilla.last) v47State.seenEventT = save.v47.guerrilla.last.claimedAt || 0;
+}
+
+// ------------------------------------------------------------------ debug / test API (__game.v47)
+const v47DebugApi = {
+  plate: {
+    state: () => v47Plate.snapshot(), list: () => v47Plate.listAll(), pool: RARE_PLATES.map((p) => ({ ...p })),
+    bid: (id, amount) => v47Plate.bid(id, amount), buyNow: (id) => v47Plate.buyNow(id), listPlate: (id, cfg) => v47Plate.listPlate(id, cfg), cancel: (id) => v47Plate.cancel(id),
+    equip: (id) => v47PlateEquip(id), unequip: () => v47PlateUnequip(), registerCustom: (t) => v47Plate.registerCustom(t), issue: (t) => { v47State.plateCustom = t; return v47PlateIssue(); },
+    tick: (nowMs) => { const r = v47Plate.tick(nowMs == null ? Date.now() : nowMs); v47AfterPlateChange(); return r; }, minBid: (l) => v47Plate.minBid(l), validateCustom: (t) => v47Plate.validateCustomText(t),
+    applyServerList: (list) => { const r = v47Plate.applyServerList(list); if (v47State.panels.plate) v47RenderPlatePanel(); return r; },
+    applyServerBid: (msg) => { v47OnPlateBid(msg); return v47Plate.snapshot(); },
+    applyServerSold: (msg) => { v47OnPlateSold(msg); return v47Plate.snapshot(); },
+    applyServerExpired: (msg) => { v47OnPlateExpired(msg); return v47Plate.snapshot(); },
+    simRemoteBid: (id, bidderId, bidderName, amount, nowMs) => v47Plate.simRemoteBid(id, bidderId, bidderName, amount, nowMs),
+    panel: () => ({ open: v47State.panels.plate, domOpen: !!(elV47PlatePanel && elV47PlatePanel.classList.contains('open')), note: elV47PlateNote ? elV47PlateNote.textContent : '', cards: elV47PlateBody ? elV47PlateBody.querySelectorAll('.v44-card').length : 0, buttons: elV47PlateBody ? elV47PlateBody.querySelectorAll('button').length : 0, text: elV47PlateBody ? elV47PlateBody.textContent.slice(0, 1400) : '', hasInput: !!(elV47PlateBody && elV47PlateBody.querySelector('#v47PlateCustomInput')) }),
+    open: () => v47OpenPanel('plate'), close: () => v47ClosePanel('plate'),
+    visual: () => ({ text: garage.plate, style: car && car.plateStyle ? car.plateStyle() : null, appliedKey: v47PlateAppliedKey, equipped: save.v47.plates.equipped, plateCanvas: !!(car && car.plateCanvas), texVersion: (car && car.plateMesh && car.plateMesh.material && car.plateMesh.material.map) ? car.plateMesh.material.map.version : null, meshInScene: !!(car && car.plateMesh), canvasDataUrl: (() => { try { return car.plateCanvas.toDataURL('image/png'); } catch (e) { return null; } })() }),
+    save: () => JSON.parse(JSON.stringify(save.v47.plates)),
+    constants: { ...PLATE_RULES },
+  },
+  event: {
+    state: () => v47Guerrilla.snapshot(), active: () => v47Guerrilla.activeEvent(), trigger: (typeId) => v47EventTrigger(typeId || 'crate'), triggerNear: () => v47EventTriggerNear(), clear: () => { v47Guerrilla.clearTrigger(); v47State.ev.active = null; v47RemoveEventGroup(); return true; },
+    canClaim: (ctx) => v47Guerrilla.canClaim(v47Guerrilla.activeEvent(), ctx || { s: state.s, lat: state.lat, kmh: Math.abs(state.speed) * 3.6 }),
+    interact: () => v47EventInteract(),
+    moveTo: () => { const ev = v47Guerrilla.activeEvent(); if (!ev) return false; state.s = ((ev.s % L) + L) % L; state.lat = Math.max(-5.5, Math.min(5.5, ev.lat)); state.latVel = 0; state.speed = 0; state.gear = 'P'; state.prevS = state.s; world.update(state.s, true); props.update(state.s); const tf = mainTrack.sample(state.s, {}); w30Recenter(tf.px + tf.rx * state.lat, tf.pz + tf.rz * state.lat); snapCamera(); return { s: Math.round(state.s), lat: +state.lat.toFixed(2) }; },
+    world: () => { const g = v47State.ev.group; if (!g) return null; const names = {}; g.traverse((o) => { if (o.name) names[o.name] = (names[o.name] || 0) + 1; }); let meshes = 0; g.traverse((o) => { if (o.isMesh) meshes += 1; }); return { typeId: g.userData.typeId, pos: g.position.toArray().map((v) => +v.toFixed(2)), children: g.children.length, meshes, names, lightIntensity: g.userData.light ? +g.userData.light.intensity.toFixed(2) : null, beaconOpacity: g.userData.beaconMat ? +g.userData.beaconMat.opacity.toFixed(2) : null, painted: g.userData.painted || 0, inWorld: !!(g.parent) }; },
+    hud: () => ({ open: !!(elV47EventHud && elV47EventHud.classList.contains('open')), name: elV47EventHudName ? elV47EventHudName.textContent : '', dist: elV47EventHudDist ? elV47EventHudDist.textContent : '', act: elV47EventHudAct ? elV47EventHudAct.textContent : '' }),
+    panel: () => ({ open: v47State.panels.event, domOpen: !!(elV47EventPanel && elV47EventPanel.classList.contains('open')), note: elV47EventNote ? elV47EventNote.textContent : '', cards: elV47EventBody ? elV47EventBody.querySelectorAll('.v44-card').length : 0, buttons: elV47EventBody ? elV47EventBody.querySelectorAll('button').length : 0, text: elV47EventBody ? elV47EventBody.textContent.slice(0, 1400) : '' }),
+    open: () => v47OpenPanel('event'), close: () => v47ClosePanel('event'),
+    save: () => JSON.parse(JSON.stringify(save.v47.guerrilla)), slotEvent: (slot) => v47Guerrilla.slotEvent(slot), next: () => v47Guerrilla.nextSlotInfo(), constants: { ...GUERRILLA }, types: GUERRILLA_TYPES.map((t) => ({ ...t })),
+  },
+  party: {
+    state: () => v47Party.snapshot(), open: () => v47PartyOpen(), close: () => v47PartyClose(), setMood: (id) => v47PartySetMood(id), setTv: (on, ch) => v47PartySetTv(on, ch), setBgm: (id) => v47PartySetBgm(id),
+    kick: (id) => v47PartyKick(id), addGuest: (g) => v47Party.addGuest(g), removeGuest: (id) => v47Party.removeGuest(id), join: (code) => v47PartyJoin(code),
+    applyServerState: (msg) => v47OnPartyState(msg), applyServerOpen: (msg) => v47Party.applyServerOpen(msg), applyServerClosed: (msg) => v47OnPartyClosed(msg),
+    canHost: () => v47PartyCanHostHere(), invite: () => v47Party.inviteText(), label: () => v47Party.label(),
+    panel: () => ({ open: v47State.panels.party, domOpen: !!(elV47PartyPanel && elV47PartyPanel.classList.contains('open')), note: elV47PartyNote ? elV47PartyNote.textContent : '', buttons: elV47PartyBody ? elV47PartyBody.querySelectorAll('button').length : 0, text: elV47PartyBody ? elV47PartyBody.textContent.slice(0, 1400) : '', hasJoinInput: !!(elV47PartyBody && elV47PartyBody.querySelector('#v47PartyJoinInput')) }),
+    openPanel: () => v47OpenPanel('party'), closePanel: () => v47ClosePanel('party'),
+    kit: () => { const k = v47State.party.kit; if (!k) return null; const names = {}; let meshes = 0; k.traverse((o) => { if (o.isMesh) meshes += 1; if (o.name) names[o.name] = (names[o.name] || 0) + 1; }); const info = interiorInfo(); const lt = info && info.lights ? { key: '#' + info.lights.key.color.getHexString(), fill: info.lights.fill ? '#' + info.lights.fill.color.getHexString() : null, cove: info.lights.cove ? '#' + info.lights.cove.color.getHexString() : null } : null; const pl = k.getObjectByName('v47PartyLight'); return { inGroup: !!k.parent, meshes, names, lightColor: pl ? '#' + pl.color.getHexString() : null, interiorLights: lt, appliedSig: v47State.party.appliedSig, tvOn: state.interior.tvOn, tvCh: state.interior.tvCh, radio: state.radio }; },
+    hud: () => ({ open: !!(elV47PartyHud && elV47PartyHud.classList.contains('open')), text: elV47PartyHudTxt ? elV47PartyHudTxt.textContent : '' }),
+    save: () => JSON.parse(JSON.stringify(save.v47.party)), constants: { ...PARTY_RULES }, moods: PARTY_MOODS.map((m) => ({ ...m })), bgms: PARTY_BGM.map((b) => ({ ...b })),
+  },
+};
+
 // ------------------------------------------------------------------ boot
 buildEnvUI();
 updateMuteUI();
@@ -10752,6 +11569,8 @@ updateFxChip();
 // V4.6: restore the saved salon dye + equipped outfit on the freshly loaded CC0 character, and re-apply real Korea time/weather if the toggle was ON
 if (playerChar) { try { await v46ApplyCharacterLook(); } catch (e) { /* */ } }
 if (save.v46 && save.v46.realtime && save.v46.realtime.on) { try { v46RealtimeApply(false); } catch (e) { /* */ } }
+// V4.7: restore the equipped rare plate onto the car's 3D plateMesh + settle auctions that expired while closed
+try { v47Boot(); } catch (e) { /* */ }
 state.speed = 0;
 
 const clock = new THREE.Clock();
@@ -11105,6 +11924,8 @@ window.__game = {
   v451: v451DebugApi,
   // ---- V4.6 hooks: self car wash bay · breakdown & tow · real Korea time/weather · hair salon · fashion
   v46: v46DebugApi,
+  // ---- V4.7 hooks: rare plate auction · guerrilla event · home party
+  v47: v47DebugApi,
 };
 
 if (AUTORUN) startGame();

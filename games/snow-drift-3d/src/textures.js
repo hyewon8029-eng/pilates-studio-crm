@@ -1053,28 +1053,39 @@ export function makePalmFrondTexture() {
 }
 
 // car licence plate (white Korean-style plate with dark text)
-export function drawPlate(canvas, text) {
+export function drawPlate(canvas, text, style) {
   const W = canvas.width, H = canvas.height, ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#f4f5f2';
+  // V4.7: rare plate styles ('gold' = black plate · gold frame & digits, 'pearl' = pearl white · deep-blue digits & gold frame)
+  const rare = style === 'gold' || style === 'pearl';
+  let bg = '#f4f5f2', ink = '#141519', border = '#17181c', badge = '#1b4fa8';
+  if (style === 'gold') { bg = '#101216'; ink = '#f1d488'; border = '#c8a96a'; badge = '#c8a96a'; }
+  else if (style === 'pearl') { bg = '#eef2f7'; ink = '#15294d'; border = '#c8a96a'; badge = '#15294d'; }
+  else if (style === 'custom') { bg = '#f4f5f2'; ink = '#141519'; border = '#17181c'; badge = '#8a6f3a'; }
+  if (style === 'gold') {
+    const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#1b1d24'); g.addColorStop(0.5, '#0d0f13'); g.addColorStop(1, '#191b21'); ctx.fillStyle = g;
+  } else ctx.fillStyle = bg;
   roundRect(ctx, 0, 0, W, H, 14); ctx.fill();
-  ctx.strokeStyle = '#17181c'; ctx.lineWidth = 6;
+  ctx.strokeStyle = border; ctx.lineWidth = rare ? 8 : 6;
   roundRect(ctx, 5, 5, W - 10, H - 10, 11); ctx.stroke();
-  ctx.fillStyle = '#1b4fa8';
+  if (rare) { ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 2; roundRect(ctx, 14, 14, W - 28, H - 28, 8); ctx.stroke(); }
+  ctx.fillStyle = badge;
   roundRect(ctx, 16, 14, 46, 26, 5); ctx.fill();
-  ctx.fillStyle = '#f4f5f2';
+  ctx.fillStyle = style === 'gold' ? '#101216' : '#f4f5f2';
   ctx.font = '800 16px "Noto Sans CJK KR", "Noto Sans KR", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('SD', 39, 28);
+  ctx.fillText(rare ? 'R' : 'SD', 39, 28);
   let fs = 66;
   ctx.font = `900 ${fs}px "Noto Sans CJK KR", "Noto Sans KR", sans-serif`;
   const txt = (text || '').slice(0, 12);
   while (ctx.measureText(txt).width > W - 90 && fs > 20) { fs -= 3; ctx.font = `900 ${fs}px "Noto Sans CJK KR", "Noto Sans KR", sans-serif`; }
-  ctx.fillStyle = '#141519';
+  if (style === 'gold') {
+    const tg = ctx.createLinearGradient(0, 20, 0, H - 20); tg.addColorStop(0, '#fff0be'); tg.addColorStop(0.5, '#e2bd6c'); tg.addColorStop(1, '#b48e45'); ctx.fillStyle = tg;
+  } else ctx.fillStyle = ink;
   ctx.fillText(txt, W / 2 + 8, H / 2 + 6);
 }
-export function makePlateTexture(text) {
+export function makePlateTexture(text, style) {
   const c = makeCanvas(512, 116);
-  drawPlate(c, text);
+  drawPlate(c, text, style);
   const t = canvasTex(c, { srgb: true, repeat: false });
   t.anisotropy = 8;
   return t;

@@ -135,6 +135,17 @@ export class MultiplayerClient {
     // V4.6: breakdown tow call (tow_call / tow_accept) from real players in the room
     this.onTowCall = options.onTowCall || null;
     this.onTowAccept = options.onTowAccept || null;
+    // V4.7: rare plate auction (plate_list / plate_bid / plate_sold / plate_expired) + home party (party_open / party_state / party_closed)
+    this.onPlateList = options.onPlateList || null;
+    this.onPlateBid = options.onPlateBid || null;
+    this.onPlateSold = options.onPlateSold || null;
+    this.onPlateExpired = options.onPlateExpired || null;
+    this.onPartyList = options.onPartyList || null;
+    this.onPartyOpen = options.onPartyOpen || null;
+    this.onPartyState = options.onPartyState || null;
+    this.onPartyClosed = options.onPartyClosed || null;
+    this.plates = null;
+    this.parties = null;
     this.lastCarMeet = null;
     this.leaderboard = null;
     this.market = null;
@@ -453,6 +464,36 @@ export class MultiplayerClient {
     return this._sendAction({ t: 'tow_call', reason: rr, carId: String(carId || '').slice(0, 32), s: Math.round(ss), lat: Math.round(la * 100) / 100 });
   }
   sendTowAccept(callId) { if (!callId) return false; return this._sendAction({ t: 'tow_accept', callId: String(callId).slice(0, 24) }); }
+  // V4.7 — rare plate auction + home party protocol
+  sendPlateList() { return this._sendAction({ t: 'plate_list' }); }
+  sendPlateSell(l) {
+    if (!l || typeof l !== 'object') return false;
+    const plateId = String(l.plateId || '').slice(0, 24); const text = String(l.text || '').slice(0, 12);
+    const sp = Math.round(Number(l.startPrice) || 0), bs = Math.round(Number(l.bidStep) || 0), dur = Math.round(Number(l.durationMs) || 0);
+    if (!plateId || !text || sp < 100 || bs < 50 || dur < 30000 || dur > 3600000) return false;
+    const msg = { t: 'plate_sell', plateId, text, style: l.style === 'gold' || l.style === 'pearl' || l.style === 'custom' ? l.style : null, startPrice: sp, bidStep: bs, durationMs: dur };
+    if (l.buyNow != null) { const bn = Math.round(Number(l.buyNow)); if (!(bn > sp && bn <= 9999999)) return false; msg.buyNow = bn; }
+    return this._sendAction(msg);
+  }
+  sendPlateBid(listingId, amount) {
+    const a = Number(amount); if (!listingId || !isFinite(a) || a <= 0) return false;
+    return this._sendAction({ t: 'plate_bid', listingId: String(listingId).slice(0, 24), amount: Math.round(a) });
+  }
+  sendPlateBuy(listingId) { if (!listingId) return false; return this._sendAction({ t: 'plate_buy', listingId: String(listingId).slice(0, 24) }); }
+  sendPlateCancel(listingId) { if (!listingId) return false; return this._sendAction({ t: 'plate_cancel', listingId: String(listingId).slice(0, 24) }); }
+  sendPartyOpen(code, homeId, homeName, state) {
+    const c = String(code || '').toUpperCase().slice(0, 6); if (!/^[A-Z0-9]{6}$/.test(c)) return false;
+    const st = state && typeof state === 'object' ? { mood: state.mood, tvOn: !!state.tvOn, tvCh: Math.round(Number(state.tvCh) || 0), bgm: state.bgm, coffee: Math.round(Number(state.coffee) || 0) } : {};
+    return this._sendAction({ t: 'party_open', code: c, homeId: String(homeId || '').slice(0, 24), homeName: String(homeName || '').slice(0, 48), state: st });
+  }
+  sendPartyJoin(code) { const c = String(code || '').toUpperCase().slice(0, 6); if (!/^[A-Z0-9]{6}$/.test(c)) return false; return this._sendAction({ t: 'party_join', code: c }); }
+  sendPartyLeave() { return this._sendAction({ t: 'party_leave' }); }
+  sendPartyKick(target) { if (!target) return false; return this._sendAction({ t: 'party_kick', target: String(target).slice(0, 32) }); }
+  sendPartyState(state) {
+    if (!state || typeof state !== 'object') return false;
+    return this._sendAction({ t: 'party_state', mood: state.mood, tvOn: state.tvOn !== false, tvCh: Math.round(Number(state.tvCh) || 0), bgm: state.bgm, coffee: Math.round(Number(state.coffee) || 0) });
+  }
+  sendPartyClose() { return this._sendAction({ t: 'party_close' }); }
 
   // ───────────────────────────── receiving ─────────────────────────────
 
@@ -479,6 +520,8 @@ export class MultiplayerClient {
         if (msg.market && typeof this.onMarketList === 'function') this.onMarketList({ listings: msg.market });
         if (Array.isArray(msg.crews) && typeof this.onCrewList === 'function') this.onCrewList({ crews: msg.crews });
         if (Array.isArray(msg.ghosts) && typeof this.onGhostList === 'function') this.onGhostList({ ghosts: msg.ghosts });
+        if (Array.isArray(msg.plates) && typeof this.onPlateList === 'function') this.onPlateList({ listings: msg.plates });
+        if (Array.isArray(msg.parties) && typeof this.onPartyList === 'function') this.onPartyList({ parties: msg.parties });
         if (typeof this.onWelcome === 'function') this.onWelcome(msg);
         break;
       case 'room':
@@ -574,6 +617,34 @@ export class MultiplayerClient {
         break;
       case 'tow_accept':
         if (typeof this.onTowAccept === 'function') this.onTowAccept(msg);
+        break;
+      case 'plate_list':
+        this.plates = msg;
+        if (typeof this.onPlateList === 'function') this.onPlateList(msg);
+        break;
+      case 'plate_bid':
+        if (typeof this.onPlateBid === 'function') this.onPlateBid(msg);
+        break;
+      case 'plate_sold':
+        if (typeof this.onPlateSold === 'function') this.onPlateSold(msg);
+        break;
+      case 'plate_expired':
+        if (typeof this.onPlateExpired === 'function') this.onPlateExpired(msg);
+        break;
+      case 'party_list':
+        this.parties = msg;
+        if (typeof this.onPartyList === 'function') this.onPartyList(msg);
+        break;
+      case 'party_open':
+        if (typeof this.onPartyOpen === 'function') this.onPartyOpen(msg);
+        break;
+      case 'party_state':
+        this.party = msg;
+        if (typeof this.onPartyState === 'function') this.onPartyState(msg);
+        break;
+      case 'party_closed':
+        this.party = null;
+        if (typeof this.onPartyClosed === 'function') this.onPartyClosed(msg);
         break;
       case 'error':
         this.lastError = msg;
