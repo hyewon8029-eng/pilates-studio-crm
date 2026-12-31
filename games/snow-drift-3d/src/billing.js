@@ -44,6 +44,8 @@ export function defaultSave() {
     injeBest: { lapSec: null, driftScore: 0, bestCombo: 0, zones: {}, runs: 0 },
     // ---- V4.2.2: driving physics model — 'real' (2D bicycle, default) | 'arcade' (legacy 1D rail)
     drivePhysics: 'real',
+    // ---- V4.4: rest-stop photo stamps · food purchase counts (per spot one-time +200 coin stamp reward)
+    v44: { stamps: {}, foodCounts: {}, photoCount: 0, stampCoins: 0 },
   };
 }
 
@@ -151,6 +153,23 @@ export function migrateSave(raw) {
   }
   // V4.2.2: driving physics model (anything but the explicit 'arcade' value falls back to the real 2D bicycle)
   out.drivePhysics = raw.drivePhysics === 'arcade' ? 'arcade' : 'real';
+  // V4.4: rest-stop photo stamps (3 spots) · food purchase counts
+  out.v44 = { stamps: {}, foodCounts: {}, photoCount: 0, stampCoins: 0 };
+  if (v420PlainObj(raw.v44)) {
+    const v = raw.v44;
+    if (v420PlainObj(v.stamps)) {
+      for (const id of ['photo-forest', 'photo-coast', 'photo-inje']) {
+        const s = v.stamps[id];
+        if (!v420PlainObj(s)) continue;
+        out.v44.stamps[id] = { at: num(s.at, 0), date: String(s.date || '').slice(0, 24), carId: String(s.carId || '').slice(0, 32), carName: String(s.carName || '').slice(0, 48), place: String(s.place || '').slice(0, 32) };
+      }
+    }
+    if (v420PlainObj(v.foodCounts)) {
+      for (const id of ['sotteok', 'udon', 'ramen', 'americano']) out.v44.foodCounts[id] = num(v.foodCounts[id], 0);
+    }
+    out.v44.photoCount = num(v.photoCount, 0);
+    out.v44.stampCoins = num(v.stampCoins, 0);
+  }
   out.v = SAVE_VERSION;
   return out;
 }

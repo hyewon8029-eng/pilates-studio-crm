@@ -260,6 +260,15 @@ export function createMpUI(ctx) {
       onCarMeet: (id, state) => { if (ctx.onCarMeet) { try { ctx.onCarMeet(id, state); } catch { /* */ } } },
       onPassenger: (msg) => { if (ctx.onPassenger) { try { ctx.onPassenger(msg); } catch { /* */ } } },
       onLeaderboard: (msg) => { if (ctx.onLeaderboard) { try { ctx.onLeaderboard(msg); } catch { /* */ } } },
+      // V4.4: pursuit (role/state/checkpoint/bust) + used-car market (list/sold/bid/expired) → forwarded to the game
+      onPursuitRole: (msg) => { if (ctx.onPursuitRole) { try { ctx.onPursuitRole(msg); } catch { /* */ } } },
+      onPursuitState: (msg) => { if (ctx.onPursuitState) { try { ctx.onPursuitState(msg); } catch { /* */ } } },
+      onPursuitCheckpoint: (msg) => { if (ctx.onPursuitCheckpoint) { try { ctx.onPursuitCheckpoint(msg); } catch { /* */ } } },
+      onPursuitBust: (msg) => { if (ctx.onPursuitBust) { try { ctx.onPursuitBust(msg); } catch { /* */ } } },
+      onMarketList: (msg) => { if (ctx.onMarketList) { try { ctx.onMarketList(msg); } catch { /* */ } } },
+      onMarketSold: (msg) => { if (ctx.onMarketSold) { try { ctx.onMarketSold(msg); } catch { /* */ } } },
+      onMarketBid: (msg) => { if (ctx.onMarketBid) { try { ctx.onMarketBid(msg); } catch { /* */ } } },
+      onMarketExpired: (msg) => { if (ctx.onMarketExpired) { try { ctx.onMarketExpired(msg); } catch { /* */ } } },
       onError: (err) => {
         st.error = err || null;
         st.lastErrorText = err ? `${err.code || 'error'}${err.reason ? ' · ' + err.reason : ''}${err.fatal ? ' (fatal)' : ''}` : '';

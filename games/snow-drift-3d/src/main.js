@@ -54,6 +54,11 @@ import { V422, v422CreateState, v422ResetState, v422BuildParams, v422Step, v422P
 import { createLeaderboard, LB_BOARDS, LB_BOARD_IDS, boardDef, fmtLbValue, LB_STORAGE_KEY } from './leaderboard.js';
 import { createBovSystem, bovClassFor, BOV_LIFT_RPM } from './bov_system.js';
 import { createDrone } from './drone.js';
+// V4.4: multiplayer pursuit · used-car market · in-car Web Audio rhythm · dawn rest stop foods & photo stamps
+import { createPursuitSystem, createPursuitSiren, CHECKPOINT_DEFS as V44_CHECKPOINT_DEFS, PURSUIT as V44_PURSUIT } from './pursuit_system.js';
+import { createUsedMarket, MARKET_STORAGE_KEY, MARKET_LIMITS } from './used_market.js';
+import { createAudioRhythm, RHYTHM_TRACKS, RHYTHM_MOODS, moodHex } from './audio_rhythm.js';
+import { createRestStop, REST_STOPS as V44_REST_STOPS, PHOTO_SPOTS as V44_PHOTO_SPOTS, FOOD_MENU as V44_FOOD_MENU, foodById as v44FoodById, spotById as v44SpotById, stopById as v44StopById, buildPhotoDataUrl as v44BuildPhotoDataUrl, REST_STOP_DEFAULTS as V44_REST_DEFAULTS } from './rest_stop.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -102,6 +107,15 @@ const elBoardPanel = $('boardPanel'), elBoardBody = $('boardBody'), elBoardClose
 const elMeetHud = $('meetHud'), elMeetHudName = $('meetHudName'), elMeetHudInfo = $('meetHudInfo'), elMeetPrompt = $('meetPrompt');
 const elDroneHud = $('droneHud'), elDhAlt = $('dhAlt'), elDhSpd = $('dhSpd'), elDhDist = $('dhDist'), elDhMode = $('dhMode'), elDhTarget = $('dhTarget'), elDhModeBtn = $('dhModeBtn'), elDhUp = $('dhUp'), elDhDown = $('dhDown'), elDhTargetBtn = $('dhTargetBtn'), elDhExit = $('dhExit'), elDhHint = $('dhHint');
 const elPaxHud = $('paxHud'), elPaxTag = $('paxTag'), elPaxHint = $('paxHint'), elPaxExit = $('paxExit');
+// V4.4 DOM: pursuit · used-car market · drive audio rhythm · dawn rest stop
+const elPursuitBtn = $('pursuitBtn'), elPursuitMenuVal = $('pursuitMenuVal'), elPursuitPanel = $('pursuitPanel'), elPursuitBody = $('pursuitBody'), elPursuitClose = $('pursuitClose'), elPursuitStatus = $('pursuitStatus');
+const elMarketBtn = $('marketBtn'), elMarketMenuVal = $('marketMenuVal'), elMarketPanel = $('marketPanel'), elMarketBody = $('marketBody'), elMarketClose = $('marketClose'), elMarketNote = $('marketNote');
+const elRhythmBtn = $('rhythmBtn'), elRhythmMenuVal = $('rhythmMenuVal'), elAudioPanel = $('audioPanel'), elAudioBody = $('audioBody'), elAudioClose = $('audioClose'), elAudioNote = $('audioNote');
+const elRestBtn = $('restBtn'), elRestMenuVal = $('restMenuVal'), elRestPanel = $('restPanel'), elRestBody = $('restBody'), elRestClose = $('restClose'), elRestNote = $('restNote');
+const elPursuitHud = $('pursuitHud'), elPuRole = $('puRole'), elPuStars = $('puStars'), elPuPhase = $('puPhase'), elPuRoleBtn = $('puRoleBtn'), elPuBustFill = $('puBustFill'), elPuDist = $('puDist'), elPuBustTxt = $('puBustTxt'), elPuEscapeTxt = $('puEscapeTxt');
+const elRhythmHud = $('rhythmHud'), elRhTrack = $('rhTrack'), elRhBass = $('rhBass'), elRhBars = $('rhBars'), elRhMoodDots = $('rhMoodDots');
+const elRestHud = $('restHud'), elRestHudName = $('restHudName'), elRestHudInfo = $('restHudInfo'), elRestHudRow = $('restHudRow'), elRestEatFill = $('restEatFill'), elRestPrompt = $('restPrompt');
+let v44 = null;   // V4.4 runtime (assigned at the bottom, before boot)
 const elWanted = $('wanted'), elWantedStars = $('wantedStars'), elWantedInfo = $('wantedInfo');
 const elHealthFill = $('healthFill'), elFuelFill = $('fuelFill');
 const elPhoneBtn = $('phoneBtn'), elPhonePanel = $('phonePanel'), elPhoneBody = $('phoneBody'), elPhoneClose = $('phoneClose'), elPhoneClock = $('phoneClock'), elPhoneApps = $('phoneApps');
@@ -130,7 +144,7 @@ function setMenuOpen(on) {
 elMenuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(!elMenuTray.classList.contains('open')); });
 elMenuTray.addEventListener('pointerdown', (e) => e.stopPropagation());
 // V4.1.5: in-app CC BY 4.0 / CC0 1.0 license & credits modal (credits_view.js injects its own CSS, zero innerHTML)
-const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: 'SNOW DRIFT 3D · V4.3' });
+const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: 'SNOW DRIFT 3D · V4.4' });
 if (elCreditsBtn) elCreditsBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); creditsModal.open(); audio.click(520); });
 const STAR_PATH = 'M12 3.4l2.55 5.4 5.9.75-4.35 4.15 1.1 5.9L12 16.75 6.8 19.6l1.1-5.9L3.55 9.55l5.9-.75z';
 function setWantedStars(n) { if (elWantedStars) elWantedStars.innerHTML = [0, 1, 2].map((i) => `<svg class="${i < n ? 'lit' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`).join(''); }
@@ -1072,7 +1086,7 @@ const state = {
   s: 0, lat: 0, latVel: 0, speed: 0, steer: 0, steerVis: 0,
   throttle: 0, braking: false, nitro: 1, nitroActive: false,
   v422Assist: V422.SPIN_ASSIST,   // V4.2.2: counter-steer stability assist (0 = raw, 1 = max)
-  v422Hud: true,                  // V4.2.2: handling telemetry HUD visibility (real mode)
+  v422Hud: false,                 // V4.2.2: handling telemetry HUD visibility — OFF by default (toggle in ≡ → 주행 물리)
   dist: 0, shake: 0, time: 0, slip: 0, fovKick: 0,
   destIdx: 3, tunnel: 0, biome: 0, snowAmt: 1, airFrac: 0.5,
   hitCd: 0, lap: 0,
@@ -1513,8 +1527,9 @@ function desiredCamera(f, outPos, outLook) {
   // behind their own tail instead of burying it inside the rear body. For every car <= 6 m (911 4.42 … sedan 5.01)
   // longAdd is 0, so the legacy 6.2 m / 2.62 m / 9.1 m framing is byte-identical.
   const longAdd = Math.max(0, ((car && car.spec ? car.spec.len : 4.5) * 0.5) - 3.0);
-  const dist = (portrait ? 6.4 : 6.2) + longAdd * 1.15;
-  const height = (portrait ? 2.75 : 2.62) + longAdd * 0.42;
+  // V4.4 mobile portrait: pull the chase camera back slightly so the compact bottom HUD never covers the car
+  const dist = (portrait ? (window.innerWidth <= 600 ? 7.2 : 6.4) : 6.2) + longAdd * 1.15;
+  const height = (portrait ? (window.innerWidth <= 600 ? 3.1 : 2.75) : 2.62) + longAdd * 0.42;
   const lookAhead = (portrait ? 9.6 : 9.1) + longAdd * 1.3;
   outPos.set(cx - f.tx * dist, ty + height, cz - f.tz * dist);
   outLook.set(cx + f.tx * lookAhead, ty + (portrait ? 0.72 : 1.15) + longAdd * 0.30, cz + f.tz * lookAhead);
@@ -1753,6 +1768,8 @@ elGearBar.querySelectorAll('.gear-btn').forEach((b) => {
 
 // ------------------------------------------------------------------ game reset / start
 function resetGame() {
+  // V4.4: clear pursuit heat / patrol cars / rest-zone state before the reset
+  try { if (v44) v44ResetGame(); } catch (e) { /* */ }
   // V4.3: close car meet / passenger / drone / body panels before the state reset
   try { if (state.meet && state.meet.active) v43ExitMeet(''); } catch (e) { /* */ }
   try { if (state.passenger && state.passenger.mode) v43PassengerExit(false); } catch (e) { /* */ }
@@ -2040,7 +2057,7 @@ function step(dt) {
   const engBase = findOpt(ENGINES, garage.engine);
   // V4.2.0: octane combustion (knock / high-octane map) + tyre compound × surface grip (fuel_tires.js)
   const comb = v420Combustion();
-  const gr = v420GripNow();
+  const gr = v44GripMod(v420GripNow());   // V4.4: ramen drift-focus buff multiplies the lateral grip (×1.10, 45 s)
   const legacyTire = findOpt(TIRES, garage.tires);
   // V3.3 car class scaling: top speed, acceleration, lateral grip/max lateral speed
   const eng = { ...engBase, top: engBase.top * ph.top, accel: engBase.accel * ph.accel * comb.powerMul };
@@ -2283,6 +2300,8 @@ function step(dt) {
   // ---------------- audio
   // V4.3: car meet / panels / drone / passenger / leaderboard per-frame hook (rev showcase overrides rpm+throttle first)
   v43Step(dt, f);
+  // V4.4: pursuit · checkpoints · rest stop foods/photo · audio rhythm energy + cabin light sync · used-market auction tick
+  v44Step(dt, f);
   audio.update({
     rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
     nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
@@ -2467,6 +2486,8 @@ function applyCarLighting(k) {
   // V3.6: night / tunnel — headlights auto-ON + cabin ambient light auto-illuminates
   state.headlightsOn = k > 0.5;
   state.ambientK = k > 0.5 ? 2.6 : 1.1;
+  // V4.4 아메리카노(야간 시야) buff: cabin ambient ×1.35 and headlights forced on even in daylight
+  if (v44 && v44.rest && v44.rest.buffActive('americano')) { state.ambientK *= 1.35; if (k > 0.12) state.headlightsOn = true; }
   if (car.ambientLight) car.ambientLight.intensity = state.ambientK * (car.ambientScale !== undefined ? car.ambientScale : 1);
 }
 // V3.6 auto time-of-day cycle — with 시간대 '자동' the biome look slowly drifts 낮 → 노을 → 밤 → 새벽 and back.
@@ -2962,7 +2983,7 @@ window.addEventListener('keydown', (e) => {
   if (c === 'KeyN') { const o = TIME_MODES.map((m) => m.id); setTimeOfDay(o[(o.indexOf(state.timeOfDay) + 1) % o.length]); }
   if (c === 'KeyB') { const o = WEATHER_MODES.map((m) => m.id); setWeather(o[(o.indexOf(state.weather) + 1) % o.length]); }
   // V3.2 gear keys: P / R / V(D) and 1 / 2 / 3 — unambiguous, no collision with WASD steering
-  if (c === 'KeyP' || c === 'Digit1' || c === 'Numpad1') setGear('P');
+  if (c === 'KeyP' || c === 'Digit1' || c === 'Numpad1') { setGear('P'); if (c === 'KeyP') v44PhotoKey(); }
   if (c === 'KeyR' || c === 'Digit2' || c === 'Numpad2') setGear('R');
   if (c === 'KeyV' || c === 'Digit3' || c === 'Numpad3') setGear('D');
   if (c === 'KeyZ') { if (state.auto) toast('오토 모드에서는 자동 점멸'); else { state.signalL = !state.signalL; state.signalR = false; toast(state.signalL ? '좌측 방향지시등 ON' : '좌측 방향지시등 OFF', 0.8); } }
@@ -2979,6 +3000,7 @@ window.addEventListener('keydown', (e) => {
     else if (state.passenger.mode) v43PassengerExit();
     else if (elMeetPanel && elMeetPanel.classList.contains('open')) v43CloseMeet();
     else if (elBoardPanel && elBoardPanel.classList.contains('open')) v43CloseBoard();
+    else if (v44AnyPanelOpen()) v44CloseAllPanels();
     else if (elPremiumModal.classList.contains('open')) closePremiumModal();
     else if (state.phone.open) closePhone();
     else if (elPropPanel.classList.contains('open')) closeProperties();
@@ -3321,6 +3343,7 @@ function resetSave() {
   syncGarageUI();
   selectCar(FREE_DEFAULT.car, { silent: true });
   refreshWalletUI(); refreshStampsUI(); buildShopBody(); buildJobsUI();
+  try { if (v44) v44OnSaveReset(); } catch (e) { /* V4.4 market listings voided on save reset */ }
   return { coins: save.coins, diamonds: save.diamonds, ownedCars: save.ownedCars.slice(), car: garage.car };
 }
 
@@ -3661,6 +3684,7 @@ function buildShopPacks() {
 // ---------------------------------------------------------------- purchases (mock billing + coin/diamond wallet)
 function equipCar(id) {
   if (!ownsCar(id)) { toast('상점에서 잠금 해제하세요', 1.2); return false; }
+  if (v44 && v44.market && v44.market.isLocked(id)) { toast('중고차 거래소에 등록 중인 차량입니다 — 등록 취소 후 탑승할 수 있습니다', 1.8); return false; }
   closeShop();
   if (state.carId === id && garage.car === id) return true;
   selectCar(id);
@@ -5343,6 +5367,7 @@ const elMpBtn = $('mpBtn'), elMpMenuVal = $('mpMenuVal');
 const elPhysicsBtn = $('physicsBtn'), elPhysicsMenuVal = $('physicsMenuVal');
 const elPhysPanel = $('physPanel'), elPhysClose = $('physClose'), elPhysRealBtn = $('physRealBtn'), elPhysArcadeBtn = $('physArcadeBtn'), elPhysNote = $('physNote'), elPhysPanelMode = $('physPanelMode'), elPhysLive = $('physLive');
 const elPhysHud = $('physHud'), phAlphaF = $('phAlphaF'), phAlphaR = $('phAlphaR'), phYaw = $('phYaw'), phSteer = $('phSteer'), phLoad = $('phLoad'), phG = $('phG'), phBeta = $('phBeta'), phDrift = $('phDrift'), phRoll = $('phRoll'), phPitch = $('phPitch'), phMode = $('phMode');
+const elPhysHudBtn = $('physHudBtn');
 
 // ------------------------------------------------------------------ fuel tank / tyres / wash state helpers
 function v420FuelIdFor(carId) {
@@ -6133,6 +6158,15 @@ mpUI = createMpUI({
   onCarMeet: (id, state) => v43OnCarMeet(id, state),
   onPassenger: (msg) => v43OnPassenger(msg),
   onLeaderboard: (msg) => v43OnLeaderboard(msg),
+  // V4.4: pursuit + used-car market callbacks
+  onPursuitRole: (msg) => v44OnPursuitRole(msg),
+  onPursuitState: (msg) => v44OnPursuitState(msg),
+  onPursuitCheckpoint: (msg) => v44OnPursuitCheckpoint(msg),
+  onPursuitBust: (msg) => v44OnPursuitBust(msg),
+  onMarketList: (msg) => v44OnMarketList(msg),
+  onMarketSold: (msg) => v44OnMarketSold(msg),
+  onMarketBid: (msg) => v44OnMarketBid(msg),
+  onMarketExpired: (msg) => v44OnMarketExpired(msg),
 });
 if (elMpBtn) elMpBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); mpUI.open(); });
 
@@ -6144,6 +6178,7 @@ function v422UpdateMenuVal() {
   if (elPhysRealBtn) elPhysRealBtn.classList.toggle('on', real);
   if (elPhysArcadeBtn) elPhysArcadeBtn.classList.toggle('on', !real);
   if (elPhysNote) elPhysNote.textContent = `현재: ${real ? '리얼 (2D 바이시클)' : '아케이드 (기존 레일)'} · 선택은 자동 저장됩니다.`;
+  if (elPhysHudBtn) { elPhysHudBtn.textContent = `핸들링 텔레메트리 HUD — ${state.v422Hud ? 'ON' : 'OFF'}`; elPhysHudBtn.classList.toggle('on', !!state.v422Hud); }
 }
 function v422SetMode(m, opts = {}) {
   const next = m === 'arcade' ? 'arcade' : 'real';
@@ -6161,7 +6196,7 @@ function v422SetMode(m, opts = {}) {
 }
 function v422OpenPanel() { if (!elPhysPanel) return; setMenuOpen(false); elPhysPanel.classList.add('open'); v422UpdateMenuVal(); audio.click(520); }
 function v422ClosePanel() { if (elPhysPanel) elPhysPanel.classList.remove('open'); }
-function v422SetTelemetry(on) { state.v422Hud = on !== false; return state.v422Hud; }
+function v422SetTelemetry(on) { state.v422Hud = on !== false; v422UpdateMenuVal(); return state.v422Hud; }
 function v422SetAssist(a) { state.v422Assist = clamp(Number(a) || 0, 0, 1); return state.v422Assist; }
 function v422Telemetry() {
   const P = v422LastParams;
@@ -6183,6 +6218,12 @@ function updatePhysHud() {
   if (!elPhysHud) return;
   const show = v422Real() && state.v422Hud && state.appMode === 'drive' && state.mode === 'playing' && !state.auto && !state.photo.on;
   elPhysHud.classList.toggle('show', show);
+  // V4.4: the ≡ → 주행 물리 panel's live readout is a panel feature — it updates whenever the panel is open, even while the
+  // telemetry HUD itself stays OFF (the HUD is opt-in now)
+  if (elPhysLive && elPhysPanel && elPhysPanel.classList.contains('open')) {
+    const totL = Math.max(1, vd.Fzf + vd.Fzr);
+    elPhysLive.textContent = `αf ${(vd.alphaF * 180 / Math.PI).toFixed(1)}° · αr ${(vd.alphaR * 180 / Math.PI).toFixed(1)}° · r ${vd.yawRateDeg.toFixed(0)}°/s · δ ${vd.steerDeg.toFixed(2)}° · FzF/FzR ${Math.round(100 * vd.Fzf / totL)}/${Math.round(100 * vd.Fzr / totL)} · LAT ${vd.ayG.toFixed(2)}g · β ${vd.slipDeg.toFixed(1)}° · μ ${vd.grip.toFixed(2)}`;
+  }
   if (!show) return;
   phAlphaF.textContent = (vd.alphaF * 180 / Math.PI).toFixed(1) + '°';
   phAlphaR.textContent = (vd.alphaR * 180 / Math.PI).toFixed(1) + '°';
@@ -6204,6 +6245,8 @@ if (elPhysicsBtn) elPhysicsBtn.addEventListener('click', (e) => { e.stopPropagat
 if (elPhysClose) elPhysClose.addEventListener('click', (e) => { e.stopPropagation(); v422ClosePanel(); });
 if (elPhysRealBtn) elPhysRealBtn.addEventListener('click', (e) => { e.stopPropagation(); v422SetMode('real'); });
 if (elPhysArcadeBtn) elPhysArcadeBtn.addEventListener('click', (e) => { e.stopPropagation(); v422SetMode('arcade'); });
+// V4.4: telemetry HUD is OFF by default — the user enables it from ≡ → 주행 물리
+if (elPhysHudBtn) elPhysHudBtn.addEventListener('click', (e) => { e.stopPropagation(); v422SetTelemetry(!state.v422Hud); audio.click(520); });
 v422UpdateMenuVal();
 
 // ==================================================================================================
@@ -6773,7 +6816,8 @@ function v43OnLeaderboard(snap) {
 function v43ClosePanelsExcept(which) {
   if (which !== 'meet' && elMeetPanel) { elMeetPanel.classList.remove('open'); v43MeetUi.open = false; }
   if (which !== 'board' && elBoardPanel) { elBoardPanel.classList.remove('open'); v43BoardUI.open = false; }
-  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
+  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel', 'pursuitPanel', 'marketPanel', 'audioPanel', 'restPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
+  if (v44 && v44.panels) { if (which !== 'pursuit') v44.panels.pursuit = false; if (which !== 'market') v44.panels.market = false; if (which !== 'audio') v44.panels.audio = false; if (which !== 'rest') v44.panels.rest = false; }
 }
 function v43OpenMeet() { if (!elMeetPanel) return; setMenuOpen(false); v43ClosePanelsExcept('meet'); elMeetPanel.classList.add('open'); v43MeetUi.open = true; v43RenderMeetPanel(); audio.click(520); }
 function v43CloseMeet() { if (elMeetPanel) elMeetPanel.classList.remove('open'); v43MeetUi.open = false; }
@@ -6973,6 +7017,1275 @@ if (elDhDown) { const on = (e) => { e.preventDefault(); e.stopPropagation(); v43
   elDhDown.addEventListener('pointerdown', on); elDhDown.addEventListener('pointerup', off); elDhDown.addEventListener('pointercancel', off); elDhDown.addEventListener('pointerleave', off); }
 v43BoardMenu();
 v43MeetLightSync();
+
+// ==================================================================================================
+// V4.4 — 멀티 경찰 vs 도주 추격전 · 유저 간 중고차 거래소 · 차 안 오디오 리듬 싱크 · 새벽 휴게소 먹거리·포토스팟
+// ==================================================================================================
+const v44El = v43El;
+const v44Clear = v43Clear;
+const v44Panels = { pursuit: false, market: false, audio: false, rest: false };
+const v44Rt = { hudT: 0, restT: 0, marketT: 0, netT: 0, panelT: 0, audioLiveT: 0, evenT: 0 };
+const V44_SHORT = { lofi_night: '로파이', synthwave: '신스웨이브', ambient_drive: '앰비언트' };
+let v44PhotoLast = null;
+
+// ---- 1) pursuit system · siren · 3D checkpoints · solo AI patrol / AI runner ----------------------------
+const v44Pursuit = createPursuitSystem({});
+const v44Siren = createPursuitSiren({ audio, level: V44_PURSUIT.SIREN_LEVEL });
+const v44P = {
+  role: 'civilian', patrol: { active: false, s: 0, lat: 0, v: 0, frozen: false, group: null, redM: null, blueM: null, redS: null, blueS: null, light: null },
+  runner: { active: false, s: 0, lat: 0, v: 0, frozen: false, group: null, light: null, heat: 2 },
+  checkpoints: [], prevS: 0, nearCp: null, lastDist: null, barrierCd: 0,
+  lastCheckpoint: null, lastBust: null, lastEscape: null, lastRoleSwitch: 0,
+  online: { roles: {}, states: {}, lastStateSend: -9, busts: 0, checkpoints: 0 },
+};
+
+function v44NowStr(ts = Date.now()) {
+  try { const d = new Date(ts); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; } catch (e) { return ''; }
+}
+function v44MakeLabelSprite(text, color = '#ffd08a') {
+  try {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d');
+    x.fillStyle = 'rgba(8,10,14,0.78)'; x.fillRect(0, 8, 256, 48);
+    x.strokeStyle = color; x.lineWidth = 2; x.strokeRect(1, 9, 254, 46);
+    x.fillStyle = '#F1EFEA'; x.font = '700 26px "Noto Sans KR", system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(String(text || '').slice(0, 14), 128, 33);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
+    sp.scale.set(2.6, 0.65, 1); sp.position.set(0, 2.25, 0);
+    return sp;
+  } catch (e) { return null; }
+}
+function v44MakeSignTexture(title, sub, accent = '#E3C98E', lines = null) {
+  try {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 160; const x = c.getContext('2d');
+    x.fillStyle = '#0d1016'; x.fillRect(0, 0, 512, 160);
+    x.strokeStyle = accent; x.lineWidth = 4; x.strokeRect(6, 6, 500, 148);
+    x.fillStyle = accent; x.textAlign = 'center'; x.textBaseline = 'middle';
+    if (lines) {
+      x.font = '800 34px "Noto Sans KR", system-ui, sans-serif'; x.fillText(title, 256, 36);
+      x.fillStyle = '#F1EFEA'; x.font = '600 24px "Noto Sans KR", system-ui, sans-serif';
+      for (let i = 0; i < lines.length; i += 1) x.fillText(lines[i], 256, 76 + i * 30);
+    } else {
+      x.font = '800 46px "Inter", system-ui, sans-serif'; x.fillText(title, 256, 62);
+      x.fillStyle = '#F1EFEA'; x.font = '600 24px "Noto Sans KR", system-ui, sans-serif'; x.fillText(sub || '', 256, 114);
+    }
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; return tex;
+  } catch (e) { return null; }
+}
+
+function v44TeleportS(s) {
+  state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; v422ResetState(vd); state.prevS = state.s; v44P.prevS = state.s;
+  if (!inje.active) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); }
+  clearSkids(); snapCamera();
+}
+function v44BuildCheckpoints() {
+  const coneGeo = new THREE.ConeGeometry(0.22, 0.52, 12);
+  const coneMat = new THREE.MeshStandardMaterial({ color: 0xff6b1a, roughness: 0.55, emissive: 0x3a1400, emissiveIntensity: 0.5 });
+  const bandMat = new THREE.MeshStandardMaterial({ color: 0xf2efe6, roughness: 0.5, emissive: 0x333333, emissiveIntensity: 0.2 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.55, metalness: 0.5 });
+  const barrierMat = new THREE.MeshStandardMaterial({ color: 0xf1ede2, roughness: 0.4, metalness: 0.2, emissive: 0x302a1e, emissiveIntensity: 0.2 });
+  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xd9503f, roughness: 0.45 });
+  const spikeMat = new THREE.MeshStandardMaterial({ color: 0x8a8f98, roughness: 0.3, metalness: 0.85 });
+  for (const def of V44_CHECKPOINT_DEFS) {
+    const f = mainTrack.sample(def.s, {});
+    const g = new THREE.Group(); g.name = 'v44_checkpoint_' + def.id;
+    g.position.set(f.px, 0.02, f.pz); g.rotation.y = f.yaw;
+    // cones funnel the open lane (lat −0.15 … 3.15) — a slalom the driver can thread slowly
+    const conePos = [[-0.15, -0.5], [-0.15, 0.6], [1.0, -0.5], [1.0, 0.6], [2.1, -0.5], [2.1, 0.6], [3.15, -0.5], [3.15, 0.6], [-5.35, 0], [5.7, 0]];
+    for (const [x, z] of conePos) { const c = new THREE.Mesh(coneGeo, coneMat); c.position.set(x, 0.27, z); g.add(c); const b = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.09, 10), bandMat); b.position.set(x, 0.30, z); g.add(b); }
+    // barrier arm across the left lane (lat −5.25 … −0.5), hinged on the outer post
+    const armPivot = new THREE.Group(); armPivot.position.set(-5.25, 1.02, 0); g.add(armPivot);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(4.75, 0.16, 0.09), barrierMat); arm.position.set(2.38, 0, 0); armPivot.add(arm);
+    for (let i = 0; i < 3; i += 1) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.168, 0.105), stripeMat); st.position.set(0.9 + i * 1.4, 0, 0); armPivot.add(st); }
+    for (const px of [-5.25, -0.5]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.25, 0.18), darkMat); post.position.set(px, 0.62, 0); g.add(post); }
+    // spike strip / slow zone across lat 3.2 … 5.6
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.05, 0.34), spikeMat); strip.position.set(4.4, 0.035, 0); g.add(strip);
+    for (let i = 0; i < 8; i += 1) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.13, 6), spikeMat); sp.position.set(3.4 + i * 0.28, 0.12, 0); g.add(sp); }
+    // siren pole — red/blue strobe lamps + glow + point light
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 4.2, 10), darkMat); pole.position.set(5.95, 2.1, 0.8); g.add(pole);
+    const redM = new THREE.MeshBasicMaterial({ color: 0x3a0806, toneMapped: false });
+    const blueM = new THREE.MeshBasicMaterial({ color: 0x06123a, toneMapped: false });
+    const redL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.34), redM); redL.position.set(5.62, 4.25, 0.8); g.add(redL);
+    const blueL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.34), blueM); blueL.position.set(6.28, 4.25, 0.8); g.add(blueL);
+    const mkS = (hex) => { const m = new THREE.SpriteMaterial({ map: policeGlowTex, color: hex, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }); const sp = new THREE.Sprite(m); sp.scale.set(2.4, 2.4, 1); return sp; };
+    const redS = mkS(0xff2a1a); redS.position.set(5.62, 4.35, 0.8); g.add(redS);
+    const blueS = mkS(0x2a5cff); blueS.position.set(6.28, 4.35, 0.8); g.add(blueS);
+    const light = new THREE.PointLight(0xff2a1a, 0, 26, 1.7); light.position.set(5.95, 4.6, 0.8); g.add(light);
+    // sign board + two posts + warm flood light
+    const signTex = v44MakeSignTexture('CHECKPOINT', `${def.name} · 45 km/h`);
+    if (signTex) { const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.06), new THREE.MeshBasicMaterial({ map: signTex, toneMapped: false, side: THREE.DoubleSide })); sign.position.set(-2.85, 2.7, 0.02); g.add(sign); }
+    for (const sx of [-4.35, -1.35]) { const sp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.4, 0.12), darkMat); sp.position.set(sx, 1.2, 0.06); g.add(sp); }
+    const flood = new THREE.PointLight(0xffd9a0, 16, 22, 1.8); flood.position.set(-2.8, 3.4, 0.6); g.add(flood);
+    worldContent.add(g);
+    v44P.checkpoints.push({ def, group: g, armPivot, redM, blueM, redS, blueS, light, x: f.px, z: f.pz, hitCd: 0, spikeCd: 0, armHitT: 0 });
+  }
+}
+
+function v44EnsurePatrolMesh() {
+  if (v44P.patrol.group) return;
+  const g = mpMakeRemoteCar('sedan', 70); g.name = 'v44_ai_patrol';
+  const bb = new THREE.Box3().setFromObject(g); const topY = bb.max.y;
+  const barG = new THREE.Group(); barG.position.set(0, topY + 0.05, 0); g.add(barG);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.07, 0.28), new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.6 })); barG.add(base);
+  const redM = new THREE.MeshBasicMaterial({ color: 0x3a0806, toneMapped: false });
+  const blueM = new THREE.MeshBasicMaterial({ color: 0x06123a, toneMapped: false });
+  const redL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.13, 0.24), redM); redL.position.x = -0.29; barG.add(redL);
+  const blueL = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.13, 0.24), blueM); blueL.position.x = 0.29; barG.add(blueL);
+  const mkS = (hex) => { const m = new THREE.SpriteMaterial({ map: policeGlowTex, color: hex, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }); const sp = new THREE.Sprite(m); sp.scale.set(1.5, 1.5, 1); return sp; };
+  const redS = mkS(0xff2a1a); redS.position.set(-0.29, 0.08, 0); barG.add(redS);
+  const blueS = mkS(0x2a5cff); blueS.position.set(0.29, 0.08, 0); blueS.material.opacity = 0.08; barG.add(blueS);
+  const light = new THREE.PointLight(0xff2a1a, 0, 22, 1.8); light.position.set(0, topY + 0.4, 0); g.add(light);
+  const label = v44MakeLabelSprite('AI 순찰차', '#ffd08a'); if (label) g.add(label);
+  g.visible = false; worldContent.add(g);
+  Object.assign(v44P.patrol, { group: g, redM, blueM, redS, blueS, light });
+}
+function v44EnsureRunnerMesh() {
+  if (v44P.runner.group) return;
+  const g = mpMakeRemoteCar('sport', 71); g.name = 'v44_ai_runner';
+  const beacon = new THREE.PointLight(0xff3b30, 0, 16, 1.9); beacon.position.set(0, 1.5, 0); g.add(beacon);
+  const label = v44MakeLabelSprite('AI 도주차', '#ff7a5a'); if (label) g.add(label);
+  g.visible = false; worldContent.add(g);
+  Object.assign(v44P.runner, { group: g, light: beacon });
+}
+function v44SpawnPatrol(opts = {}) {
+  v44EnsurePatrolMesh(); const p = v44P.patrol;
+  p.active = true; p.frozen = !!opts.frozen;
+  p.s = opts.s != null ? ((opts.s % L) + L) % L : ((state.s - (opts.gap ?? 55) + L) % L);
+  p.lat = opts.lat != null ? opts.lat : clamp(state.lat, -4.5, 4.5);
+  p.v = opts.v != null ? opts.v : Math.max(18, Math.abs(state.speed) + 6);
+  p.group.visible = true;
+  return p;
+}
+function v44StopPatrol() { const p = v44P.patrol; p.active = false; p.frozen = false; if (p.group) p.group.visible = false; v44Siren.setOn(false); }
+function v44SpawnAiRunner(opts = {}) {
+  if (v44P.role !== 'patrol') return { ok: false, reason: 'not_patrol' };
+  v44EnsureRunnerMesh(); const r = v44P.runner;
+  r.active = true; r.frozen = !!opts.frozen;
+  r.s = opts.s != null ? ((opts.s % L) + L) % L : ((state.s + (opts.gap ?? 130)) % L);
+  r.lat = opts.lat != null ? opts.lat : 1.2;
+  r.v = opts.v != null ? opts.v : 24;
+  r.heat = opts.heat ?? 2;
+  v44Pursuit.setHeat(r.heat);
+  r.group.visible = true;
+  toast('AI 도주차 출동 — 16 m 이내로 접근해 4초 유지하면 체포', 1.8);
+  v44HudSync(true);
+  return { ok: true, s: r.s, v: r.v, heat: r.heat };
+}
+function v44StopRunner() { const r = v44P.runner; r.active = false; r.frozen = false; if (r.group) r.group.visible = false; }
+
+const v44FrameA = {}, v44FrameB = {};
+function v44TrackDist(sA, latA, sB, latB) {
+  const a = mainTrack.sample(sA, v44FrameA); const ax = a.px + a.rx * latA, az = a.pz + a.rz * latA;
+  const b = mainTrack.sample(sB, v44FrameB); const bx = b.px + b.rx * latB, bz = b.pz + b.rz * latB;
+  return Math.hypot(ax - bx, az - bz);
+}
+function v44UpdatePatrolMesh(dt) {
+  const p = v44P.patrol; if (!p.group) return null;
+  if (!p.frozen) {
+    const targetV = clamp(Math.abs(state.speed) + 12, 24, 60);
+    p.v += (targetV - p.v) * Math.min(1, dt * 0.8);
+    p.s = (p.s + p.v * dt) % L; if (p.s < 0) p.s += L;
+    p.lat += (clamp(state.lat, -5.2, 5.2) - p.lat) * Math.min(1, dt * 1.8);
+  }
+  const pf = mainTrack.sample(p.s, frameT);
+  p.group.position.set(pf.px + pf.rx * p.lat, 0.02, pf.pz + pf.rz * p.lat);
+  p.group.rotation.y = pf.yaw;
+  const ph = (state.time * 6.5) % 2, onRed = ph < 1, lvl = 0.55 + 0.45 * Math.sin(state.time * 22);
+  p.redM.color.setHex(onRed ? 0xff2a1a : 0x3a0806); p.blueM.color.setHex(onRed ? 0x06123a : 0x2a5cff);
+  p.redS.material.opacity = onRed ? lvl : 0.08; p.blueS.material.opacity = onRed ? 0.08 : lvl;
+  p.light.color.setHex(onRed ? 0xff2a1a : 0x2a5cff); p.light.intensity = 8 * lvl;
+  return v44TrackDist(p.s, p.lat, state.s, state.lat);
+}
+function v44UpdateRunnerMesh(dt) {
+  const r = v44P.runner; if (!r.group) return null;
+  let dist = v44TrackDist(r.s, r.lat, state.s, state.lat);
+  if (!r.frozen) {
+    // boxed in (patrol within 18 m): the runner panics and slows down; otherwise flees at 24 m/s
+    const want = dist < 18 ? 5 : 24;
+    r.v += (want - r.v) * Math.min(1, dt * (dist < 18 ? 1.2 : 0.7));
+    r.s = (r.s + r.v * dt) % L; if (r.s < 0) r.s += L;
+    r.lat = clamp(1.2 + Math.sin(state.time * 0.7) * 0.8, -4.5, 4.5);
+  }
+  const rf = mainTrack.sample(r.s, frameT);
+  r.group.position.set(rf.px + rf.rx * r.lat, 0.02, rf.pz + rf.rz * r.lat);
+  r.group.rotation.y = rf.yaw;
+  r.light.intensity = 4 + 4 * Math.abs(Math.sin(state.time * 5.5));
+  dist = v44TrackDist(r.s, r.lat, state.s, state.lat);
+  return dist;
+}
+function v44PatrolInfo() { const p = v44P.patrol; return { active: p.active, s: Math.round(p.s), lat: +p.lat.toFixed(2), v: +p.v.toFixed(1), frozen: p.frozen, visible: !!(p.group && p.group.visible) }; }
+function v44RunnerInfo() { const r = v44P.runner; return { active: r.active, s: Math.round(r.s), lat: +r.lat.toFixed(2), v: +r.v.toFixed(1), frozen: r.frozen, visible: !!(r.group && r.group.visible), heat: r.heat }; }
+
+function v44HandlePursuitEvent(ev) {
+  if (!ev) return;
+  v44Pursuit._st.events.length;   // drained by caller
+  v44Rt.evenT = 1;
+  if (ev.type === 'heat') {
+    toast(`수배도 ${ev.heat}성 — ${ev.reason || '경찰 주의'}`, 1.8); audio.click(240);
+    if (v44P.role === 'civilian' && !v44P.patrol.active && !inje.active) v44SpawnPatrol();
+    if (ev.heat >= 1) v44MpSendPursuitState();
+  } else if (ev.type === 'busted') {
+    if (ev.role === 'civilian') {
+      const paid = Math.min(save.coins || 0, ev.fine || 0);
+      if (paid > 0) spendCoins(save, paid);
+      persist(); refreshWalletUI();
+      v44P.lastBust = { role: 'civilian', heatBefore: ev.heatBefore, fine: ev.fine, paid, at: state.time };
+      toast(`검거! 벌금 ${fmtNum(paid)}코인 납부 — 수배 해제`, 2.2); audio.click(200);
+    } else {
+      gainCoins(ev.reward || 0, 'bonus');
+      v44P.lastBust = { role: 'patrol', heatBefore: ev.heatBefore, reward: ev.reward, at: state.time };
+      toast(`체포 완료! 도주차 검거 — 보상 ${fmtNum(ev.reward)}코인`, 2.2); audio.chime();
+    }
+    v44StopPatrol(); v44StopRunner();
+    v44Pursuit.clearHeat('');
+    v44HudSync(true); if (v44Panels.pursuit) v44RenderPursuitPanel();
+  } else if (ev.type === 'escaped') {
+    if (ev.role === 'civilian') {
+      gainCoins(ev.reward || 0, 'bonus');
+      v44P.lastEscape = { role: 'civilian', heatBefore: ev.heatBefore, reward: ev.reward, at: state.time };
+      toast(`탈출 성공 — 수배 해제 · 보상 ${fmtNum(ev.reward)}코인`, 2.2); audio.chime();
+    } else {
+      toast('도주차가 시야를 벗어났습니다 (탈출)', 1.8); audio.click(280);
+    }
+    v44StopPatrol(); v44StopRunner();
+    v44HudSync(true); if (v44Panels.pursuit) v44RenderPursuitPanel();
+  } else if (ev.type === 'heat_down') {
+    toast(`${ev.reason || '수배 진정'} — 수배도 −${ev.before - ev.heat}`, 1.5);
+    if (ev.heat === 0) v44StopPatrol();
+    v44HudSync(true); if (v44Panels.pursuit) v44RenderPursuitPanel();
+  }
+}
+function v44SetRole(role, opts = {}) {
+  const next = role === 'patrol' ? 'patrol' : 'civilian';
+  if (next === v44P.role && opts.force !== true) return next;
+  v44StopPatrol(); v44StopRunner();
+  v44P.role = next; v44Pursuit.setRole(next);
+  v44Pursuit.clearHeat('역할 전환');
+  v44P.lastRoleSwitch = state.time;
+  if (!opts.silent) { toast(next === 'patrol' ? '역할: 순찰(경찰) — AI 도주차를 추격해 체포하세요' : '역할: 시민(도주) — 검문소를 45 km/h 이하로 통과하세요', 2.0); audio.click(next === 'patrol' ? 620 : 420); }
+  v44MpSendPursuitRole(next);
+  v44HudSync(true); if (v44Panels.pursuit) v44RenderPursuitPanel();
+  return next;
+}
+
+// ---- 2) used-car market ----------------------------------------------------------------------------------
+const v44Market = createUsedMarket({
+  storageKey: MARKET_STORAGE_KEY,
+  carLabel: (id) => { const b = getBrandInfo(id) || {}; const spec = findCar(id); return { name: b.fullName || id, brand: b.brand || '', cat: spec ? spec.cat : '' }; },
+});
+const v44Mk = { mode: 'buy', carId: null, price: '1200', bidStep: '100', durationSec: '180', bidInputs: {} };
+function v44MarketMenu() {
+  const c = v44Market.counts();
+  if (elMarketMenuVal) elMarketMenuVal.textContent = c.online ? `로컬 ${c.local} · 온라인 ${c.online}` : `로컬 ${c.local}건`;
+  if (elMarketNote) { elMarketNote.textContent = v44Market.state().onlineActive ? '온라인 방 연결' : '로컬 매물'; elMarketNote.dataset.state = v44Market.state().onlineActive ? 'online' : 'local'; }
+}
+v44Market.onChange((ev) => {
+  if (!ev && v44Panels.market) v44RenderMarketPanel();
+  v44MarketMenu();
+});
+function v44MarketCreate(payload) {
+  const r = v44Market.create(save, payload);
+  if (!r.ok) {
+    const msg = { not_owned: '보유하지 않은 차량입니다', already_listed: '이미 매물로 등록된 차량입니다', bad_price: `가격은 ${MARKET_LIMITS.MIN_PRICE}~${fmtNum(MARKET_LIMITS.MAX_PRICE)} 코인`, state: '' }[r.reason] || '등록 실패';
+    toast(msg, 1.6); return r;
+  }
+  persist(); refreshWalletUI(); syncGarageLocks(); if (elGaragePanel && elGaragePanel.classList.contains('open')) syncGarageUI(); buildShopBody();
+  toast(`매물 등록 — ${r.listing.carName} · ${fmtNum(r.listing.price)}코인 (${r.listing.mode === 'auction' ? '경매' : '즉시구매'}) · 차고에서 잠금`, 2.0); audio.chime();
+  v44Mk.carId = null;
+  v44MpSendMarketCreate(r.listing);
+  v44MarketMenu(); if (v44Panels.market) v44RenderMarketPanel();
+  return r;
+}
+function v44MarketCancel(id) {
+  const r = v44Market.cancel(save, id);
+  if (!r.ok) { toast(r.reason === 'has_bids' ? '입찰이 들어온 경매는 취소할 수 없습니다' : '취소할 수 없습니다', 1.6); return r; }
+  persist(); refreshWalletUI(); syncGarageLocks(); if (v44Panels.market) v44RenderMarketPanel();
+  toast('등록 취소 — 차량이 차고로 복귀했습니다', 1.6); audio.click(420);
+  v44MpSendMarketCancel(id);
+  return r;
+}
+function v44MarketBuy(id) {
+  const l = v44Market.byId(id); if (!l) return { ok: false, reason: 'not_found' };
+  const r = v44Market.buy(save, id, { id: 'local', name: '나' });
+  if (!r.ok) {
+    const msg = { coins: `코인이 부족합니다 — ${fmtNum(r.need || 0)}코인 필요`, already_owned: '이미 보유한 차종입니다', own_listing: '본인 매물은 구매할 수 없습니다', auction_only: '경매 매물은 입찰로만 구매할 수 있습니다', not_active: '이미 종료된 매물입니다' }[r.reason] || '구매할 수 없습니다';
+    toast(msg, 1.8); return r;
+  }
+  persist(); refreshWalletUI(); syncGarageLocks(); buildShopBody();
+  toast(`구매 완료 — ${l.carName} · ${fmtNum(r.paid)}코인 · 튜닝 ${r.inherited.tuning.length}종·리버리 ${r.inherited.livery ? '승계' : '없음'}·${fmtNum(Math.round(r.inherited.odometerKm))} km`, 2.4); audio.chime();
+  v44MpSendMarketBuy(id);
+  if (v44Panels.market) v44RenderMarketPanel();
+  return r;
+}
+function v44MarketBid(id, amount) {
+  const r = v44Market.bid(save, id, amount, { id: 'local', name: '나' });
+  if (!r.ok) {
+    const msg = { too_low: `최소 입찰가 ${fmtNum(r.min || 0)}코인`, coins: `코인이 부족합니다 — ${fmtNum(r.need || 0)}코인 필요`, own_listing: '본인 경매입니다', ended: '경매가 종료되었습니다', not_auction: '경매 매물이 아닙니다' }[r.reason] || '입찰할 수 없습니다';
+    toast(msg, 1.6); return r;
+  }
+  toast(`입찰 완료 — ${fmtNum(r.amount)}코인 (다음 최소 ${fmtNum(r.nextMin)}코인)`, 1.8); audio.click(520);
+  v44MpSendMarketBid(id, r.amount);
+  if (v44Panels.market) v44RenderMarketPanel();
+  return r;
+}
+function v44MarketTestSeed() {
+  if (!testMode) return { ok: false, reason: 'test_mode_only' };
+  const counts = v44Market.counts();
+  const owned = new Set(save.ownedCars || []); for (const id of v44Market.lockedCarIds()) owned.add(id);
+  const pick = CARS.find((c) => !owned.has(c.id)) || CARS[(counts.test + 3) % CARS.length];
+  // overlay sandbox only (never written to the real save): keep the seeded car out of the overlay garage so the purchase test can transfer it
+  if (testMode && save.ownedCars.includes(pick.id)) save.ownedCars = save.ownedCars.filter((x) => x !== pick.id);
+  const lv = { schema: 'snowdrift3d.livery/1', v: 1, base: '#c8a96a', stripe: 'double', stripeColor: '#f1efe9', accent: '#00e5ff', number: 47, numberColor: '#ffffff', brand: 'sd', name: '', finish: 'gloss' };
+  const r = v44Market.createTestListing({ carId: pick.id, carName: getBrandInfo(pick.id).fullName || pick.id, brand: getBrandInfo(pick.id).brand || '', mode: v44Mk.mode === 'auction' ? 'auction' : 'buy', price: 1200, bidStep: 100, durationSec: 120, tuning: ['sc_ti_exhaust', 'mu_street'], livery: lv, odometerKm: 18420, fuelType: 'ron98', wash: { dust: 34, mud: 12, scratch: 6, spots: 8 } });
+  toast(`테스트 매물 1건 생성 — ${r.listing.carName} (${r.listing.mode === 'auction' ? '경매' : '즉시구매'} ${fmtNum(r.listing.price)}코인) · 저장되지 않음`, 2.2);
+  v44MarketMenu(); if (v44Panels.market) v44RenderMarketPanel();
+  return r;
+}
+function v44MarketTestSell(id) {
+  const l = v44Market.byId(id); if (!l || l.source !== 'local') return { ok: false };
+  if (l.mode === 'auction') v44Market.testBidOwn(save, id);
+  const r = v44Market.settleToTestBuyer(save, id);
+  if (r.ok) { persist(); refreshWalletUI(); syncGarageLocks(); toast(`테스트 판매 체결 — ${l.carName} · ${fmtNum(r.paid)}코인 판매자 적립`, 2.0); audio.chime(); }
+  if (v44Panels.market) v44RenderMarketPanel();
+  v44MarketMenu();
+  return r;
+}
+
+// ---- 3) drive audio rhythm + cockpit ambient strips / woofer --------------------------------------------
+const v44Rhythm = createAudioRhythm({ audio });
+function v44BuildCabin() {
+  // V4.4 cabin ambient rig: thin LED fibre lines hugging the dash / door seams + a small concentric woofer low on the door side.
+  // Additive blending + a wider, very faint halo mesh gives a soft interior glow instead of flat coloured bars.
+  const group = new THREE.Group(); group.name = 'v44CabinAmbient'; group.visible = false;
+  const mkMat = (op) => new THREE.MeshBasicMaterial({ color: 0xa855f7, toneMapped: false, transparent: true, opacity: op, depthTest: false, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+  const stripMat = mkMat(0.62);
+  const stripMat2 = mkMat(0.40);
+  const haloMat = mkMat(0.10);
+  const haloMat2 = mkMat(0.07);
+  // dashboard fibre line right on the dash-top seam (thin: 5 mm)
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.005, 0.008), stripMat); dash.position.set(-0.185, -0.088, -1.02); dash.renderOrder = 71; group.add(dash);
+  const dashHalo = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.022, 0.008), haloMat); dashHalo.position.set(-0.185, -0.088, -1.021); dashHalo.renderOrder = 70; group.add(dashHalo);
+  // door seam fibre lines (thin: 4 mm) along the A-pillar / door trim inner edge
+  const doorL = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.24, 0.008), stripMat2); doorL.position.set(-0.63, -0.02, -0.66); doorL.rotation.y = 0.55; doorL.renderOrder = 71; group.add(doorL);
+  const doorR = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.24, 0.008), stripMat2); doorR.position.set(0.63, -0.02, -0.66); doorR.rotation.y = -0.55; doorR.renderOrder = 71; group.add(doorR);
+  const doorLh = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.265, 0.008), haloMat2); doorLh.position.set(-0.631, -0.02, -0.662); doorLh.rotation.y = 0.55; doorLh.renderOrder = 70; group.add(doorLh);
+  const doorRh = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.265, 0.008), haloMat2); doorRh.position.set(0.631, -0.02, -0.662); doorRh.rotation.y = -0.55; doorRh.renderOrder = 70; group.add(doorRh);
+  // small concentric woofer low on the door side (kept clear of the nav screen / gauges)
+  const woofer = new THREE.Group(); woofer.name = 'v44Woofer'; woofer.position.set(0.49, -0.35, -0.95);
+  const ringMat = mkMat(0.85);
+  const coneMat = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.6, metalness: 0.3, emissive: 0xa855f7, emissiveIntensity: 0.2, depthTest: false, transparent: true, opacity: 0.55 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.0035, 8, 28), ringMat); ring.renderOrder = 72; woofer.add(ring);
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.060, 0.0018, 8, 28), ringMat); ring2.renderOrder = 72; woofer.add(ring2);
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.010, 0.018, 22, 1, true), coneMat); cone.rotation.x = Math.PI / 2; cone.renderOrder = 72; woofer.add(cone);
+  group.add(woofer); camera.add(group);
+  return { group, stripMat, stripMat2, haloMat, haloMat2, ringMat, coneMat, dash, doorL, doorR, woofer, ring, cone, base: new THREE.Color(0xa855f7), runtime: { level: 0, pulses: 0, mood: 'violet', visible: false, brightness: 0.3 } };
+}
+const v44Cabin = v44BuildCabin();
+function v44CabinSync(dt, en) {
+  const show = state.cameraMode === 'cockpit' && state.appMode === 'drive' && state.mode === 'playing' && !state.photo.on;
+  if (v44Cabin.group.visible !== show) v44Cabin.group.visible = show;
+  v44Cabin.runtime.visible = show;
+  const rs = v44Rhythm.state();
+  const mood = moodHex(rs.mood);
+  const level = Math.max(0, Math.min(1, en.bass * 1.05 + en.beatGate * 0.2));
+  const bright = 0.30 + level * 1.55 + (en.beat ? 0.4 : 0);
+  v44Cabin.runtime.level = +level.toFixed(4); v44Cabin.runtime.pulses = rs.beatCount; v44Cabin.runtime.mood = rs.mood; v44Cabin.runtime.brightness = +bright.toFixed(3);
+  v44Cabin.runtime.colorHex = mood.color;
+  if (!show) return;
+  v44Cabin.base.setHex(mood.hex);
+  v44Cabin.stripMat.color.copy(v44Cabin.base).multiplyScalar(bright);
+  v44Cabin.stripMat2.color.copy(v44Cabin.base).multiplyScalar(0.2 + level * 0.9);
+  v44Cabin.ringMat.color.copy(v44Cabin.base).multiplyScalar(bright + 0.1);
+  v44Cabin.coneMat.emissive.copy(v44Cabin.base); v44Cabin.coneMat.emissiveIntensity = 0.15 + level * 1.4;
+  const sc = 1 + level * 0.45 + (en.beat ? 0.22 : 0);
+  v44Cabin.cone.scale.set(sc, 1 + level * 1.4, sc);
+  v44Cabin.woofer.scale.setScalar(0.92 + level * 0.22);
+}
+function v44RhythmMenu() {
+  const rs = v44Rhythm.state();
+  if (elRhythmMenuVal) elRhythmMenuVal.textContent = rs.on ? ('ON · ' + (V44_SHORT[rs.trackId] || rs.trackId)) : 'OFF';
+  if (elAudioNote) { elAudioNote.textContent = rs.on ? 'ON' : 'OFF'; elAudioNote.dataset.state = rs.on ? 'on' : 'off'; }
+}
+function v44RhythmHudSync(en) {
+  const rs = v44Rhythm.state();
+  if (elRhythmHud) elRhythmHud.classList.toggle('open', rs.on);
+  v44RhythmMenu();
+  if (!rs.on) return;
+  if (elRhTrack) elRhTrack.textContent = rs.trackName;
+  if (elRhBass) elRhBass.textContent = 'BASS ' + en.bass.toFixed(2) + (en.beat ? ' ●' : '');
+  const bars = elRhBars ? elRhBars.children : [];
+  for (let i = 0; i < bars.length; i += 1) {
+    const v = en.bars[i] || 0;
+    bars[i].style.height = (2 + Math.min(1, v) * 22).toFixed(1) + 'px';
+    bars[i].style.background = rs.moodColor;
+    bars[i].style.opacity = (0.45 + v * 0.55).toFixed(2);
+  }
+  const dots = elRhMoodDots ? elRhMoodDots.children : [];
+  for (let i = 0; i < dots.length; i += 1) dots[i].classList.toggle('on', !!(RHYTHM_MOODS[i] && RHYTHM_MOODS[i].id === rs.mood));
+}
+function v44RhythmPlay(trackId) { const ok = v44Rhythm.play(trackId); v44RhythmHudSync(v44Rhythm.energy()); if (v44Panels.audio) v44RenderAudioPanel(); return ok; }
+function v44RhythmStop() { v44Rhythm.stop(); v44RhythmHudSync(v44Rhythm.energy()); if (v44Panels.audio) v44RenderAudioPanel(); }
+
+// ---- 4) dawn rest stops · food buffs · photo spot stamps -------------------------------------------------
+const v44Rest = createRestStop({
+  save, persist, now: () => Date.now(), applyBuff: (food) => v44ApplyFoodBuff(food),
+});
+const v44Stop3D = {}; const v44Photo3D = {};
+function v44BuildRestStops() {
+  const padMat = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.85, metalness: 0.1 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.7 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: 0.55, metalness: 0.5 });
+  const warmMat = new THREE.MeshBasicMaterial({ color: 0xffc987, toneMapped: false });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xC8A96A, roughness: 0.35, metalness: 0.55, emissive: 0xC8A96A, emissiveIntensity: 0.35 });
+  for (const def of V44_REST_STOPS) {
+    let s = def.s, lat = def.lat;
+    if (def.anchor === 'landmark:reststop') { const lm = (world.landmarks || []).find((l) => l.kind === 'reststop'); if (lm) { s = lm.s; lat = (lm.side || 1) * 4.35; } }
+    const f = mainTrack.sample(s, {}); const gy = Math.max(0.02, world.groundY ? world.groundY(s, lat) : 0.02);
+    const g = new THREE.Group(); g.name = 'v44_rest_' + def.id; g.position.set(f.px + f.rx * lat, gy, f.pz + f.rz * lat); g.rotation.y = f.yaw;
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 11.8, 0.08, 28), padMat); pad.position.y = -0.02; g.add(pad);
+    // warm tungsten lamp posts — real point lights
+    const lampPos = [[-6.8, -3.6], [6.8, -3.6], [-6.8, 4.2], [6.8, 4.2], [9.0, 0.4]];
+    for (const [lx, lz] of lampPos) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.6, 8), darkMat); pole.position.set(lx, 1.8, lz); g.add(pole);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), warmMat); bulb.position.set(lx, 3.68, lz); g.add(bulb);
+      const pl = new THREE.PointLight(0xffc07a, 26, 20, 1.7); pl.position.set(lx, 3.55, lz); g.add(pl);
+    }
+    // kiosk counter + menu board (canvas texture) + warm interior sign
+    const kiosk = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.7, 2.2), woodMat); kiosk.position.set(0, 1.35, -8.0); g.add(kiosk);
+    const counterTop = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.12, 0.7), darkMat); counterTop.position.set(0, 1.1, -6.75); g.add(counterTop);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.18, 2.8), darkMat); roof.position.set(0, 2.85, -7.9); g.add(roof);
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.12, 0.06), warmMat); glow.position.set(0, 2.55, -6.78); g.add(glow);
+    const stepPad = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.1, 0.6), darkMat); stepPad.position.set(0, 0.05, -6.45); g.add(stepPad);
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.2, 0.3, 12), darkMat); pot.position.set(1.4, 1.3, -6.75); g.add(pot);
+    const steam = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), warmMat); steam.position.set(1.4, 1.56, -6.75); g.add(steam);
+    const menuTex = v44MakeSignTexture('새벽 휴게소', '', '#FFD08A', ['소떡소떡 120 · 우동 180', '라면 150 · 아메리카노 90']);
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 0.94), new THREE.MeshBasicMaterial({ map: menuTex, toneMapped: false })); board.position.set(0, 2.15, -6.88); g.add(board);
+    // picnic tables
+    for (const [tx, tz] of [[-3.8, 1.2], [3.8, 1.2]]) {
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.08, 0.8), woodMat); top.position.set(tx, 0.78, tz); g.add(top);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.76, 0.7), darkMat); leg.position.set(tx, 0.38, tz); g.add(leg);
+    }
+    // photo frame arch (gold) — photo spot at the stop
+    const archL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.7, 0.14), goldMat); archL.position.set(-1.5, 1.35, -4.4); g.add(archL);
+    const archR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.7, 0.14), goldMat); archR.position.set(1.5, 1.35, -4.4); g.add(archR);
+    const archT = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 0.14), goldMat); archT.position.set(0, 2.72, -4.4); g.add(archT);
+    const photoTex = v44MakeSignTexture('PHOTO SPOT', 'P · 인증샷', '#E3C98E');
+    if (photoTex) { const ps = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.75), new THREE.MeshBasicMaterial({ map: photoTex, toneMapped: false, side: THREE.DoubleSide })); ps.position.set(0, 3.15, -4.4); g.add(ps); }
+    worldContent.add(g);
+    v44Stop3D[def.id] = { s, lat, x: f.px + f.rx * lat, z: f.pz + f.rz * lat, y: gy, group: g };
+  }
+  // Inje viewpoint photo frame (visible only while the circuit is active)
+  const injeSpot = V44_PHOTO_SPOTS.find((p) => p.inje);
+  if (injeSpot) {
+    const p = INJE.sampleTrack(injeSpot.s, {});
+    const x = (p.x != null ? p.x : p.px) + p.rx * injeSpot.lat, z = (p.z != null ? p.z : p.pz) + p.rz * injeSpot.lat;
+    const g = new THREE.Group(); g.name = 'v44_photo_inje'; g.position.set(x, p.y || 0.02, z); g.rotation.y = p.yaw || 0; g.visible = false;
+    const archL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.0, 0.16), goldMat); archL.position.set(-1.8, 1.5, 0); g.add(archL);
+    const archR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.0, 0.16), goldMat); archR.position.set(1.8, 1.5, 0); g.add(archR);
+    const archT = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.16, 0.16), goldMat); archT.position.set(0, 3.02, 0); g.add(archT);
+    const tex = v44MakeSignTexture('INJE VIEWPOINT', 'P · 인증샷 스탬프', '#E3C98E');
+    if (tex) { const ps = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 0.88), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, side: THREE.DoubleSide })); ps.position.set(0, 3.55, 0); g.add(ps); }
+    const pl = new THREE.PointLight(0xffd08a, 20, 16, 1.8); pl.position.set(0, 2.4, 0); g.add(pl);
+    worldRoot.add(g);
+    v44Photo3D[injeSpot.id] = { x, z, y: p.y || 0, group: g };
+  }
+}
+function v44ApplyFoodBuff(food) {
+  const out = {};
+  if (food.id === 'sotteok') {
+    const r = v44Pursuit.reduceHeat(1, '소떡소떡 수배 진정'); out.heat = r.heat; out.heatRemoved = r.removed;
+    state.health = Math.min(100, state.health + 10); out.health = +state.health.toFixed(1);
+    if (r.heat === 0) v44StopPatrol();
+  } else if (food.id === 'udon') {
+    state.health = Math.min(100, state.health + 35); out.health = +state.health.toFixed(1);
+    const tank = v420EnsureFuelTank(); v420SetFuelTankPct(Math.min(100, tank.pct + 15)); out.fuel = +state.fuel.toFixed(1);
+  } else if (food.id === 'ramen') {
+    out.buff = 'drift_focus'; out.gripMul = 1.10; out.durationSec = food.buff.durationSec;
+  } else if (food.id === 'americano') {
+    out.buff = 'night_vision'; out.ambientMul = 1.35; out.durationSec = food.buff.durationSec;
+    try { applyCarLighting(state.lightK ?? 0.2); } catch (e) { /* */ }
+  }
+  return out;
+}
+function v44GripMod(gr) {
+  if (v44 && v44.rest && v44.rest.buffActive('ramen')) return { ...gr, grip: gr.grip * 1.10, buff: 'drift_focus' };
+  return gr;
+}
+v44Rest.onChange((ev) => {
+  if (ev && ev.type === 'buff') {
+    const f = v44FoodById(ev.foodId);
+    const d = ev.buff.timed ? `${ev.buff.durationSec}초` : (ev.buff.desc || '');
+    toast(`${f ? f.name : ev.foodId} 완료 — ${ev.buff.label} (${d})`, 2.0); audio.chime();
+    v44RestHudSync(); if (v44Panels.rest) v44RenderRestPanel();
+  }
+});
+function v44BuyFood(foodId) {
+  const r = v44Rest.buyFood(foodId);
+  if (!r.ok) {
+    const msg = { not_in_zone: '휴게소 정차 존(20 km/h 이하) 안에서만 구매할 수 있습니다', cooldown: `재구매 쿨다운 ${r.left}초 남음`, coins: `코인이 부족합니다 — ${fmtNum(r.need || 0)}코인 필요`, eating: '먹는 중…', bad_food: '알 수 없는 메뉴' }[r.reason] || '구매 실패';
+    toast(msg, 1.6); return r;
+  }
+  toast(`${(v44FoodById(foodId) || {}).name || foodId} 주문 — ${fmtNum(r.eating.price)}코인 · 먹는 중…`, 1.6); audio.click(480);
+  v44RestHudSync(); if (v44Panels.rest) v44RenderRestPanel();
+  return r;
+}
+function v44PlayerWorld() {
+  const f = track.sample(state.s, frameT);
+  return { x: f.px + f.rx * state.lat, z: f.pz + f.rz * state.lat };
+}
+function v44NearPhotoId() {
+  if (state.appMode !== 'drive' || state.mode !== 'playing') return null;
+  const pw = v44PlayerWorld();
+  let best = null, bd = 1e9;
+  for (const sp of V44_PHOTO_SPOTS) {
+    if (!!sp.inje !== !!inje.active) continue;
+    let c = v44Photo3D[sp.id];
+    if (!c) { if (sp.inje) continue; c = v44Stop3D[sp.stopId]; }
+    if (!c) continue;
+    const d = Math.hypot(c.x - pw.x, c.z - pw.z);
+    if (d <= sp.radius && d < bd) { bd = d; best = sp.id; }
+  }
+  return best;
+}
+async function v44TakePhoto(spotId) {
+  const id = spotId || v44NearPhotoId();
+  const spot = v44SpotById(id);
+  if (!spot) return { ok: false, reason: 'not_near', near: v44NearPhotoId() };
+  const nearNow = v44NearPhotoId();
+  if (nearNow !== spot.id) return { ok: false, reason: 'not_near', near: nearNow };
+  const br = getBrandInfo(state.carId) || {};
+  const carName = br.fullName || state.carId; const brand = br.brand || '';
+  const dateStr = v44NowStr();
+  const newStamp = !(save.v44 && save.v44.stamps && save.v44.stamps[spot.id]);
+  // grab the live WebGL frame straight into a 2D canvas (720 px wide) — no canvas.toDataURL round-trip needed because the
+  // PNG composer encodes it itself (frameCanvas input)
+  let frameCanvas = null;
+  try {
+    renderFrame();
+    const W = Math.min(canvas.width, 720), H = Math.max(1, Math.round(W * canvas.height / canvas.width));
+    frameCanvas = document.createElement('canvas'); frameCanvas.width = W; frameCanvas.height = H;
+    frameCanvas.getContext('2d').drawImage(canvas, 0, 0, W, H);
+  } catch (e) { frameCanvas = null; }
+  let composed = null;
+  try { composed = await v44BuildPhotoDataUrl({ frameDataUrl: '', frameCanvas, spot, date: dateStr, carName, brand, stampNo: spot.no, totalStamps: V44_PHOTO_SPOTS.length, newStamp, width: 1280, height: 800 }); } catch (e) { composed = null; }
+  if (!composed || !composed.dataUrl) return { ok: false, reason: 'compose_failed' };
+  const r = v44Rest.takePhoto(spot, () => composed, { carName, carId: state.carId, brand, date: dateStr });
+  if (!r.ok) return r;
+  v44PhotoLast = { dataUrl: r.dataUrl, spotId: spot.id, place: spot.name, date: dateStr, carName, stampNo: spot.no, newStamp: r.newStamp };
+  try {
+    const a = document.createElement('a'); a.href = r.dataUrl; a.download = `snowdrift3d_${spot.id}_${Date.now()}.png`; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { /* download blocked — the PNG data URL is still returned & shown in the panel */ }
+  toast(r.newStamp ? `포토스팟 촬영 — ${spot.name} · 스탬프 ${r.stampNo}/${V44_PHOTO_SPOTS.length} 획득 (+${r.reward} 코인)` : `포토스팟 촬영 — ${spot.name} · PNG 저장`, 2.2);
+  audio.chime(); refreshWalletUI();
+  v44RestHudSync(); v44RestMenu(); if (v44Panels.rest) v44RenderRestPanel();
+  return r;
+}
+function v44PhotoKey() {
+  if (state.appMode !== 'drive' || state.mode !== 'playing' || state.photo.on) return false;
+  const near = v44NearPhotoId();
+  if (near && Math.abs(state.speed) < 2) { v44TakePhoto(near); return true; }
+  return false;
+}
+function v44RestMenu() {
+  if (elRestMenuVal) elRestMenuVal.textContent = `스탬프 ${v44Rest.stampCount()}/${V44_PHOTO_SPOTS.length}`;
+  if (elRestNote) { elRestNote.textContent = `스탬프 ${v44Rest.stampCount()}/${V44_PHOTO_SPOTS.length}`; elRestNote.dataset.state = v44Rest.stampCount() > 0 ? 'ok' : 'off'; }
+}
+function v44RestHudSync() {
+  const rst = v44Rest.snapshot();
+  const playing = state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on;
+  const showHud = playing && !inje.active && (!!rst.inZoneStopId || !!rst.eating);
+  if (elRestHud) elRestHud.classList.toggle('open', showHud);
+  if (elRestPrompt) {
+    const photoNear = v44NearPhotoId();
+    let show = false, text = '';
+    if (playing && photoNear) { const sp = v44SpotById(photoNear); show = true; text = `포토스팟 촬영 — ${sp ? sp.name : ''} (P)`; }
+    else if (playing && !inje.active && rst.nearStopId && !rst.inZoneStopId) { show = true; text = `휴게소 메뉴 — ${(v44StopById(rst.nearStopId) || {}).name || ''} (20 km/h 이하 정차)`; }
+    elRestPrompt.classList.toggle('open', show); if (show) elRestPrompt.textContent = text;
+  }
+  if (showHud && elRestHud) {
+    const stop = v44StopById(rst.inZoneStopId || (v44Rest._st.eating ? null : null)) || null;
+    const stopName = rst.inZoneStopId ? ((v44StopById(rst.inZoneStopId) || {}).name || 'REST STOP') : '새벽 휴게소';
+    if (elRestHudName) elRestHudName.textContent = 'REST STOP · ' + stopName;
+    const buffs = Object.values(rst.buffs || {}).map((b) => `${b.label} ${b.left}s`);
+    if (elRestHudInfo) elRestHudInfo.textContent = rst.eating ? `${rst.eating.name} 먹는 중…` : `스탬프 ${rst.stampCount}/${V44_PHOTO_SPOTS.length}${buffs.length ? ' · ' + buffs.join(' · ') : ''}`;
+    if (elRestEatFill) elRestEatFill.style.width = rst.eating ? (rst.eating.progress * 100).toFixed(0) + '%' : '0%';
+    const btns = elRestHudRow ? elRestHudRow.children : [];
+    for (let i = 0; i < btns.length; i += 1) {
+      const f = V44_FOOD_MENU[i]; if (!f) continue;
+      const cd = rst.cooldowns[f.id] || 0;
+      btns[i].textContent = cd > 0 ? `${f.name} · ${Math.ceil(cd)}s` : `${f.name} · ${f.price}`;
+      btns[i].disabled = !!rst.eating || cd > 0 || !rst.inZoneStopId;
+      btns[i].classList.toggle('on', v44Rest.buffActive(f.id));
+    }
+  }
+}
+
+// ---- 5) multiplayer wires (pursuit + market) -------------------------------------------------------------
+function v44MpClient() { try { return (mpUI && mpUI.state().status === 'online') ? mpUI.client : null; } catch (e) { return null; } }
+function v44MpSendPursuitRole(role) { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendPursuitRole(role); } catch (e) { return false; } }
+function v44MpSendPursuitState(force = false) {
+  const c = v44MpClient(); if (!c || !c.joined) return false;
+  if (!force && state.time - v44P.online.lastStateSend < 0.5) return false;
+  v44P.online.lastStateSend = state.time;
+  const s = v44Pursuit.state();
+  const kmh = Math.abs(state.speed) * 3.6;
+  try { return !!c.sendPursuitState({ heat: s.heat, phase: s.phase === 'idle' ? 'idle' : s.phase === 'escape' ? 'escape' : 'chase', s: state.s, lat: state.lat, kmh }); } catch (e) { return false; }
+}
+function v44MpSendPursuitCheckpoint(cpId, kmh) { const c = v44MpClient(); if (!c || !c.joined) return false; try { v44P.online.checkpoints += 1; return !!c.sendPursuitCheckpoint(cpId, kmh); } catch (e) { return false; } }
+function v44MpSendPursuitBust(target) { const c = v44MpClient(); if (!c || !c.joined || !target) return false; try { return !!c.sendPursuitBust(target); } catch (e) { return false; } }
+function v44MpSendMarketCreate(listing) { const c = v44MpClient(); if (!c || !c.joined || !listing) return false; try { return !!c.sendMarketCreate({ carId: listing.carId, carName: listing.carName, brand: listing.brand, carCat: listing.carCat, mode: listing.mode, price: listing.price, bidStep: listing.bidStep, tuning: listing.tuning, livery: listing.livery, wash: listing.wash, tireSet: listing.tireSet, odometerKm: listing.odometerKm, fuelType: listing.fuelType, durationSec: Math.max(30, Math.round(((listing.expiresAt || 0) - (listing.createdAt || 0)) / 1000) || 300) }); } catch (e) { return false; } }
+function v44MpSendMarketBuy(id) { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendMarketBuy(id); } catch (e) { return false; } }
+function v44MpSendMarketBid(id, amount) { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendMarketBid(id, amount); } catch (e) { return false; } }
+function v44MpSendMarketCancel(id) { const c = v44MpClient(); if (!c || !c.joined) return false; try { return !!c.sendMarketCancel(id); } catch (e) { return false; } }
+function v44OnPursuitRole(msg) {
+  if (!msg || !msg.id) return;
+  const selfId = mpUI && mpUI.state().selfId;
+  if (msg.id !== selfId) v44P.online.roles[msg.id] = { role: msg.role, name: msg.name || '' };
+  if (v44Panels.pursuit) v44RenderPursuitPanel();
+}
+function v44OnPursuitState(msg) {
+  if (!msg || !msg.id) return;
+  const selfId = mpUI && mpUI.state().selfId;
+  if (msg.id !== selfId && msg.state) v44P.online.states[msg.id] = { ...msg.state, name: (v44P.online.roles[msg.id] || {}).name || '' };
+}
+function v44OnPursuitCheckpoint(msg) {
+  if (!msg || !msg.id) return;
+  const selfId = mpUI && mpUI.state().selfId;
+  if (msg.id === selfId) return;   // server echo of our own checkpoint — already handled locally
+  const cp = V44_CHECKPOINT_DEFS.find((c) => c.id === msg.checkpoint);
+  if (msg.reckless) toast(`${msg.name || '플레이어'} — ${cp ? cp.name : msg.checkpoint} 돌파 (${Math.round(msg.speedKmh || 0)} km/h) · 서버 수배도 ${msg.heat}`, 2.2);
+  else toast(`${msg.name || '플레이어'} — ${cp ? cp.name : msg.checkpoint} 검문 통과`, 1.4);
+  if (v44Panels.pursuit) v44RenderPursuitPanel();
+}
+function v44OnPursuitBust(msg) {
+  if (!msg) return;
+  const selfId = mpUI && mpUI.state().selfId;
+  v44P.online.busts += 1;
+  if (msg.target === selfId) {
+    // a remote patroller busted me — the server cleared my authoritative heat
+    const paid = Math.min(save.coins || 0, (msg.heatBefore || 0) * V44_PURSUIT.FINE_PER_STAR);
+    if (paid > 0) spendCoins(save, paid);
+    persist(); refreshWalletUI();
+    v44Pursuit.clearHeat('체포'); v44StopPatrol();
+    v44P.lastBust = { role: 'civilian', by: msg.byName || msg.by, fine: (msg.heatBefore || 0) * V44_PURSUIT.FINE_PER_STAR, paid, at: state.time, remote: true };
+    toast(`${msg.byName || '경찰'}에게 체포됨 — 벌금 ${fmtNum(paid)}코인`, 2.2); audio.click(200);
+  } else if (msg.by === selfId) {
+    gainCoins(msg.reward || 0, 'bonus');
+    v44P.lastBust = { role: 'patrol', target: msg.targetName || msg.target, reward: msg.reward || 0, at: state.time, remote: true };
+    toast(`체포 완료 — ${msg.targetName || '도주자'} 검거 · 보상 ${fmtNum(msg.reward || 0)}코인`, 2.2); audio.chime();
+  } else {
+    toast(`${msg.byName || '경찰'} → ${msg.targetName || '도주자'} 체포`, 1.5);
+  }
+  v44HudSync(true); if (v44Panels.pursuit) v44RenderPursuitPanel();
+}
+function v44OnMarketList(msg) {
+  if (!msg || !Array.isArray(msg.listings)) return;
+  const selfId = mpUI && mpUI.state().selfId;
+  const online = msg.listings.filter((l) => l && l.sellerId !== selfId);
+  v44Market.setOnlineListings(online);
+  v44MarketMenu(); if (v44Panels.market) v44RenderMarketPanel();
+}
+function v44OnMarketSold(msg) {
+  if (!msg) return;
+  const selfId = mpUI && mpUI.state().selfId;
+  const l = v44Market.listings().find((x) => x.id === msg.listingId);
+  if (msg.sellerId === selfId) {
+    // my online listing sold: credit the seller and drop the sold car's per-car data (escrow payout)
+    const paid = Math.max(0, Math.round(msg.price || 0));
+    if (paid > 0) { save.coins += paid; save.stats = save.stats || {}; save.stats.earned = (save.stats.earned || 0) + paid; persist(); refreshWalletUI(); }
+    if (l && l.source === 'local') { v44Market.cancel(save, l.id); }   // the server listing sold → void the local escrow (car already out of the garage)
+    toast(`온라인 판매 체결 — ${fmtNum(paid)}코인 적립`, 2.0); audio.chime();
+  } else if (msg.buyerId === selfId) {
+    toast('온라인 구매 체결 — 서버가 거래를 확정했습니다', 1.8);
+  } else {
+    toast(`중고차 거래 체결 — ${msg.buyerName || '구매자'} · ${fmtNum(msg.price || 0)}코인`, 1.5);
+  }
+  v44MarketMenu(); if (v44Panels.market) v44RenderMarketPanel();
+}
+function v44OnMarketBid(msg) {
+  if (!msg) return;
+  toast(`${msg.bidderName || '플레이어'} 입찰 — ${fmtNum(msg.amount || 0)}코인 (다음 ${fmtNum(msg.nextMin || 0)})`, 1.6);
+  if (v44Panels.market) v44RenderMarketPanel();
+}
+function v44OnMarketExpired(msg) {
+  if (!msg) return;
+  if (v44Panels.market) v44RenderMarketPanel();
+  v44MarketMenu();
+}
+function v44OnSaveReset() { v44Market.abandonLocal(save); v44MarketMenu(); if (v44Panels.market) v44RenderMarketPanel(); }
+
+// ---- 6) per-frame hook --------------------------------------------------------------------------------
+function v44Step(dt, f) {
+  const playing = state.mode === 'playing' && state.appMode === 'drive' && !state.photo.on;
+  // (a) audio rhythm FFT → cabin ambient strips / woofer / HUD bars
+  const en = v44Rhythm.sample(dt);
+  v44CabinSync(dt, en);
+  if (elRhythmHud && elRhythmHud.classList.contains('open')) v44RhythmHudSync(en);
+  // (b) pursuit
+  if (playing) {
+    const kmh = Math.abs(state.speed) * 3.6;
+    if (!inje.active && dt > 0 && dt < 0.12) {
+      const prevS = v44P.prevS;
+      for (const cp of v44P.checkpoints) {
+        const dsCp = Math.abs(wrapDelta(state.s, cp.def.s));
+        if (dsCp > 340 && !(cp.armHitT > 0)) continue;   // far from this checkpoint: skip crossing / collision / strobe work
+        const res = v44Pursuit.crossCheckpoint(cp.def, prevS, state.s, kmh, L);
+        if (res.crossed) {
+          v44P.lastCheckpoint = { ...res, name: cp.def.name, at: state.time };
+          if (res.reckless) { toast(`${cp.def.name} 돌파! ${Math.round(kmh)} km/h (> ${V44_PURSUIT.CHECKPOINT_SPEED_KMH}) — 수배도 ${res.heat}★`, 2.0); audio.click(220); v44MpSendPursuitCheckpoint(cp.def.id, kmh); }
+          else if (!res.patrol) toast(`${cp.def.name} 검문 통과 (${Math.round(kmh)} km/h)`, 1.3);
+          v44HudSync(true); if (v44Panels.pursuit) v44RenderPursuitPanel();
+        }
+        // barrier arm collision (left lane lat −5.2 … −0.5) & spike strip (lat 3.2 … 5.6) — independent cooldowns
+        if (dsCp <= V44_PURSUIT.BARRIER_TOLERANCE_S) {
+          if (state.lat >= V44_PURSUIT.BARRIER_LAT_MIN && state.lat <= V44_PURSUIT.BARRIER_LAT_MAX && Math.abs(state.speed) > 3 && state.time >= cp.hitCd) {
+            cp.hitCd = state.time + 2.2; cp.armHitT = 1.2;
+            state.speed *= 0.25; state.latVel = 0; state.shake = Math.max(state.shake, 0.8); state.hitCd = 0.75;
+            const cf = track.sample(state.s, frameT); spawnSparks(cf.px + cf.rx * state.lat - cf.tx * 1.8, 0.65, cf.pz + cf.rz * state.lat - cf.tz * 1.8, 18, 0.9);
+            audio.crash(); damageCar(6, 'crash');
+            const br = v44Pursuit.noteBarrier();
+            toast(`바리케이드 충돌!${br.added ? ` 수배도 +1 (${br.heat}★)` : ''}`, 1.8);
+            v44HudSync(true);
+          } else if (state.lat >= V44_PURSUIT.SPIKE_LAT_MIN && state.lat <= V44_PURSUIT.SPIKE_LAT_MAX && kmh > V44_PURSUIT.SPIKE_KMH && state.time >= cp.spikeCd) {
+            cp.spikeCd = state.time + 2.2;
+            state.speed *= 0.42; state.latVel *= 0.4; state.shake = Math.max(state.shake, 0.6);
+            const n = v44Pursuit.noteSpike();
+            audio.click(170); emitSparks(state.s, state.lat);
+            toast('스파이크 스트립! 타이어가 찢겨 감속', 1.6);
+            v44HudSync(true);
+          }
+        }
+        if (cp.armHitT > 0) { cp.armHitT = Math.max(0, cp.armHitT - dt); }
+        cp.armPivot.rotation.z = Math.max(0, Math.sin((cp.armHitT / 1.2) * Math.PI)) * 1.15;
+        // strobe: faster/brighter when wanted or nearby
+        const near = dsCp < 90;
+        const hot = v44Pursuit._st.heat > 0 && v44P.role === 'civilian';
+        const ph = (state.time * (near || hot ? 6.5 : 2.2)) % 2, onRed = ph < 1, lvl = 0.35 + 0.65 * Math.abs(Math.sin(state.time * (near || hot ? 12 : 4)));
+        cp.redM.color.setHex(onRed ? 0xff2a1a : 0x3a0806); cp.blueM.color.setHex(onRed ? 0x06123a : 0x2a5cff);
+        cp.redS.material.opacity = onRed ? lvl : 0.06; cp.blueS.material.opacity = onRed ? 0.06 : lvl;
+        cp.light.color.setHex(onRed ? 0xff2a1a : 0x2a5cff); cp.light.intensity = (near || hot ? 9 : 2.5) * lvl;
+      }
+    }
+    v44P.prevS = state.s;
+    // nearest checkpoint for HUD/panel
+    let ncp = null, ncd = 1e9;
+    if (!inje.active) for (const cp of v44P.checkpoints) { const d = Math.abs(wrapDelta(state.s, cp.def.s)); if (d < ncd) { ncd = d; ncp = d < 260 ? { id: cp.def.id, name: cp.def.name, dist: Math.round(d) } : null; } }
+    v44P.nearCp = ncp;
+    // solo AI chase logic
+    if (v44P.role === 'civilian') {
+      if (v44Pursuit._st.heat > 0 && !inje.active) {
+        if (!v44P.patrol.active) v44SpawnPatrol();
+        const dist = v44UpdatePatrolMesh(dt);
+        v44P.lastDist = dist;
+        const losBlocked = state.tunnel > 0.5;
+        v44Pursuit.tick(dt, { dist: dist == null ? Infinity : dist, runnerKmh: kmh, patrolActive: v44P.patrol.active, losBlocked });
+      } else {
+        if (v44P.patrol.active) v44StopPatrol();
+        v44P.lastDist = null;
+        v44Pursuit.tick(dt, { dist: Infinity, runnerKmh: kmh, patrolActive: false, losBlocked: false });
+      }
+    } else {
+      if (v44P.runner.active) {
+        const dist = v44UpdateRunnerMesh(dt);
+        v44P.lastDist = dist;
+        v44Pursuit.tick(dt, { dist: dist == null ? Infinity : dist, runnerKmh: v44P.runner.v * 3.6, patrolActive: true, losBlocked: state.tunnel > 0.5 });
+      } else { v44P.lastDist = null; v44Pursuit.tick(dt, { dist: Infinity, runnerKmh: 0, patrolActive: false, losBlocked: false }); }
+    }
+    for (const ev of v44Pursuit.drainEvents()) v44HandlePursuitEvent(ev);
+    const shouldSiren = (v44P.role === 'civilian' && v44P.patrol.active && v44Pursuit._st.heat > 0 && state.tunnel <= 0.5) || (v44P.role === 'patrol' && v44P.runner.active && v44P.lastDist != null && v44P.lastDist < 90);
+    v44Siren.setOn(shouldSiren);
+    // (c) rest stops & photo spots (main world only)
+    if (!inje.active) {
+      const pw = v44PlayerWorld();
+      let nearStop = null, nsd = 1e9, zoneStop = null, zd = 1e9;
+      for (const def of V44_REST_STOPS) {
+        const c = v44Stop3D[def.id]; if (!c) continue;
+        const d = Math.hypot(c.x - pw.x, c.z - pw.z);
+        if (d <= def.radius + 6 && d < nsd) { nsd = d; nearStop = def.id; }
+        if (d <= def.radius && kmh <= V44_REST_DEFAULTS.ZONE_SPEED_KMH && d < zd) { zd = d; zoneStop = def.id; }
+      }
+      v44Rest.setTime(state.time);
+      v44Rest.update(dt, zoneStop, nearStop);
+    } else {
+      v44Rest.setTime(state.time);
+      v44Rest.update(dt, null, null);
+    }
+    v44P.nearPhotoId = (v44Rest._st.nearStopId || v44Rest._st.inZoneStopId || inje.active) ? v44NearPhotoId() : null;
+    // inje photo frame visibility
+    const iph = v44Photo3D['photo-inje']; if (iph && iph.group) iph.group.visible = !!inje.active;
+  }
+  // (d) used-market auction settlement (state.time-driven checks, real Date.now for listing timers)
+  v44Rt.marketT += dt;
+  if (v44Rt.marketT > 0.9) {
+    v44Rt.marketT = 0;
+    const evs = v44Market.tick(save);
+    if (evs.length) { persist(); refreshWalletUI(); v44MarketMenu(); if (v44Panels.market) v44RenderMarketPanel(); }
+  }
+  // (e) throttled HUD updates
+  v44Rt.hudT += dt; if (v44Rt.hudT > 0.1) { v44Rt.hudT = 0; v44HudSync(false); v44RhythmMenu(); }
+  v44Rt.restT += dt; if (v44Rt.restT > 0.15) { v44Rt.restT = 0; v44RestHudSync(); }
+  v44Rt.netT += dt; if (v44Rt.netT > 0.5) { v44Rt.netT = 0; v44MpSendPursuitState(); }
+  if (v44Panels.audio) { v44Rt.audioLiveT += dt; if (v44Rt.audioLiveT > 0.2) { v44Rt.audioLiveT = 0; v44AudioLiveSync(); } }
+}
+function emitSparks(s, lat) {
+  try {
+    const cf = track.sample(s, frameT);
+    spawnSparks(cf.px + cf.rx * lat - cf.tx * 1.5, 0.4, cf.pz + cf.rz * lat - cf.tz * 1.5, 12, 0.8);
+  } catch (e) { /* */ }
+}
+function v44ResetGame() {
+  v44Pursuit.clearHeat('리셋'); v44StopPatrol(); v44StopRunner(); v44Siren.setOn(false);
+  v44P.prevS = state.s; v44P.lastDist = null; v44P.nearCp = null; v44P.nearPhotoId = null;
+  v44Rest.setTime(0); v44Rest.update(0, null, null);
+  v44Cabin.group.visible = false;
+  for (const cp of v44P.checkpoints) { cp.armHitT = 0; cp.hitCd = 0; cp.spikeCd = 0; cp.armPivot.rotation.z = 0; }
+  if (v44Siren._nodes && v44Siren._nodes()) v44Siren.setOn(false);
+  v44HudSync(true); v44RestHudSync();
+}
+
+// ---- 7) HUD sync + panel UI (createElement + textContent only — zero innerHTML) ------------------------------------
+function v44HudSync(force) {
+  const s = v44Pursuit.state();
+  const playing = state.mode === 'playing' && state.appMode === 'drive';
+  const show = playing && (s.role === 'patrol' || s.heat > 0);
+  if (elPursuitHud) { elPursuitHud.classList.toggle('open', show); elPursuitHud.classList.toggle('patrol', s.role === 'patrol'); }
+  if (elPursuitMenuVal) elPursuitMenuVal.textContent = s.role === 'patrol' ? '순찰' : (s.heat > 0 ? `수배 ${s.heat}성` : '시민');
+  if (elPursuitStatus) {
+    elPursuitStatus.dataset.state = s.role === 'patrol' ? 'patrol' : (s.heat > 0 ? 'chase' : 'off');
+    elPursuitStatus.textContent = s.role === 'patrol' ? `순찰 · 체포 ${s.arrests}` : (s.heat > 0 ? `수배 ${s.heat}성 · 추격 중` : '시민');
+  }
+  if (!show) return;
+  if (elPuRole) elPuRole.textContent = s.role === 'patrol' ? '순찰' : '도주';
+  const stars = elPuStars ? elPuStars.children : [];
+  for (let i = 0; i < stars.length; i += 1) stars[i].classList.toggle('lit', i < s.heat);
+  if (elPuPhase) elPuPhase.textContent = s.phase === 'chase' ? (s.bust > 0.02 ? '체포 중' : '추격') : s.phase === 'escape' ? '탈출 시도' : '대기';
+  if (elPuBustFill) elPuBustFill.style.width = Math.max(0, Math.min(100, s.bust * 100)).toFixed(0) + '%';
+  if (elPuBustTxt) elPuBustTxt.textContent = `체포 ${Math.round(s.bust * 100)}%`;
+  if (elPuDist) elPuDist.textContent = v44P.lastDist == null ? '거리 —' : `거리 ${Math.round(v44P.lastDist)} m`;
+  if (elPuEscapeTxt) elPuEscapeTxt.textContent = s.escapeT > 0.05 ? `탈출 ${(V44_PURSUIT.ESCAPE_SECONDS - s.escapeT).toFixed(1)}s` : `벌금 ${fmtNum(s.fine)}`;
+}
+function v44OpenPanel(kind) {
+  const map = { pursuit: elPursuitPanel, market: elMarketPanel, audio: elAudioPanel, rest: elRestPanel };
+  const panel = map[kind]; if (!panel) return false;
+  setMenuOpen(false); v43ClosePanelsExcept(kind);
+  panel.classList.add('open'); v44Panels[kind] = true; audio.click(520);
+  v44RenderPanel(kind);
+  return true;
+}
+function v44ClosePanel(kind) {
+  const map = { pursuit: elPursuitPanel, market: elMarketPanel, audio: elAudioPanel, rest: elRestPanel };
+  const p = map[kind]; if (p) p.classList.remove('open'); v44Panels[kind] = false;
+}
+function v44CloseAllPanels() { for (const k of Object.keys(v44Panels)) v44ClosePanel(k); }
+function v44AnyPanelOpen() { return !!(v44Panels.pursuit || v44Panels.market || v44Panels.audio || v44Panels.rest); }
+function v44RenderPanel(kind) {
+  if (kind === 'pursuit') v44RenderPursuitPanel(); else if (kind === 'market') v44RenderMarketPanel(); else if (kind === 'audio') v44RenderAudioPanel(); else if (kind === 'rest') v44RenderRestPanel();
+}
+function v44Kv(box, k, v, cls) { box.appendChild(v44El('span', null, k)); box.appendChild(v44El('b', cls || null, v)); }
+function v44Sec(title, sub) {
+  const sec = v44El('div', 'v4-sec'); const h = v44El('div', 'v4-h'); h.appendChild(v44El('b', null, title)); if (sub) h.appendChild(v44El('span', null, sub)); sec.appendChild(h);
+  return sec;
+}
+
+function v44RenderPursuitPanel() {
+  if (!elPursuitBody) return;
+  v44Clear(elPursuitBody);
+  const s = v44Pursuit.state();
+  const kmh = Math.abs(state.speed) * 3.6;
+  // --- role
+  { const sec = v44Sec('ROLE — 역할', '시민(도주) · 경찰(순찰)');
+    const row = v44El('div', 'v4-row');
+    for (const [r, label] of [['civilian', '시민 (도주)'], ['patrol', '경찰 (순찰)']]) {
+      const b = v44El('button', 'v4-chip' + (v44P.role === r ? ' on' : ''), label); b.dataset.role = r;
+      b.addEventListener('click', (e) => { e.stopPropagation(); v44SetRole(r); });
+      row.appendChild(b);
+    }
+    sec.appendChild(row);
+    const kv = v44El('div', 'v4-kv');
+    v44Kv(kv, '현재 역할', v44P.role === 'patrol' ? '경찰 (순찰) — AI 도주차 추격 · 체포 시 보상' : '시민 (도주) — 검문소 통과 · 추격 시 탈출');
+    v44Kv(kv, '수배도', `${s.heat} / ${s.maxHeat}★ · 벌금 ${fmtNum(s.fine)} 코인`, s.heat > 0 ? 'warn' : '');
+    v44Kv(kv, '체포 게이지', `${Math.round(s.bust * 100)}% (${V44_PURSUIT.BUST_SECONDS}초 근접 유지)`, s.bust > 0.6 ? 'warn' : '');
+    v44Kv(kv, '탈출까지', s.escapeT > 0.05 ? `${(V44_PURSUIT.ESCAPE_SECONDS - s.escapeT).toFixed(1)}초 · 반경 ${V44_PURSUIT.ESCAPE_RADIUS} m 밖 · 터널/인제 시야 차단` : '—');
+    v44Kv(kv, '기록', `체포 ${s.arrests} · 검거됨 ${s.caught} · 탈출 ${s.escapes} · 돌파 ${s.checkpointRuns} · 정상 통과 ${s.checkpointPasses}`);
+    v44Kv(kv, '차단기/스파이크', `충돌 ${s.barrierHits}회 · 스파이크 ${s.spikeHits}회 · 누적 벌금 ${fmtNum(s.finesPaid)} · 보상 ${fmtNum(s.rewards)}`);
+    sec.appendChild(kv);
+    if (v44P.role === 'patrol' && !v44P.runner.active) {
+      const rb = v44El('button', 'v4-btn', 'AI 도주차 출동 (솔로 추격 시작)'); rb.id = 'puSpawnRunner';
+      rb.addEventListener('click', (e) => { e.stopPropagation(); v44SpawnAiRunner({ gap: 130, v: 24, heat: 2 }); v44RenderPursuitPanel(); });
+      sec.appendChild(rb);
+    }
+    elPursuitBody.appendChild(sec); }
+  // --- checkpoints
+  { const sec = v44Sec('CHECKPOINTS — 검문소 3곳', '콘 · 차단기 · 사이렌 폴 · 스파이크/감속존');
+    for (const cp of v44P.checkpoints) {
+      const d = Math.abs(wrapDelta(state.s, cp.def.s));
+      const card = v44El('div', 'v44-card' + (v44P.lastCheckpoint && v44P.lastCheckpoint.cpId === cp.def.id ? ' me' : ''));
+      const top = v44El('div', 'c-top'); top.appendChild(v44El('b', null, `${cp.def.name} · ${cp.def.en}`)); top.appendChild(v44El('span', null, `s ${cp.def.s} m · ${Math.round(d)} m`)); card.appendChild(top);
+      card.appendChild(v44El('div', 'c-desc', `개방 차선(lat −0.15~3.15) 45 km/h 이하 = 정검 통과 · 45 km/h 초과 = 돌파 수배 +1 · 왼쪽 차단기 차선(lat −5.2~−0.5) 충돌 = +1 · 스파이크(lat 3.2~5.6) = 타이어 감속`));
+      const row = v44El('div', 'v4-row');
+      const go = v44El('button', 'v4-chip', '검문소 앞으로 이동');
+      go.addEventListener('click', (e) => { e.stopPropagation(); if (inje.active) v420ExitInje(); v44TeleportS((cp.def.s - 40 + L) % L); state.lat = 0; state.latVel = 0; state.speed = 0; snapCamera(); toast(`${cp.def.name} 접근 — 속도를 45 km/h 이하로`, 1.8); v44RenderPursuitPanel(); });
+      row.appendChild(go);
+      card.appendChild(row); sec.appendChild(card);
+    }
+    elPursuitBody.appendChild(sec); }
+  // --- chase status
+  { const sec = v44Sec('CHASE — 추격 현황', `현재 ${Math.round(kmh)} km/h`);
+    const kv = v44El('div', 'v4-kv');
+    if (v44P.role === 'civilian') {
+      v44Kv(kv, 'AI 순찰차', v44P.patrol.active ? `추격 중 · 거리 ${v44P.lastDist == null ? '—' : Math.round(v44P.lastDist) + ' m'} · ${Math.round(v44P.patrol.v * 3.6)} km/h` : '대기 (수배 발생 시 자동 출동)', v44P.patrol.active ? 'warn' : '');
+      v44Kv(kv, '사이렌', v44Siren.stats().on ? `ON · 활성 노드 ${v44Siren.stats().active} · 누수 ${v44Siren.stats().leaks}` : 'OFF');
+    } else {
+      v44Kv(kv, 'AI 도주차', v44P.runner.active ? `도주 중 · 거리 ${v44P.lastDist == null ? '—' : Math.round(v44P.lastDist) + ' m'} · ${Math.round(v44P.runner.v * 3.6)} km/h · 수배 ${v44P.runner.heat}★` : '없음 — 위 “AI 도주차 출동” 버튼', v44P.runner.active ? 'warn' : '');
+    }
+    v44Kv(kv, '최근 이벤트', s.lastEvent ? `${s.lastEvent.type}${s.lastEvent.reason ? ' · ' + s.lastEvent.reason : ''}` : '—');
+    if (v44P.lastBust) v44Kv(kv, '최근 체포', `${v44P.lastBust.role === 'patrol' ? '경찰 보상 ' + fmtNum(v44P.lastBust.reward) : '벌금 ' + fmtNum(v44P.lastBust.paid)} 코인`);
+    sec.appendChild(kv);
+    sec.appendChild(v44El('div', 'v4-sub', '수배도와 체포/탈출 판정은 서버(멀티) 또는 pursuit_system.js(솔로)가 계산합니다. 솔로 AI 차량은 “AI 순찰차”·“AI 도주차”로 표시되며 가짜 플레이어 이름은 없습니다.'));
+    elPursuitBody.appendChild(sec); }
+  // --- multiplayer
+  { const sec = v44Sec('MULTIPLAYER — pursuit 프로토콜', 'pursuit_role · pursuit_state · pursuit_checkpoint · pursuit_bust');
+    const st = mpUI ? mpUI.state() : null; const online = !!(st && st.status === 'online');
+    sec.appendChild(v44El('div', 'v4-sub', online ? '온라인 — 역할·상태·검문소·체포가 서버 권위 판정으로 같은 방 플레이어에게 중계됩니다.' : '오프라인 — 공개 서버 미배포. 솔로 AI 순찰차/도주차로 동일 규칙을 플레이합니다. 멀티 연결 시 서버가 수배도 상승/체포를 권위 판정합니다.'));
+    const rows = Object.entries(v44P.online.roles);
+    if (!rows.length) sec.appendChild(v44El('div', 'v4-sub', '수신된 원격 추격 상태 없음'));
+    for (const [id, r] of rows) {
+      const stt = v44P.online.states[id];
+      sec.appendChild(v44El('div', 'mp-row', `${r.name || id.slice(0, 8)} · ${r.role === 'patrol' ? '경찰' : '시민'}${stt ? ` · 수배 ${stt.heat}★ · ${Math.round(stt.kmh || 0)} km/h` : ''}`));
+    }
+    if (online) { const ids = Object.entries(v44P.online.states).filter(([id, stt]) => stt.heat > 0 && (v44P.online.roles[id] || {}).role !== 'patrol');
+      for (const [id, stt] of ids) { const row = v44El('div', 'mp-row'); row.appendChild(v44El('b', null, `${(v44P.online.roles[id] || {}).name || id.slice(0, 6)} · 수배 ${stt.heat}★`)); const b = v44El('button', 'v4-chip', '체포 요청'); b.addEventListener('click', (e) => { e.stopPropagation(); v44MpSendPursuitBust(id); toast('체포 판정을 서버에 요청했습니다', 1.4); }); row.appendChild(b); sec.appendChild(row); }
+    }
+    elPursuitBody.appendChild(sec); }
+  if (elPursuitStatus) { elPursuitStatus.dataset.state = v44P.role === 'patrol' ? 'patrol' : (s.heat > 0 ? 'chase' : 'off'); elPursuitStatus.textContent = v44P.role === 'patrol' ? `순찰 · 체포 ${s.arrests}` : (s.heat > 0 ? `수배 ${s.heat}성 · 추격 중` : '시민'); }
+}
+
+function v44ListingDesc(l) {
+  const tune = l.tuning && l.tuning.length ? l.tuning.map((p) => { const t = tuningPartById(p); return t ? t.name : p; }).join(' · ') : '기본 (장착 튜닝 없음)';
+  const livery = l.livery ? ('승계 · base ' + String(l.livery.base || l.livery.schema || 'spec').slice(0, 16) + (l.livery.number != null ? ' · #' + String(l.livery.number).padStart(2, '0') : '')) : '없음';
+  const wash = l.wash ? `먼지 ${Math.round(l.wash.dust || 0)}% · 흙 ${Math.round(l.wash.mud || 0)}%` : '기본';
+  return `튜닝 ${l.tuning ? l.tuning.length : 0}종: ${tune} | 리버리 ${livery} | 주행 ${fmtNum(Math.round(l.odometerKm || 0))} km | 세차 ${wash}${l.fuelType ? ' | 연료 ' + l.fuelType : ''}`;
+}
+function v44ListingCard(l, ctx) {
+  const card = v44El('div', 'v44-card' + (ctx.own ? ' me' : '')); card.dataset.listing = l.id;
+  const top = v44El('div', 'c-top');
+  const title = v44El('b', null, `${l.carName}${l.brand ? ' · ' + l.brand : ''}`);
+  const tagCls = l.source === 'test' ? 'test' : l.source === 'online' ? 'online' : 'local';
+  title.appendChild(v44El('i', 'v44-tag ' + tagCls, l.source === 'test' ? '테스트 매물' : l.source === 'online' ? '온라인' : '로컬 매물'));
+  if (l.mode === 'auction') title.appendChild(v44El('i', 'v44-tag gold', '경매'));
+  top.appendChild(title);
+  const price = l.mode === 'auction' ? (l.topBid != null ? `${fmtNum(l.topBid)} 코인 · 최고 입찰` : `${fmtNum(l.price)} 코인 · 시작가`) : `${fmtNum(l.price)} 코인`;
+  top.appendChild(v44El('span', null, price));
+  card.appendChild(top);
+  card.appendChild(v44El('div', 'c-desc', v44ListingDesc(l)));
+  let statusTxt = l.status === 'sold' ? `판매 완료 · ${fmtNum(l.soldPrice || 0)}코인` : l.status === 'cancelled' ? '등록 취소' : l.status === 'expired' ? '유찰 / 만료' : '';
+  if (l.status === 'active' && l.mode === 'auction') {
+    const left = Math.max(0, Math.ceil(((l.expiresAt || 0) - Date.now()) / 1000));
+    statusTxt = `최고 입찰 ${l.topBid != null ? fmtNum(l.topBid) + '코인 (' + (l.topBidderName || '') + ')' : '없음'} · 입찰 ${l.bidCount}회 · 남은 시간 ${left}s · 최소 단위 +${fmtNum(l.bidStep)}`;
+  }
+  if (l.status === 'active' && l.mode === 'buy') statusTxt = ctx.own ? '차고에서 잠금 — 매물로 등록됨 (중복 판매 방지)' : '즉시 구매 가능';
+  card.appendChild(v44El('div', 'c-desc', statusTxt));
+  const row = v44El('div', 'v4-row');
+  if (ctx.own && l.status === 'active') {
+    const canc = v44El('button', 'v4-chip', '등록 취소'); canc.addEventListener('click', (e) => { e.stopPropagation(); v44MarketCancel(l.id); }); row.appendChild(canc);
+    if (testMode) {
+      const t = v44El('button', 'v4-btn dim', l.mode === 'auction' ? '테스트 낙찰 체결 (테스트 모드)' : '테스트 판매 체결 (테스트 모드)');
+      t.addEventListener('click', (e) => { e.stopPropagation(); v44MarketTestSell(l.id); }); row.appendChild(t);
+    }
+  }
+  if (!ctx.own && l.status === 'active') {
+    if (l.mode === 'buy') {
+      const buy = v44El('button', 'v4-btn', `즉시 구매 · ${fmtNum(l.price)}코인`); buy.dataset.buy = l.id;
+      buy.addEventListener('click', (e) => { e.stopPropagation(); v44MarketBuy(l.id); }); row.appendChild(buy);
+    } else {
+      const min = l.topBid == null ? l.price : l.topBid + l.bidStep;
+      const inp = v44El('input', 'v44-inp'); inp.type = 'number'; inp.min = String(min); inp.step = String(l.bidStep || 50); inp.value = String(min); inp.dataset.bidInput = l.id;
+      const bidB = v44El('button', 'v4-btn', `입찰 · 최소 ${fmtNum(min)}코인`); bidB.dataset.bid = l.id;
+      bidB.addEventListener('click', (e) => { e.stopPropagation(); const a = inp.value; v44MarketBid(l.id, a); });
+      row.appendChild(inp); row.appendChild(bidB);
+    }
+  }
+  if (row.children.length) card.appendChild(row);
+  return card;
+}
+function v44RenderMarketPanel() {
+  if (!elMarketBody) return;
+  v44Clear(elMarketBody);
+  const st = v44Market.state(); const c = st.counts;
+  v44MarketMenu();
+  // --- wallet & honest status
+  { const sec = v44Sec('MARKET — 거래 현황', `${fmtNum(save.coins)} 코인`);
+    const kv = v44El('div', 'v4-kv');
+    v44Kv(kv, '내 매물', `${c.local}건 (로컬)`); v44Kv(kv, '테스트 매물', `${c.test}건 — 기본 0건, 테스트 모드의 [테스트 매물 1건 생성] 버튼으로만 생성 (저장 안 됨)`, c.test ? 'warn' : '');
+    v44Kv(kv, '온라인 매물', `${c.online}건${st.onlineActive ? '' : ' — 오프라인 (공개 서버 미배포)'}`);
+    v44Kv(kv, '누적 거래', `판매 ${c.sold} · 취소 ${c.cancelled} · 만료 ${c.expired} · 입찰 ${st.bids}`);
+    sec.appendChild(kv);
+    sec.appendChild(v44El('div', 'v4-sub', '오프라인에서는 본인이 올린 매물만 표시됩니다. 가짜 유저·허위 시세는 없습니다. 온라인 방에 연결하면 같은 방 플레이어의 매물이 서버 중계로 합산됩니다.'));
+    if (testMode) {
+      const tr = v44El('div', 'v4-row');
+      const t = v44El('button', 'v4-btn dim', '[테스트 매물 1건 생성]'); t.id = 'mkTestSeed';
+      t.addEventListener('click', (e) => { e.stopPropagation(); v44MarketTestSeed(); }); tr.appendChild(t);
+      sec.appendChild(tr);
+      sec.appendChild(v44El('div', 'v44-note', '테스트 모드 전용 — 현재 모드(' + (v44Mk.mode === 'auction' ? '경매' : '즉시구매') + ')에 맞춰 1건만 생성되며 localStorage에 저장되지 않습니다.'));
+    }
+    elMarketBody.appendChild(sec); }
+  // --- register
+  { const sec = v44Sec('SELL — 내 차고에서 매물 등록', '튜닝·리버리·주행거리·세차 상태 그대로 승계');
+    const ownedFree = (save.ownedCars || []).filter((id) => !v44Market.isLocked(id));
+    if (!v44Mk.carId || !ownedFree.includes(v44Mk.carId)) v44Mk.carId = ownedFree[0] || null;
+    const carRow = v44El('div', 'v4-row mk-cars');
+    for (const id of ownedFree) {
+      const b = v44El('button', 'v4-chip' + (v44Mk.carId === id ? ' on' : ''), getBrandInfo(id).fullName || id); b.dataset.car = id;
+      b.addEventListener('click', (e) => { e.stopPropagation(); v44Mk.carId = id; v44RenderMarketPanel(); }); carRow.appendChild(b);
+    }
+    if (!ownedFree.length) sec.appendChild(v44El('div', 'v4-sub', '등록 가능한 차량이 없습니다 (모든 차량이 매물로 잠겨 있음)'));
+    sec.appendChild(carRow);
+    const modeRow = v44El('div', 'v4-row');
+    for (const [m, lab] of [['buy', '즉시구매'], ['auction', '경매 (시작가 · 입찰 단위 · 마감 타이머)']]) {
+      const b = v44El('button', 'v4-chip' + (v44Mk.mode === m ? ' on' : ''), lab); b.dataset.mode = m;
+      b.addEventListener('click', (e) => { e.stopPropagation(); v44Mk.mode = m; v44RenderMarketPanel(); }); modeRow.appendChild(b);
+    }
+    sec.appendChild(modeRow);
+    const inpRow = v44El('div', 'v4-row');
+    const mkInp = (id, label, val, ph) => { const l = v44El('span', 'v4-sub', label); const i = v44El('input', 'v44-inp'); i.type = 'number'; i.id = id; i.value = String(val); i.placeholder = ph || ''; return [l, i]; };
+    inpRow.appendChild(mkInp('mkPrice', v44Mk.mode === 'auction' ? '시작가' : '즉시구매가', v44Mk.price, '1200')[0]); inpRow.appendChild(mkInp('mkPrice', '', v44Mk.price, '1200')[1]);
+    if (v44Mk.mode === 'auction') { inpRow.appendChild(mkInp('mkBidStep', '입찰 단위', v44Mk.bidStep, '100')[0]); inpRow.appendChild(mkInp('mkBidStep', '', v44Mk.bidStep, '100')[1]); inpRow.appendChild(mkInp('mkDuration', '마감(초)', v44Mk.durationSec, '180')[0]); inpRow.appendChild(mkInp('mkDuration', '', v44Mk.durationSec, '180')[1]); }
+    sec.appendChild(inpRow);
+    const regRow = v44El('div', 'v4-row');
+    const reg = v44El('button', 'v4-btn', '매물 등록 (차고에서 잠금)'); reg.id = 'mkCreate'; reg.disabled = !v44Mk.carId;
+    reg.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!v44Mk.carId) { toast('등록할 차량을 선택하세요', 1.4); return; }
+      if (state.carId === v44Mk.carId && garage.car === v44Mk.carId) { toast('현재 탑승 중인 차량은 먼저 다른 차로 바꿔야 등록할 수 있습니다', 1.8); return; }
+      const priceV = document.getElementById('mkPrice') ? document.getElementById('mkPrice').value : v44Mk.price;
+      const stepV = document.getElementById('mkBidStep') ? document.getElementById('mkBidStep').value : v44Mk.bidStep;
+      const durV = document.getElementById('mkDuration') ? document.getElementById('mkDuration').value : v44Mk.durationSec;
+      v44Mk.price = priceV; v44Mk.bidStep = stepV; v44Mk.durationSec = durV;
+      v44MarketCreate({ carId: v44Mk.carId, mode: v44Mk.mode, price: v44Mk.mode === 'auction' ? undefined : Number(priceV), startPrice: v44Mk.mode === 'auction' ? Number(priceV) : undefined, bidStep: Number(stepV), durationSec: Number(durV) });
+    });
+    regRow.appendChild(reg); sec.appendChild(regRow);
+    sec.appendChild(v44El('div', 'v44-note', `등록 시 차량이 차고에서 빠져 “매물 상태”로 잠깁니다(중복 판매 불가). 등록 취소 시 원래 튜닝·리버리·주행거리·세차 상태 그대로 차고로 돌아옵니다. 가격 ${fmtNum(MARKET_LIMITS.MIN_PRICE)}~${fmtNum(MARKET_LIMITS.MAX_PRICE)} 코인.`));
+    elMarketBody.appendChild(sec); }
+  // --- my listings
+  { const mine = st.listings.filter((l) => l.source === 'local' && l.status === 'active');
+    const sec = v44Sec('MY LISTINGS — 내가 올린 매물', `${mine.length}건 · 로컬 매물`);
+    if (!mine.length) sec.appendChild(v44El('div', 'v4-sub', '등록한 매물이 없습니다. 오프라인에서는 본인 매물만 거래소에 표시됩니다.'));
+    for (const l of mine) sec.appendChild(v44ListingCard(l, { own: true }));
+    elMarketBody.appendChild(sec); }
+  // --- buyable (test + online)
+  { const others = st.listings.filter((l) => l.source !== 'local' && l.status === 'active');
+    const sec = v44Sec('LISTINGS — 구매 가능 매물', `테스트 ${c.test}건 · 온라인 ${c.online}건`);
+    if (!others.length) sec.appendChild(v44El('div', 'v4-sub', '구매 가능한 매물이 없습니다. (기본 0건 — 테스트 매물은 테스트 모드에서만 [테스트 매물 1건 생성] 버튼으로 만듭니다. 공개 서버 미배포)'));
+    for (const l of others) sec.appendChild(v44ListingCard(l, { own: false }));
+    elMarketBody.appendChild(sec); }
+  // --- history
+  { const hist = st.listings.filter((l) => l.status !== 'active').slice(-8).reverse();
+    if (hist.length) { const sec = v44Sec('HISTORY — 최근 거래', `${hist.length}건`);
+      for (const l of hist) sec.appendChild(v44El('div', 'v4-sub', `${l.carName} · ${l.mode === 'auction' ? '경매' : '즉시구매'} · ${l.status === 'sold' ? '판매 ' + fmtNum(l.soldPrice || 0) + '코인' : l.status === 'cancelled' ? '취소 → 차고 복귀' : '만료/유찰'}${l.source === 'test' ? ' · 테스트 매물' : ''}`));
+      elMarketBody.appendChild(sec); }
+  }
+}
+
+function v44AudioLiveSync() {
+  const rs = v44Rhythm.state(); const el = document.getElementById('rhLive');
+  if (el) el.textContent = `BASS(40–160Hz) ${rs.bass.toFixed(3)} · RMS ${rs.rms.toFixed(3)} · BEAT ${rs.beatCount} · 노트 ${rs.notes} · 활성 노드 ${rs.active} · 누수 ${rs.leaks} · ctx ${rs.ctxState} · ${rs.trackName} ${rs.bpm} BPM · 무드 ${rs.moodName} ${rs.moodColor}`;
+  const kb = document.getElementById('rhBassBtn'); if (kb) kb.textContent = `BASS ${rs.bass.toFixed(2)} ${rs.beat ? '● BEAT' : ''}`;
+}
+function v44RenderAudioPanel() {
+  if (!elAudioBody) return;
+  v44Clear(elAudioBody);
+  const rs = v44Rhythm.state();
+  v44RhythmMenu();
+  // --- player
+  { const sec = v44Sec('PLAYER — 드라이브 트랙 3종', `${rs.trackName} · ${rs.bpm} BPM`);
+    const row = v44El('div', 'v4-row');
+    const pp = v44El('button', 'v4-btn', rs.on ? '■ 정지' : '▶ 재생'); pp.id = 'rhPlayBtn';
+    pp.addEventListener('click', (e) => { e.stopPropagation(); if (v44Rhythm.state().on) v44RhythmStop(); else v44RhythmPlay(); }); row.appendChild(pp);
+    const nx = v44El('button', 'v4-chip', '다음 곡 ▶'); nx.id = 'rhNextBtn';
+    nx.addEventListener('click', (e) => { e.stopPropagation(); const t = v44Rhythm.next(); if (v44Rhythm.state().on) v44RhythmPlay(t); else v44RhythmHudSync(v44Rhythm.energy()); v44RenderAudioPanel(); }); row.appendChild(nx);
+    sec.appendChild(row);
+    for (const t of RHYTHM_TRACKS) {
+      const card = v44El('div', 'v44-card' + (t.id === rs.trackId ? ' me' : ''));
+      const top = v44El('div', 'c-top'); const b = v44El('b', null, `${t.name} · ${t.en}`); b.appendChild(v44El('i', 'v44-tag gold', `${t.bpm} BPM`)); top.appendChild(b); top.appendChild(v44El('span', null, t.id === rs.trackId ? (rs.on ? '재생 중' : '선택됨') : '재생')); card.appendChild(top);
+      card.appendChild(v44El('div', 'c-desc', t.desc));
+      const rr = v44El('div', 'v4-row'); const tb = v44El('button', 'v4-chip' + (t.id === rs.trackId ? ' on' : ''), t.id === rs.trackId ? '현재 트랙' : '이 트랙 재생'); tb.dataset.track = t.id;
+      tb.addEventListener('click', (e) => { e.stopPropagation(); v44RhythmPlay(t.id); v44RenderAudioPanel(); }); rr.appendChild(tb); card.appendChild(rr);
+      sec.appendChild(card);
+    }
+    const vr = v44El('div', 'v4-row'); const vl = v44El('span', 'v4-sub', '볼륨'); const vi = v44El('input'); vi.type = 'range'; vi.min = '0'; vi.max = '100'; vi.value = String(Math.round(rs.volume * 100)); vi.id = 'rhVol'; vi.style.flex = '1'; vi.style.accentColor = '#C8A96A';
+    const vt = v44El('b', null, Math.round(rs.volume * 100) + '%') ; vt.id = 'rhVolTxt';
+    vi.addEventListener('input', () => { const v = v44Rhythm.setVolume(Number(vi.value) / 100); vt.textContent = Math.round(v * 100) + '%'; });
+    vr.appendChild(vl); vr.appendChild(vi); vr.appendChild(vt); sec.appendChild(vr);
+    sec.appendChild(v44El('div', 'v44-note', '모든 트랙은 Web Audio 오실레이터·노이즈로 즉석 합성합니다 — 외부 음원 파일 0 (저작권 음원 없음).'));
+    elAudioBody.appendChild(sec); }
+  // --- mood
+  { const sec = v44Sec('MOOD — 실내 앰비언트 색상', `현재 ${rs.moodName} ${rs.moodColor}`);
+    const row = v44El('div', 'v4-row');
+    for (const m of RHYTHM_MOODS) {
+      const b = v44El('button', 'v4-chip' + (m.id === rs.mood ? ' on' : ''), `${m.name} ${m.color}`); b.dataset.mood = m.id; b.style.borderColor = m.color;
+      b.addEventListener('click', (e) => { e.stopPropagation(); v44Rhythm.setMood(m.id); v44RhythmHudSync(v44Rhythm.energy()); v44RenderAudioPanel(); }); row.appendChild(b);
+    }
+    sec.appendChild(row);
+    sec.appendChild(v44El('div', 'v4-sub', '대시보드·도어 앰비언트 라이트 스트립과 우퍼 링이 이 색으로 빛나며, AnalyserNode 저음역(40–160 Hz) 비트에 맞춰 밝기와 펄스가 실시간으로 변합니다 (1인칭 cockpit).'));
+    elAudioBody.appendChild(sec); }
+  // --- live signal
+  { const sec = v44Sec('LIVE SIGNAL — AnalyserNode FFT', '40–160 Hz 저음역');
+    const kv = v44El('div', 'v4-kv');
+    v44Kv(kv, '저음 에너지', `${rs.bass.toFixed(3)} (평균 ${rs.bassAvg.toFixed(3)} · 피크 ${rs.bassPeak.toFixed(3)})`, rs.bass > 0.05 ? 'ok' : '');
+    v44Kv(kv, 'RMS / 레벨', `${rs.rms.toFixed(3)} / ${rs.level.toFixed(3)}`);
+    v44Kv(kv, '비트 감지', `${rs.beatCount}회 · ${rs.beat ? '● BEAT' : '—'} · 강도 ${rs.beatStrength}`);
+    v44Kv(kv, '노트 / 노드', `노트 ${rs.notes} · 활성 ${rs.active} · 누수 ${rs.leaks}`);
+    v44Kv(kv, 'AudioContext', `${rs.ctxState} · ${rs.reason || '—'}`);
+    sec.appendChild(kv);
+    const live = v44El('div', 'v44-note', ''); live.id = 'rhLive'; sec.appendChild(live);
+    const b = v44El('div', 'v4-sub', ''); b.id = 'rhBassBtn'; sec.appendChild(b);
+    sec.appendChild(v44El('div', 'v4-sub', '멀티 동기화(cabin_audio)는 선택 항목 — 현재 버전은 로컬 재생만 지원합니다. M 음소거 시 게인 0 + 에너지 0으로 정지합니다.'));
+    elAudioBody.appendChild(sec); v44AudioLiveSync(); }
+}
+
+function v44RenderRestPanel() {
+  if (!elRestBody) return;
+  v44Clear(elRestBody);
+  const rst = v44Rest.snapshot(); const kmh = Math.abs(state.speed) * 3.6;
+  v44RestMenu();
+  // --- stops
+  { const sec = v44Sec('REST STOPS — 새벽 휴게소 2곳', `${v44Rest.stampCount()}/${V44_PHOTO_SPOTS.length} 스탬프`);
+    for (const def of V44_REST_STOPS) {
+      const c = v44Stop3D[def.id]; const pw = v44PlayerWorld(); const d = c ? Math.hypot(c.x - pw.x, c.z - pw.z) : 9999;
+      const card = v44El('div', 'v44-card' + (rst.inZoneStopId === def.id ? ' me' : ''));
+      const top = v44El('div', 'c-top'); top.appendChild(v44El('b', null, `${def.name} · ${def.en}`)); top.appendChild(v44El('span', null, `${Math.round(d)} m`)); card.appendChild(top);
+      card.appendChild(v44El('div', 'c-desc', `정차 존 반경 ${def.radius} m · 20 km/h 이하로 진입하면 메뉴 주문 가능 · 따뜻한 텅스텐 조명 · 메뉴 보드 ${rst.inZoneStopId === def.id ? '· 현재 정차 중!' : ''}`));
+      const row = v44El('div', 'v4-row');
+      const go = v44El('button', 'v4-chip', '휴게소로 이동'); go.dataset.stop = def.id;
+      go.addEventListener('click', (e) => { e.stopPropagation(); if (inje.active) v420ExitInje(); if (c) { v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); toast(`${def.name} 도착 — 20 km/h 이하 정차 존`, 1.6); v44RenderRestPanel(); } });
+      row.appendChild(go); card.appendChild(row); sec.appendChild(card);
+    }
+    elRestBody.appendChild(sec); }
+  // --- food menu
+  { const sec = v44Sec('MENU — 새벽 먹거리 4종', rst.inZoneStopId ? '정차 존 · 주문 가능' : '정차 존에서만 주문 가능');
+    for (const f of V44_FOOD_MENU) {
+      const cd = rst.cooldowns[f.id] || 0; const active = v44Rest.buffActive(f.id);
+      const card = v44El('div', 'v44-card' + (active ? ' me' : '')); card.dataset.food = f.id;
+      const top = v44El('div', 'c-top'); const b = v44El('b', null, `${f.name} · ${f.en}`); if (active) b.appendChild(v44El('i', 'v44-tag owned', '버프 중')); top.appendChild(b); top.appendChild(v44El('span', null, `${fmtNum(f.price)} 코인`)); card.appendChild(top);
+      card.appendChild(v44El('div', 'c-desc', `${f.buff.label} — ${f.buff.desc} · 섭취 ${f.eatSec}s · 재구매 쿨다운 ${f.cooldownSec}s${cd > 0 ? ` · 쿨다운 ${Math.ceil(cd)}s` : ''}${rst.eating && rst.eating.foodId === f.id ? ' · 먹는 중…' : ''}`));
+      const row = v44El('div', 'v4-row'); const fb = v44El('button', 'v4-btn', cd > 0 ? `쿨다운 ${Math.ceil(cd)}s` : `구매 · ${fmtNum(f.price)}코인`); fb.dataset.foodBtn = f.id; fb.disabled = !!rst.eating || cd > 0 || !rst.inZoneStopId;
+      fb.addEventListener('click', (e) => { e.stopPropagation(); v44BuyFood(f.id); }); row.appendChild(fb); card.appendChild(row);
+      sec.appendChild(card);
+    }
+    const act = Object.values(rst.buffs || {});
+    const kv = v44El('div', 'v4-kv');
+    v44Kv(kv, '먹는 중', rst.eating ? `${rst.eating.name} ${Math.round(rst.eating.progress * 100)}%` : '—', rst.eating ? 'ok' : '');
+    v44Kv(kv, '활성 버프', act.length ? act.map((x) => `${x.label} ${x.left}s`).join(' · ') : '없음', act.length ? 'ok' : '');
+    v44Kv(kv, '누적 구매', `${rst.purchases}회 · ${fmtNum(rst.spent)}코인`);
+    sec.appendChild(kv);
+    elRestBody.appendChild(sec); }
+  // --- photo spots
+  { const sec = v44Sec('PHOTO SPOTS — 인증샷 포토스팟 3곳', `스탬프 ${rst.stampCount}/${V44_PHOTO_SPOTS.length}`);
+    for (const p of rst.stamps) {
+      const card = v44El('div', 'v44-card' + (p.stamped ? ' me' : '')); card.dataset.spot = p.id;
+      const top = v44El('div', 'c-top'); const b = v44El('b', null, `NO.${p.no} ${p.name} · ${p.en}`); if (p.stamped) b.appendChild(v44El('i', 'v44-tag owned', '스탬프 획득')); top.appendChild(b); top.appendChild(v44El('span', null, p.stamped ? p.stamp.date : '미획득')); card.appendChild(top);
+      const near = v44NearPhotoId() === p.id;
+      card.appendChild(v44El('div', 'c-desc', `포토스팟 프레임 좌표 s ${p.s} m · lat ${p.lat}${p.inje ? ' · 인제 서킷 (서킷 입장 필요)' : ''}${near ? ' · 현재 이 스팟 앞!' : ''}${p.stamped ? ' · 재촬영 시 보상 없음(사진만 갱신)' : ' · 첫 촬영 +200 코인'}`));
+      const row = v44El('div', 'v4-row');
+      if (!p.inje) { const c = v44Stop3D[p.stopId]; const go = v44El('button', 'v4-chip', '이동'); go.dataset.gotoSpot = p.id;
+        go.addEventListener('click', (e) => { e.stopPropagation(); if (inje.active) v420ExitInje(); if (c) { v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); toast(`${p.name} 포토스팟 도착 — P 키 또는 [촬영] 버튼`, 1.6); v44RenderRestPanel(); } }); row.appendChild(go); }
+      const snap = v44El('button', 'v4-btn', near ? '촬영 (P) · PNG 저장' : '스팟 앞에서 촬영 가능'); snap.dataset.shoot = p.id; snap.disabled = !near;
+      snap.addEventListener('click', async (e) => { e.stopPropagation(); await v44TakePhoto(p.id); }); row.appendChild(snap);
+      card.appendChild(row); sec.appendChild(card);
+    }
+    if (v44PhotoLast) {
+      const wrap = v44El('div', 'v44-card me');
+      wrap.appendChild(v44El('div', 'c-desc', `마지막 스냅샷 · ${v44PhotoLast.place} · ${v44PhotoLast.date} · ${v44PhotoLast.carName} · NO.${v44PhotoLast.stampNo}${v44PhotoLast.newStamp ? ' · NEW STAMP +200코인' : ''} · ${v44PhotoLast.dataUrl ? Math.round(v44PhotoLast.dataUrl.length / 1024) + ' KB PNG' : ''}`));
+      const img = v44El('img', 'v44-photo'); img.id = 'v44PhotoImg'; img.alt = 'photospot snapshot'; img.src = v44PhotoLast.dataUrl; wrap.appendChild(img);
+      const row = v44El('div', 'v4-row'); const dl = v44El('button', 'v4-chip', 'PNG 다시 저장');
+      dl.addEventListener('click', (e) => { e.stopPropagation(); try { const a = document.createElement('a'); a.href = v44PhotoLast.dataUrl; a.download = `snowdrift3d_${v44PhotoLast.spotId}_${Date.now()}.png`; document.body.appendChild(a); a.click(); a.remove(); toast('PNG 저장 — 인증샷', 1.4); } catch (err) { /* */ } }); row.appendChild(dl); wrap.appendChild(row);
+      sec.appendChild(wrap);
+    }
+    elRestBody.appendChild(sec); }
+}
+
+// ---- 8) init: checkpoints · rest stop props · HUD lists · event wiring -----------------------------------
+v44BuildCheckpoints();
+v44BuildRestStops();
+for (let i = 0; i < 16; i += 1) { const b = v44El('i'); if (elRhBars) elRhBars.appendChild(b); }
+if (elRhMoodDots) for (const m of RHYTHM_MOODS) { const d = v44El('i'); d.style.background = m.color; d.dataset.mood = m.id; elRhMoodDots.appendChild(d); }
+if (elRestHudRow) {
+  for (const f of V44_FOOD_MENU) {
+    const b = v44El('button', 'mh-btn', `${f.name} · ${f.price}`); b.dataset.foodHud = f.id;
+    b.addEventListener('click', (e) => { e.stopPropagation(); v44BuyFood(f.id); });
+    elRestHudRow.appendChild(b);
+  }
+}
+if (elPursuitBtn) elPursuitBtn.addEventListener('click', (e) => { e.stopPropagation(); v44OpenPanel('pursuit'); });
+if (elPursuitClose) elPursuitClose.addEventListener('click', (e) => { e.stopPropagation(); v44ClosePanel('pursuit'); });
+if (elMarketBtn) elMarketBtn.addEventListener('click', (e) => { e.stopPropagation(); v44OpenPanel('market'); });
+if (elMarketClose) elMarketClose.addEventListener('click', (e) => { e.stopPropagation(); v44ClosePanel('market'); });
+if (elRhythmBtn) elRhythmBtn.addEventListener('click', (e) => { e.stopPropagation(); v44OpenPanel('audio'); });
+if (elAudioClose) elAudioClose.addEventListener('click', (e) => { e.stopPropagation(); v44ClosePanel('audio'); });
+if (elRestBtn) elRestBtn.addEventListener('click', (e) => { e.stopPropagation(); v44OpenPanel('rest'); });
+if (elRestClose) elRestClose.addEventListener('click', (e) => { e.stopPropagation(); v44ClosePanel('rest'); });
+if (elPuRoleBtn) elPuRoleBtn.addEventListener('click', (e) => { e.stopPropagation(); v44SetRole(v44P.role === 'patrol' ? 'civilian' : 'patrol'); });
+if (elRestPrompt) elRestPrompt.addEventListener('click', (e) => { e.stopPropagation(); const ph = v44NearPhotoId(); if (ph) v44TakePhoto(ph); else v44OpenPanel('rest'); });
+
+v44 = {
+  pursuit: v44Pursuit, siren: v44Siren, P: v44P, market: v44Market, mk: v44Mk, rhythm: v44Rhythm, rest: v44Rest, cabin: v44Cabin,
+  panels: v44Panels, photo3D: v44Photo3D, stop3D: v44Stop3D, lastPhoto: () => v44PhotoLast,
+};
+v44MarketMenu(); v44RhythmMenu(); v44RestMenu(); v44HudSync(true);
+
+const v44DebugApi = {
+  pursuit: {
+    state: () => ({ ...v44Pursuit.state(), role: v44P.role, patrol: v44PatrolInfo(), runner: v44RunnerInfo(), siren: v44Siren.stats(), nearCp: v44P.nearCp, lastDist: v44P.lastDist == null ? null : +v44P.lastDist.toFixed(2), lastCheckpoint: v44P.lastCheckpoint, lastBust: v44P.lastBust, lastEscape: v44P.lastEscape, onlineRoles: { ...v44P.online.roles }, onlineStates: Object.keys(v44P.online.states).length }),
+    setRole: (r) => v44SetRole(r), raiseHeat: (n, reason) => { const r = v44Pursuit.raiseHeat(n == null ? 1 : n, reason || '테스트'); if (v44P.role === 'civilian' && !v44P.patrol.active && !inje.active && r.heat > 0) v44SpawnPatrol(); v44HudSync(true); return r; },
+    clearHeat: () => { v44Pursuit.clearHeat('테스트'); v44StopPatrol(); v44StopRunner(); v44HudSync(true); return true; },
+    checkpoints: () => v44P.checkpoints.map((c) => ({ id: c.def.id, name: c.def.name, s: c.def.s, x: +c.x.toFixed(1), z: +c.z.toFixed(1), meshes: c.group.children.length, arm: !!c.armPivot, lightIntensity: +c.light.intensity.toFixed(2), armAngle: +c.armPivot.rotation.z.toFixed(3) })),
+    spawnPatrol: (o) => { v44SpawnPatrol(o || {}); return v44PatrolInfo(); }, stopPatrol: () => { v44StopPatrol(); return true; },
+    setPatrol: (o = {}) => { const p = v44P.patrol; if (!p.active) v44SpawnPatrol(o); if (o.s != null) p.s = ((o.s % L) + L) % L; if (o.lat != null) p.lat = o.lat; if (o.frozen != null) p.frozen = !!o.frozen; if (o.v != null) p.v = o.v; return v44PatrolInfo(); },
+    spawnRunner: (o) => v44SpawnAiRunner(o || {}), stopRunner: () => { v44StopRunner(); return true; },
+    setRunner: (o = {}) => { const r = v44P.runner; if (!r.active) v44SpawnAiRunner(o); if (o.s != null) r.s = ((o.s % L) + L) % L; if (o.lat != null) r.lat = o.lat; if (o.v != null) r.v = o.v; if (o.frozen != null) r.frozen = !!o.frozen; return v44RunnerInfo(); },
+    crossCheckpoint: (id, kmh) => { const cp = v44P.checkpoints.find((c) => c.def.id === id); if (!cp) return null; const res = v44Pursuit.crossCheckpoint(cp.def, cp.def.s - 1, cp.def.s + 0.5, kmh, L); if (res.crossed) v44P.lastCheckpoint = { ...res, name: cp.def.name }; v44HudSync(true); return res; },
+    sirenStats: () => v44Siren.stats(),
+    hud: () => ({ open: !!(elPursuitHud && elPursuitHud.classList.contains('open')), role: elPuRole ? elPuRole.textContent : '', stars: elPuStars ? elPuStars.querySelectorAll('i.lit').length : 0, phase: elPuPhase ? elPuPhase.textContent : '', dist: elPuDist ? elPuDist.textContent : '', bust: elPuBustTxt ? elPuBustTxt.textContent : '', escape: elPuEscapeTxt ? elPuEscapeTxt.textContent : '', menuVal: elPursuitMenuVal ? elPursuitMenuVal.textContent : '' }),
+    panel: { open: () => v44OpenPanel('pursuit'), close: () => v44ClosePanel('pursuit'), text: () => (elPursuitBody ? elPursuitBody.textContent.slice(0, 1400) : ''), openState: () => ({ open: v44Panels.pursuit, panelOpen: !!(elPursuitPanel && elPursuitPanel.classList.contains('open')), status: elPursuitStatus ? elPursuitStatus.textContent : '' }) },
+    onRole: (m) => v44OnPursuitRole(m), onState: (m) => v44OnPursuitState(m), onCheckpoint: (m) => v44OnPursuitCheckpoint(m), onBust: (m) => v44OnPursuitBust(m),
+    constants: V44_PURSUIT, defs: V44_CHECKPOINT_DEFS, role: () => v44P.role,
+  },
+  market: {
+    state: () => v44Market.state(), listings: () => v44Market.listings(), create: (p) => v44MarketCreate(p), cancel: (id) => v44MarketCancel(id), buy: (id) => v44MarketBuy(id), bid: (id, a) => v44MarketBid(id, a),
+    testSeed: () => v44MarketTestSeed(), testSell: (id) => v44MarketTestSell(id), testBidOwn: (id) => { const r = v44Market.testBidOwn(save, id); if (v44Panels.market) v44RenderMarketPanel(); return r; },
+    tick: (t) => { const evs = v44Market.tick(save, t); if (evs.length) { persist(); refreshWalletUI(); v44MarketMenu(); if (v44Panels.market) v44RenderMarketPanel(); } return evs; },
+    isLocked: (id) => v44Market.isLocked(id), lockedCarIds: () => v44Market.lockedCarIds(), minNextBid: (id) => v44Market.minNextBid(v44Market.byId(id)),
+    open: () => v44OpenPanel('market'), close: () => v44ClosePanel('market'),
+    openState: () => ({ open: v44Panels.market, panelOpen: !!(elMarketPanel && elMarketPanel.classList.contains('open')), note: elMarketNote ? elMarketNote.textContent : '', state: elMarketNote ? elMarketNote.dataset.state : '', cards: elMarketBody ? elMarketBody.querySelectorAll('.v44-card').length : 0, text: elMarketBody ? elMarketBody.textContent.slice(0, 1800) : '', menuVal: elMarketMenuVal ? elMarketMenuVal.textContent : '', testSeedBtn: !!(document.getElementById('mkTestSeed')) }),
+    onList: (m) => v44OnMarketList(m), onSold: (m) => v44OnMarketSold(m), onBid: (m) => v44OnMarketBid(m), onExpired: (m) => v44OnMarketExpired(m), setOnline: (on) => { const r = v44Market.setOnlineActive(on); v44MarketMenu(); if (v44Panels.market) v44RenderMarketPanel(); return r; },
+    key: MARKET_STORAGE_KEY, limits: MARKET_LIMITS, onChange: (fn) => v44Market.onChange(fn), mode: (m) => { if (m) v44Mk.mode = m; return v44Mk.mode; }, selectCar: (id) => { v44Mk.carId = id; return v44Mk.carId; },
+  },
+  rhythm: {
+    state: () => v44Rhythm.state(), energy: () => v44Rhythm.energy(), play: (id) => v44RhythmPlay(id), stop: () => v44RhythmStop(), toggle: () => { if (v44Rhythm.state().on) v44RhythmStop(); else v44RhythmPlay(); return v44Rhythm.state().on; },
+    next: () => { const t = v44Rhythm.next(); if (v44Rhythm.state().on) v44RhythmPlay(t); return t; }, setTrack: (id) => v44RhythmPlay(id), setVolume: (v) => v44Rhythm.setVolume(v), setMood: (id) => { const m = v44Rhythm.setMood(id); v44RhythmHudSync(v44Rhythm.energy()); return m; }, cycleMood: () => v44Rhythm.cycleMood(),
+    sample: (dt) => v44Rhythm.sample(dt), debug: () => v44Rhythm._debug(), testVoice: (p) => v44Rhythm._testVoice(p),
+    cabin: () => ({ visible: v44Cabin.group.visible, parentIsCamera: v44Cabin.group.parent === camera, strips: 3, woofer: !!v44Cabin.woofer, runtime: { ...v44Cabin.runtime }, stripColor: v44Cabin.stripMat.color.getHexString(), stripBrightness: +Math.max(v44Cabin.stripMat.color.r, v44Cabin.stripMat.color.g, v44Cabin.stripMat.color.b).toFixed(3), wheeloScale: +v44Cabin.cone.scale.x.toFixed(3), stripPos: v44Cabin.dash.position.toArray().map((x) => +x.toFixed(2)) }),
+    hud: () => ({ open: !!(elRhythmHud && elRhythmHud.classList.contains('open')), track: elRhTrack ? elRhTrack.textContent : '', bass: elRhBass ? elRhBass.textContent : '', bars: elRhBars ? elRhBars.children.length : 0, barHeights: elRhBars ? [...elRhBars.children].map((b) => parseFloat(b.style.height) || 0) : [], barColor: elRhBars && elRhBars.children[0] ? elRhBars.children[0].style.background : '', menuVal: elRhythmMenuVal ? elRhythmMenuVal.textContent : '' }),
+    open: () => v44OpenPanel('audio'), close: () => v44ClosePanel('audio'),
+    openState: () => ({ open: v44Panels.audio, panelOpen: !!(elAudioPanel && elAudioPanel.classList.contains('open')), note: elAudioNote ? elAudioNote.textContent : '', text: elAudioBody ? elAudioBody.textContent.slice(0, 1600) : '', tracks: elAudioBody ? elAudioBody.querySelectorAll('[data-track]').length : 0, moods: elAudioBody ? elAudioBody.querySelectorAll('[data-mood]').length : 0, live: document.getElementById('rhLive') ? document.getElementById('rhLive').textContent : '' }),
+    tracks: RHYTHM_TRACKS, moods: RHYTHM_MOODS,
+  },
+  rest: {
+    state: () => v44Rest.snapshot(), stops: () => V44_REST_STOPS.map((d) => { const c = v44Stop3D[d.id]; return { id: d.id, name: d.name, en: d.en, s: c ? Math.round(c.s) : d.s, lat: c ? c.lat : d.lat, x: c ? +c.x.toFixed(1) : null, z: c ? +c.z.toFixed(1) : null, meshes: c && c.group ? c.group.children.length : 0, lights: c && c.group ? c.group.children.filter((o) => o.isPointLight).length : 0 }; }),
+    spots: () => V44_PHOTO_SPOTS.map((p) => { const c = v44Photo3D[p.id] || v44Stop3D[p.stopId || ''] || null; return { id: p.id, no: p.no, name: p.name, s: c && c.s != null ? Math.round(c.s) : p.s, lat: p.lat, inje: !!p.inje, x: c ? +c.x.toFixed(1) : null, z: c ? +c.z.toFixed(1) : null, radius: p.radius }; }),
+    menu: () => V44_FOOD_MENU.map((f) => ({ ...f, buff: { ...f.buff } })), nearPhoto: () => v44NearPhotoId(), photo2D: () => ({ ...v44Photo3D, 'photo-inje': v44Photo3D['photo-inje'] ? { visible: v44Photo3D['photo-inje'].group.visible } : null }),
+    buy: (id) => v44BuyFood(id), takePhoto: (id) => v44TakePhoto(id), lastPhoto: () => (v44PhotoLast ? { ...v44PhotoLast } : null),
+    moveToStop: (id) => { const c = v44Stop3D[id]; if (!c) return null; if (inje.active) v420ExitInje(); v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); return { s: c.s, lat: c.lat }; },
+    moveToSpot: (id) => { const sp = V44_PHOTO_SPOTS.find((p) => p.id === id); if (!sp) return null; if (sp.inje) { if (!inje.active) v420EnterInje(); state.s = sp.s; state.lat = sp.lat; state.latVel = 0; state.speed = 0; snapCamera(); return { s: sp.s, lat: sp.lat, inje: true }; } const c = v44Stop3D[sp.stopId]; if (!c) return null; if (inje.active) v420ExitInje(); v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); return { s: c.s, lat: c.lat }; },
+    buffActive: (id) => v44Rest.buffActive(id), activeBuffs: () => v44Rest.activeBuffs(),
+    hud: () => ({ open: !!(elRestHud && elRestHud.classList.contains('open')), name: elRestHudName ? elRestHudName.textContent : '', info: elRestHudInfo ? elRestHudInfo.textContent : '', promptOpen: !!(elRestPrompt && elRestPrompt.classList.contains('open')), prompt: elRestPrompt ? elRestPrompt.textContent : '', buttons: elRestHudRow ? elRestHudRow.children.length : 0, eatFill: elRestEatFill ? elRestEatFill.style.width : '', menuVal: elRestMenuVal ? elRestMenuVal.textContent : '' }),
+    open: () => v44OpenPanel('rest'), close: () => v44ClosePanel('rest'),
+    openState: () => ({ open: v44Panels.rest, panelOpen: !!(elRestPanel && elRestPanel.classList.contains('open')), note: elRestNote ? elRestNote.textContent : '', text: elRestBody ? elRestBody.textContent.slice(0, 1800) : '', previewSrc: v44PhotoLast ? v44PhotoLast.dataUrl.slice(0, 40) : null, imgPresent: !!document.getElementById('v44PhotoImg') }),
+    constants: V44_REST_DEFAULTS,
+  },
+  panelsOpen: () => ({ ...v44Panels }),
+};
 
 // ------------------------------------------------------------------ boot
 buildEnvUI();
@@ -7329,6 +8642,8 @@ window.__game = {
     mpOnline: () => !!(mpUI && mpUI.state().status === 'online'),
     resetTop: () => { v43Rt.topBest = 0; return true; },
   },
+  // ---- V4.4 hooks: pursuit · used-car market · drive audio rhythm · dawn rest stop
+  v44: v44DebugApi,
 };
 
 if (AUTORUN) startGame();

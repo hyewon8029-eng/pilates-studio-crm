@@ -118,8 +118,18 @@ export class MultiplayerClient {
     this.onCarMeet = options.onCarMeet || null;
     this.onPassenger = options.onPassenger || null;
     this.onLeaderboard = options.onLeaderboard || null;
+    // V4.4: pursuit (role/state/checkpoint/bust) · used-car market (list/sold/bid/expired)
+    this.onPursuitRole = options.onPursuitRole || null;
+    this.onPursuitState = options.onPursuitState || null;
+    this.onPursuitCheckpoint = options.onPursuitCheckpoint || null;
+    this.onPursuitBust = options.onPursuitBust || null;
+    this.onMarketList = options.onMarketList || null;
+    this.onMarketSold = options.onMarketSold || null;
+    this.onMarketBid = options.onMarketBid || null;
+    this.onMarketExpired = options.onMarketExpired || null;
     this.lastCarMeet = null;
     this.leaderboard = null;
+    this.market = null;
 
     this.status = 'idle'; // idle | connecting | open | reconnecting | closed
     this.joined = false;   // true after the server's welcome (join accepted)
@@ -355,6 +365,54 @@ export class MultiplayerClient {
     if (meta && meta.brand) msg.brand = String(meta.brand).slice(0, 24);
     return this._sendAction(msg);
   }
+  // V4.4 — pursuit protocol: role · state · checkpoint · bust
+  sendPursuitRole(role) {
+    if (!['civilian', 'patrol'].includes(role)) return false;
+    return this._sendAction({ t: 'pursuit_role', role });
+  }
+  sendPursuitState(state) {
+    if (!state || typeof state !== 'object') return false;
+    const heat = Number.isFinite(Number(state.heat)) ? Math.max(0, Math.min(5, Math.round(Number(state.heat)))) : 0;
+    const msg = {
+      t: 'pursuit_state', heat,
+      phase: ['idle', 'chase', 'escape', 'busted', 'escaped'].includes(state.phase) ? state.phase : 'idle',
+      s: Number.isFinite(Number(state.s)) ? Number(state.s) : 0,
+      lat: Number.isFinite(Number(state.lat)) ? Number(state.lat) : 0,
+      kmh: Number.isFinite(Number(state.kmh)) ? Math.max(0, Math.min(400, Number(state.kmh))) : 0,
+    };
+    return this._sendAction(msg);
+  }
+  sendPursuitCheckpoint(checkpoint, speedKmh) {
+    if (!['cp-alpine', 'cp-rest', 'cp-coast'].includes(checkpoint)) return false;
+    const v = Number(speedKmh); if (!isFinite(v) || v < 0) return false;
+    return this._sendAction({ t: 'pursuit_checkpoint', checkpoint, speedKmh: Math.round(v * 100) / 100 });
+  }
+  sendPursuitBust(target) {
+    if (!target || typeof target !== 'string') return false;
+    return this._sendAction({ t: 'pursuit_bust', target: target.slice(0, 32) });
+  }
+  // V4.4 — used-car market protocol
+  sendMarketList() { return this._sendAction({ t: 'market_list' }); }
+  sendMarketCreate(listing) {
+    if (!listing || typeof listing !== 'object') return false;
+    const l = { carId: String(listing.carId || '').slice(0, 32), carName: String(listing.carName || '').slice(0, 40), brand: String(listing.brand || '').slice(0, 24), mode: listing.mode === 'auction' ? 'auction' : 'buy', price: Math.round(Number(listing.price) || 0), bidStep: Math.round(Number(listing.bidStep) || 0) };
+    if (listing.carCat) l.carCat = String(listing.carCat).slice(0, 24);
+    if (Array.isArray(listing.tuning)) l.tuning = listing.tuning.filter((x) => typeof x === 'string').slice(0, 16);
+    if (listing.livery && typeof listing.livery === 'object') l.livery = listing.livery;
+    if (listing.wash && typeof listing.wash === 'object') l.wash = listing.wash;
+    if (listing.tireSet && typeof listing.tireSet === 'object') l.tireSet = listing.tireSet;
+    if (Number.isFinite(Number(listing.odometerKm))) l.odometerKm = Number(listing.odometerKm);
+    if (listing.fuelType) l.fuelType = String(listing.fuelType).slice(0, 12);
+    const dur = Number(listing.durationSec != null ? listing.durationSec * 1000 : listing.durationMs);
+    if (Number.isFinite(dur)) l.durationMs = Math.round(dur);
+    return this._sendAction({ t: 'market_create', listing: l });
+  }
+  sendMarketBuy(listingId) { return this._sendAction({ t: 'market_buy', listingId: String(listingId || '').slice(0, 24) }); }
+  sendMarketBid(listingId, amount) {
+    const a = Number(amount); if (!isFinite(a) || a <= 0) return false;
+    return this._sendAction({ t: 'market_bid', listingId: String(listingId || '').slice(0, 24), amount: Math.round(a) });
+  }
+  sendMarketCancel(listingId) { return this._sendAction({ t: 'market_cancel', listingId: String(listingId || '').slice(0, 24) }); }
 
   // ───────────────────────────── receiving ─────────────────────────────
 
@@ -378,6 +436,7 @@ export class MultiplayerClient {
         this.status = 'open';
         this._setRoom(msg.room);
         if (msg.leaderboard && typeof this.onLeaderboard === 'function') this.onLeaderboard({ boards: msg.leaderboard });
+        if (msg.market && typeof this.onMarketList === 'function') this.onMarketList({ listings: msg.market });
         if (typeof this.onWelcome === 'function') this.onWelcome(msg);
         break;
       case 'room':
@@ -427,6 +486,31 @@ export class MultiplayerClient {
       case 'leaderboard':
         this.leaderboard = msg;
         if (typeof this.onLeaderboard === 'function') this.onLeaderboard(msg);
+        break;
+      case 'pursuit_role':
+        if (typeof this.onPursuitRole === 'function') this.onPursuitRole(msg);
+        break;
+      case 'pursuit_state':
+        if (typeof this.onPursuitState === 'function') this.onPursuitState(msg);
+        break;
+      case 'pursuit_checkpoint':
+        if (typeof this.onPursuitCheckpoint === 'function') this.onPursuitCheckpoint(msg);
+        break;
+      case 'pursuit_bust':
+        if (typeof this.onPursuitBust === 'function') this.onPursuitBust(msg);
+        break;
+      case 'market_list':
+        this.market = msg;
+        if (typeof this.onMarketList === 'function') this.onMarketList(msg);
+        break;
+      case 'market_sold':
+        if (typeof this.onMarketSold === 'function') this.onMarketSold(msg);
+        break;
+      case 'market_bid':
+        if (typeof this.onMarketBid === 'function') this.onMarketBid(msg);
+        break;
+      case 'market_expired':
+        if (typeof this.onMarketExpired === 'function') this.onMarketExpired(msg);
         break;
       case 'error':
         this.lastError = msg;
