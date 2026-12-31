@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.5</title>
+<title>SNOW DRIFT 3D — V4.5.1</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -927,7 +927,7 @@
   #showroomHud #srhInfo { font-size: 9.5px; color: rgba(241,239,234,0.7); letter-spacing: 0.03em; }
   #campPrompt { position: absolute; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 120px); transform: translateX(-50%); display: none; pointer-events: auto; z-index: 6; border-color: rgba(255,190,110,0.7); white-space: nowrap; background: rgba(12,10,8,0.82); }
   #campPrompt.open { display: flex; }
-  #campHud { position: absolute; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 168px); transform: translateX(-50%); display: none; z-index: 7; pointer-events: auto; max-width: 94vw; padding: 8px 10px; background: rgba(12,10,8,0.84); border: 1px solid rgba(255,190,110,0.42); border-radius: 4px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); flex-direction: column; gap: 6px; min-width: 238px; }
+  #campHud { position: absolute; left: max(24px, env(safe-area-inset-left)); top: 248px; bottom: auto; transform: none; display: none; z-index: 7; pointer-events: auto; max-width: 94vw; padding: 8px 10px; background: rgba(12,10,8,0.84); border: 1px solid rgba(255,190,110,0.42); border-radius: 4px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); flex-direction: column; gap: 6px; min-width: 238px; }
   #campHud.open { display: flex; }
   #campHud .ch-cap { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-family: var(--sans); font-size: 9px; letter-spacing: 0.12em; color: rgba(241,239,234,0.55); font-weight: 700; }
   #campHud .ch-cap b { color: #FFD08A; letter-spacing: 0.06em; font-size: 10.5px; }
@@ -1548,6 +1548,7 @@
       <div class="char-sec"><div class="env-title">SKIN — 피부 톤</div><div class="char-row" id="charSkin"></div></div>
       <div class="char-sec"><div class="env-title">HAIR STYLE — 헤어</div><div class="char-row" id="charHairStyle"></div></div>
       <div class="char-sec"><div class="env-title">HAIR COLOR — 헤어 컬러</div><div class="char-row" id="charHairColor"></div></div>
+      <div class="char-sec"><div class="env-title">OUTFIT — 상의 종류</div><div class="char-row" id="charTopStyle"></div></div>
       <div class="char-sec"><div class="env-title">TOP — 상의</div><div class="char-row" id="charTop"></div></div>
       <div class="char-sec"><div class="env-title">BOTTOM — 하의</div><div class="char-row" id="charBottom"></div></div>
     </div>

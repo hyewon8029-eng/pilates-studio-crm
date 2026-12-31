@@ -5,17 +5,23 @@ V2에서 추가된 모든 외부 에셋은 **상업 이용·수정·재배포가
 
 ---
 
-## 0. 플레이어 3인칭 캐릭터 (도보 · 실내 · 직업 건물 리셉션 NPC) — `assets/character/character_m.glb` · `character_f.glb`
+## 0. 플레이어 3인칭 캐릭터 (도보 · 실내 · 직업 건물 리셉션 NPC) — V4.5.1 `assets/character/cc/*` (CC0-1.0)
+
+**V4.5.1(2026-12-31)에서 `kblood/CharacterCreator` 출력물(CC0-1.0)로 전면 교체했습니다.** 아래 표의 모든 파일은 CC0-1.0(표기 의무 없음)이며, 생성기 저장소의 **GPL-3.0-or-later 코드는 한 줄도 사용·복사하지 않았습니다**(출력 GLB/JSON 데이터만 사용).
 
 | 항목 | 내용 |
 |---|---|
-| 원본 모델 | **salaryman-commuter**(남성 · 짙은 수트+셔츠+넥타이) · **riverside-jogger**(여성 · 민소매+레깅스+헤드밴드) — Quaternius 성인 비율 타운스포크 캐릭터(현실 성인 비율) |
-| 출처 | Morpheo CC0 라이브러리 엔드포인트: https://www.morpheoai.com/api/platform/assets/characters/townsfolk/salaryman-commuter.glb · `riverside-jogger.glb` (Quaternius 에셋을 호스팅) · 원 제작 https://quaternius.com (CC0) |
-| 라이선스 | **CC0 1.0 Universal (Quaternius)** — 상업 이용·수정·재배포 자유, 표기 의무 없음. Morpheo 라이브러리는 CC0·CC-BY 모델만 제공 함께 표기 |
-| 구성 | 남 347 KB(31본, 1.84 m) · 여 432 KB(22본, 1.91 m) · 각 6 스킨 메시(body · hair · coat/top · bottom · feet) · **Idle · Walk · Run 클립 내장** · 텍스처 0(전부 `COLOR_0` 정점 색) · `KHR_mesh_quantization` |
-| 수정 | `src/character.js` — ① 정점 색 재맵: 피부 6단계 · 헤어 6색 · 상의 6색 · 하의 4색 팔레트(파츠 메시별 주색을 sRGB→linear 변환 후 명도비 유지 재기록, 눈·눈썹·셔츠·넥타이 색은 보존) ② 발 접지: 휴식 자세 스킨 메시 bbox `min.y`를 0으로 오프셋 ③ `COLOR_0` 인터리브드 속성을 일반 정규화 uint8 속성으로 분리(다른 속성 불변). 지오메트리 자체는 원본 그대로 |
-| 사용처 | 도보 3인칭 플레이어(성별·피부·헤어색·상/하의 커스터마이징, `localStorage snowdrift3d.character.v1`), 직업 건물 리셉션 NPC(고정 외형, 첫 진입 시 지연 로드) |
-| 한계(솔직) | 모델당 헤어 스타일 1종(모듈 헤어 미확보 → 헤어 스타일 선택은 '기본' 1개) · 얼굴 모프 없음 · 저폴리(수백~수천 트라이앵글) 성인 비율 스타일. 이전 V4.1.1-초안의 Quaternius Casual(치비 비율)와 V4.1 anime-gamer-girl은 사용자 지시로 삭제 |
+| 원본/생성기 | **kblood/CharacterCreator** — https://github.com/kblood/CharacterCreator (기본 브랜치 `master`, 2026-12-14 마지막 푸시). MakeHuman 시스템 에셋(CC0) + 자체 저작 데이터로 CharacterCreator 파이프라인이 생성한 `output/` GLB·JSON 출력물 |
+| 라이선스 | **CC0 1.0 Universal** — 생성 저장소 `LICENSE-NOTES.md`: 파이프라인이 생성한 body/hair/garment GLB·애니메이션·JSON 카탈로그는 전부 CC0-1.0(모든 소스가 CC0 또는 자체 authored data). `asset_licenses.json` 37개 항목 전수 `CC0` · `hair.json` 8종 전부 CC0 · `clothing.json` 14종 license 값(CC0 / CC0 source + project-original extension / project-original) 모두 CC0-1.0로 선언. **GLB·JSON JSON 청크 전수 검사에서 GPL/SPDX/GNU/CC-BY/Copyright/MIT 토큰 0건** |
+| 코드 미사용 | 생성기 저장소의 코드(`blender/`, `web/`, `tools/` 등, GPL-3.0-or-later)는 **다운로드·복사 0줄**. 스테이징 검증 하네스(`tmp/cc_avatar_staging/preview/preview.js`)는 데이터 규약만 보고 새로 쓴 검증용이라 게임에 넣지 않았음. 게임 런타임 로더 `src/character.js` 는 Three.js r170 `GLTFLoader`(게임 vendored) 로 출력물을 그대로 읽는 자체 구현 |
+| 파일 (`assets/character/cc/`, 총 6.35 MB = 최적화본 A안) | `base_body_anim.glb` 3,171,020 B (원본 8.21 MB를 11모프·텍스처 축소·`_CCZONE` 내장으로 최적화) · `hair_short02.glb` 386,204 · `hair_short04.glb` 447,500 · `hair_long01.glb` 490,612 · `hair_ponytail01.glb` 650,776 · `clothing_tshirt.glb` 135,076 · `clothing_hoodie.glb` 224,804 · `clothing_jeans.glb` 184,376 · `clothing_shoes.glb` 410,592 · `clothing_briefs.glb` 85,392 · `clothing_panties.glb` 73,448 · `clothing_bra.glb` 88,636 · `hair.json` 2,008 · `clothing.json` 14,076 · `base_body.joints.json` 45,258 (모프별 본 머리 오프셋 사이드카, 최적화하지 않음) |
+| 구성 | 남녀 공용 **1개** 스킨드 베이스(성별은 모프 스위치) · **53본**(`Root→pelvis…`) · **12클립**(`idle` 8 s · `walk` 1.0 s +1.30 m/s · `run` 0.717 s +2.91 m/s · `jump` 2.083 s 원샷 · `fall` · `land` 1.067 s 원샷 · `walk_back` · `strafe_left` · `strafe_right` · `idle_look` · `idle_breathe` · `idle_fidget`) · 모프 11개(체형 5 + `blink_left/right` 2 + `look_*` 4) · `KHR_mesh_quantization` · 메시 6(base 26,756 tris + Eyebrows/Eyelashes/Eyes×3/Teeth/Tongue) + 헤어·의류 파츠 11종(각자 같은 53본 스켈레톤 사본 → 게임에서 바디 스켈레톤에 리바인드) |
+| 성별 모프(정확한 값) | 남 `gender_male = 1` · 여 `gender_female = 1, breast_cup_max = 0.35, breast_firm_max = 0.45, corr_breast_cup_max__breast_firm_max = 0.1575`(CharacterCreator 기본 슬라이더 성인 여성 게이트) |
+| 수정(런타임, `src/character.js`) | ① 로드 직후 모든 `morphTargetInfluences` 0 초기화 후 성별 가중치 적용 ② `base_body.joints.json` 본 오프셋을 휴식 자세에서 적용(성별 전환 시 휴식 스냅샷에서 재계산 — `neck_01` 남 +0.0689 m / 여 −0.0677 m) ③ 재질 틴트: `material.userData.tint = {gain, default}` → `color = sRGB(swatch) × gain` (Skin 1.6129 · Hair 2.0 · Eyebrow 1.8182 · Eyelash 1.8182 · Iris 2.2222 · Cloth 2.0) ④ 의류 보조색 `ccMask` 셰이더(흰 R 마스크 × secondary, `tint.lining` 뒷면) ⑤ `_CCZONE` 마스크로 옷 아래 피부 트라이앵글 제거 + 상위 레이어 가림(tshirt/hoodie·briefs 등) ⑥ 실제 스킨드 정점 최저 Y로 지면 접지(`root.position.y = −restMinY = +0.002145 m`, 키 남 1.6765 m / 여 1.6710 m) ⑦ 눈 깜빡임(`blink_left/right` 2~6 s 랜덤 · 120~180 ms) ⑧ 클립 natural 속도에 맞춘 도보 1.9 m/s·달리기 4.3 m/s 및 `timeScale` 보정 |
+| 사용처 | 도보 3인칭 플레이어(성별·피부 6 · 헤어 4종[남 short02/short04 · 여 long01/ponytail01] · 헤어색 6 · 상의색 6 · 하의색 4 · 상의 2종[티셔츠/후디], `localStorage snowdrift3d.character.v1`), 직업 건물 리셉션 NPC(고정 외형, 첫 진입 시 지연 로드) |
+| 한계(솔직) | ① 헤어 4종만 내려받음(bob02·braid01·bob01·afro01 미포함 — 필요 시 같은 방식으로 추가) ② 코트/스커트 XPBD cloth·가슴 지글(`dyn_breast_*`)·헤어 물리 없음(정적 스킨 메시) ③ 표정·한국어 립싱크 없음 ④ 최적화본은 모프 11개만 유지(원본 92개 → 체형/얼굴 슬라이더 UI를 넓히려면 `output/` 원본본 또는 `KEEP_MORPHS` 재생성) ⑤ 기존 0.4 MB 캐릭터 대비 첫 로드가 4.37 MB(기본 남성 세트)로 무거움 |
+
+> 이전 V4.1.2~V4.5의 `assets/character/character_m.glb` · `character_f.glb`(Quaternius salaryman-commuter / riverside-jogger, Morpheo CC0 1.0)는 **V4.5.1부터 미사용**입니다(파일은 기록용으로 남아 있음). 원 라이선스: CC0 1.0 Universal (Quaternius, https://quaternius.com).
 
 ---
 

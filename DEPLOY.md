@@ -1,3 +1,24 @@
+# snow-drift-3d V4.5.1 배포 안내 (CC0 실사 플레이어 캐릭터 전면 교체 + V4.5 눈 검수 폴리시 3건)
+
+**V4.5.1 (2026-12-31)** — `kblood/CharacterCreator` CC0 실사 캐릭터 + 눈 검수 3건 (배포 게임 폴더 62.38 MB · 173파일 — V4.5 대비 `assets/character/cc/` +6.41 MB 15파일, 코드 변경 `src/character.js` 재작성 · `src/main.js` · `index.html` · 문서 2):
+- **플레이어 캐릭터 전면 교체** (`src/character.js` 재작성 · `assets/character/cc/` 6,409,778 B = 15파일, 전부 **CC0-1.0**, 생성기 GPL 코드 0줄): 남녀 공용 `base_body_anim.glb` 3,171,020 B(53본 · **12클립** 소문자 `idle/walk/run/jump/fall/land/walk_back/strafe_left/strafe_right/idle_look/idle_breathe/idle_fidget` · 모프 11 · `_CCZONE` 내장 · 텍스처 축소) + 헤어 4(`short02`·`short04`·`long01`·`ponytail01`) + 의류 7(`tshirt`·`hoodie`·`jeans`·`shoes`·`briefs`·`panties`·`bra`) 온디맨드 로딩(첫 로드 = 남성 기본 세트 4,372,660 B · 여성 4,553,760 B) + `base_body.joints.json` 사이드카.
+  - **성별 = 모프 스위치**: 남 `gender_male=1` · 여 `gender_female=1, breast_cup_max=0.35, breast_firm_max=0.45, corr_breast_cup_max__breast_firm_max=0.1575`. 로드 직후 모든 `morphTargetInfluences` 0 초기화(원본 기본값 1 폭발 방지) 후 적용.
+  - **본 오프셋**: `base_body.joints.json` 을 휴식 자세에서 적용, 성별 전환 시 휴식 스냅샷(restPos/restRel/origInv)에서 재계산 — `neck_01` 남 +0.06885 m · 여 −0.06766 m, 최대 0.0691 m(손가락 3.5~4.5 cm).
+  - **틴트 파이프라인**: `color = sRGB(swatch) × material.userData.tint.gain` (Skin 1.6129 · Hair 2.0 · Eyebrow 1.8182 · Eyelash 1.8182 · Iris 2.2222 · Cloth 2.0) + 의류 보조색 `ccMask` 셰이더(흰 R 마스크 × secondary, `tint.lining` 뒷면). 기존 팔레트(피부 6 · 헤어 4[성별별 2] · 헤어색 6 · 상의색 6 · 하의색 4) 그대로 사용 + **상의 종류(티셔츠/후디)** 추가 → 캐릭터 패널 28버튼.
+  - **`_CCZONE` 마스크**: 몸 피부 트라이앵글 제거(남 hiddenMask 43 → 26,756→17,171 · 여 203 → 17,199) + 상위 레이어 가림(tshirt↔hoodie·속옷 등 — 각 의류 `_cczone` 로 하위 트라이앵글 컷).
+  - **눈 깜빡임**: `blink_left/blink_right` 모프 0→1→0 · 120~180 ms · 2~6 s 랜덤 간격(자연 스케줄).
+  - **클립 속도 정합**: 도보 4.6→**1.9 m/s**, 달리기 7.8→**4.3 m/s**, 모드 기준 2.4 m/s · `walk.timeScale = clamp(ms/1.30, 0.85, 1.5)` · `run.timeScale = clamp(ms/2.91, 0.85, 1.5)` (실내 도보 2.7/4.2 m/s 는 walk/run 유지). 1인칭 눈높이 1.57 m · 3인칭 lookAt 그대로.
+  - **접지**: `group.position.y = gy` (+0.015 제거) · `root.position.y = −restMinY = +0.002145 m` · 키 남 1.6765 m / 여 1.6710 m · idle/walk/run 발바닥 오차 ±5 mm (검수 ±0.05 m).
+- **V4.5 눈 검수 폴리시 3건**:
+  - ⓐ **크루 `[BKD]` 데칼 겹침 0** — `v45ApplyCrewTag()` 가 현재 차량의 실제 번호판(`car.plateMesh`, body 자식)과 같은 부모에 붙어 번호판 바로 위 **16 mm 간격**(0.54×0.101 m · z +12 mm)에 배치. 차량 교체(`selectCar`) 시 자동 재부착. sedan/911/k_suv/rx7 전부 `overlap=false · gapY=0.016`.
+  - ⓑ **실내 트윈 서브우퍼 위치 정돈** — `v45_subwoofer` (0.27,−0.415,−0.88) → **(0.54,−0.47,−0.95) · 0.8× 스케일**. 콕핏(FOV≈80) 화면 박스 x 871–987 · y 622–681 → 핸들 지오메트리 박스(x ≤ 851) 및 gearBar/pedals/radar HUD 와 겹침 0.
+  - ⓒ **`CAR CAMP` HUD 카드 이동** — `#campHud` 하단 중앙 → **좌상단 `left 24px · top 248px · transform:none`** (스피드 클러스터·지갑 아래). 카드 박스 (24,248)–(346,316) → 차체(중앙 ~640, 540)·텐트 시야 가림 0.
+- **검증**: V4.5.1 단독 하네스 **11/11 · errors 0 · warnings 0** (CC0 부팅·남성 기본 / 여성 전환·스켈레톤 오프셋 / 헤어·의상 스왑·틴트 / 패널 28버튼 실제 클릭 / 클립 12종·원샷 복귀 / 자연 눈 깜빡임 / idle·walk·run 접지 ±0.05 m·timeScale / 데칼 4차종 / 우퍼 클리어런스 / CAR CAMP HUD / 리로드 영속) · V4.5 구간 회귀 **27/27 · errors 0** · 통합 `tools/functest.py` 300초 상한 안에 **V4.2.2 구간 311체크 전부 OK(FAIL 0)** (V4.1.1 캐릭터 체크는 틴트 파이프라인 기준으로 갱신 후 통과).
+- **스크린샷**: `shots/v451_cc_male_walk.png` · `v451_cc_female_idle.png` · `v451_cc_face_closeup.png` · `v451_crew_decal_fixed.png` · `v451_interior_camp_fixed.png`.
+- **한계(솔직)**: 헤어 4종만 확보(bob/braid/afro 미포함) · 코트/스커트 XPBD cloth·가슴 지글·헤어 물리 없음(정적 스킨) · 표정/립싱크 없음 · 최적화본 모프 11개(체형 5+눈깜빡임 2+시선 4)만 · 기본 캐릭터 첫 로드 4.37 MB(기존 0.4 MB 대비 무거움) · 기존 `character_m/f.glb` 미사용 잔존(0.78 MB).
+
+---
+
 # snow-drift-3d V4.5 배포 안내 (계절·노면 물리 · 개인 차고 쇼룸 · 북악 와인딩 고스트 타임어택 · 크루 · 차박/실내 소품 + 캐릭터 접지 긴급 수정)
 
 **V4.5 (2026-12-31)** — 실제로 작동하는 5개 축 + 긴급 접지 수정 + V4.4 눈 검수 마감 2건:

@@ -407,11 +407,11 @@ try { playerChar = await loadPlayerCharacter(scene, { spec: loadCharacterSpec() 
 // V4.1: job-building reception NPC uses a lazy second copy (loaded on first entry, so boot memory stays at one
 // character). V4.1.1: the receptionist keeps a fixed, distinct look.
 let bldgNpc = null, bldgNpcLoading = false;
-const NPC_CHAR_SPEC = { gender: 'f', skin: 1, hairStyle: 1, hairColor: 0, topColor: 2, bottomColor: 0 };
+const NPC_CHAR_SPEC = { gender: 'f', skin: 1, hairStyle: 2, hairColor: 0, topColor: 2, bottomColor: 0, topStyle: 0 };
 function placeBldgNpc() {
   const bi = state.buildingInterior; if (!bi || !bldgNpc) return;
   const O = props.INTERIOR_ORIGIN;
-  bldgNpc.group.position.set(O.x + bi.npcPos.x, O.y + 0.015, O.z + bi.npcPos.z);
+  bldgNpc.group.position.set(O.x + bi.npcPos.x, O.y, O.z + bi.npcPos.z);
   bldgNpc.group.rotation.y = 0.15; bldgNpc.group.visible = true; bldgNpc.setMode('idle'); bldgNpc.update(0.016);
 }
 function ensureBldgNpc() {
@@ -571,6 +571,8 @@ function selectCar(id, opts = {}) {
     // V4.1.5: swap the engine voice (6 profiles) to the new car; legacy synth is muted while attached
     attachCarVoice(spec.id);
     snapCamera();
+    // V4.5.1: the crew decal is anchored to the rig's own plate — re-attach it whenever the car swaps (boot: v45 not built yet)
+    try { if (v45Crew.state().joined) v45ApplyCrewTag(); } catch (e) { /* V4.5 state not initialised yet */ }
     if (!opts.silent) { audio.click(opts.initial ? 300 : 460); if (!opts.initial) toast(`${getBrandInfo(spec.id).fullName} — 탑승 완료`); }
     return true;
   };
@@ -1674,20 +1676,23 @@ function updateWalkCamera(dt) {
     const ms = w.moveSpeed || 0, moving = ms > 0.1;
     // V4.5: the avatar group is a direct child of `scene` (not worldRoot), while px/pz are floating-origin track
     // coordinates → convert to rendered world coordinates so the on-foot character stands where the camera looks.
-    playerChar.group.position.set(px - w30Origin.ox, gy + 0.015, pz - w30Origin.oz);
+    // V4.5.1: the CC0 base is grounded by its own root.y (−minY ≈ +2.1 mm), so the group sits exactly on the ground
+    playerChar.group.position.set(px - w30Origin.ox, gy, pz - w30Origin.oz);
     let faceYaw = moving && w.moveYaw != null ? w.moveYaw : w.yaw + Math.PI;
     if (charPreviewOn && !moving) { charSpin += dt * 0.5; faceYaw = w.yaw + charSpin; }   // character panel preview: face the camera, slow turntable
     let dy = faceYaw - playerChar.group.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
     playerChar.group.rotation.y += dy * Math.min(1, dt * 14);
-    playerChar.setMode(moving ? (ms > 5.6 ? 'run' : 'walk') : 'idle');
-    if (playerChar.actions.walk) playerChar.actions.walk.timeScale = clamp(ms / 4.4, 0.75, 1.5);
+    playerChar.setMode(moving ? (ms > 2.4 ? 'run' : 'walk') : 'idle');
+    // V4.5.1: CC clip natural speeds walk 1.30 m/s · run 2.91 m/s — timeScale keeps the feet from sliding
+    if (playerChar.actions.walk) playerChar.actions.walk.timeScale = clamp(ms / 1.30, 0.85, 1.5);
+    if (playerChar.actions.run) playerChar.actions.run.timeScale = clamp(ms / 2.91, 0.85, 1.5);
     playerChar.group.visible = state.walkCam !== 'first';
     playerChar.update(dt);
   }
   camera.near = 0.08; camera.fov = 68;
   camera.updateProjectionMatrix();
   if (state.walkCam === 'first') {
-    camera.position.set(px, gy + 1.65 + bob, pz);
+    camera.position.set(px, gy + 1.57 + bob, pz);   // V4.5.1: eye height of the 1.676 m CC0 character
     camLookAt(camera.position.x + lx * 10, camera.position.y + ly * 10, camera.position.z + lz * 10);
     camera.updateMatrixWorld();
     w.eyeY = camera.position.y; w.camDist = 0;
@@ -2465,7 +2470,7 @@ function stepWalk(dt) {
     const fx = -Math.sin(w.yaw), fz = -Math.cos(w.yaw);
     const rx = Math.cos(w.yaw), rz = -Math.sin(w.yaw);
     const wx = fx * jz + rx * jx, wz = fz * jz + rz * jx;
-    const speed = (keys.sprint ? 7.8 : 4.6) * mag;     // V4.1: Shift = run (character Run state)
+    const speed = (keys.sprint ? 4.3 : 1.9) * mag;    // V4.5.1: matched to the CC clips (walk 1.30 · run 2.91 m/s) — Shift = run
     w.s += (wx * f.tx + wz * f.tz) * speed * dt;
     w.lat += (wx * f.rx + wz * f.rz) * speed * dt;
     if (w.s >= L) w.s -= L; if (w.s < 0) w.s += L;
@@ -3453,20 +3458,23 @@ let charPreviewOn = false, charSpin = 0;
 function charSpecSummary(s) {
   const O = CHARACTER_OPTIONS;
   const g = s.gender === 'f' ? '여성' : '남성';
-  return `${g} · ${O.skin[s.skin].name} · ${O.hairStyle[s.hairStyle].name} 헤어`;
+  const outfit = O.topStyle && O.topStyle[s.topStyle] ? O.topStyle[s.topStyle].name : '';
+  return `${g} · ${O.skin[s.skin].name} · ${O.hairStyle[s.hairStyle].name} 헤어 · ${outfit}`;
 }
 function refreshCharSpecTxt() { if (elCharSpecTxt && playerChar) elCharSpecTxt.textContent = charSpecSummary(playerChar.spec); }
 function buildCharPanel() {
   if (!elCharBody || !playerChar) return;
   const cur = playerChar.spec, O = CHARACTER_OPTIONS;
-  const draw = (hostId, list, key, kind) => {
+  // V4.5.1: hair styles belong to a sex (short02/short04 = male · long01/ponytail01 = female) — the list shows the
+  // current sex's styles while keeping the ORIGINAL CHARACTER_OPTIONS index as the button value.
+  const draw = (hostId, entries, key, kind) => {
     const el = $(hostId); if (!el) return;
     el.innerHTML = '';
-    list.forEach((it, i) => {
-      const val = it.id != null ? it.id : i;
-      const on = String(cur[key]) === String(val);
+    entries.forEach(({ it, val }) => {
+      const v = val != null ? val : (it.id != null ? it.id : 0);
+      const on = String(cur[key]) === String(v);
       const b = document.createElement('button');
-      b.dataset.key = key; b.dataset.val = String(val); b.title = it.name; b.setAttribute('aria-label', it.name);
+      b.dataset.key = key; b.dataset.val = String(v); b.title = it.name; b.setAttribute('aria-label', it.name);
       if (kind === 'swatch') {
         b.className = 'c-swatch' + (on ? ' on' : '');
         b.style.background = '#' + it.color.toString(16).padStart(6, '0');
@@ -3476,12 +3484,14 @@ function buildCharPanel() {
       el.appendChild(b);
     });
   };
-  draw('charGender', O.gender, 'gender', 'chip');
-  draw('charSkin', O.skin, 'skin', 'swatch');
-  draw('charHairStyle', O.hairStyle, 'hairStyle', 'chip');
-  draw('charHairColor', O.hairColor, 'hairColor', 'swatch');
-  draw('charTop', O.topColor, 'topColor', 'swatch');
-  draw('charBottom', O.bottomColor, 'bottomColor', 'swatch');
+  const idxRows = (arr) => arr.map((it, i) => ({ it, val: i }));
+  draw('charGender', O.gender.map((it) => ({ it, val: it.id })), 'gender', 'chip');
+  draw('charSkin', idxRows(O.skin), 'skin', 'swatch');
+  draw('charHairStyle', idxRows(O.hairStyle).filter((r) => r.it.sex === cur.gender), 'hairStyle', 'chip');
+  if ($('charTopStyle')) draw('charTopStyle', idxRows(O.topStyle || []), 'topStyle', 'chip');
+  draw('charHairColor', idxRows(O.hairColor), 'hairColor', 'swatch');
+  draw('charTop', idxRows(O.topColor), 'topColor', 'swatch');
+  draw('charBottom', idxRows(O.bottomColor), 'bottomColor', 'swatch');
   refreshCharSpecTxt();
 }
 function applyCharacterSpec(patch, o = {}) {
@@ -5056,10 +5066,11 @@ function stepInterior(dt) {
       playerChar.group.visible = false; playerChar.setMode('idle'); playerChar.update(dt);
     } else {
       playerChar.group.visible = state.walkCam !== 'first';
-      playerChar.group.position.set(O.x + it.x, O.y + 0.015, O.z + it.z);
+      playerChar.group.position.set(O.x + it.x, O.y, O.z + it.z);
       playerChar.group.rotation.y = it.yaw + Math.PI;
       playerChar.setMode(moved > 3.6 ? 'run' : moved > 0.05 ? 'walk' : 'idle');
-      if (playerChar.actions.walk) playerChar.actions.walk.timeScale = moved > 0.05 ? clamp(moved / 2.6, 0.7, 1.5) : 1;
+      if (playerChar.actions.walk) playerChar.actions.walk.timeScale = moved > 0.05 ? clamp(moved / 1.30, 0.85, 1.5) : 1;
+      if (playerChar.actions.run) playerChar.actions.run.timeScale = clamp(Math.max(moved, 0.1) / 2.91, 0.85, 1.5);
       playerChar.update(dt);
     }
   }
@@ -8904,10 +8915,26 @@ function v45WindingLapStep(dt) {
 const v45Crew = createCrewSystem({ storage: (typeof localStorage !== 'undefined' ? localStorage : null) });
 function v45CrewTagInfo() {
   const m = v45.crewTagMesh;
-  return m ? { present: true, inScene: !!m.parent, text: m.userData.tagText || '', accent: m.userData.accent || '', visible: m.visible } : { present: false };
+  if (!m) return { present: false };
+  const gp = m.geometry && m.geometry.parameters ? m.geometry.parameters : { width: 0, height: 0 };
+  const out = { present: true, inScene: !!m.parent, text: m.userData.tagText || '', accent: m.userData.accent || '', visible: m.visible,
+    w: +gp.width.toFixed(3), h: +gp.height.toFixed(3), parentName: m.parent ? (m.parent.name || 'body') : null,
+    x0: +(m.position.x - gp.width / 2).toFixed(4), x1: +(m.position.x + gp.width / 2).toFixed(4),
+    y0: +(m.position.y - gp.height / 2).toFixed(4), y1: +(m.position.y + gp.height / 2).toFixed(4), z: +m.position.z.toFixed(3) };
+  if (car && car.plateMesh) {
+    // both the plate and the decal are children of the car body — compare in that shared body space (suspension bob cancels out)
+    const pp = car.plateMesh.position;
+    const pgm = car.plateMesh.geometry && car.plateMesh.geometry.parameters ? car.plateMesh.geometry.parameters : { width: 0.492, height: 0.122 };
+    out.sameParent = m.parent === car.plateMesh.parent;
+    out.plate = { x0: +(pp.x - pgm.width / 2).toFixed(4), x1: +(pp.x + pgm.width / 2).toFixed(4), y0: +(pp.y - pgm.height / 2).toFixed(4), y1: +(pp.y + pgm.height / 2).toFixed(4), z: +pp.z.toFixed(3) };
+    out.overlap = !(out.x1 <= out.plate.x0 || out.plate.x1 <= out.x0 || out.y1 <= out.plate.y0 || out.plate.y1 <= out.y0);
+    out.gapY = +(out.y0 - out.plate.y1).toFixed(4);
+    out.zInFront = +(out.z - out.plate.z).toFixed(4);
+  }
+  return out;
 }
 function v45ApplyCrewTag() {
-  // remove the previous tag mesh, then attach the current crew decal to the car's rear (above the plate)
+  // remove the previous tag mesh, then attach the current crew decal to the car's rear — cleanly ABOVE the plate
   if (v45.crewTagMesh && v45.crewTagMesh.parent) v45.crewTagMesh.parent.remove(v45.crewTagMesh);
   v45.crewTagMesh = null;
   const cs = v45Crew.state();
@@ -8920,12 +8947,18 @@ function v45ApplyCrewTag() {
   c.fillText(`${crewFormatTag(cs.tag)} ${cs.name}`.slice(0, 22), 256, 50);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.60, 0.113), mat);
+  // V4.5.1: the decal is anchored to the real licence plate of the current rig — right ABOVE the plate with a 16 mm gap
+  // (was floating at y 0.665 / z half+0.035 and colliding with the plate top edge on the vinish rigs).
+  const TAG_W = 0.54, TAG_H = 0.101, GAP = 0.016, PLATE_HALF_H = 0.061;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(TAG_W, TAG_H), mat);
   const len = state.carSpec ? state.carSpec.len : 4.5;
-  const half = Math.max(2.0, len * 0.5);
-  mesh.position.set(0, 0.665, half + 0.035); mesh.name = 'v45_crew_tag';
-  mesh.userData = { tagText: `${crewFormatTag(cs.tag)} ${cs.name}`, accent: cs.hex };
-  car.group.add(mesh); v45.crewTagMesh = mesh;
+  // the licence plate is a child of the car body — put the decal in the same parent space so it rides the body bob
+  const host = (car.plateMesh && car.plateMesh.parent) ? car.plateMesh.parent : car.group;
+  const platePos = (car.plateMesh && car.plateMesh.parent) ? car.plateMesh.position.clone() : new THREE.Vector3(0, 0.6, Math.max(2.0, len * 0.5) + 0.01);
+  const plateTop = platePos.y + PLATE_HALF_H;
+  mesh.position.set(platePos.x, plateTop + GAP + TAG_H / 2, platePos.z + 0.012); mesh.name = 'v45_crew_tag';
+  mesh.userData = { tagText: `${crewFormatTag(cs.tag)} ${cs.name}`, accent: cs.hex, gapToPlate: GAP };
+  host.add(mesh); v45.crewTagMesh = mesh;
   v45UpdateCrewAjit();
   return true;
 }
@@ -9205,8 +9238,8 @@ function v45BuildInteriorProps() {
   figure.traverse((o) => { if (o.isMesh && o.material && o.material.emissive && o.material.color && o.material.emissive.getHex() === 0) { o.material.emissive.copy(o.material.color).multiplyScalar(0.62); o.material.emissiveIntensity = 1.0; } });
   figure.scale.setScalar(1.3);
   group.add(figure);
-  // --- subwoofer box (low on the centre-right console area)
-  const woofer = new THREE.Group(); woofer.name = 'v45_subwoofer'; woofer.position.set(0.27, -0.415, -0.88);
+  // --- subwoofer box (V4.5.1: low on the centre-right console / door side — clear of the steering wheel rim and cluster)
+  const woofer = new THREE.Group(); woofer.name = 'v45_subwoofer'; woofer.position.set(0.54, -0.47, -0.95);
   const wooferItems = {};
   const mkSub = (twin) => {
     const g = new THREE.Group();
@@ -9221,7 +9254,7 @@ function v45BuildInteriorProps() {
       const ring2 = new THREE.Mesh(new THREE.TorusGeometry(twin ? 0.062 : 0.054, 0.0018, 8, 26), ringM); ring2.position.set(cx, 0, 0.06); ring2.renderOrder = 74; g.add(ring2);
       cones.push({ cone, ringM });
     }
-    g.userData.cones = cones; return g;
+    g.userData.cones = cones; g.scale.setScalar(0.8); return g;   // V4.5.1: compact (0.8×) so the dual rings never cover the wheel
   };
   wooferItems.compact = mkSub(false); wooferItems.compact.visible = false;
   wooferItems.twin = mkSub(true); wooferItems.twin.visible = false;
@@ -9691,6 +9724,72 @@ const v45DebugApi = {
   openPanel: (k) => v45OpenPanel(k), closePanel: (k) => v45ClosePanel(k),
 };
 
+// ---- V4.5.1 debug API: CC0 character (morphs · blink · skeleton · parts · tint) · crew decal layout · cockpit woofer layout · camp HUD
+const v451DebugApi = {
+  character: () => (playerChar ? playerChar.info() : { present: false }),
+  forceBlink: () => (playerChar ? playerChar.forceBlink() : null),
+  crewTag: () => v45CrewTagInfo(),
+  cockpitLayout: () => {
+    camera.updateMatrixWorld(true);
+    const V = camera.position.constructor; const W = innerWidth, H = innerHeight;
+    const toScreen = (w) => { const p = w.clone().project(camera); return [(p.x + 1) / 2 * W, (1 - p.y) / 2 * H, p.z]; };
+    const out = { cameraMode: state.cameraMode, fov: +camera.fov.toFixed(2), aspect: +camera.aspect.toFixed(3), width: W, height: H };
+    const cp = v45.cabinProps;
+    if (cp && cp.woofer) {
+      const vis = Object.keys(cp.wooferItems).filter((k) => cp.wooferItems[k].visible);
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, rings = 0, pts = 0;
+      cp.woofer.updateMatrixWorld(true);
+      for (const k of vis) {
+        cp.wooferItems[k].traverse((o) => {
+          if (!o.isMesh || !o.geometry || o.geometry.type !== 'TorusGeometry') return;
+          rings += 1;
+          const gp = o.geometry.parameters; const r = gp.radius + gp.tube;
+          for (let i = 0; i < 24; i += 1) {
+            const a = i / 24 * Math.PI * 2;
+            const p = new V(Math.cos(a) * r, Math.sin(a) * r, 0).applyMatrix4(o.matrixWorld);
+            const s = toScreen(p);
+            if (s[0] < x0) x0 = s[0]; if (s[0] > x1) x1 = s[0]; if (s[1] < y0) y0 = s[1]; if (s[1] > y1) y1 = s[1];
+            pts += 1;
+          }
+        });
+      }
+      out.woofer = { item: vis[0] || null, groupVisible: cp.group.visible, rings, pts, bbox: rings ? { x0: +x0.toFixed(1), y0: +y0.toFixed(1), x1: +x1.toFixed(1), y1: +y1.toFixed(1) } : null, pos: cp.woofer.position.toArray().map((x) => +x.toFixed(3)), scale: +cp.woofer.scale.x.toFixed(3) };
+    }
+    if (car && car.steerPivot) {
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, n = 0;
+      car.steerPivot.updateMatrixWorld(true);
+      car.steerPivot.traverse((o) => {
+        if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position || !o.visible) return;
+        const pos = o.geometry.attributes.position; const stepN = Math.max(1, Math.floor(pos.count / 1500));
+        for (let i = 0; i < pos.count; i += stepN) {
+          const p = new V().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          const s = toScreen(p);
+          if (s[0] < x0) x0 = s[0]; if (s[0] > x1) x1 = s[0]; if (s[1] < y0) y0 = s[1]; if (s[1] > y1) y1 = s[1];
+          n += 1;
+        }
+      });
+      out.wheel = n ? { verts: n, bbox: { x0: +x0.toFixed(1), y0: +y0.toFixed(1), x1: +x1.toFixed(1), y1: +y1.toFixed(1) } } : null;
+    }
+    // instrument cluster: the cockpit dash cluster boxes (canvas-mapped cluster plane in the cockpit rig) if present
+    if (car && car.clusterBoxes) {
+      try {
+        const boxes = car.clusterBoxes(); out.cluster = Array.isArray(boxes) ? { boxes: boxes.length } : { boxes: 0 };
+        if (car.clusterMesh && car.clusterMesh.isMesh) {
+          const bb = new THREE.Box3().setFromObject(car.clusterMesh); const pts = [];
+          for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) pts.push(toScreen(new V(x, y, z)));
+          const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+          out.cluster.bbox = { x0: +Math.min(...xs).toFixed(1), y0: +Math.min(...ys).toFixed(1), x1: +Math.max(...xs).toFixed(1), y1: +Math.max(...ys).toFixed(1) };
+        }
+      } catch (e) { out.cluster = { error: String(e) }; }
+    }
+    const R = (id) => { const el = document.getElementById(id); if (!el) return null; const st = getComputedStyle(el); if (st.display === 'none' || st.visibility === 'hidden') return null; const r = el.getBoundingClientRect(); return r.width > 0 ? { x0: Math.round(r.x), y0: Math.round(r.y), x1: Math.round(r.right), y1: Math.round(r.bottom) } : null; };
+    out.hud = { radar: R('radarWrap'), gearBar: R('gearBar'), pedals: R('pedals'), steerWheel: R('steerWheel'), cluster: R('dashCluster') };
+    return out;
+  },
+  campHud: () => { const el = elCampHud; const r = el ? el.getBoundingClientRect() : null; const cs = el ? getComputedStyle(el) : null; return { open: !!(el && el.classList.contains('open')), rect: r && r.width > 0 ? { x0: Math.round(r.x), y0: Math.round(r.y), x1: Math.round(r.right), y1: Math.round(r.bottom) } : null, position: cs ? cs.position : null, left: cs ? cs.left : null, top: cs ? cs.top : null, transform: cs ? cs.transform : null, promptOpen: !!(elCampPrompt && elCampPrompt.classList.contains('open')) }; },
+  assets: () => (playerChar ? playerChar.assets() : null),
+};
+
 
 // ------------------------------------------------------------------ boot
 buildEnvUI();
@@ -10051,6 +10150,8 @@ window.__game = {
   v44: v44DebugApi,
   // ---- V4.5 hooks: season/road · showroom · winding ghost · crew · camping + interior props
   v45: v45DebugApi,
+  // ---- V4.5.1 hooks: CC0 character · decal/woofer/camp HUD layout
+  v451: v451DebugApi,
 };
 
 if (AUTORUN) startGame();
