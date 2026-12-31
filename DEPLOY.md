@@ -1,3 +1,18 @@
+# snow-drift-3d V4.9 배포 안내 (오너십·랜드마크 과시 — 프라이빗 아일랜드 별장 · 커스텀 브랜드 창업·튜닝샵 프랜차이즈 · 도심 대형 LED 전광판 임대 + V4.8 눈 검수 수정 2건)
+
+**V4.9 (2027-01-01)** — 배포 게임 폴더 64 MB · 180파일 (V4.8 대비 신규 소스 1개 `src/ownership_v49.js`, 수정 `index.html`(V4.9 패널·프롬프트·아일랜드 HUD·CSS·메뉴 버튼) · `src/main.js`(V4.9 블록 + V4.8 요트 곡면 선체·배지 폭 수정) · `src/luxury_assets.js`(`assetsBreakdown` island·brand·billboard 합산) · `src/world.js`(해수면 반사 9탭 블러) · `src/billing.js`(`save.v49` 기본값·마이그레이션) · `README.md` · `ROADMAP_V4.md` · `ASSETS_LICENSE.md` §26 · `tools/functest.py` V4.9 블록 · `tools/capture_v49.py`)
+- **① 프라이빗 아일랜드 별장 `AURORA CAY`** — 노을 해안 외해 s 22,400 · lat 104 · 절차 395메시 · **45,000코인** 인수 · **요트 선착장 접안 / 헬기 H 패드 착륙으로만 입장**(차량 진입 시 안내 프롬프트 + `land_blocked`) · 4뷰(도착·거실·침실·인피니티 풀) · 조명 무드 3종(낮/노을/파티) · `R` 휴식(정비·연료·수배 해제·시간 +0.25) · `save.v49.island` 영속.
+- **② 커스텀 브랜드 창업 + 튜닝샵 프랜차이즈 3지점** — 이름 2~14자·욕설 필터·색상 8·엠블럼 6 → 캔버스 로고(차량 도어 데칼 2면 · 지점 간판 1024×256 · 파일론) · 도심 6,000(52/96/170)·해안 4,200(34/62/110)·인제 패독 8,000(68/122/210) · 업글 2단계 · 60초 주기 매출 · 수령/자동/12시간 상한 · 인제는 서킷 전용 표시 · `save.v49.brand` 영속.
+- **③ 도심 대형 LED 전광판 3곳** — 타워 월(s 28,540) · 스카이 게이트(고가 · s 27,300) · 시티 파일론(s 29,100) · 유휴 `AD SPACE · LED 광고판 임대` · 단기 30분 2,400 / 장기 24h 12,000 · 내 이름·차/시리얼·크루 태그·한 줄 문구·브랜드 로고 실시간 캔버스 송출 + 스크롤 티커(0.12초 리드로) · 만료 자동 복귀 · `save.v49.billboard` 영속.
+- **④ V4.8 총자산 연동** — `assetsBreakdown()`에 `island`·`brand`·`billboard` 실시간 합산 → 멤버십 카드·티어·`asset_report` 그대로 반영.
+- **⑤ V4.8 눈 검수 수정 2건** — 3D 시리얼 배지 `AURORA V12 · #001/100`(이름 폭 자동 맞춤 · 간격 38 px, 겹침 0) · 요트 26-스테이션 곡면 선체 + 부트 스트라이프·러버레일·두꺼운 티크 수영 플랫폼·브래킷·스트럿·사다리 · 해수면 반사 9탭 블러(`uReflTexel`).
+- **검증** — V4.9 단독 10/10 · V4.8 회귀 10/10 · V4.7 회귀 12/12 · V4.8→V4.9 연속 20/20 · errors 0 · warnings 0 · 서버 단위 174/174.
+- **스크린샷** — (작업 저장소 `shots/`) `v49_private_island.png` · `v49_brand_franchise.png` · `v49_billboard_ad.png` · `v49_v48_polish.png`.
+- **한계** — 전부 절차 지오메트리/캔버스 텍스처(신규 외부 에셋 0) · 섬은 요트 접안·헬기 착륙 상태에서만 입장 · 브랜드 욕설 필터는 내장 목록 · 프랜차이즈 매출 오프라인 12 h 상한 · 전광판 문구 항목별 12~40자·마크업 제거 · 섬·브랜드·전광판 상태는 내 저장 기준(멀티 동기 없음, 총자산만 `asset_report`) · 별장 실내는 방문 카메라 뷰(자유 보행 없음) · 인제 패독 지점은 서킷 진입 시에만 표시.
+- **배포 절차** — `snow-drift-3d` 브랜치 fresh clone → `games/snow-drift-3d/`에 런타임 파일(index.html · src/*.js · vendor · assets(`*_staging` 제외) · README.md · ASSETS_LICENSE.md · .nojekyll) 복사 → 커밋·푸시 → GitHub Pages 재빌드 → `HTTP 200` + `<title>SNOW DRIFT 3D — V4.9</title>` + `md5` 일치 확인. `main` 브랜치 무변경.
+
+---
+
 # snow-drift-3d V4.8 배포 안내 (하이엔드 자산·럭셔리 소비 — 상업 빌딩 인수 · 해안 요트 · 헬기 비행 · 한정판 슈퍼카 경매 #001/100 · 억만장자 리더보드 + V4.7 눈 검수 수정 1건)
 
 **V4.8 (2027-01-01)** — 배포 게임 폴더 64 MB · 180파일 (V4.7 대비 신규 소스 1개 `src/luxury_assets.js`, 수정 `src/main.js` · `src/building_interiors.js` · `src/world.js` · `src/billing.js` · `src/mp_client.js`(=`server/client_protocol.js`) · `src/mp_ui.js` · `index.html` · `README.md` · `ASSETS_LICENSE.md` · 서버 `server/src/protocol.js` · `room_core.js` · `client_protocol.js` · `tests/v48_protocol.test.mjs`; 신규 외부 에셋 0 — 전부 절차 지오메트리 + CanvasTexture). `main` 브랜치 무변경 · `snow-drift-3d` 브랜치 전용.

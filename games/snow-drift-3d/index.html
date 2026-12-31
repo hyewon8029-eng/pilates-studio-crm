@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.8</title>
+<title>SNOW DRIFT 3D — V4.9</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -273,13 +273,13 @@
   /* ---------------- slide-in sheets (garage / shop / jobs / stamps / properties) ---------------- */
   /* V4.4 mobile-artifact fix: a CLOSED drawer must not paint (no backdrop-filter / box-shadow / compositing layer off-screen —
      on Android Chrome a transformed backdrop-filter drawer produced a black gradient wall & vertical stretch blur on the right 40%). */
-  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel, #mpPanel, #physPanel, #meetPanel, #boardPanel, #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel, #v47PlatePanel, #v47EventPanel, #v47PartyPanel, #v48AssetPanel, #v48BoardPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility .3s; display: flex; flex-direction: column; pointer-events: none; visibility: hidden; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel, #mpPanel, #physPanel, #meetPanel, #boardPanel, #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel, #v47PlatePanel, #v47EventPanel, #v47PartyPanel, #v48AssetPanel, #v48BoardPanel, #v49OwnPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility .3s; display: flex; flex-direction: column; pointer-events: none; visibility: hidden; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
   #charPanel { z-index: 22; }
   #shopPanel { z-index: 21; }
   #jobsPanel { z-index: 21; }
   #stampsPanel { z-index: 22; width: min(390px, 92vw); }
   #propPanel { z-index: 23; }
-  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open, #fuelPanel.open, #liveryPanel.open, #bayPanel.open, #mpPanel.open, #physPanel.open, #meetPanel.open, #boardPanel.open, #pursuitPanel.open, #marketPanel.open, #audioPanel.open, #restPanel.open, #seasonPanel.open, #showroomPanel.open, #windingPanel.open, #crewPanel.open, #campPanel.open, #v47PlatePanel.open, #v47EventPanel.open, #v47PartyPanel.open, #v48AssetPanel.open, #v48BoardPanel.open { transform: translateX(0); visibility: visible; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); }
+  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open, #fuelPanel.open, #liveryPanel.open, #bayPanel.open, #mpPanel.open, #physPanel.open, #meetPanel.open, #boardPanel.open, #pursuitPanel.open, #marketPanel.open, #audioPanel.open, #restPanel.open, #seasonPanel.open, #showroomPanel.open, #windingPanel.open, #crewPanel.open, #campPanel.open, #v47PlatePanel.open, #v47EventPanel.open, #v47PartyPanel.open, #v48AssetPanel.open, #v48BoardPanel.open, #v49OwnPanel.open { transform: translateX(0); visibility: visible; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); }
 
   /* V4.1.1 character customisation panel */
   #charBody { flex: 1; overflow-y: auto; padding-bottom: 8px; }
@@ -822,7 +822,7 @@
   }
 
   /* ============================================================ V4.4 — pursuit · used-car market · drive audio rhythm · dawn rest stop */
-  #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel, #v47PlatePanel, #v47EventPanel, #v47PartyPanel, #v48AssetPanel, #v48BoardPanel { z-index: 25; width: min(470px, 96vw); }
+  #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel, #v47PlatePanel, #v47EventPanel, #v47PartyPanel, #v48AssetPanel, #v48BoardPanel, #v49OwnPanel { z-index: 25; width: min(470px, 96vw); }
   #pursuitStatus, #marketNote, #audioNote, #restNote, #seasonNote, #showroomNote, #windingNote, #crewNote, #campNote { font-family: var(--sans); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 8px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.16); color: rgba(241,239,234,0.65); white-space: nowrap; }
   #pursuitStatus[data-state="chase"] { color: #FFB49E; border-color: rgba(224,104,74,0.6); }
   #pursuitStatus[data-state="patrol"] { color: #9BD8FF; border-color: rgba(127,198,224,0.55); }
@@ -1010,8 +1010,8 @@
   #v47PartyHud b { color: #C7B3FF; letter-spacing: 0.1em; font-size: 9.5px; font-weight: 800; }
   .v47-mood-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; border: 1px solid rgba(255,255,255,0.4); }
   /* ---- V4.8 high-end assets: commercial buildings · yacht · helicopter · limited serials · billionaire board ---- */
-  #v48AssetPanel #v48AssetBody, #v48BoardPanel #v48BoardBody { flex: 1; overflow-y: auto; padding: 10px 14px 16px; scrollbar-width: thin; }
-  #v48AssetBody input, #v48BoardBody input { box-sizing: border-box; }
+  #v48AssetPanel #v48AssetBody, #v48BoardPanel #v48BoardBody, #v49OwnPanel #v49OwnBody { flex: 1; overflow-y: auto; padding: 10px 14px 16px; scrollbar-width: thin; }
+  #v48AssetBody input, #v48BoardBody input, #v49OwnBody input { box-sizing: border-box; }
   #v48Prompt { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 150px); z-index: 9; display: none; align-items: center; gap: 8px; padding: 8px 14px; background: rgba(10, 12, 16, 0.86); border: 1px solid rgba(200, 169, 106, 0.62); border-radius: 4px; font-family: var(--sans); font-size: 12px; font-weight: 700; color: #F1EFEA; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); pointer-events: none; white-space: nowrap; }
   #v48Prompt.open { display: inline-flex; }
   #v48Prompt b { color: #E3C98E; letter-spacing: 0.1em; font-size: 9.5px; font-weight: 800; }
@@ -1059,6 +1059,17 @@
   .v48-lb-row .lb-tier.t-gold { color: #E3C98E; border-color: rgba(227,201,142,.6); }
   .v48-lb-row .lb-tier.t-black { color: #F1D488; border-color: rgba(200,169,106,.85); background: rgba(200,169,106,.14); }
   .v48-lb-row .lb-total { font-variant-numeric: tabular-nums; font-weight: 700; color: #F6E7BF; }
+  /* ---- V4.9 ownership & landmarks: private island / brand franchise / city LED billboards ---- */
+  #v49Prompt { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 150px); z-index: 9; display: none; align-items: center; gap: 8px; padding: 8px 14px; background: rgba(10, 12, 16, 0.86); border: 1px solid rgba(200, 169, 106, 0.62); border-radius: 4px; font-family: var(--sans); font-size: 12px; font-weight: 700; color: #F1EFEA; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); pointer-events: none; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; }
+  #v49Prompt.open { display: inline-flex; }
+  #v49Prompt b { color: #E3C98E; letter-spacing: 0.1em; font-size: 9.5px; font-weight: 800; }
+  #v49IslandHud { position: absolute; left: 50%; transform: translateX(-50%); top: max(14px, env(safe-area-inset-top)); z-index: 10; display: none; flex-direction: column; gap: 5px; padding: 8px 14px; background: rgba(8, 14, 18, 0.88); border: 1px solid rgba(159, 224, 255, 0.55); border-radius: 5px; font-family: var(--sans); color: #F1EFEA; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); min-width: 300px; max-width: 94vw; pointer-events: auto; }
+  #v49IslandHud.open { display: flex; }
+  #v49IslandHud b { font-size: 9px; letter-spacing: 0.16em; color: #9FE0FF; font-weight: 800; }
+  body.v49-island #hud, body.v49-island #v48SerialHud, body.v49-island #wallet { display: none !important; }
+  body.v49-island #v49Prompt { display: none !important; }
+  #v49OwnBody .v44-card canvas { border: 1px solid var(--line); }
+
 </style>
 </head>
 <body>
@@ -1361,6 +1372,13 @@
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 18.5V13M9.5 18.5V8.5M14.5 18.5V11M19.5 18.5V5.5"/><path d="M3.5 20.5h17"/><path d="M5.5 5.5l2-1 2 1M14.5 5.5h4"/></svg>
           <span class="m-txt"><b>억만장자 랭킹</b><span class="m-en">Billionaire Board · Membership</span></span>
           <span class="m-val" id="v48BoardMenuVal">SILVER · 0</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="v49OwnBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 19.5c2-1.2 4-1.2 6 0s4 1.2 6 0 4-1.2 6 0"/><path d="M12 4.2c.5 2.4.2 4.6-1.2 6.4"/><path d="M12 4.2c1.4 1.8 2.6 3.4 4.8 4M12 4.2c-1.6 1.6-3 2.8-5 3.4M12 4.2c.8 2.2 2 3.8 4 4.8"/><path d="M4.5 19.5v-3.2M19.5 19.5v-3.2"/></svg>
+          <span class="m-txt"><b>오너십 · 랜드마크</b><span class="m-en">Island · Brand · Billboards</span></span>
+          <span class="m-val" id="v49OwnMenuVal">섬 — · 브랜드 — · 광고 0/3</span>
         </button>
       </div>
       <div class="mrow">
@@ -1913,6 +1931,29 @@
     <div class="garage-head"><span>BILLIONAIRE BOARD — 억만장자 리더보드</span><span id="v48BoardNote" data-state="off">로컬 기록</span><button id="v48BoardClose" aria-label="닫기">✕</button></div>
     <div id="v48BoardBody"></div>
     <div class="garage-foot">총자산 = 현금 + 보유 차량 + 부동산 + 상업 빌딩 + 한정판 + 요트 + 헬기 (실시간) → SILVER → GOLD → BLACK 멤버십 카드 자동 승급 · 오프라인 '로컬 기록'(정직 표기, 다른 플레이어 없음) · 온라인 asset_report → asset_board (같은 방 실제 플레이어만)</div>
+  </div>
+
+  <!-- V4.9 ownership & landmarks: private island · custom brand + tuning franchise · city LED billboards -->
+  <div id="v49OwnPanel">
+    <div class="garage-head"><span>OWNERSHIP — 오너십 · 랜드마크</span><span id="v49OwnNote" data-state="off">로컬 자산</span><button id="v49OwnClose" aria-label="닫기">✕</button></div>
+    <div id="v49OwnBody"></div>
+    <div class="garage-foot">프라이빗 아일랜드 별장(요트·헬기 전용) · 커스텀 브랜드 창업 + 튜닝샵 프랜차이즈 3지점(도심·해안·인제 패독) · 도심 대형 LED 전광판 3곳 임대 — 장부가는 V4.8 억만장자 총자산에 실시간 합산 · localStorage 영속</div>
+  </div>
+
+  <!-- V4.9 island prompt + island visit HUD (outside #hud) -->
+  <div id="v49Prompt"><b>E</b><span id="v49PromptTxt">—</span></div>
+  <div id="v49IslandHud">
+    <div class="v48h-row"><b>AURORA CAY · 프라이빗 아일랜드</b><span class="v48h-sub" id="v49IslandMood">조명 낮</span></div>
+    <div class="v48h-row"><span class="v48h-big" id="v49IslandView">도착 · ARRIVAL</span><span class="v48h-sub" id="v49IslandInfo">—</span></div>
+    <div class="v48h-btns">
+      <button data-view="arrival" type="button">1 도착</button>
+      <button data-view="living" type="button">2 거실</button>
+      <button data-view="bedroom" type="button">3 침실</button>
+      <button data-view="pool" type="button">4 인피니티 풀</button>
+      <button id="v49MoodCycle" type="button">조명 무드 (M)</button>
+      <button id="v49RestBtn" type="button">휴식 (R)</button>
+      <button id="v49ExitBtn" type="button">나가기 (E)</button>
+    </div>
   </div>
 
   <div id="fuelPanel">

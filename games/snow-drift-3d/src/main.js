@@ -74,6 +74,8 @@ import { createGuerrillaSystem, GUERRILLA, GUERRILLA_TYPES } from './guerrilla_e
 import { createPartySystem, PARTY_MOODS, PARTY_BGM, PARTY_TV_CHANNELS, PARTY_RULES, moodById as v47MoodById, bgmById as v47BgmById, validateCode as v47PartyCode } from './home_party.js';
 // V4.8: high-end assets — commercial buildings · yacht · helicopter · limited supercars (#001/100) · billionaire board
 import { createLuxurySystem, placeV48, COMMERCIAL_DEFS, COMMERCIAL_IDS, commercialDef, YACHT_DEF, HELI_DEF, LIMITED_DEFS, LIMITED_IDS, limitedDef, MEMBERSHIP_TIERS, V48_RULES, serialPrice, serialTier, fmtSerial, serialKey, tierForTotal } from './luxury_assets.js';
+// V4.9: ownership & landmark display — private island villa · custom brand + tuning franchise · city LED billboards
+import { createOwnershipSystem, placeV49, V49_RULES, ISLAND_DEF, ISLAND_MOODS, ISLAND_VIEWS, islandMoodDef, islandViewDef, FRANCHISE_DEFS, FRANCHISE_IDS, BRAND_EMBLEMS, BRAND_COLORS, BILLBOARD_DEFS, BILLBOARD_IDS, BILLBOARD_SLOTS, billboardDef, billboardSlotDef, franchiseDef, validateBrandName, brandEmblemDef, brandColorDef, franchiseIncome } from './ownership_v49.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -226,6 +228,7 @@ const shared = {
   uUseNormal: { value: 1 }, uNoise: { value: 1 }, uSss: { value: 1 }, uRefl: { value: 1 }, uWet: { value: 1 },
   uSunDir: { value: new THREE.Vector3(0.40, 0.14, 0.90).normalize() },
   tReflect: { value: null }, uReflMatrix: { value: new THREE.Matrix4() },
+  uReflTexel: { value: new THREE.Vector2(1 / 640, 1 / 400) },   // V4.9: planar-reflection texel size (sea blur taps)
 };
 const sunDir = shared.uSunDir.value;
 const mats = makeWorldMaterials(shared, assets);
@@ -239,12 +242,14 @@ const propDefs = worldLayout.properties;
 const v46VenuePlace = L46.placeV46Venues(mainTrack, worldLayout);
 // V4.8: 4 acquirable commercial buildings + 1 helipad resolved against the full footprint set (incl. the V4.6 venues)
 const v48Place = placeV48(mainTrack, worldLayout, v46VenuePlace.footprints);
+// V4.9: 2 franchise buildings (city · coast) + billboard tower & pylon resolved against the full footprint set (incl. V4.8 new footprints)
+const v49Place = placeV49(mainTrack, worldLayout, v46VenuePlace.footprints.concat(v48Place.newFootprints));
 const world = buildWorld(worldContent, track, mats, assets, {
   layout: worldLayout,
   venues: v46VenuePlace.venues,
   commercial: v48Place.commercial,
   glowTex, uTime: sharedTime, uSunDir: shared.uSunDir,
-  tReflect: shared.tReflect, uReflMatrix: shared.uReflMatrix,
+  tReflect: shared.tReflect, uReflMatrix: shared.uReflMatrix, uReflTexel: shared.uReflTexel,
   parkedCar: (kind, i) => createTraffic(kind, i),
   reservations: propDefs.filter((p) => p.cityFront).map((p) => ({ ci: p.ci, side: p.side, s: p.s, len: p.w })),
 });
@@ -1815,6 +1820,8 @@ function resetGame() {
   try { if (v45) v45ResetGame(); } catch (e) { /* */ }
   // V4.8: leave yacht cruise / helicopter flight before the state reset
   try { if (typeof v48ResetModes === 'function') v48ResetModes(); } catch (e) { /* */ }
+  // V4.9: leave the private island visit before the state reset
+  try { if (typeof v49ResetModes === 'function') v49ResetModes(); } catch (e) { /* */ }
   // V4.3: close car meet / passenger / drone / body panels before the state reset
   try { if (state.meet && state.meet.active) v43ExitMeet(''); } catch (e) { /* */ }
   try { if (state.passenger && state.passenger.mode) v43PassengerExit(false); } catch (e) { /* */ }
@@ -2080,9 +2087,11 @@ function step(dt) {
     updateFsd(dt);
     return;
   }
+  // V4.9: private-island villa visit (living / bedroom / infinity pool / mood lights) is its own step branch
+  if (v49State.island.active) { v49IslandStep(dt); return; }
   // V4.8: yacht water steering / deck tour and helicopter flight are self-contained step branches
-  if (v48State.cruise.active) { v48CruiseStep(dt); return; }
-  if (v48State.heli.active) { v48HeliStep(dt); return; }
+  if (v48State.cruise.active) { v48CruiseStep(dt); v49VehiclePromptTick(); return; }
+  if (v48State.heli.active) { v48HeliStep(dt); v49VehiclePromptTick(); return; }
   if (v45 && v45.showroom.active) { v45ShowroomStep(dt); return; }
   if (state.appMode === 'walk') {
     stepWalk(dt);
@@ -2367,6 +2376,8 @@ function step(dt) {
   v47Step(dt);
   // V4.8: commercial passive income tick · limited auction timer · yacht/heli idle · serial badge · marina/helipad prompt
   v48Step(dt);
+  // V4.9: franchise income tick · billboard marquee · brand decal · island road guard prompt
+  v49Step(dt);
   audio.update({
     rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
     nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
@@ -2833,6 +2844,7 @@ function renderReflection() {
   reflectCam.updateMatrixWorld();
   shared.uReflMatrix.value.copy(reflBias).multiply(reflectCam.projectionMatrix).multiply(reflectCam.matrixWorldInverse);
   shared.tReflect.value = post.rtReflect.texture;
+  shared.uReflTexel.value.set(1 / Math.max(1, post.rtReflect.width), 1 / Math.max(1, post.rtReflect.height));
   renderer.setRenderTarget(post.rtReflect);
   renderer.render(scene, reflectCam);
   renderer.setRenderTarget(null);
@@ -3047,6 +3059,7 @@ window.addEventListener('keydown', (e) => {
   if (c === 'ShiftLeft' || c === 'ShiftRight') keys.sprint = true;
   if (e.repeat) return;
   audio.unlock();
+  if (v49ModeKeyDown(c)) return;
   if (v48ModeKeyDown(c)) return;
   if (c === 'KeyF') toggleAll();
   if (c === 'KeyM') { audio.setMuted(!audio.muted); updateMuteUI(); }
@@ -3059,6 +3072,7 @@ window.addEventListener('keydown', (e) => {
     else if (v46State.bayActive) v46WashStartAuto();
     else if (v46State.bayNear && Math.abs(state.speed) < 2.5) v46WashEnterBay();
     else if (v48BoardNear()) v48PromptInteract();
+    else if (v49RoadNear()) v49RoadInteract();
     else if (v47EventNear()) v47EventInteract();
     else exitCar();
   }
@@ -5934,6 +5948,7 @@ function v420EnterInje() {
       }
     }
     if (v43InjeMeet) v43InjeMeet.visible = true;   // V4.3: Inje paddock car-meet spot lives on the circuit
+    try { if (v49State.groups.inje) v49State.groups.inje.visible = true; } catch (e) { /* V4.9: Inje paddock tuning-shop branch */ }
     // floating origin: save the world offset, park the render origin at (0,0) while on the circuit
     inje.saved.origin = { ox: w30Origin.ox, oz: w30Origin.oz, recenters: w30Origin.recenters, maxRenderDist: w30Origin.maxRenderDist };
     w30Origin.ox = 0; w30Origin.oz = 0;
@@ -5974,6 +5989,7 @@ function v420ExitInje() {
   if (inje.propsGroup) { while (inje.propsGroup.children.length) inje.propsGroup.remove(inje.propsGroup.children[0]); worldRoot.remove(inje.propsGroup); inje.propsGroup = null; }
   for (const o of inje.hidden) o.visible = true; inje.hidden = [];
   if (v43InjeMeet) v43InjeMeet.visible = false;   // V4.3: the Inje paddock spot is circuit-only
+  try { if (v49State.groups.inje) v49State.groups.inje.visible = false; } catch (e) { /* V4.9 */ }
   if (state.meet.active && (V43_SPOTS.find((s) => s.id === state.meet.spotId) || {}).inje) v43ExitMeet('서킷 퇴장');
   track = mainTrack; L = mainTrack.L;
   mmBase = null; mmMap = null;
@@ -6937,8 +6953,9 @@ function v43OnLeaderboard(snap) {
 function v43ClosePanelsExcept(which) {
   if (which !== 'meet' && elMeetPanel) { elMeetPanel.classList.remove('open'); v43MeetUi.open = false; }
   if (which !== 'board' && elBoardPanel) { elBoardPanel.classList.remove('open'); v43BoardUI.open = false; }
-  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel', 'pursuitPanel', 'marketPanel', 'audioPanel', 'restPanel', 'seasonPanel', 'showroomPanel', 'windingPanel', 'crewPanel', 'campPanel', 'v47PlatePanel', 'v47EventPanel', 'v47PartyPanel', 'v48AssetPanel', 'v48BoardPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
+  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel', 'pursuitPanel', 'marketPanel', 'audioPanel', 'restPanel', 'seasonPanel', 'showroomPanel', 'windingPanel', 'crewPanel', 'campPanel', 'v47PlatePanel', 'v47EventPanel', 'v47PartyPanel', 'v48AssetPanel', 'v48BoardPanel', 'v49OwnPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
   if (typeof v48State !== 'undefined' && v48State.panels) { const cur48 = String(which || '').startsWith('v48-') ? String(which).slice(4) : ''; for (const k of ['asset', 'board']) if (k !== cur48) v48State.panels[k] = false; }
+  if (typeof v49State !== 'undefined' && v49State.panels) { const cur49 = String(which || '').startsWith('v49-') ? String(which).slice(4) : ''; if (cur49 !== 'own') v49State.panels.own = false; }
   if (typeof v47State !== 'undefined' && v47State.panels) { const cur47 = String(which || '').startsWith('v47-') ? String(which).slice(4) : ''; for (const k of ['plate', 'event', 'party']) if (k !== cur47) v47State.panels[k] = false; }
   if (v44 && v44.panels) { if (which !== 'pursuit') v44.panels.pursuit = false; if (which !== 'market') v44.panels.market = false; if (which !== 'audio') v44.panels.audio = false; if (which !== 'rest') v44.panels.rest = false; }
   if (v45) { const cur = String(which || '').startsWith('v45-') ? String(which).slice(4) : ''; for (const k of Object.keys(v45.panels)) if (k !== cur) v45.panels[k] = false; }
@@ -11499,7 +11516,7 @@ function v48BuildingById(id) { try { return (world.v48Slots || []).find((c) => c
 const v48 = createLuxurySystem({
   save, now: () => Date.now(), persist: () => persist(),
   getSelfId: () => v48MpSelfId(), getSelfName: () => v48MpName(), isOnline: () => v48MpOnline(),
-  getExtraAssets: () => ({ carValue: v48CarValue(), propertyValue: v48PropertyValue() }),
+  getExtraAssets: () => ({ carValue: v48CarValue(), propertyValue: v48PropertyValue(), v49: v49AssetsForV48() }),
   onSend: (t, p) => { if (v48State.simOnline && v48State.simOnline.on) { v48State.simOnline.sent.push({ t, ...p }); return true; } const c = v48MpClient(); if (!c || !c.joined) return false; try { if (t === 'asset_report') return !!c.sendAssetReport(p); } catch (e) { /* */ } return false; },
 });
 
@@ -11566,29 +11583,104 @@ function v48BuildMarina() {
   v48State.groups.marina = g;
   return g;
 }
+// V4.9 eye-review polish: the 62 ft yacht hull is now a real curved hull (26 stations · rounded bow · flared sides ·
+// rising keel) instead of stacked boxes, with a boot stripe, chrome rub rail, a thick teak swim platform braced to the
+// transom + a stern ladder — no more floating plank / boxy silhouette in the sunset marina shot.
+function v48YachtHullProfile(LEN, B) {
+  const N = 26, zStern = LEN * 0.52, zBow = -LEN * 0.60;
+  const ss = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const st = [];
+  for (let i = 0; i < N; i += 1) {
+    const t = i / (N - 1);
+    const z = zStern + (zBow - zStern) * t;
+    let f;
+    if (t < 0.46) f = 0.90 + 0.10 * Math.sin((t / 0.46) * Math.PI * 0.5);
+    else { const u = (t - 0.46) / 0.54; f = Math.sqrt(Math.max(0.015, 1 - u * u * 0.985)); }
+    const w = (B / 2) * f;
+    const yDeck = 1.50 + 0.66 * ss(0.52, 1, t);
+    const keelY = -0.95 + 0.88 * Math.pow(t, 2.3);
+    const yChine = keelY + 0.40;
+    const ySide = yChine + (yDeck - yChine) * 0.46;
+    st.push({ t, z, w, yDeck, keelY, yChine, ySide });
+  }
+  return { st, zStern, zBow };
+}
+function v48HullWidthAtFrac(s0, f) { return f < 0.46 ? s0.w * (0.84 + 0.16 * (f / 0.46)) : s0.w * (1.0 - 0.045 * ((f - 0.46) / 0.54)); }
+function v48BuildHullGeometry(LEN, B) {
+  const P = v48YachtHullProfile(LEN, B), st = P.st, N = st.length, cols = 7;
+  const pos = [], uv = [], idx = [];
+  const push = (x, y, z, u, v) => { pos.push(x, y, z); uv.push(u, v); return pos.length / 3 - 1; };
+  const rows = [];
+  for (let i = 0; i < N; i += 1) {
+    const s0 = st[i], row = [], u = i / (N - 1);
+    row.push(push(0, s0.keelY, s0.z, u, 0));
+    row.push(push(s0.w * 0.84, s0.yChine, s0.z, u, 0.2));
+    row.push(push(s0.w * 1.0, s0.ySide, s0.z, u, 0.55));
+    row.push(push(s0.w * 0.955, s0.yDeck, s0.z, u, 1.0));
+    row.push(push(-s0.w * 0.955, s0.yDeck, s0.z, u, 1.0));
+    row.push(push(-s0.w * 1.0, s0.ySide, s0.z, u, 0.55));
+    row.push(push(-s0.w * 0.84, s0.yChine, s0.z, u, 0.2));
+    rows.push(row);
+  }
+  const quad = (a, b, c, d) => { idx.push(a, b, d, b, c, d); };
+  for (let i = 0; i < N - 1; i += 1) for (const [a, b] of [[0, 1], [1, 2], [2, 3], [4, 5], [5, 6], [6, 0]]) quad(rows[i][a], rows[i][b], rows[i + 1][b], rows[i + 1][a]);
+  for (let k = 1; k < cols - 1; k += 1) { idx.push(rows[0][k], rows[0][k + 1], rows[0][0]); idx.push(rows[N - 1][k], rows[N - 1][0], rows[N - 1][k + 1]); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  return { geo: g, profile: P };
+}
+function v48DeckRibbon(P) {
+  const st = P.st, N = st.length, pos = [], uv = [], idx = [];
+  for (let i = 0; i < N; i += 1) {
+    const s0 = st[i]; const u = i / (N - 1);
+    pos.push(s0.w * 0.955, s0.yDeck + 0.012, s0.z); uv.push(u, 0);
+    pos.push(-s0.w * 0.955, s0.yDeck + 0.012, s0.z); uv.push(u, 1);
+  }
+  for (let i = 0; i < N - 1; i += 1) { const a = i * 2, b = a + 2; idx.push(a, a + 1, b + 1, a, b + 1, b); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+function v48HullBandGeometry(P, fracLo, fracHi, outK = 0.014) {
+  const st = P.st, N = st.length, pos = [], uv = [], idx = [];
+  for (let i = 0; i < N; i += 1) {
+    const s0 = st[i], u = i / (N - 1);
+    const yLo = s0.yChine + (s0.yDeck - s0.yChine) * fracLo, yHi = s0.yChine + (s0.yDeck - s0.yChine) * fracHi;
+    const wLo = v48HullWidthAtFrac(s0, fracLo) + outK, wHi = v48HullWidthAtFrac(s0, fracHi) + outK;
+    pos.push(wLo, yLo, s0.z); uv.push(u, 0); pos.push(wHi, yHi, s0.z); uv.push(u, 1);
+    pos.push(-wLo, yLo, s0.z); uv.push(u, 0); pos.push(-wHi, yHi, s0.z); uv.push(u, 1);
+  }
+  for (let i = 0; i < N - 1; i += 1) {
+    const a = i * 4, b = (i + 1) * 4;
+    idx.push(a, a + 1, b + 1, a, b + 1, b);
+    idx.push(a + 2, b + 3, a + 3, a + 2, b + 2, b + 3);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
 function v48BuildYacht() {
   const g = new THREE.Group(); g.name = 'v48Yacht';
   const std = (color, rough = 0.5, metal = 0.2, emissive = 0, emI = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, emissiveIntensity: emI });
   const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 16), sph = new THREE.SphereGeometry(0.5, 12, 10);
-  const hullM = std(0xf1f3f6, 0.28, 0.25), stripeM = std(0x12263e, 0.35, 0.4), bottomM = std(0x0d1a2a, 0.6, 0.2);
+  const hullM = new THREE.MeshStandardMaterial({ color: 0xf1f3f6, roughness: 0.26, metalness: 0.28, side: THREE.DoubleSide });
+  const stripeM = std(0x12263e, 0.32, 0.45), bottomM = std(0x0d1a2a, 0.6, 0.2, 0, 0);
+  const bootM = new THREE.MeshStandardMaterial({ color: 0x0e2238, roughness: 0.4, metalness: 0.3, side: THREE.DoubleSide });
+  const chromeBandM = new THREE.MeshStandardMaterial({ color: 0xcfd4da, roughness: 0.18, metalness: 0.9, side: THREE.DoubleSide });
   const teakM = std(0xa07c52, 0.82, 0.02), glassM = std(0x0a1826, 0.06, 0.85, 0x1f4a6a, 0.55), chromeM = std(0xcfd4da, 0.16, 0.95);
   const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
   const LEN = YACHT_DEF.len, B = YACHT_DEF.beam;
-  // hull: main body + tapered bow (local -Z = bow) + swim platform (stern +Z)
-  add(hullM, 0, 0.35, 2.2, B, 2.3, LEN * 0.62, box, 'v48Hull');
-  add(bottomM, 0, -0.6, 2.2, B * 0.88, 0.5, LEN * 0.6, box, 'v48HullBottom');
-  const bow = add(hullM, 0, 0.42, -LEN * 0.37, B * 0.98, 2.0, LEN * 0.30, box, 'v48Bow');
-  bow.scale.z = LEN * 0.30;
-  // bow taper (pyramid-ish nose)
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(B * 0.5, LEN * 0.26, 4), hullM); nose.rotation.x = -Math.PI / 2; nose.rotation.y = Math.PI / 4; nose.scale.set(1, 1, 0.55);
-  nose.position.set(0, 0.42, -LEN * 0.60); nose.name = 'v48Nose'; g.add(nose);
-  // hull stripe + rub rail
-  add(stripeM, 0, 0.92, 1.2, B + 0.06, 0.22, LEN * 0.86, box, 'v48Stripe');
-  add(stripeM, 0, 0.1, 2.2, B + 0.08, 0.16, LEN * 0.62, box, 'v48RubRail');
-  // teak deck + side decks
-  add(teakM, 0, 1.51, 1.6, B - 0.5, 0.08, LEN * 0.72, box, 'v48Deck');
-  add(teakM, 0, 1.5, -LEN * 0.40, B - 1.4, 0.08, LEN * 0.2, box, 'v48ForeDeck');
-  // superstructure (saloon) + glass band + roof
+  // ---- curved hull (v48Hull) + teak deck ribbon (v48Deck) + boot stripe + chrome rub rail
+  const hullData = v48BuildHullGeometry(LEN, B);
+  const hullMesh = new THREE.Mesh(hullData.geo, hullM); hullMesh.name = 'v48Hull'; g.add(hullMesh);
+  const P = hullData.profile;
+  const deckRibbon = new THREE.Mesh(v48DeckRibbon(P), teakM); deckRibbon.name = 'v48Deck'; g.add(deckRibbon);
+  const boot = new THREE.Mesh(v48HullBandGeometry(P, 0.02, 0.2, 0.012), bootM); boot.name = 'v48HullBootStripe'; g.add(boot);
+  const railBand = new THREE.Mesh(v48HullBandGeometry(P, 0.48, 0.54, 0.02), chromeBandM); railBand.name = 'v48RubRail'; g.add(railBand);
+  const sheerBand = new THREE.Mesh(v48HullBandGeometry(P, 0.955, 1.0, 0.016), stripeM); sheerBand.name = 'v48Stripe'; g.add(sheerBand);
+  // hull side windows (portholes) follow the real hull width at their z station
+  const st = P.st;
+  const hullAtZ = (z) => { let best = st[0]; for (const s0 of st) if (Math.abs(s0.z - z) < Math.abs(best.z - z)) best = s0; return best; };
+  for (const pz of [-3.2, -0.4, 2.4, 5.2]) { const s0 = hullAtZ(pz); const wy = s0.yChine + (s0.yDeck - s0.yChine) * 0.52; const ww = v48HullWidthAtFrac(s0, 0.52) + 0.03; for (const sg of [-1, 1]) add(std(0x9fe0ff, 0.3, 0.2, 0x9fe0ff, 1.3), sg * ww, wy, pz, 0.05, 0.26, 0.72, box, 'v48Porthole'); }
+  // ---- superstructure: saloon + glass band + roof
   add(hullM, 0, 2.6, 2.2, B - 1.0, 2.1, LEN * 0.40, box, 'v48Saloon');
   add(glassM, 0, 2.85, 2.2, B - 0.82, 0.95, LEN * 0.40 + 0.06, box, 'v48SaloonGlass');
   add(teakM, 0, 3.72, 2.4, B - 0.9, 0.16, LEN * 0.44, box, 'v48FlyDeck');
@@ -11602,20 +11694,38 @@ function v48BuildYacht() {
   add(new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.4, metalness: 0.3 }), 0, 7.95, 6.45, 0.85, 0.5, 0.85, sph, 'v48RadarDome');
   add(chromeM, 0, 8.7, 6.45, 0.08, 1.6, 0.08, cyl, 'v48Mast');
   add(std(0xff5a4a, 0.5, 0.1, 0xff5a4a, 2.2), 0, 9.55, 6.45, 0.18, 0.18, 0.18, sph, 'v48MastLight');
-  // bow rails (chrome posts + rail)
-  for (let i = 0; i < 8; i++) { const t = i / 7; const z = -LEN * 0.78 + t * LEN * 0.42; const w = (B - 1.3) * (0.12 + t * 0.86) / 2; for (const s of [-1, 1]) add(chromeM, s * w, 2.05, z, 0.07, 1.05, 0.07, cyl, 'v48RailPost'); if (i > 0) { const zPrev = -LEN * 0.78 + (i - 1) / 7 * LEN * 0.42; const wPrev = (B - 1.3) * (0.12 + (i - 1) / 7 * 0.86) / 2; for (const s of [-1, 1]) { const r = add(chromeM, s * (w + wPrev) / 2, 2.58, (z + zPrev) / 2, 0.06, 0.06, z - zPrev, box, 'v48Rail'); } } }
-  // stern swim platform + name plate + nav lights + portholes
-  add(teakM, 0, 0.78, LEN * 0.52 + 1.0, B - 0.6, 0.16, 2.2, box, 'v48SwimPlatform');
+  // ---- bow rails follow the rising sheer line of the real bow
+  for (let i = 0; i < 9; i += 1) {
+    const s0 = st[Math.min(st.length - 1, Math.round((0.60 + i / 8 * 0.38) * (st.length - 1)))];
+    const w = s0.w * 0.88;
+    for (const sg of [-1, 1]) add(chromeM, sg * w, s0.yDeck + 0.52, s0.z, 0.06, 1.04, 0.06, cyl, 'v48RailPost');
+    if (i > 0) {
+      const sp = st[Math.min(st.length - 1, Math.round((0.60 + (i - 1) / 8 * 0.38) * (st.length - 1)))];
+      const wp = sp.w * 0.88;
+      for (const sg of [-1, 1]) { const r = add(chromeM, sg * (w + wp) / 2, s0.yDeck + 1.04, (s0.z + sp.z) / 2, 0.055, 0.055, Math.abs(s0.z - sp.z) + 0.04, box, 'v48Rail'); r.rotation.x = Math.atan2(sp.yDeck - s0.yDeck, Math.abs(sp.z - s0.z)) * Math.sign(s0.z - sp.z); }
+    }
+  }
+  // ---- stern swim platform: thick teak slab flush to the transom, braced to the hull, with a stainless ladder
+  const zS = P.zStern;
+  add(teakM, 0, 0.62, zS + 1.15, B - 0.8, 0.26, 2.5, box, 'v48SwimPlatform');
+  add(hullM, 0, 0.48, zS + 1.15, B - 0.95, 0.16, 2.34, box, 'v48SwimPlatformBase');
+  for (let i = 0; i < 10; i += 1) add(std(0x8a6642, 0.85, 0.02), -((B - 1.1) / 2) + i * ((B - 1.1) / 9), 0.755, zS + 1.15, 0.07, 0.025, 2.44, box, 'v48SwimPlank');
+  for (const sg of [-1, 1]) {
+    add(chromeM, sg * (B / 2 - 0.5), 0.5, zS - 0.1, 0.16, 0.5, 0.3, box, 'v48SwimBracket');
+    const strut = add(chromeM, sg * (B / 2 - 0.7), -0.12, zS + 0.72, 0.1, 0.1, 1.55, cyl, 'v48SwimStrut'); strut.rotation.x = Math.PI / 2 - 0.52;
+  }
+  for (const sg of [-1, 1]) add(chromeM, 0.9 + sg * 0.24, 0.95, zS + 2.12, 0.05, 0.62, 0.05, cyl, 'v48SwimLadderRail');
+  for (let i = 0; i < 3; i += 1) add(chromeM, 0.9, 0.74 + i * 0.18, zS + 2.12, 0.5, 0.045, 0.045, cyl, 'v48SwimLadderRung');
+  // stern name plate + nav lights
   const nameTex = v48CanvasTex(512, 96, (x, w, h) => { x.fillStyle = '#0d1a2a'; x.fillRect(0, 0, w, h); x.fillStyle = '#E8D9B0'; x.font = '800 54px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('SUNSET 62', w / 2, h / 2 + 2); });
   const nameMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.8), new THREE.MeshStandardMaterial({ map: nameTex, roughness: 0.5, metalness: 0.3, emissive: 0xffffff, emissiveMap: nameTex, emissiveIntensity: 0.25 }));
-  nameMesh.position.set(0, 1.0, LEN * 0.52 + 0.06); nameMesh.name = 'v48YachtName'; g.add(nameMesh);
-  add(std(0xff3a3a, 0.4, 0.1, 0xff3a3a, 2.6), -B * 0.42, 1.85, -LEN * 0.28, 0.16, 0.16, 0.16, sph, 'v48NavRed');
-  add(std(0x2aff8a, 0.4, 0.1, 0x2aff8a, 2.6), B * 0.42, 1.85, -LEN * 0.28, 0.16, 0.16, 0.16, sph, 'v48NavGreen');
+  nameMesh.position.set(0, 1.12, zS + 0.06); nameMesh.name = 'v48YachtName'; g.add(nameMesh);
+  add(std(0xff3a3a, 0.4, 0.1, 0xff3a3a, 2.6), -B * 0.32, 1.9, -LEN * 0.30, 0.16, 0.16, 0.16, sph, 'v48NavRed');
+  add(std(0x2aff8a, 0.4, 0.1, 0x2aff8a, 2.6), B * 0.32, 1.9, -LEN * 0.30, 0.16, 0.16, 0.16, sph, 'v48NavGreen');
   add(std(0xfff0c8, 0.4, 0.1, 0xfff0c8, 2.2), 0, 6.0, LEN * 0.40, 1.6, 0.08, 0.08, box, 'v48SternLight');
-  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) add(std(0x9fe0ff, 0.3, 0.2, 0x9fe0ff, 1.3), s * (B / 2 + 0.02), 0.95, -2.2 + i * 2.9, 0.06, 0.3, 0.7, box, 'v48Porthole');
   // wake (transparent plane behind the stern — visible only while moving)
   const wakeMat = new THREE.MeshBasicMaterial({ color: 0xdfeef6, transparent: true, opacity: 0.0, depthWrite: false });
-  const wake = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 14), wakeMat); wake.rotation.x = -Math.PI / 2; wake.position.set(0, 0.2, LEN * 0.52 + 8.0); wake.name = 'v48Wake'; g.add(wake);
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 14), wakeMat); wake.rotation.x = -Math.PI / 2; wake.position.set(0, 0.2, zS + 8.4); wake.name = 'v48Wake'; g.add(wake);
   g.userData.wakeMat = wakeMat;
   worldContent.add(g);
   v48State.groups.yacht = g;
@@ -11731,7 +11841,8 @@ const v48HeliPos = { x: 0, y: 0, z: 0, yaw: 0, tx: 0, tz: 0, rx: 0, rz: 0 };
 function v48UpdateYachtVisual(dt) {
   const g = v48State.groups.yacht; if (!g) return;
   const c = v48State.cruise;
-  const s = c.active ? c.s : YACHT_DEF.berth.s, lat = c.active ? c.lat : YACHT_DEF.berth.lat, hdg = c.active ? c.hdg : 0;
+  // V4.9: while the owner is at the private-island villa the yacht stays moored at the island dock (c.parked)
+  const s = c.active ? c.s : (c.parked ? c.parked.s : YACHT_DEF.berth.s), lat = c.active ? c.lat : (c.parked ? c.parked.lat : YACHT_DEF.berth.lat), hdg = c.active ? c.hdg : (c.parked ? (c.parked.hdg || 0) : 0);
   const p = v48YachtWorldPos(s, lat, v48YachtPos);
   const bob = Math.sin(state.time * 1.15) * 0.09 + Math.sin(state.time * 0.53 + 1.2) * 0.05;
   const roll = Math.sin(state.time * 0.9) * 0.022 + (c.active && c.mode === 'helm' && Math.abs(c.speed) > 0.2 ? -Math.sign(c.hdg || 0.0001) * Math.min(0.09, Math.abs(c.speed) / YACHT_DEF.maxSpeed * 0.09) : 0);
@@ -11770,6 +11881,7 @@ function v48UpdateHeliVisual(dt) {
   const h = v48State.heli;
   const p = v48YachtWorldPos(h.s, h.lat, v48HeliPos);
   let gy = 0; try { gy = world.groundY ? world.groundY(h.s, h.lat) : 0; } catch (e) { gy = 0; }
+  try { const islGy = (typeof v49HeliGround === 'function') ? v49HeliGround(h.s, h.lat) : null; if (islGy != null) gy = islGy - 0.16; } catch (e) { /* */ }
   gy += 0.16;                                                 // pad top surface
   const y = gy + h.alt + 0.95;                                // skid offset (skids sit at local y −0.72)
   g.position.set(p.x, y, p.z);
@@ -12053,12 +12165,27 @@ if (elV48HeliExit) elV48HeliExit.addEventListener('click', (e) => { e.stopPropag
 function v48BadgeTexture(def, serial) {
   return v48CanvasTex(512, 128, (x, w, h) => {
     x.fillStyle = '#0b0d11'; x.fillRect(0, 0, w, h);
-    x.strokeStyle = '#C8A96A'; x.lineWidth = 6; x.strokeRect(5, 5, w - 10, h - 10);
-    x.fillStyle = '#C8A96A'; x.font = '700 20px sans-serif'; x.textAlign = 'left'; x.fillText('LIMITED EDITION · 1 OF ' + V48_RULES.SERIAL_MAX, 24, 36);
-    x.fillStyle = '#F6E7BF'; x.font = '800 44px sans-serif'; x.fillText(def.name.split(' ').slice(-2).join(' '), 24, 92);
-    x.textAlign = 'right'; x.fillStyle = '#E3C98E'; x.font = '800 52px sans-serif'; x.fillText(`${fmtSerial(serial)}/${V48_RULES.SERIAL_MAX}`, w - 24, 96);
+    x.strokeStyle = '#C8A96A'; x.lineWidth = 5; x.strokeRect(4, 4, w - 8, h - 8);
+    x.fillStyle = '#C8A96A'; x.font = '700 16px sans-serif'; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.fillText('LIMITED EDITION · 1 OF ' + V48_RULES.SERIAL_MAX, 22, 32);
+    // V4.9 eye-review fix: the old 44 px name + 52 px serial overlapped ('AURORA V12#001/100').
+    // The serial keeps a fixed right-aligned slot; the name is auto-fitted into the remaining width with a clear ' · ' separator.
+    const nameTxt = def.name.split(' ').slice(-2).join(' ');
+    const serialTxt = `· ${fmtSerial(serial)}/${V48_RULES.SERIAL_MAX}`;
+    x.font = '800 40px sans-serif'; x.textAlign = 'right'; x.textBaseline = 'alphabetic';
+    const sw = x.measureText(serialTxt).width;
+    const sx = w - 20 - sw;
+    x.fillStyle = '#E3C98E'; x.fillText(serialTxt, w - 20, 100);
+    const gap = 14;
+    const avail = sx - gap - 22;
+    let fs = 42; x.font = `800 ${fs}px sans-serif`;
+    while (fs > 16 && x.measureText(nameTxt).width > avail) { fs -= 2; x.font = `800 ${fs}px sans-serif`; }
+    x.textAlign = 'left'; x.fillStyle = '#F6E7BF'; x.fillText(nameTxt, 22, 100);
+    const nw = x.measureText(nameTxt).width;
+    v48BadgeLayout = { name: nameTxt, serial: serialTxt, nameFont: fs, nameRight: +(22 + nw).toFixed(1), serialLeft: +sx.toFixed(1), gapPx: +(sx - 22 - nw).toFixed(1), sepX: +(22 + nw + gap / 2).toFixed(1) };
   });
 }
+let v48BadgeLayout = null;
 function v48RemoveBadge() {
   const b = v48State.badge;
   if (b) { try { if (b.parent) b.parent.remove(b); if (b.geometry) b.geometry.dispose(); if (b.material) { if (b.material.map) b.material.map.dispose(); b.material.dispose(); } } catch (e) { /* */ } }
@@ -12543,7 +12670,7 @@ const v48DebugApi = {
   houseOffer: (m, ms) => v48.houseListing(m, ms == null ? Date.now() : ms), slotSerial: (m, ms) => v48.slotSerial(m, ms == null ? Date.now() : ms), serialPrice: (m, s) => serialPrice(m, s),
   equip: (m, s) => v48EquipLimited(m, s), unequip: () => v48UnequipLimited(),
   setSerialInput: (m, v) => { v48State.serialInput[m] = String(v); return v48State.serialInput[m]; },
-  limited: () => ({ owned: JSON.parse(JSON.stringify(v48.save.limited.owned)), equipped: v48.save.limited.equipped, auctions: JSON.parse(JSON.stringify(v48.save.limited.auctions)), stats: { ...v48.save.limited.stats }, last: v48.save.limited.last ? JSON.parse(JSON.stringify(v48.save.limited.last)) : null,
+  limited: () => ({ badgeLayout: v48BadgeLayout ? { ...v48BadgeLayout } : null, owned: JSON.parse(JSON.stringify(v48.save.limited.owned)), equipped: v48.save.limited.equipped, auctions: JSON.parse(JSON.stringify(v48.save.limited.auctions)), stats: { ...v48.save.limited.stats }, last: v48.save.limited.last ? JSON.parse(JSON.stringify(v48.save.limited.last)) : null,
     active: v48ActiveLimited() ? { id: v48ActiveLimited().rec.id, model: v48ActiveLimited().rec.model, serial: v48ActiveLimited().rec.serial, name: v48ActiveLimited().def.name, paint: '#' + v48ActiveLimited().def.paint.toString(16).padStart(6, '0') } : null,
     badge: v48State.badge ? { name: v48State.badge.name, inScene: !!v48State.badge.parent, pos: v48State.badge.position.toArray().map((v) => +v.toFixed(3)), hasMap: !!(v48State.badge.material && v48State.badge.material.map) } : null,
     hud: { open: !!(elV48SerialHud && elV48SerialHud.classList.contains('open')), name: elV48SerialHudName ? elV48SerialHudName.textContent : '', no: elV48SerialHudNo ? elV48SerialHudNo.textContent : '', tier: elV48SerialHudTier ? elV48SerialHudTier.textContent : '' },
@@ -12566,6 +12693,1353 @@ const v48DebugApi = {
 };
 
 try { v48BuildGroups(); } catch (e) { console.warn('v48 groups init failed', e); }
+
+// =====================================================================================
+// V4.9 — 오너십 · 랜드마크 과시
+//   ① 프라이빗 아일랜드 별장 (AURORA CAY) — 요트 선착장 · 헬기 헬리패드로만 입장 · 실내/인피니티 풀/조명 무드/휴식
+//   ② 커스텀 브랜드 창업 — 캔버스 로고(brandLogoTex) + 튜닝샵 프랜차이즈 3지점(도심 · 해안 · 인제 패독) + 차량 데칼 · 매장 간판
+//   ③ 도심 대형 LED 전광판 3곳 — 타워 월 · 스카이 게이트 · 파일론 (단기/장기 임대 · 실시간 캔버스 송출)
+// =====================================================================================
+const elV49OwnPanel = $('v49OwnPanel'), elV49OwnBody = $('v49OwnBody'), elV49OwnNote = $('v49OwnNote'), elV49OwnClose = $('v49OwnClose'), elV49OwnMenuVal = $('v49OwnMenuVal');
+const elV49Prompt = $('v49Prompt'), elV49PromptTxt = $('v49PromptTxt');
+const elV49Hud = $('v49IslandHud'), elV49HudView = $('v49IslandView'), elV49HudMood = $('v49IslandMood'), elV49HudInfo = $('v49IslandInfo');
+
+const v49 = createOwnershipSystem({
+  save, now: () => Date.now(), persist: () => persist(),
+  getSelfName: () => { try { return v48MpName() || '드라이버'; } catch (e) { return '드라이버'; } },
+});
+
+const v49State = {
+  panels: { own: false },
+  island: { active: false, from: null, view: 'arrival', t: 0, seconds: 0 },
+  prompt: null,
+  groups: { island: null, branches: {}, billboards: {}, inje: null },
+  lights: { poolMat: null, poolLight: null, interior: [], stringMat: null, party: [], glassMats: [], ledMats: [], fireMat: null, tvMat: null, lampMats: [] },
+  tex: { sign: {}, bill: {}, decal: null },
+  branchMats: {},
+  brandDecal: { meshes: [], key: '', sig: '' },
+  bb: { animT: 0, frame: 0, info: {} },
+  islandCenter: { x: 0, z: 0, yaw: 0, tx: 0, tz: 0, rx: 0, rz: 0 },
+  tickT: 0, panelT: 0,
+  brandDraft: { name: '', emblem: 'hex', color: '#C8A96A' },
+  adDraft: null,
+  counts: { signDraws: 0, decalDraws: 0, billDraws: 0 },
+};
+
+// ------------------------------------------------------------------ canvas helpers
+function v49Tex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d'); if (draw) draw(ctx, w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return { canvas: c, ctx, tex: t, w, h };
+}
+function v49RoundRect(x, px, py, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  x.beginPath(); x.moveTo(px + rr, py); x.lineTo(px + w - rr, py); x.quadraticCurveTo(px + w, py, px + w, py + rr);
+  x.lineTo(px + w, py + h - rr); x.quadraticCurveTo(px + w, py + h, px + w - rr, py + h); x.lineTo(px + rr, py + h);
+  x.quadraticCurveTo(px, py + h, px, py + h - rr); x.lineTo(px, py + rr); x.quadraticCurveTo(px, py, px + rr, py); x.closePath();
+}
+function v49FitFont(x, text, maxW, start, weight, fam) {
+  let fs = start; x.font = `${weight} ${fs}px ${fam || 'sans-serif'}`;
+  while (fs > 12 && x.measureText(text).width > maxW) { fs -= 2; x.font = `${weight} ${fs}px ${fam || 'sans-serif'}`; }
+  return fs;
+}
+function v49BrandSig() { const b = v49.brandState(); return b.created ? `${b.name}|${b.emblem}|${b.color}` : ''; }
+function v49HexToInt(hex) { const n = parseInt(String(hex || '').replace('#', ''), 16); return Number.isFinite(n) ? n : 0xC8A96A; }
+
+// geometric emblem #1..#6 — every emblem is drawn on a canvas (filled shape + bg-coloured inner cut + detail)
+function v49DrawEmblem(x, cx, cy, r, color, emblem, bg) {
+  x.save(); x.translate(cx, cy);
+  x.fillStyle = color; x.strokeStyle = color; x.lineJoin = 'miter'; x.lineCap = 'butt';
+  if (emblem === 'orbit') {
+    x.lineWidth = Math.max(2, r * 0.15); x.beginPath(); x.arc(0, 0, r * 0.92, 0, Math.PI * 2); x.stroke();
+    x.beginPath(); x.arc(0, 0, r * 0.33, 0, Math.PI * 2); x.fill();
+    for (let i = 0; i < 3; i += 1) { const a = i * Math.PI * 2 / 3 - Math.PI / 2; x.beginPath(); x.arc(Math.cos(a) * r * 0.92, Math.sin(a) * r * 0.92, r * 0.17, 0, Math.PI * 2); x.fill(); }
+  } else if (emblem === 'diamond') {
+    x.beginPath(); x.moveTo(0, -r); x.lineTo(r * 0.84, 0); x.lineTo(0, r); x.lineTo(-r * 0.84, 0); x.closePath(); x.fill();
+    x.fillStyle = bg; x.beginPath(); x.moveTo(0, -r * 0.58); x.lineTo(r * 0.48, 0); x.lineTo(0, r * 0.58); x.lineTo(-r * 0.48, 0); x.closePath(); x.fill();
+    x.fillStyle = color; x.beginPath(); x.moveTo(0, -r * 0.26); x.lineTo(r * 0.2, 0); x.lineTo(0, r * 0.26); x.lineTo(-r * 0.2, 0); x.closePath(); x.fill();
+  } else if (emblem === 'hex') {
+    const hex = (rad) => { x.beginPath(); for (let i = 0; i < 6; i += 1) { const a = i * Math.PI / 3 - Math.PI / 2; const px = Math.cos(a) * rad, py = Math.sin(a) * rad; if (i === 0) x.moveTo(px, py); else x.lineTo(px, py); } x.closePath(); };
+    hex(r); x.fill(); x.fillStyle = bg; hex(r * 0.62); x.fill();
+    x.fillStyle = color; x.fillRect(-r * 0.5, -r * 0.15, r * 1.0, r * 0.3);
+  } else if (emblem === 'bolt') {
+    x.beginPath(); x.moveTo(r * 0.18, -r); x.lineTo(-r * 0.55, r * 0.1); x.lineTo(-r * 0.02, r * 0.1); x.lineTo(-r * 0.22, r); x.lineTo(r * 0.58, -r * 0.16); x.lineTo(r * 0.06, -r * 0.16); x.closePath(); x.fill();
+  } else if (emblem === 'crest') {
+    x.beginPath(); x.moveTo(-r * 0.82, -r * 0.86); x.lineTo(r * 0.82, -r * 0.86); x.lineTo(r * 0.82, r * 0.1); x.quadraticCurveTo(r * 0.7, r * 0.78, 0, r); x.quadraticCurveTo(-r * 0.7, r * 0.78, -r * 0.82, r * 0.1); x.closePath(); x.fill();
+    x.fillStyle = bg; x.beginPath(); x.moveTo(-r * 0.52, -r * 0.56); x.lineTo(r * 0.52, -r * 0.56); x.lineTo(r * 0.52, r * 0.02); x.quadraticCurveTo(r * 0.42, r * 0.46, 0, r * 0.62); x.quadraticCurveTo(-r * 0.42, r * 0.46, -r * 0.52, r * 0.02); x.closePath(); x.fill();
+    x.fillStyle = color; x.beginPath(); x.moveTo(0, -r * 0.3); x.lineTo(r * 0.3, r * 0.14); x.lineTo(0, r * 0.34); x.lineTo(-r * 0.3, r * 0.14); x.closePath(); x.fill();
+  } else { // apex
+    x.beginPath(); x.moveTo(0, -r); x.lineTo(r * 0.96, r * 0.84); x.lineTo(-r * 0.96, r * 0.84); x.closePath(); x.fill();
+    x.fillStyle = bg; x.beginPath(); x.moveTo(0, -r * 0.42); x.lineTo(r * 0.56, r * 0.62); x.lineTo(-r * 0.56, r * 0.62); x.closePath(); x.fill();
+    x.fillStyle = color; x.beginPath(); x.moveTo(0, r * 0.02); x.lineTo(r * 0.22, r * 0.5); x.lineTo(-r * 0.22, r * 0.5); x.closePath(); x.fill();
+  }
+  x.restore();
+}
+
+// ---- brand logo canvases: ① car decal (transparent 2:1) ② store sign (4:1) ③ preview -------------------
+function v49DrawBrandDecal(x, w, h) {
+  x.clearRect(0, 0, w, h);
+  const b = v49.brandState(); if (!b.created) return;
+  const col = b.color;
+  // light vinyl plate so the brand decal reads clearly on any paint (dark cars included)
+  x.fillStyle = 'rgba(244,242,236,0.96)'; v49RoundRect(x, 8, 8, w - 16, h - 16, 26); x.fill();
+  x.strokeStyle = col; x.lineWidth = 8; v49RoundRect(x, 12, 12, w - 24, h - 24, 22); x.stroke();
+  x.fillStyle = '#0b0d11'; x.beginPath(); x.arc(h * 0.52, h * 0.5, h * 0.34, 0, Math.PI * 2); x.fill();
+  v49DrawEmblem(x, h * 0.52, h * 0.5, h * 0.22, col, b.emblem, '#0b0d11');
+  const tx = h * 0.98, maxW = w - tx - 26;
+  const fs = v49FitFont(x, b.name, maxW, 64, 800);
+  x.fillStyle = '#14171d'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(b.name, tx, h * 0.42);
+  x.fillStyle = col; x.font = '800 23px sans-serif'; x.fillText('TUNING BRAND · OWNER', tx + 2, h * 0.71);
+  x.fillStyle = 'rgba(20,23,29,0.62)'; x.font = '700 17px sans-serif'; x.fillText(`EMBLEM ${b.emblem.toUpperCase()} · ${fs >= 40 ? 'SIGNATURE' : 'COMPACT'}`, tx + 2, h * 0.86);
+}
+function v49DrawBranchSign(id) {
+  const H = v49State.tex.sign[id]; if (!H) return;
+  const x = H.ctx, w = H.w, h = H.h;
+  const def = franchiseDef(id); const b = v49.brandState();
+  const fr = v49.franchiseList().find((f) => f.id === id) || { open: false, level: 0 };
+  const accent = b.created ? b.color : '#' + (def.accent || 0x4c8dff).toString(16).padStart(6, '0');
+  const bg = '#0b0e14';
+  x.fillStyle = bg; x.fillRect(0, 0, w, h);
+  const grad = x.createLinearGradient(0, 0, w, h); grad.addColorStop(0, 'rgba(255,255,255,0.06)'); grad.addColorStop(0.55, 'rgba(0,0,0,0)'); grad.addColorStop(1, 'rgba(255,255,255,0.03)');
+  x.fillStyle = grad; x.fillRect(0, 0, w, h);
+  x.strokeStyle = accent; x.lineWidth = 8; x.strokeRect(6, 6, w - 12, h - 12);
+  const lines = [];
+  if (b.created) {
+    x.fillStyle = '#0b0d11'; x.beginPath(); x.arc(142, h / 2, 86, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = accent; x.lineWidth = 6; x.beginPath(); x.arc(142, h / 2, 86, 0, Math.PI * 2); x.stroke();
+    v49DrawEmblem(x, 142, h / 2, 52, accent, b.emblem, '#0b0d11');
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.fillStyle = '#F6F2EA'; const fs = v49FitFont(x, b.name, 520, 96, 800); x.fillText(b.name, 256, 118);
+    x.fillStyle = accent; x.font = '700 30px sans-serif'; x.fillText(`${def.name} · ${def.en}`, 258, 166);
+    x.fillStyle = 'rgba(241,239,234,0.72)'; x.font = '600 22px sans-serif';
+    const stateTxt = fr.open ? `OPEN · Lv ${fr.level} · ${fr.incomePerMin}코인/분` : 'BRAND FRANCHISE · 개점 가능';
+    x.fillText(stateTxt, 258, 206);
+    x.textAlign = 'right'; x.fillStyle = fr.open ? '#7CFFB2' : 'rgba(241,239,234,0.5)'; x.font = '800 30px sans-serif';
+    x.fillText(fr.open ? '● OPEN' : '○ CLOSED', w - 34, 78);
+    x.fillStyle = 'rgba(241,239,234,0.45)'; x.font = '700 18px sans-serif'; x.fillText('SNOW DRIFT 3D · TUNING FRANCHISE', w - 34, h - 30);
+    lines.push(b.name, def.name, def.en, stateTxt, fr.open ? 'OPEN' : 'CLOSED');
+  } else {
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    x.fillStyle = accent; x.font = '800 30px sans-serif'; x.fillText('TUNING FRANCHISE', 40, 70);
+    x.fillStyle = '#F6F2EA'; const fs = v49FitFont(x, def.name, 620, 84, 800); x.fillText(def.name, 40, 144);
+    x.fillStyle = 'rgba(241,239,234,0.66)'; x.font = '600 24px sans-serif'; x.fillText(`${def.en} — 브랜드 창업 후 이 간판에 내 로고가 송출됩니다`, 42, 190);
+    x.textAlign = 'right'; x.fillStyle = accent; x.font = '800 26px sans-serif'; x.fillText('BRAND LOGO REQUIRED', w - 36, 76);
+    x.fillStyle = 'rgba(241,239,234,0.5)'; x.font = '700 20px sans-serif'; x.fillText(`개점 ${fmtNum(def.price)}코인 · 매출 ${def.income[0]}코인/분~`, w - 36, 118);
+    lines.push('TUNING FRANCHISE', def.name, def.en);
+  }
+  H.tex.needsUpdate = true; H.lines = lines; H.draws = (H.draws || 0) + 1; v49State.counts.signDraws += 1;
+}
+function v49DrawBrandPreview(canvasEl, w, h) {
+  if (!canvasEl) return;
+  const c = canvasEl; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  const x = c.getContext('2d'); x.clearRect(0, 0, w, h);
+  const b = v49.brandState();
+  const draft = v49State.brandDraft;
+  const name = b.created ? b.name : (draft.name || 'MY BRAND');
+  const emblem = b.created ? b.emblem : draft.emblem;
+  const col = b.created ? b.color : draft.color;
+  x.fillStyle = '#0b0e14'; v49RoundRect(x, 2, 2, w - 4, h - 4, 14); x.fill();
+  x.strokeStyle = col; x.lineWidth = 4; v49RoundRect(x, 4, 4, w - 8, h - 8, 12); x.stroke();
+  x.fillStyle = '#0b0d11'; x.beginPath(); x.arc(h * 0.52, h * 0.5, h * 0.33, 0, Math.PI * 2); x.fill();
+  v49DrawEmblem(x, h * 0.52, h * 0.5, h * 0.21, col, emblem, '#0b0d11');
+  const tx = h * 0.98, maxW = w - tx - 20;
+  v49FitFont(x, name, maxW, Math.round(h * 0.34), 800);
+  x.fillStyle = '#F6F2EA'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(name, tx, h * 0.44);
+  x.fillStyle = col; x.font = `700 ${Math.round(h * 0.13)}px sans-serif`; x.fillText('BRAND LOGO · CANVAS', tx + 2, h * 0.72);
+}
+
+// ---- billboard LED canvases (real-time canvas texture, scrolling ticker while rented) --------------------
+function v49AdLineList() {
+  const b = v49.brandState(); const c = v49.adContentView();
+  const out = [];
+  if (b.created && b.name) out.push(b.name);
+  if (c.carLabel) out.push(c.carLabel);
+  if (c.crewTag) out.push(c.crewTag);
+  if (c.ownerName) out.push(c.ownerName);
+  if (c.headline) out.push(c.headline);
+  return out;
+}
+function v49DrawBillboard(id) {
+  const H = v49State.tex.bill[id]; if (!H) return;
+  const x = H.ctx, w = H.w, h = H.h;
+  const def = billboardDef(id);
+  const now = Date.now();
+  const rented = v49.billboardActive(id, now);
+  const b = v49.brandState(); const c = v49.adContentView();
+  const accent = b.created ? b.color : '#C8A96A';
+  x.fillStyle = '#070a10'; x.fillRect(0, 0, w, h);
+  const lines = [];
+  if (!rented) {
+    const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#0a1018'); g.addColorStop(1, '#131a24');
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+    x.strokeStyle = 'rgba(200,169,106,0.7)'; x.lineWidth = Math.max(4, h * 0.012); x.strokeRect(6, 6, w - 12, h - 12);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = '#E3C98E'; v49FitFont(x, 'AD SPACE · LED 광고판 임대', w * 0.86, Math.round(h * 0.3), 800); x.fillText('AD SPACE · LED 광고판 임대', w / 2, h * 0.4);
+    x.fillStyle = '#F1EFEA'; x.font = `700 ${Math.round(h * 0.085)}px sans-serif`; x.fillText(`${def.name} · ${def.en}`, w / 2, h * 0.6);
+    x.fillStyle = 'rgba(241,239,234,0.72)'; x.font = `600 ${Math.round(h * 0.068)}px sans-serif`;
+    x.fillText('단기 30분 2,400코인 · 장기 24시간 12,000코인 — 오너십 패널에서 임대', w / 2, h * 0.78);
+    lines.push('AD SPACE', def.name, def.en, '광고판 임대');
+  } else {
+    const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#0b0d12'); g.addColorStop(0.55, '#12151d'); g.addColorStop(1, '#0b0d12');
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+    x.fillStyle = accent; x.globalAlpha = 0.16; x.fillRect(0, 0, w * 0.34, h); x.globalAlpha = 1;
+    x.strokeStyle = accent; x.lineWidth = Math.max(5, h * 0.014); x.strokeRect(5, 5, w - 10, h - 10);
+    // left: brand emblem + brand name (or owner initial plate)
+    const lw = w * 0.32;
+    if (b.created) {
+      x.fillStyle = '#0b0d11'; x.beginPath(); x.arc(lw * 0.5, h * 0.42, Math.min(lw * 0.3, h * 0.27), 0, Math.PI * 2); x.fill();
+      x.strokeStyle = accent; x.lineWidth = Math.max(3, h * 0.012); x.beginPath(); x.arc(lw * 0.5, h * 0.42, Math.min(lw * 0.3, h * 0.27), 0, Math.PI * 2); x.stroke();
+      v49DrawEmblem(x, lw * 0.5, h * 0.42, Math.min(lw * 0.19, h * 0.17), accent, b.emblem, '#0b0d11');
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#F6F2EA';
+      v49FitFont(x, b.name, lw * 0.88, Math.round(h * 0.12), 800); x.fillText(b.name, lw * 0.5, h * 0.76);
+      lines.push(b.name);
+    } else {
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = accent; v49FitFont(x, 'SNOW DRIFT 3D', lw * 0.9, Math.round(h * 0.13), 800); x.fillText('SNOW DRIFT 3D', lw * 0.5, h * 0.34);
+      x.fillStyle = '#F1EFEA'; x.font = `700 ${Math.round(h * 0.085)}px sans-serif`; x.fillText('OWNER AD', lw * 0.5, h * 0.56);
+      lines.push('SNOW DRIFT 3D', 'OWNER AD');
+    }
+    // right: headline + car + owner + crew
+    const rx = lw + w * 0.035, rw = w - rx - w * 0.03; const bottomReserve = h * 0.17;
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+    const head = c.headline || (c.ownerName ? `${c.ownerName}의 광고` : 'SNOW DRIFT 3D');
+    x.fillStyle = '#FFFFFF'; v49FitFont(x, head, rw, Math.round(h * 0.2), 900); x.fillText(head, rx, h * 0.30);
+    let yy = h * 0.47;
+    if (c.carLabel) { x.fillStyle = accent; v49FitFont(x, c.carLabel, rw, Math.round(h * 0.115), 800); x.fillText(c.carLabel, rx, yy); lines.push(c.carLabel); yy += h * 0.125; }
+    { x.fillStyle = '#EDEAE3'; x.font = `700 ${Math.round(h * 0.095)}px sans-serif`; const line = `${c.crewTag ? c.crewTag + ' · ' : ''}${c.ownerName || ''}`.trim(); if (line) { x.fillText(line.slice(0, 46), rx, yy); lines.push(line); } }
+    lines.push(head, c.ownerName, c.carLabel, c.crewTag, c.headline);
+    // bottom ticker: scrolling marquee (moves every redraw → real-time canvas texture)
+    const ty = h - bottomReserve;
+    x.fillStyle = 'rgba(0,0,0,0.55)'; x.fillRect(0, ty, w, bottomReserve);
+    x.fillStyle = accent; x.fillRect(0, ty, w, Math.max(2, h * 0.008));
+    const ticker = v49AdLineList().filter(Boolean).join('  ·  ') + '  ·  ';
+    x.font = `800 ${Math.round(h * 0.1)}px sans-serif`; x.textBaseline = 'middle'; x.textAlign = 'left';
+    const tw = x.measureText(ticker).width || 1;
+    const off = (v49State.bb.frame * (w * 0.012)) % tw;
+    x.fillStyle = '#F6F2EA';
+    for (let px = -off; px < w; px += tw) x.fillText(ticker, px, ty + bottomReserve * 0.54);
+    lines.push(ticker.trim());
+  }
+  H.tex.needsUpdate = true;
+  const prev = v49State.bb.info[id] || { draws: 0 };
+  v49State.bb.info[id] = { rented, lines, w, h, draws: prev.draws + 1, frame: v49State.bb.frame, accent, name: def.name };
+  v49State.counts.billDraws += 1;
+}
+function v49RefreshAllBillboards() { for (const id of BILLBOARD_IDS) v49DrawBillboard(id); }
+
+// ------------------------------------------------------------------ 3D: PRIVATE ISLAND (AURORA CAY)
+function v49PalmLeafTex() {
+  return v49Tex(128, 256, (x, w, h) => {
+    x.clearRect(0, 0, w, h);
+    x.fillStyle = '#2f6b3a';
+    x.beginPath(); x.moveTo(w * 0.5, h * 0.02);
+    for (let i = 0; i <= 10; i += 1) { const t = i / 10; x.lineTo(w * (0.5 + 0.42 * Math.sin(t * Math.PI) * (1 - t * 0.35)), h * t); }
+    x.lineTo(w * 0.5, h);
+    for (let i = 10; i >= 0; i -= 1) { const t = i / 10; x.lineTo(w * (0.5 - 0.42 * Math.sin(t * Math.PI) * (1 - t * 0.35)), h * t); }
+    x.closePath(); x.fill();
+    x.strokeStyle = '#1e4a28'; x.lineWidth = 4; x.beginPath(); x.moveTo(w * 0.5, 0); x.lineTo(w * 0.5, h); x.stroke();
+  }).tex;
+}
+function v49BuildIsland() {
+  const D = ISLAND_DEF;
+  const f = mainTrack.sample(D.s, {});
+  const g = new THREE.Group(); g.name = 'v49Island';
+  // island centre = track frame at s 22,400 offset 104 m seaward (+lat) — local x = lat − 104, local z = −(s − 22,400)
+  const icx = f.px + f.rx * D.lat, icz = f.pz + f.rz * D.lat;
+  g.position.set(icx, 0, icz); g.rotation.y = f.yaw;
+  v49State.islandCenter = { x: icx, z: icz, yaw: f.yaw, tx: -Math.sin(f.yaw), tz: -Math.cos(f.yaw), rx: Math.cos(f.yaw), rz: -Math.sin(f.yaw) };
+  const std = (color, rough = 0.7, metal = 0.05, emissive = 0, emI = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, emissiveIntensity: emI });
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 16), sph = new THREE.SphereGeometry(0.5, 12, 10);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+
+  // ---- terrain: underwater rock base · sand beach frustum · grass plateau (canvas noise textures — no flat plastic discs)
+  const beachT = v49Tex(256, 256, (x, w, h) => {
+    x.fillStyle = '#E7D3A8'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1400; i += 1) { x.fillStyle = i % 2 ? 'rgba(255,255,255,0.07)' : 'rgba(120,95,55,0.08)'; x.fillRect((i * 73) % w, (i * 151) % h, 2 + (i % 3), 1 + (i % 2)); }
+    for (let i = 0; i < 11; i += 1) { x.strokeStyle = 'rgba(170,145,100,0.22)'; x.lineWidth = 2; x.beginPath(); for (let k = 0; k <= 16; k += 1) { const px = k / 16 * w, py = i * 24 + 8 + Math.sin(k * 0.8 + i) * 4; if (k) x.lineTo(px, py); else x.moveTo(px, py); } x.stroke(); }
+  });
+  beachT.tex.wrapS = beachT.tex.wrapT = THREE.RepeatWrapping; beachT.tex.repeat.set(5, 5);
+  const grassT = v49Tex(256, 256, (x, w, h) => {
+    x.fillStyle = '#4F8B4C'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 900; i += 1) { const px = (i * 97) % w, py = (i * 53) % h, r = 4 + (i % 9); x.fillStyle = i % 3 === 0 ? 'rgba(190,220,150,0.07)' : (i % 3 === 1 ? 'rgba(38,80,40,0.10)' : 'rgba(120,170,90,0.07)'); x.beginPath(); x.arc(px, py, r, 0, Math.PI * 2); x.fill(); }
+  });
+  grassT.tex.wrapS = grassT.tex.wrapT = THREE.RepeatWrapping; grassT.tex.repeat.set(4, 4);
+  const sandMat = new THREE.MeshStandardMaterial({ map: beachT.tex, roughness: 0.93, metalness: 0.02 });
+  const grassMat = new THREE.MeshStandardMaterial({ map: grassT.tex, roughness: 0.92, metalness: 0.02 });
+  const rockMat = std(0x3f444a, 0.9, 0.05);
+  const rockBase = new THREE.Mesh(new THREE.CylinderGeometry(D.sandR + 11, D.sandR + 17, 1.6, 40), rockMat); rockBase.position.set(0, -3.15, 0); rockBase.name = 'v49IslandRock'; g.add(rockBase);
+  const beach = new THREE.Mesh(new THREE.CylinderGeometry(D.sandR, D.sandR + 12, 3.8, 48), sandMat); beach.position.set(0, -1.45, 0); beach.name = 'v49Beach'; g.add(beach);
+  const plateau = new THREE.Mesh(new THREE.CylinderGeometry(D.plateauR, D.plateauR + 3.2, 0.5, 40), grassMat); plateau.position.set(0, 0.30, 0); plateau.name = 'v49Grass'; g.add(plateau);
+
+  // ---- palms (12) — ring on the sand, avoiding the dock & helipad axis (-x)
+  const leafTex = v49PalmLeafTex();
+  const leafMat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, metalness: 0.0 });
+  const trunkMat = std(0x8a6a45, 0.9, 0.02), cocoMat = std(0x5a4028, 0.8, 0.02);
+  const palmAngles = [18, 52, 88, 122, 152, 208, 238, 272, 306, 340, 6, 68];
+  palmAngles.forEach((deg, i) => {
+    const a = deg * Math.PI / 180, r = 19.8 + (i % 3) * 0.9;
+    const px = Math.cos(a) * r, pz = Math.sin(a) * r;
+    const py = 0.44;
+    const pg = new THREE.Group(); pg.name = 'v49Palm'; pg.position.set(px, py, pz); pg.rotation.y = a + i * 0.7;
+    let ty = 0, tx = 0; const lean = 0.10 + (i % 3) * 0.035;
+    for (let s = 0; s < 6; s += 1) {
+      const seg = new THREE.Mesh(cyl, trunkMat); seg.scale.set(0.30 - s * 0.028, 0.82, 0.30 - s * 0.028);
+      tx += lean * 0.62; seg.position.set(tx, ty + 0.41, 0); seg.rotation.z = -lean * 1.05; seg.name = 'v49PalmTrunk'; pg.add(seg); ty += 0.78;
+    }
+    const crown = new THREE.Group(); crown.name = 'v49PalmCrown'; crown.position.set(tx + lean * 0.5, ty + 0.1, 0); pg.add(crown);
+    for (let k = 0; k < 8; k += 1) {
+      const fr = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 3.3), leafMat); fr.name = 'v49PalmFrond';
+      const ang = k / 8 * Math.PI * 2; fr.position.set(Math.cos(ang) * 1.25, 0.05 - (k % 2) * 0.25, Math.sin(ang) * 1.25);
+      fr.rotation.order = 'YXZ'; fr.rotation.y = -ang + Math.PI / 2; fr.rotation.x = 1.05 + (k % 3) * 0.16; crown.add(fr);
+    }
+    for (let k = 0; k < 3; k += 1) { const cc = new THREE.Mesh(sph, cocoMat); cc.scale.setScalar(0.22); cc.position.set(Math.cos(k * 2.1) * 0.22, -0.12, Math.sin(k * 2.1) * 0.22); cc.name = 'v49Coconut'; crown.add(cc); }
+    g.add(pg);
+  });
+
+  // ---- infinity pool + terrace (seaward +x)
+  const whiteM = std(0xF2F3F4, 0.5, 0.04), whiteWarm = std(0xE6E0D4, 0.62, 0.03), darkM = std(0x14181E, 0.45, 0.2);
+  const woodM = std(0x9a6a3e, 0.78, 0.02), floorWood = std(0x8a6440, 0.68, 0.02), floorDark = std(0x2c2f36, 0.5, 0.1);
+  const fabric = std(0xDCD6CA, 0.92, 0.0), chrome = std(0xcfd4da, 0.2, 0.9), teakDock = std(0xB5885A, 0.8, 0.02);
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1c3b52, roughness: 0.08, metalness: 0.85, emissive: 0x2E6E9E, emissiveIntensity: 0.3, transparent: true, opacity: 0.6 });
+  v49State.lights.glassMats.push(glassMat);
+  const warmEm = std(0xffe0a8, 5, 0.1, 0xffc47a, 2.2);
+  v49State.lights.lampMats.push(warmEm);
+
+  // terrace deck
+  add(whiteWarm, 13.2, 0.56, 0, 9.2, 0.1, 18.0, box, 'v49PoolDeck');
+  // pool coping frame (x 12.3..15.7 · z -6..6)
+  add(whiteM, 12.2, 0.63, 0, 0.28, 0.16, 12.5, box, 'v49PoolCoping');
+  add(whiteM, 15.82, 0.63, 0, 0.24, 0.16, 12.5, box, 'v49PoolCoping');
+  add(whiteM, 14.0, 0.63, -6.2, 3.9, 0.16, 0.28, box, 'v49PoolCoping');
+  add(whiteM, 14.0, 0.63, 6.2, 3.9, 0.16, 0.28, box, 'v49PoolCoping');
+  // pool basin floor + water surface + infinity edge sheet
+  add(std(0x123a4a, 0.5, 0.2, 0x0a2a3a, 0.4), 14.0, 0.32, 0, 3.3, 0.06, 12.1, box, 'v49PoolBasin');
+  const poolMat = new THREE.MeshStandardMaterial({ color: 0x35c8e8, roughness: 0.06, metalness: 0.35, emissive: 0x2fd0ff, emissiveIntensity: 0.45, transparent: true, opacity: 0.86 });
+  const poolWater = new THREE.Mesh(new THREE.PlaneGeometry(3.24, 12.0), poolMat); poolWater.rotation.x = -Math.PI / 2; poolWater.position.set(14.0, 0.615, 0); poolWater.name = 'v49PoolWater'; g.add(poolWater);
+  v49State.lights.poolMat = poolMat;
+  const infMat = new THREE.MeshBasicMaterial({ color: 0x8fe8ff, toneMapped: false, transparent: true, opacity: 0.85 });
+  const infEdge = add(infMat, 15.96, 0.605, 0, 0.06, 0.05, 12.0, box, 'v49PoolInfinityEdge'); v49State.lights.ledMats.push(infMat);
+  // underwater pool lights (point light — colour/intensity per mood)
+  const poolLight = new THREE.PointLight(0x9fe0ff, 8, 26, 1.8); poolLight.position.set(14.0, 1.2, 0); poolLight.name = 'v49PoolLight'; g.add(poolLight); v49State.lights.poolLight = poolLight;
+  // loungers + umbrella + outdoor sofa
+  for (const zz of [-8.0, 8.0]) {
+    add(whiteM, 13.9, 0.82, zz, 0.72, 0.28, 2.0, box, 'v49PoolLounger');
+    add(fabric, 13.9, 0.98, zz, 0.66, 0.1, 1.92, box, 'v49PoolLoungerPad');
+    const back = add(fabric, 14.28, 1.28, zz - Math.sign(zz) * 0.78, 0.66, 0.1, 0.9, box, 'v49PoolLoungerBack'); back.rotation.x = Math.sign(zz) * -0.62;
+  }
+  add(whiteWarm, 17.0, 2.2, 7.0, 0.1, 3.2, 0.1, cyl, 'v49PoolUmbrellaPole');
+  const umb = new THREE.Mesh(new THREE.ConeGeometry(1.9, 0.7, 16, 1, true), std(0xE8D9B8, 0.9, 0.02)); umb.position.set(17.0, 3.7, 7.0); umb.name = 'v49PoolUmbrella'; g.add(umb);
+  add(fabric, 9.9, 0.95, -4.6, 1.0, 0.5, 2.8, box, 'v49PoolOutdoorSofa');
+  add(whiteM, 9.52, 1.18, -4.6, 0.22, 0.86, 2.8, box, 'v49PoolOutdoorSofaBack');
+  add(woodM, 11.0, 0.86, -4.6, 0.9, 0.08, 1.3, box, 'v49PoolOutdoorTable');
+  // string lights — two catenary lines of warm bulbs over the terrace
+  const stringMat = std(0xfff0c8, 5, 0.1, 0xffcf8a, 1.6);
+  v49State.lights.stringMat = stringMat;
+  for (const px of [9.1, 17.6]) {
+    for (const pz of [-8.6, -2.9, 2.9, 8.6]) { add(darkM, px, 1.9, pz, 0.1, 2.8, 0.1, cyl, 'v49StringPost'); }
+    for (let i = 0; i < 12; i += 1) { const b = add(stringMat, px, 3.0 - Math.abs(Math.sin(i / 11 * Math.PI)) * 0.3, -8.2 + i * 1.49, 0.16, 0.16, 0.16, sph, 'v49StringBulb'); }
+  }
+
+  // ---- villa (white modern · 2 floors · x 0.5..8.5 · z -6..6 · floor1 0.68..3.6 · floor2 3.72..6.75)
+  add(whiteM, 4.5, 0.62, 0, 8.8, 0.3, 12.8, box, 'v49VillaFloor1');
+  add(whiteM, 0.65, 2.14, 0, 0.32, 2.94, 12.6, box, 'v49VillaWallBack');
+  add(whiteM, 4.55, 2.14, -6.1, 8.1, 2.94, 0.32, box, 'v49VillaWallSide');
+  add(whiteM, 4.55, 2.14, 6.1, 8.1, 2.94, 0.32, box, 'v49VillaWallSide');
+  add(glassMat, 8.32, 2.18, 0, 0.1, 2.82, 10.9, box, 'v49VillaGlass1');
+  for (const mz of [-5.45, -1.85, 1.85, 5.45]) add(whiteM, 8.28, 2.14, mz, 0.24, 2.94, 0.24, box, 'v49VillaMullion');
+  add(whiteM, 8.28, 3.5, 0, 0.34, 0.24, 12.2, box, 'v49VillaMullion');
+  add(whiteM, 4.6, 3.62, 0, 9.7, 0.24, 13.6, box, 'v49VillaFloor2');
+  add(whiteM, 0.95, 5.16, 0, 0.32, 2.82, 11.4, box, 'v49VillaWallBack2');
+  add(whiteM, 4.62, 5.16, -5.7, 7.6, 2.82, 0.32, box, 'v49VillaWallSide2');
+  add(whiteM, 4.62, 5.16, 5.7, 7.6, 2.82, 0.32, box, 'v49VillaWallSide2');
+  add(glassMat, 8.3, 5.2, 0, 0.1, 2.62, 9.7, box, 'v49VillaGlass2');
+  for (const mz of [-4.85, 0, 4.85]) add(whiteM, 8.26, 5.16, mz, 0.22, 2.82, 0.22, box, 'v49VillaMullion2');
+  add(whiteM, 4.95, 6.86, 0, 10.8, 0.26, 14.4, box, 'v49VillaRoof');
+  add(darkM, 4.95, 6.71, 0, 10.7, 0.06, 14.3, box, 'v49VillaRoofFascia');
+  // cantilever balcony + glass rail + LED soffit strip
+  add(woodM, 9.35, 3.74, 0, 1.7, 0.1, 8.6, box, 'v49VillaBalcony');
+  add(glassMat, 10.16, 4.3, 0, 0.06, 1.0, 8.6, box, 'v49VillaBalconyRail');
+  add(chrome, 10.16, 4.82, 0, 0.1, 0.06, 8.6, box, 'v49VillaBalconyRailTop');
+  const stripMat = std(0x9fe0ff, 4, 0.1, 0x8fe0ff, 1.8);
+  add(stripMat, 9.5, 3.49, 0, 0.06, 0.05, 13.2, box, 'v49VillaLedStrip'); v49State.lights.lampMats.push(stripMat);
+  // wood slat accent on the +z side (vertical slats)
+  for (let i = 0; i < 9; i += 1) add(woodM, 1.4 + i * 0.78, 2.15, 6.28, 0.18, 2.8, 0.12, box, 'v49VillaSlat');
+
+  // ---- 1F living room interior (camera view 'living')
+  add(floorWood, 4.5, 0.80, 0, 7.5, 0.04, 11.5, box, 'v49IntFloor1');
+  add(std(0x2a2f3a, 0.95, 0.02), 5.4, 0.84, 2.4, 3.6, 0.03, 4.4, box, 'v49IntRug');
+  add(fabric, 3.35, 1.04, 3.0, 1.02, 0.44, 3.2, box, 'v49IntSofa');
+  add(fabric, 2.9, 1.4, 3.0, 0.28, 0.76, 3.2, box, 'v49IntSofaBack');
+  add(fabric, 3.35, 1.2, 1.42, 1.02, 0.64, 0.24, box, 'v49IntSofaArm');
+  add(fabric, 3.35, 1.2, 4.58, 1.02, 0.64, 0.24, box, 'v49IntSofaArm');
+  add(darkM, 5.3, 1.0, 2.6, 1.14, 0.08, 2.2, box, 'v49IntCoffeeTable');
+  for (const [lx, lz] of [[4.86, 1.7], [5.74, 1.7], [4.86, 3.5], [5.74, 3.5]]) add(darkM, lx, 0.86, lz, 0.08, 0.36, 0.08, box, 'v49IntCoffeeLeg');
+  add(darkM, 0.88, 2.16, 0.4, 0.1, 1.56, 3.1, box, 'v49IntTvBack');
+  const tvMat = new THREE.MeshBasicMaterial({ color: 0x1b2c40, toneMapped: false });
+  const tv = add(tvMat, 0.96, 2.18, 0.4, 0.04, 1.32, 2.7, box, 'v49IntTv'); v49State.lights.tvMat = tvMat;
+  const fireMat = std(0xff9a4a, 4, 0.1, 0xff7a2a, 2.4), fire = add(fireMat, 0.9, 1.12, 0.4, 0.12, 0.28, 2.4, box, 'v49IntFireplace'); v49State.lights.fireMat = fireMat;
+  add(whiteM, 2.6, 1.32, -3.6, 1.42, 0.92, 3.6, box, 'v49IntKitchenIsland');
+  add(darkM, 2.6, 1.81, -3.6, 1.54, 0.08, 3.8, box, 'v49IntKitchenTop');
+  for (const sz of [-4.5, -2.7]) { add(darkM, 3.62, 1.16, sz, 0.42, 0.72, 0.42, cyl, 'v49IntStool'); add(fabric, 3.62, 1.55, sz, 0.46, 0.08, 0.46, cyl, 'v49IntStoolSeat'); }
+  add(woodM, 5.95, 1.3, -3.6, 1.5, 0.08, 2.7, box, 'v49IntDiningTable');
+  for (const [dx, dz] of [[5.95, -2.6], [5.95, -4.6], [5.3, -2.6], [6.6, -2.6], [5.95, -3.6]]) add(darkM, dx, 0.98, dz, 0.5, 0.42, 0.5, box, 'v49IntDiningChair');
+  const pendantMat = std(0xffe6b8, 4, 0.1, 0xffc87a, 2.4);
+  for (const pz of [-4.4, -3.6, -2.8]) add(pendantMat, 5.95, 3.2, pz, 0.26, 0.26, 0.26, sph, 'v49IntPendant');
+  add(darkM, 1.6, 1.06, 5.2, 0.5, 0.5, 0.5, cyl, 'v49IntPlantPot');
+  add(std(0x3a7a44, 0.9, 0.02), 1.6, 1.75, 5.2, 0.9, 1.2, 0.9, new THREE.ConeGeometry(0.5, 1, 8), 'v49IntPlant');
+  add(chrome, 6.9, 1.5, 5.0, 0.07, 1.5, 0.07, cyl, 'v49IntFloorLamp'); add(warmEm, 6.9, 2.36, 5.0, 0.44, 0.44, 0.44, sph, 'v49IntLampShade');
+  const inLight1 = new THREE.PointLight(0xffd9a0, 5, 15, 1.8); inLight1.position.set(5.0, 2.9, 1.2); inLight1.name = 'v49IntLight'; g.add(inLight1);
+  const inLight2 = new THREE.PointLight(0xffd9a0, 5, 15, 1.8); inLight2.position.set(3.4, 5.9, 0.2); inLight2.name = 'v49IntLight2'; g.add(inLight2);
+  v49State.lights.interior.push(inLight1, inLight2);
+
+  // ---- 2F master bedroom interior (camera view 'bedroom')
+  add(floorWood, 4.6, 3.77, 0, 7.4, 0.05, 11.0, box, 'v49IntFloor2');
+  add(std(0x3a3340, 0.95, 0.02), 4.6, 3.81, 0.4, 3.6, 0.03, 4.6, box, 'v49IntRug2');
+  add(fabric, 1.18, 4.55, 0.4, 0.18, 1.5, 2.9, box, 'v49IntHeadboard');
+  add(whiteWarm, 2.55, 4.18, 0.4, 2.5, 0.52, 2.7, box, 'v49IntBed');
+  add(std(0xEDE8DD, 0.9, 0.0), 2.35, 4.5, 0.4, 2.0, 0.16, 2.56, box, 'v49IntBedSheet');
+  for (const pz of [-0.3, 1.1]) add(std(0xFAF7F0, 0.9, 0.0), 1.62, 4.62, pz, 0.5, 0.16, 1.05, box, 'v49IntPillow');
+  add(std(0x2f5f8a, 0.9, 0.02), 3.25, 4.46, 0.4, 0.86, 0.08, 2.72, box, 'v49IntThrow');
+  for (const nz of [-1.45, 2.25]) { add(darkM, 1.32, 4.22, nz, 0.52, 0.56, 0.56, box, 'v49IntNightstand'); add(chrome, 1.32, 4.66, nz, 0.08, 0.3, 0.08, cyl, 'v49IntBedLampStem'); add(pendantMat, 1.32, 4.92, nz, 0.3, 0.3, 0.3, sph, 'v49IntBedLamp'); }
+  add(whiteM, 1.26, 5.32, 4.5, 0.62, 2.6, 2.0, box, 'v49IntWardrobe');
+  add(std(0x8a5a4a, 0.9, 0.02), 6.6, 4.26, -3.4, 0.96, 0.82, 0.96, box, 'v49IntArmchair');
+  add(whiteM, 6.6, 4.72, -3.9, 0.9, 0.5, 0.18, box, 'v49IntArmchairBack');
+  add(woodM, 7.75, 4.06, 0, 0.8, 0.44, 4.6, box, 'v49IntWindowBench');
+  add(pendantMat, 4.6, 6.24, 0.4, 0.9, 0.12, 0.9, cyl, 'v49IntChandelier');
+
+  // ---- front-yard helipad (H) — lat 91 → local x −13
+  const padX = D.pad.lat - D.lat, padR = D.pad.r;
+  const padApron = new THREE.Mesh(new THREE.CylinderGeometry(padR + 0.9, padR + 0.9, 0.08, 44), std(0x3a3f46, 0.9, 0.05)); padApron.position.set(padX, 0.57, 0); padApron.name = 'v49IslandPadApron'; g.add(padApron);
+  const padCyl = new THREE.Mesh(new THREE.CylinderGeometry(padR, padR, 0.12, 44), std(0x20252b, 0.82, 0.08)); padCyl.position.set(padX, 0.56, 0); padCyl.name = 'v49IslandPadCyl'; g.add(padCyl);
+  const padTex = v49Tex(1024, 1024, (x, w, h) => {
+    x.clearRect(0, 0, w, h); const c = w / 2;
+    x.strokeStyle = '#F2C230'; x.lineWidth = 26; x.beginPath(); x.arc(c, c, 462, 0, Math.PI * 2); x.stroke();
+    x.setLineDash([46, 30]); x.lineWidth = 12; x.strokeStyle = 'rgba(242,194,48,0.8)'; x.beginPath(); x.arc(c, c, 372, 0, Math.PI * 2); x.stroke(); x.setLineDash([]);
+    x.fillStyle = '#F4F6F8'; x.fillRect(322, 282, 96, 440); x.fillRect(606, 282, 96, 440); x.fillRect(322, 458, 380, 88);
+    x.font = '800 50px sans-serif'; x.textAlign = 'center'; x.fillStyle = '#E3C98E'; x.fillText('AURORA CAY · HELIPAD', c, 964);
+  });
+  const padMark = new THREE.Mesh(new THREE.PlaneGeometry(padR * 2 - 0.2, padR * 2 - 0.2), new THREE.MeshBasicMaterial({ map: padTex.tex, transparent: true, depthWrite: false, toneMapped: false }));
+  padMark.rotation.x = -Math.PI / 2; padMark.rotation.z = Math.PI / 2; padMark.position.set(padX, 0.625, 0); padMark.name = 'v49IslandPadMarking'; g.add(padMark);
+  for (let i = 0; i < 10; i += 1) { const a = i / 10 * Math.PI * 2; add(std(0xffc14d, 0.4, 0.1, 0xffc14d, 2.4), padX + Math.cos(a) * (padR + 0.15), 0.66, Math.sin(a) * (padR + 0.15), 0.3, 0.18, 0.3, sph, 'v49IslandPadLight'); }
+  add(std(0x9aa0a8, 0.4, 0.8), padX + padR + 1.4, 1.9, -padR + 1.4, 0.12, 3.8, 0.12, cyl, 'v49IslandWindsockPole');
+  const sock = add(std(0xff7a2a, 0.7, 0.05, 0xff7a2a, 0.4), padX + padR + 2.1, 3.6, -padR + 1.4, 1.5, 0.36, 0.36, cyl, 'v49IslandWindsock'); sock.rotation.z = Math.PI / 2; sock.rotation.y = 0.3;
+
+  // ---- private dock (from shore lat 80.5 → lat 68 · local x −23.5 .. −36)
+  const dockX0 = D.dock.rootLat - D.lat, dockX1 = 68 - D.lat;   // -23.5 .. -36
+  const dockCx = (dockX0 + dockX1) / 2, dockLen = Math.abs(dockX1 - dockX0);
+  add(teakDock, dockCx, D.dock.deckY - 0.14, 0, dockLen + 1.6, 0.28, 4.4, box, 'v49DockDeck');
+  for (let i = 0; i < 10; i += 1) add(std(0x8a6642, 0.85, 0.02), dockCx, D.dock.deckY + 0.01, -1.9 + i * 0.42, dockLen + 1.5, 0.03, 0.06, box, 'v49DockPlank');
+  for (const px of [dockX0 - 1.2, dockCx, dockX1 + 0.8]) for (const pz of [-2.05, 2.05]) add(std(0x5a5048, 0.85, 0.05), px, -1.1, pz, 0.34, 3.2, 0.34, cyl, 'v49DockPile');
+  for (const px of [dockX1 + 1.0, dockX1 + 3.2]) for (const pz of [-1.9, 1.9]) add(chrome, px, D.dock.deckY + 0.24, pz, 0.26, 0.5, 0.26, cyl, 'v49DockBollard');
+  for (const px of [dockX0 - 1.5, dockX1 + 1.5]) for (const pz of [-2.2, 2.2]) { add(darkM, px, D.dock.deckY + 1.5, pz, 0.1, 3.0, 0.1, cyl, 'v49DockLampPost'); add(warmEm, px, D.dock.deckY + 3.08, pz, 0.28, 0.28, 0.28, sph, 'v49DockLamp'); }
+  // dock entrance arch + island name sign
+  for (const dz of [-2.7, 2.7]) add(chrome, dockX0 - 0.4, 2.1, dz, 0.18, 4.2, 0.18, cyl, 'v49DockArchPost');
+  add(darkM, dockX0 - 0.4, 4.25, 0, 0.22, 0.32, 6.0, box, 'v49DockArchBeam');
+  const signTex = v49Tex(1024, 160, (x, w, h) => {
+    x.fillStyle = '#0d1218'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#C8A96A'; x.lineWidth = 6; x.strokeRect(5, 5, w - 10, h - 10);
+    x.fillStyle = '#E8D9B0'; x.font = '800 56px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('AURORA CAY · PRIVATE ISLAND', w / 2, h * 0.42);
+    x.fillStyle = '#C8A96A'; x.font = '700 26px sans-serif'; x.fillText('요트 · 헬기 전용 입장 — 육상 차량 진입 불가', w / 2, h * 0.78);
+  });
+  const dockSign = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 0.9), new THREE.MeshStandardMaterial({ map: signTex.tex, emissive: 0xffffff, emissiveMap: signTex.tex, emissiveIntensity: 0.6, roughness: 0.5 }));
+  dockSign.position.set(dockX0 - 0.28, 4.25, 0); dockSign.rotation.y = Math.PI / 2; dockSign.name = 'v49IslandDockSign'; g.add(dockSign);
+  // fuel/power pedestal
+  add(whiteM, dockX0 - 1.6, D.dock.deckY + 0.6, 1.4, 0.8, 1.2, 0.6, box, 'v49DockPedestal');
+
+  // ---- party lights (dark by day / sunset · pulsing magenta-cyan by night)
+  const party = [];
+  for (const [lx, lz, col] of [[14.0, 0.0, 0xff5fd2], [4.0, 0.0, 0x6a5cff], [-13.0, 0.0, 0x2ad0e8]]) {
+    const pl = new THREE.PointLight(col, 0, 34, 1.7); pl.position.set(lx, 5.2, lz); pl.name = 'v49PartyLight'; g.add(pl);
+    const pm = std(col, 4, 0.1, col, 0.2); const bulb = add(pm, lx, 6.2, lz, 0.34, 0.34, 0.34, sph, 'v49PartyBulb');
+    party.push({ light: pl, mat: pm, bulb });
+  }
+  v49State.lights.party = party;
+
+  worldContent.add(g);
+  v49State.groups.island = g;
+  v49ApplyIslandMood(v49.save.island.mood || 'day', false);
+  return g;
+}
+
+function v49ApplyIslandMood(moodId, pulse = false) {
+  const L = v49State.lights; const mood = islandMoodDef(moodId);
+  const cfg = mood.id === 'day'
+    ? { pool: 0x35c8e8, poolEm: 0.35, poolL: 0x9fe0ff, poolI: 7, insideI: 4.5, stringC: 0xffcf8a, stringI: 0.18, partyI: 0, glassI: 0.22, fireI: 1.4, ledC: 0x8fe0ff, ledI: 1.2 }
+    : mood.id === 'sunset'
+      ? { pool: 0x3fb8e0, poolEm: 0.5, poolL: 0x6fd8ff, poolI: 12, insideI: 11, stringC: 0xffb46a, stringI: 2.4, partyI: 0, glassI: 0.45, fireI: 2.6, ledC: 0xffc98a, ledI: 1.8 }
+      : { pool: 0xff4fd2, poolEm: 1.5, poolL: 0xff4fd2, poolI: 20, insideI: 13, stringC: 0xff5fd2, stringI: 3.2, partyI: 22, glassI: 0.6, fireI: 3.0, ledC: 0xff5fd2, ledI: 2.2 };
+  if (L.poolMat) { L.poolMat.color.setHex(cfg.pool); L.poolMat.emissive.setHex(cfg.pool); L.poolMat.emissiveIntensity = cfg.poolEm; }
+  if (L.poolLight) { L.poolLight.color.setHex(cfg.poolL); L.poolLight.intensity = cfg.poolI; }
+  for (const l of L.interior) l.intensity = cfg.insideI;
+  if (L.stringMat) { L.stringMat.color.setHex(0xfff0c8); L.stringMat.emissive.setHex(cfg.stringC); L.stringMat.emissiveIntensity = cfg.stringI; }
+  for (const p of L.party) { p.light.intensity = cfg.partyI; p.mat.emissiveIntensity = cfg.partyI > 0 ? 2.6 : 0.15; p.bulb.visible = true; }
+  for (const m of L.glassMats) m.emissiveIntensity = cfg.glassI;
+  if (L.fireMat) L.fireMat.emissiveIntensity = cfg.fireI;
+  for (const m of L.ledMats) { m.color.setHex(cfg.ledC); }
+  if (L.tvMat) L.tvMat.color.setHex(mood.id === 'party' ? 0x5b2a6a : mood.id === 'sunset' ? 0x5a3a22 : 0x1b2c40);
+  if (pulse) { /* pulse handled per-frame in v49IslandStep */ }
+  return cfg;
+}
+
+// island-local (lx = lat offset, lz = −(s offset)) → absolute world coords
+function v49IslandAbs(lx, ly, lz) {
+  const c = v49State.islandCenter;
+  return { x: c.x + lx * c.rx + lz * (-c.tx), y: ly, z: c.z + lx * c.rz + lz * (-c.tz) };
+}
+function v49IslandCamPose(view) {
+  switch (view) {
+    case 'living': return { p: [5.6, 1.95, 3.4], l: [13.0, 1.3, 2.2], fov: 62 };
+    case 'bedroom': return { p: [4.6, 5.15, 2.6], l: [12.6, 4.4, -1.6], fov: 60 };
+    case 'pool': return { p: [10.3, 1.55, -5.4], l: [16.8, 0.7, 3.4], fov: 58 };
+    default: return { p: [-41, 17.5, 25], l: [4.0, 3.2, 0.0], fov: 52 };
+  }
+}
+function v49IslandCamera(dt) {
+  const st = v49State.island;
+  const pose = v49IslandCamPose(st.view);
+  const sway = st.view === 'arrival' ? 0.0 : 1.0;
+  const px = pose.p[0] + Math.sin(st.t * 0.33) * 0.16 * sway, py = pose.p[1] + Math.sin(st.t * 0.47) * 0.05 * sway, pz = pose.p[2] + Math.cos(st.t * 0.29) * 0.16 * sway;
+  const P = v49IslandAbs(px, py, pz), Lk = v49IslandAbs(pose.l[0], pose.l[1], pose.l[2]);
+  camera.near = st.view === 'arrival' ? 0.4 : 0.12; camera.fov = pose.fov; camera.updateProjectionMatrix();
+  camera.position.set(P.x, P.y, P.z);
+  camLookAt(Lk.x, Lk.y, Lk.z);
+  camera.updateMatrixWorld();
+}
+function v49IslandHudSync() {
+  const st = v49State.island; const sv = v49.save.island; const vd = islandViewDef(st.view); const md = islandMoodDef(sv.mood);
+  if (elV49HudView) elV49HudView.textContent = `${vd.name} · ${vd.en}`;
+  if (elV49HudMood) elV49HudMood.textContent = `조명 ${md.name}`;
+  if (elV49HudInfo) elV49HudInfo.textContent = st.from === 'heli' ? '헬리패드 착륙 · AURORA CAY' : '전용 선착장 접안 · AURORA CAY';
+  document.querySelectorAll('#v49IslandHud [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === st.view));
+}
+function v49IslandStep(dt) {
+  const st = v49State.island; st.t += dt; st.seconds += dt;
+  // keep the parked yacht / helicopter (if here) gently bobbing
+  if (!v48State.cruise.active) v48UpdateYachtVisual(dt);
+  if (!v48State.heli.active) v48UpdateHeliVisual(dt);
+  // party lights pulse
+  const sv = v49.save.island;
+  if (sv.mood === 'party') {
+    const k = 0.65 + 0.35 * Math.sin(state.time * 5.2);
+    for (const p of v49State.lights.party) p.light.intensity = 22 * k;
+    if (v49State.lights.poolMat) v49State.lights.poolMat.emissiveIntensity = 1.2 + 0.6 * Math.sin(state.time * 4.1);
+  }
+  // pool shimmer (subtle emissive wave)
+  if (v49State.lights.poolMat && sv.mood !== 'party') v49State.lights.poolMat.emissiveIntensity = (sv.mood === 'sunset' ? 0.5 : 0.35) + 0.08 * Math.sin(state.time * 2.2);
+  v49IslandCamera(dt);
+  v49IslandHudSync();
+  v49State.tickT += dt;
+  if (v49State.tickT >= 1) { v49State.tickT = 0; const r = v49.tick(Date.now()); if (r.autoPaid > 0) { refreshWalletUI(); } if (r.expired > 0) v49RefreshAllBillboards(); v49UpdateMenus(); }
+  try { audio.update({ rpm: 0.08, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: 0 }); } catch (e) { /* */ }
+}
+function v49SetIslandView(view, silent) {
+  const st = v49State.island; if (!st.active) return { ok: false, reason: 'not_active' };
+  if (!ISLAND_VIEWS.includes(view)) return { ok: false, reason: 'unknown_view' };
+  st.view = view; st.t = 0; v49.recordIslandView(view);
+  v49IslandCamera(0); v49IslandHudSync();
+  if (!silent) toast(`별장 — ${islandViewDef(view).name}`, 1.1);
+  if (v49State.panels.own) v49RenderOwnPanel();
+  return { ok: true, view };
+}
+function v49CycleIslandMood() {
+  if (!v49State.island.active) return { ok: false, reason: 'not_active' };
+  const order = ISLAND_MOODS; const cur = v49.save.island.mood; const next = order[(order.indexOf(cur) + 1) % order.length];
+  const r = v49.setIslandMood(next);
+  if (r.ok) { v49ApplyIslandMood(next); v49IslandHudSync(); toast(`아일랜드 조명 무드 — ${islandMoodDef(next).name}`, 1.4); try { audio.click(560); } catch (e) { /* */ } }
+  if (v49State.panels.own) v49RenderOwnPanel();
+  return r;
+}
+function v49SetIslandMood(mood) {
+  const r = v49.setIslandMood(mood);
+  if (r.ok) { v49ApplyIslandMood(mood); if (v49State.island.active) v49IslandHudSync(); toast(`아일랜드 조명 무드 — ${islandMoodDef(mood).name}`, 1.4); }
+  if (v49State.panels.own) v49RenderOwnPanel();
+  return r;
+}
+function v49IslandRest() {
+  if (!v49State.island.active) return { ok: false, reason: 'not_active' };
+  const healed = 100 - state.health, fuelAdd = 100 - state.fuel;
+  state.health = 100; state.fuel = 100; v420SetFuelTankPct(100); state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice();
+  state.autoTimePhase = (state.autoTimePhase + 0.25) % 1;
+  const r = v49.recordIslandRest(); persist(); refreshWalletUI();
+  toast('별장 휴식 — 차량 정비 · 연료 충전 · 수배 해제 · 저장 · 6시간 경과', 2.2); try { audio.chime(); } catch (e) { /* */ }
+  if (v49State.panels.own) v49RenderOwnPanel();
+  return { ok: true, healed, fuelAdd, rests: r.rests, saved: true, phase: +state.autoTimePhase.toFixed(3) };
+}
+function v49EnterIsland(from) {
+  const st = v49State.island;
+  if (!v49.save.island.owned) return { ok: false, reason: 'not_owned' };
+  if (st.active) return { ok: false, reason: 'already_active' };
+  if (state.appMode !== 'drive') return { ok: false, reason: 'not_drive' };
+  if (from !== 'yacht' && from !== 'heli') return { ok: false, reason: 'bad_access' };
+  if (state.photo.on) togglePhoto(false);
+  if (state.auto) setAuto(false);
+  v48CloseAllPanels(); v49CloseAllPanels();
+  if (from === 'yacht') {
+    const c = v48State.cruise; if (!c.active) return { ok: false, reason: 'not_on_yacht' };
+    // record the sailing session and park the yacht at the island dock (it stays moored there while we are at the villa)
+    c.active = false; c.sessionOpen = false; c.mode = 'deck'; c.speed = 0;
+    c.parked = { s: c.s, lat: c.lat, hdg: c.hdg || 0 };
+    document.body.classList.remove('v48-cruise');
+    if (elV48CruiseHud) elV48CruiseHud.classList.remove('open');
+    v48.recordYacht({ seconds: c.seconds, km: c.dist / 1000, topKmh: c.topKmh });
+  } else {
+    const h = v48State.heli; if (!h.active) return { ok: false, reason: 'not_in_heli' };
+    if (elV48HeliHud) elV48HeliHud.classList.remove('open');
+    document.body.classList.remove('v48-heli');
+    h.rotor = 0; h.vspd = 0; h.fwd = 0;
+  }
+  st.active = true; st.from = from; st.view = 'arrival'; st.t = 0; st.seconds = 0;
+  if (state.gear !== 'P') setGear('P');
+  state.speed = 0; state.latVel = 0;
+  if (elV49Prompt) elV49Prompt.classList.remove('open');
+  v49State.prompt = null;
+  document.body.classList.add('v49-island');
+  if (elV49Hud) elV49Hud.classList.add('open');
+  // world streaming around the island + floating origin
+  world.update(ISLAND_DEF.s, true); props.update(ISLAND_DEF.s);
+  const ctr = v49State.islandCenter; w30Recenter(ctr.x, ctr.z);
+  v49ApplyIslandMood(v49.save.island.mood || 'day');
+  v49.recordIslandView('arrival');
+  v49IslandCamera(0); v49IslandHudSync();
+  try { audio.click(600); } catch (e) { /* */ }
+  toast(from === 'yacht' ? '프라이빗 아일랜드 상륙 — 1 도착 · 2 거실 · 3 침실 · 4 인피니티 풀 · M 조명 · R 휴식 · E 나가기' : '헬리패드 착륙 — 아일랜드 별장 입장 (1~4 뷰 · M 조명 · R 휴식 · E 나가기)', 3.0);
+  return { ok: true, from, view: st.view };
+}
+function v49ExitIsland() {
+  const st = v49State.island; if (!st.active) return { ok: false, reason: 'not_active' };
+  st.active = false;
+  v49.save.island.seconds = int9(v49.save.island.seconds + Math.round(st.seconds));
+  persist();
+  document.body.classList.remove('v49-island');
+  if (elV49Hud) elV49Hud.classList.remove('open');
+  const from = st.from;
+  if (from === 'yacht') {
+    const c = v48State.cruise; const pk = c.parked || { s: ISLAND_DEF.dock.s, lat: ISLAND_DEF.dock.lat, hdg: 0 };
+    c.active = true; c.mode = 'deck'; c.sessionOpen = true; c.s = pk.s; c.lat = pk.lat; c.hdg = pk.hdg || 0; c.speed = 0; c.camInit = false; c.t = 0; c.camT = 0; c.seconds = 0; c.dist = 0; c.topKmh = 0; c.parked = null;
+    document.body.classList.add('v48-cruise'); if (elV48CruiseHud) elV48CruiseHud.classList.add('open');
+    v48UpdateYachtVisual(0); v48YachtCamera(0); v48CruiseHudSync();
+    toast('요트로 복귀 — 데크 투어 · T 조종석 · E 하선', 1.8);
+  } else {
+    const h = v48State.heli;
+    h.active = true; h.alt = 0; h.vspd = 0; h.fwd = 0; h.rotor = 0; h.camInit = false;
+    document.body.classList.add('v48-heli'); if (elV48HeliHud) elV48HeliHud.classList.add('open');
+    v48UpdateHeliVisual(0); v48HeliCamera(0); v48HeliHudSync();
+    toast('헬기로 복귀 — W 상승 · E 하기', 1.8);
+  }
+  st.from = null;
+  if (v49State.panels.own) v49RenderOwnPanel();
+  return { ok: true, from };
+}
+function int9(v) { return Math.max(0, Math.round(Number(v) || 0)); }
+
+// ------------------------------------------------------------------ island access prompts (yacht dock / helicopter pad / road guard)
+function v49SetPrompt(kind, text) {
+  v49State.prompt = kind ? { kind, text } : null;
+  if (!elV49Prompt) return;
+  if (kind) { if (!elV49Prompt.classList.contains('open')) elV49Prompt.classList.add('open'); if (elV49PromptTxt && elV49PromptTxt.textContent !== text) elV49PromptTxt.textContent = text; }
+  else if (elV49Prompt.classList.contains('open')) elV49Prompt.classList.remove('open');
+}
+function v49DockNear() {
+  const c = v48State.cruise; if (!c.active) return false;
+  const dS = Math.abs(wrapDelta(c.s, ISLAND_DEF.dock.s)), dL = Math.abs(c.lat - ISLAND_DEF.dock.lat);
+  return dS <= ISLAND_DEF.approachDock && dL <= 12 && Math.abs(c.speed) * 3.6 <= 5.0;
+}
+function v49PadNear() {
+  const h = v48State.heli; if (!h.active) return false;
+  const dS = Math.abs(wrapDelta(h.s, ISLAND_DEF.pad.s)), dL = Math.abs(h.lat - ISLAND_DEF.pad.lat);
+  return h.alt <= 0.6 && Math.abs(h.fwd) <= 1.5 && dS <= 3.2 && dL <= 3.2;
+}
+function v49RoadNear() {
+  if (state.mode !== 'playing' || state.appMode !== 'drive' || state.photo.on || altWorld()) return null;
+  if (v48State.cruise.active || v48State.heli.active || v49State.island.active) return null;
+  if (Math.abs(wrapDelta(state.s, ISLAND_DEF.s)) > ISLAND_DEF.roadGuardS) return null;
+  return { kind: 'island_road' };
+}
+function v49VehiclePromptTick() {
+  // called right after the V4.8 yacht cruise / helicopter step — yacht dock & helipad landing prompts
+  if (v49State.island.active) return;
+  if (v49State.prompt && v49State.prompt.kind === 'island_road') return;
+  const owned = v49.save.island.owned;
+  if (v49DockNear()) { v49SetPrompt('island_dock', owned ? 'E — 프라이빗 아일랜드 상륙 (전용 선착장)' : `E — 프라이빗 아일랜드 ${fmtNum(ISLAND_DEF.price)}코인 · 패널에서 인수`); return; }
+  if (v49PadNear()) { v49SetPrompt('island_pad', owned ? 'E — 프라이빗 아일랜드 별장 입장 (헬리패드 착륙)' : `E — 프라이빗 아일랜드 ${fmtNum(ISLAND_DEF.price)}코인 · 패널에서 인수`); return; }
+  if (v49State.prompt && (v49State.prompt.kind === 'island_dock' || v49State.prompt.kind === 'island_pad')) v49SetPrompt(null);
+}
+function v49PromptInteract() {
+  const pr = v49State.prompt; if (!pr) return { ok: false, reason: 'no_prompt' };
+  if (pr.kind === 'island_road') return v49RoadInteract();
+  if (!v49.save.island.owned) { v49OpenPanel('own'); toast(`프라이빗 아일랜드 — ${fmtNum(ISLAND_DEF.price)}코인에 인수하세요`, 1.8); return { ok: false, reason: 'not_owned', opened: true }; }
+  if (pr.kind === 'island_dock') return v49EnterIsland('yacht');
+  if (pr.kind === 'island_pad') return v49EnterIsland('heli');
+  return { ok: false, reason: 'unknown' };
+}
+function v49RoadInteract() {
+  toast('프라이빗 아일랜드 — 육상 차량은 진입할 수 없습니다 · 요트(선셋 마리나 s 19,000) 또는 헬기(헬리패드)로만 입장', 2.6);
+  return { ok: false, reason: 'land_blocked' };
+}
+function v49ModeKeyDown(c) {
+  const st = v49State.island;
+  if (st.active) {
+    if (c === 'KeyE' || c === 'Escape') { v49ExitIsland(); return true; }
+    if (c === 'Digit1') { v49SetIslandView('arrival'); return true; }
+    if (c === 'Digit2') { v49SetIslandView('living'); return true; }
+    if (c === 'Digit3') { v49SetIslandView('bedroom'); return true; }
+    if (c === 'Digit4') { v49SetIslandView('pool'); return true; }
+    if (c === 'KeyV') { const i = ISLAND_VIEWS.indexOf(st.view); v49SetIslandView(ISLAND_VIEWS[(i + 1) % ISLAND_VIEWS.length]); return true; }
+    if (c === 'KeyM') { v49CycleIslandMood(); return true; }
+    if (c === 'KeyR') { v49IslandRest(); return true; }
+    return true;
+  }
+  if (c === 'KeyE' && (v49State.prompt && (v49State.prompt.kind === 'island_dock' || v49State.prompt.kind === 'island_pad'))) { v49PromptInteract(); return true; }
+  return false;
+}
+function v49ResetModes() {
+  const st = v49State.island;
+  if (st.active) { st.active = false; st.from = null; document.body.classList.remove('v49-island'); if (elV49Hud) elV49Hud.classList.remove('open'); }
+  v49SetPrompt(null);
+  v49CloseAllPanels();
+  if (v48State.cruise && v48State.cruise.parked) v48State.cruise.parked = null;
+}
+if (elV49Hud) {
+  elV49Hud.addEventListener('pointerdown', (e) => e.stopPropagation());
+  elV49Hud.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); v49SetIslandView(b.dataset.view); }));
+  const mb = $('v49MoodCycle'); if (mb) mb.addEventListener('click', (e) => { e.stopPropagation(); v49CycleIslandMood(); });
+  const rb = $('v49RestBtn'); if (rb) rb.addEventListener('click', (e) => { e.stopPropagation(); v49IslandRest(); });
+  const xb = $('v49ExitBtn'); if (xb) xb.addEventListener('click', (e) => { e.stopPropagation(); v49ExitIsland(); });
+}
+
+// ------------------------------------------------------------------ 3D: TUNING-SHOP FRANCHISE BRANCHES (city · coast · inje paddock)
+function v49BuildFranchise(def, slot) {
+  const g = new THREE.Group(); g.name = 'v49Fr_' + def.id;
+  const roadDir = slot.lat < 0 ? 1 : -1;                       // local X direction toward the road
+  const len = def.len, depth = def.depth, h = def.h;
+  let baseY = 0;
+  if (slot.zone === 'inje') {
+    const p = INJE.sampleTrack(slot.inje.s, {});
+    g.position.set(p.x + p.rx * slot.inje.lat, p.y + (slot.inje.groundOffset || 0), p.z + p.rz * slot.inje.lat);
+    g.rotation.y = p.yaw;
+    baseY = 0;
+  } else {
+    const f = mainTrack.sample(slot.s, {});
+    const cx = f.px + f.rx * slot.lat, cz = f.pz + f.rz * slot.lat;
+    // ground height at the road-facing front edge & the back edge (coast cliff → terrace plinth)
+    let gyFront; try { gyFront = world.groundY(slot.s, slot.latFront); } catch (e) { gyFront = 0; }
+    baseY = slot.zone === 'coast' ? Math.max(0.15, gyFront + 0.05) : Math.max(0.05, gyFront || 0.15);
+    g.position.set(cx, baseY, cz); g.rotation.y = f.yaw;
+  }
+  const std = (color, rough = 0.65, metal = 0.1, emissive = 0, emI = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, emissiveIntensity: emI });
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  const facadeM = std(0x1a1e25, 0.5, 0.25), trimM = std(0x2b3038, 0.45, 0.3), whiteM = std(0xE8EAED, 0.5, 0.05);
+  const accent = std(def.accent, 0.4, 0.2, def.accent, 1.6);
+  v49State.branchMats[def.id] = accent;
+  const glassEC = std(0x0d2a3d, 0.12, 0.8, 0x3a9ad0, 0.8);
+  // deep plinth (extends underground; doubles as a coast-cliff terrace retaining base)
+  add(std(0x3a3f46, 0.9, 0.05), 0, -2.6, 0, depth + 0.8, 5.2, len + 0.8, box, 'v49FrPlinth');
+  add(std(0x2a2e34, 0.85, 0.1), 0, -0.02, 0, depth + 1.6, 0.12, len + 1.6, box, 'v49FrApron');
+  // body + roof parapet
+  add(facadeM, 0, h / 2, 0, depth - 0.6, h, len - 0.6, box, 'v49FrBody');
+  add(trimM, 0, h + 0.22, 0, depth + 0.1, 0.44, len + 0.1, box, 'v49FrRoof');
+  add(trimM, roadDir * (depth / 2 - 0.4), h * 0.5 + 0.8, 0, 0.3, h - 1.6, len - 1.0, box, 'v49FrFacadeBand');
+  // 2 roll-up service bays + glowing glass office band on the road-facing wall
+  const doorTex = v49Tex(256, 256, (x, w, hh) => {
+    x.fillStyle = '#2b3038'; x.fillRect(0, 0, w, hh);
+    for (let i = 0; i < 10; i += 1) { x.fillStyle = i % 2 ? '#343a44' : '#262b32'; x.fillRect(0, i * hh / 10, w, hh / 10 - 3); }
+    x.fillStyle = '#E3C98E'; x.fillRect(w / 2 - 22, hh - 26, 44, 10);
+  });
+  const doorM = new THREE.MeshStandardMaterial({ map: doorTex.tex, roughness: 0.55, metalness: 0.35, emissive: 0xffffff, emissiveMap: doorTex.tex, emissiveIntensity: 0.12 });
+  const fx = roadDir * (depth / 2 - 0.26);
+  for (const dz of [-len * 0.24, len * 0.08]) { const d = add(doorM, fx, 1.95, dz, 0.1, 3.6, 4.4, box, 'v49FrDoor'); }
+  add(glassEC, fx, 4.75, -len * 0.16, 0.08, 0.95, len * 0.56, box, 'v49FrGlassBand');
+  // brand colour neon strips (recoloured to the brand colour when a brand exists)
+  add(accent, fx + roadDir * 0.02, 0.22, 0, 0.1, 0.16, len - 1.2, box, 'v49FrNeon');
+  add(accent, roadDir * (depth / 2 + 0.2), h + 0.5, 0, 0.24, 0.12, len - 0.6, box, 'v49FrRoofLed');
+  // big roof sign frame + canvas sign board (brand logo + name + branch — redrawn whenever the brand changes)
+  add(trimM, roadDir * (depth / 2 + 0.1), h + 1.65, 0, 0.34, 2.3, Math.min(len - 2.4, 11.2), box, 'v49FrSignBack');
+  const signHolder = v49Tex(1024, 256, (x, w, hh) => { x.fillStyle = '#0b0e14'; x.fillRect(0, 0, w, hh); });
+  v49State.tex.sign[def.id] = signHolder;
+  v49DrawBranchSign(def.id);
+  const signMat = new THREE.MeshStandardMaterial({ map: signHolder.tex, emissive: 0xffffff, emissiveMap: signHolder.tex, emissiveIntensity: 0.85, roughness: 0.5 });
+  const signW = Math.min(len - 2.6, 11.0) - 0.3;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(signW, signW / 4), signMat);
+  sign.position.set(roadDir * (depth / 2 + 0.3), h + 1.65, 0); sign.rotation.y = roadDir > 0 ? Math.PI / 2 : -Math.PI / 2; sign.name = 'v49FrSign_' + def.id; g.add(sign);
+  // corner pylon sign (square brand emblem board)
+  const pyHolder = v49Tex(256, 256, () => {});
+  v49State.tex.sign[def.id + '_pylon'] = pyHolder;
+  const pyMat = new THREE.MeshStandardMaterial({ map: pyHolder.tex, emissive: 0xffffff, emissiveMap: pyHolder.tex, emissiveIntensity: 0.8, roughness: 0.5 });
+  const py = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), pyMat);
+  py.position.set(roadDir * (depth / 2 + 0.55), 3.4, len / 2 - 1.3); py.rotation.y = roadDir > 0 ? Math.PI / 2 : -Math.PI / 2; py.name = 'v49FrPylon_' + def.id; g.add(py);
+  add(trimM, roadDir * (depth / 2 + 0.4), 1.6, len / 2 - 1.3, 0.3, 3.2, 0.3, box, 'v49FrPylonPost');
+  add(trimM, roadDir * (depth / 2 + 0.45), 3.4, len / 2 - 1.3, 0.2, 2.45, 2.45, box, 'v49FrPylonFrame');
+  // roof AC units + antenna (2 meshes)
+  add(trimM, -roadDir * 2.0, h + 0.85, 2.2, 2.4, 0.8, 2.8, box, 'v49FrRoofUnit');
+  add(trimM, -roadDir * 2.0, h + 0.85, -2.6, 2.4, 0.8, 2.8, box, 'v49FrRoofUnit');
+  add(accent, roadDir * (depth / 2 - 0.6), h + 3.0, -len / 2 + 1.6, 0.12, 4.2, 0.12, cyl, 'v49FrAntenna');
+  // collider (main world only)
+  if (slot.zone !== 'inje') { try { world.addCollider(slot.ci, { s: slot.s, lat: slot.lat, halfS: len / 2, halfLat: depth / 2, kind: 'building', id: def.id }); } catch (e) { /* */ } }
+  return { g, sign, py, def, slot, roadDir, baseY };
+}
+function v49DrawBranchPylon(id) {
+  const H = v49State.tex.sign[id + '_pylon']; if (!H) return;
+  const x = H.ctx, w = H.w, h = H.h; const b = v49.brandState();
+  const accent = b.created ? b.color : '#C8A96A';
+  x.fillStyle = '#0b0e14'; x.fillRect(0, 0, w, h);
+  x.strokeStyle = accent; x.lineWidth = 10; x.strokeRect(6, 6, w - 12, h - 12);
+  if (b.created) { x.fillStyle = '#0b0d11'; x.beginPath(); x.arc(w / 2, h * 0.44, 74, 0, Math.PI * 2); x.fill(); v49DrawEmblem(x, w / 2, h * 0.44, 52, accent, b.emblem, '#0b0d11'); x.fillStyle = '#F6F2EA'; v49FitFont(x, b.name, w - 36, 34, 800); x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillText(b.name, w / 2, h - 26); }
+  else { x.fillStyle = accent; x.font = '800 34px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('TUNING', w / 2, h * 0.4); x.fillStyle = '#F1EFEA'; x.font = '700 22px sans-serif'; x.fillText('BRAND', w / 2, h * 0.62); }
+  H.tex.needsUpdate = true; H.draws = (H.draws || 0) + 1;
+}
+function v49RefreshBranchVisual() {
+  const b = v49.brandState(); const colHex = b.created ? v49HexToInt(b.color) : null;
+  for (const def of FRANCHISE_DEFS) {
+    if (v49State.tex.sign[def.id]) v49DrawBranchSign(def.id);
+    if (v49State.tex.sign[def.id + '_pylon']) v49DrawBranchPylon(def.id);
+    const mat = v49State.branchMats[def.id];
+    if (mat) { const c = colHex != null ? colHex : def.accent; mat.color.setHex(c); mat.emissive.setHex(c); }
+  }
+  v49RefreshAllBillboards();
+  // car decal canvas (existing meshes keep their material map; the per-frame hook re-attaches on brand/car change)
+  if (!b.created) v49RemoveBrandDecal();
+  else if (v49State.tex.decal) { const H = v49State.tex.decal; v49DrawBrandDecal(H.ctx, H.w, H.h); H.tex.needsUpdate = true; v49State.counts.decalDraws += 1; v49State.brandDecal.key = ''; }
+}
+
+// ------------------------------------------------------------------ 3D: CITY LED BILLBOARDS (3)
+function v49BuildBillboard(def, slot) {
+  const g = new THREE.Group(); g.name = 'v49Bb_' + def.id;
+  const std = (color, rough = 0.6, metal = 0.25, emissive = 0, emI = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, emissiveIntensity: emI });
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 16), sph = new THREE.SphereGeometry(0.5, 12, 10);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  const dark = std(0x161a21, 0.55, 0.35), steel = std(0x3a414c, 0.45, 0.6), edge = std(0x0c0f14, 0.4, 0.4);
+  const W = Math.round(def.screenW * 80), H = Math.round(def.screenH * 80);
+  const holder = v49Tex(W, H, (x, w, hh) => { x.fillStyle = '#070a10'; x.fillRect(0, 0, w, hh); });
+  v49State.tex.bill[def.id] = holder;
+  const ledMat = new THREE.MeshBasicMaterial({ map: holder.tex, toneMapped: false });
+  v49DrawBillboard(def.id);
+  let roadDir = -1, cx = 0;
+  if (def.kind === 'gantry') {
+    const f = mainTrack.sample(slot.s, {});
+    g.position.set(f.px, 0, f.pz); g.rotation.y = f.yaw;
+    const pl = def.pillarLat;
+    for (const sx of [-pl, pl]) {
+      add(steel, sx, def.beamY / 2, 0, 0.62, def.beamY, 0.62, box, 'v49BbPillar');
+      add(dark, sx, 0.3, 0, 1.3, 0.6, 1.3, box, 'v49BbPillarBase');
+      add(edge, sx - Math.sign(sx) * 0.45, def.beamY * 0.55, 0, 0.14, def.beamY * 0.6, 0.14, cyl, 'v49BbBrace');
+    }
+    add(steel, 0, def.beamY, 0, pl * 2 + 0.9, 0.55, 0.85, box, 'v49BbBeam');
+    add(steel, 0, def.beamY + 0.45, -0.15, pl * 2 + 0.2, 0.12, 0.5, box, 'v49BbCatwalk');
+    // LED panel facing approaching traffic (+Z local = decreasing s)
+    const led = new THREE.Mesh(new THREE.PlaneGeometry(def.screenW, def.screenH), ledMat);
+    led.position.set(0, def.screenY, 0.5); led.name = 'v49Led_' + def.id; g.add(led);
+    add(edge, 0, def.screenY, 0.12, def.screenW + 0.6, def.screenH + 0.6, 0.34, box, 'v49BbFrame');
+    // top light bar
+    add(std(0x2a2f38, 0.4, 0.5, 0xffd28a, 0.8), 0, def.screenY + def.screenH / 2 + 0.55, 0.25, def.screenW * 0.9, 0.12, 0.2, box, 'v49BbTopBar');
+    try { world.addCollider(slot.ci, { s: slot.s, lat: pl, halfS: 0.6, halfLat: 0.6, kind: 'building', id: def.id + '_p' }); world.addCollider(slot.ci, { s: slot.s, lat: -pl, halfS: 0.6, halfLat: 0.6, kind: 'building', id: def.id + '_m' }); } catch (e) { /* */ }
+  } else {
+    const f = mainTrack.sample(slot.s, {});
+    roadDir = slot.side > 0 ? -1 : 1;
+    g.position.set(f.px + f.rx * slot.lat, 0, f.pz + f.rz * slot.lat); g.rotation.y = f.yaw;
+    if (def.kind === 'tower') {
+      const len = slot.len, depth = slot.depth, h = slot.h;
+      add(dark, 0, h / 2, 0, depth - 0.8, h, len - 0.8, box, 'v49BbTower');
+      add(edge, 0, h + 0.3, 0, depth + 0.2, 0.6, len + 0.2, box, 'v49BbTowerRoof');
+      add(steel, 0, h + 3.2, 0, 0.3, 6.2, 0.3, cyl, 'v49BbAntenna');
+      add(std(0xff3a3a, 0.4, 0.1, 0xff3a3a, 2.6), 0, h + 6.4, 0, 0.3, 0.3, 0.3, sph, 'v49BbBeacon');
+      // lit window bands on the two flanks (so the tower reads as a real high-rise)
+      for (let i = 0; i < 7; i += 1) {
+        add(std(0x223044, 0.2, 0.6, 0x6fc8ff, 0.65), 0, 3.2 + i * 2.9, 0, depth - 0.7, 0.55, len - 0.7 + 0.02, box, 'v49BbFloorBand');
+      }
+      const led = new THREE.Mesh(new THREE.PlaneGeometry(def.screenW, def.screenH), ledMat);
+      led.position.set(roadDir * (depth / 2 + 0.28), def.screenY, 0); led.rotation.y = roadDir > 0 ? Math.PI / 2 : -Math.PI / 2; led.name = 'v49Led_' + def.id; g.add(led);
+      add(edge, roadDir * (depth / 2 + 0.16), def.screenY, 0, 0.36, def.screenH + 0.7, def.screenW + 0.7, box, 'v49BbFrame');
+      try { world.addCollider(slot.ci, { s: slot.s, lat: slot.lat, halfS: len / 2, halfLat: depth / 2, kind: 'building', id: def.id }); } catch (e) { /* */ }
+    } else { // pylon
+      add(edge, 0, 0.9, 0, 4.2, 1.8, 4.2, box, 'v49BbPylonBase');
+      add(steel, 0, 6.0, 0, 1.0, 10.2, 1.0, box, 'v49BbPylonPole');
+      add(std(0x2a2f38, 0.4, 0.5, 0xffd28a, 0.9), 0, def.screenY + def.screenH / 2 + 0.42, 0, 1.2, 0.14, 1.2, box, 'v49BbPylonTop');
+      const led = new THREE.Mesh(new THREE.PlaneGeometry(def.screenW, def.screenH), ledMat);
+      led.position.set(roadDir * 1.1, def.screenY, 1.1); led.rotation.y = roadDir * Math.PI / 4; led.name = 'v49Led_' + def.id; g.add(led);
+      const fr2 = add(edge, roadDir * 0.96, def.screenY, 0.96, def.screenW + 0.6, def.screenH + 0.6, 0.32, box, 'v49BbFrame'); fr2.rotation.y = roadDir * Math.PI / 4;
+      add(dark, roadDir * 0.6, def.screenY, 0.6, 1.2, 2.0, 1.2, box, 'v49BbPylonNeck');
+      try { world.addCollider(slot.ci, { s: slot.s, lat: slot.lat, halfS: 5, halfLat: 4, kind: 'building', id: def.id }); } catch (e) { /* */ }
+    }
+  }
+  return { g, ledMat, holder, def, slot, roadDir };
+}
+function v49BuildGroups() {
+  try { v49BuildIsland(); } catch (e) { console.warn('v49 island build failed', e); }
+  // franchise branches — main world (city · coast) + Inje paddock (circuit-only group under worldRoot)
+  for (const slot of v49Place.franchises) {
+    if (slot.missing) continue;
+    const def = franchiseDef(slot.id); if (!def) continue;
+    try {
+      const built = v49BuildFranchise(def, slot);
+      if (slot.zone === 'inje') {
+        if (!v49State.groups.inje) { const ig = new THREE.Group(); ig.name = 'v49InjeBranch'; ig.visible = false; worldRoot.add(ig); v49State.groups.inje = ig; }
+        v49State.groups.inje.add(built.g);
+      } else { worldContent.add(built.g); }
+      v49State.groups.branches[def.id] = built;
+    } catch (e) { console.warn('v49 franchise build failed', def.id, e); }
+  }
+  for (const slot of v49Place.billboards) {
+    if (slot.missing) continue;
+    const def = billboardDef(slot.id); if (!def) continue;
+    try { const built = v49BuildBillboard(def, slot); worldContent.add(built.g); v49State.groups.billboards[def.id] = built; } catch (e) { console.warn('v49 billboard build failed', def.id, e); }
+  }
+  // inje circuit toggles (branch + its signs only live on the circuit)
+  try { if (v49State.groups.inje && inje.active) v49State.groups.inje.visible = true; } catch (e) { /* */ }
+}
+let v49InjeWasActive = false;
+
+// ------------------------------------------------------------------ brand decal on my car (canvas texture on both doors)
+function v49CarBodyBounds(host) {
+  // box of every car mesh in the plate host's local space (rotation-proof) — skips the 28 m headlight beam shader cones
+  car.group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(host.matrixWorld).invert();
+  const box = new THREE.Box3(); const v = new THREE.Vector3(); const M = new THREE.Matrix4();
+  car.group.traverse((o) => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    if (o.material && o.material.type === 'ShaderMaterial') return;
+    if (o.name && (o.name.includes('v49BrandDecal') || o.name === 'v48SerialBadge' || o.name === 'v45_crew_tag')) return;
+    const pos = o.geometry.attributes.position; const step = Math.max(1, Math.floor(pos.count / 160));
+    M.multiplyMatrices(inv, o.matrixWorld);
+    for (let i = 0; i < pos.count; i += step) { v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(M); box.expandByPoint(v); }
+  });
+  return box;
+}
+function v49RemoveBrandDecal() {
+  for (const m of v49State.brandDecal.meshes) { try { if (m.parent) m.parent.remove(m); } catch (e) { /* */ } }
+  v49State.brandDecal.meshes = []; v49State.brandDecal.key = ''; v49State.brandDecal.sig = '';
+}
+function v49AttachBrandDecal() {
+  v49RemoveBrandDecal();
+  const b = v49.brandState(); if (!b.created) return false;
+  if (!car || !car.group) return false;
+  let host = (car.plateMesh && car.plateMesh.parent) ? car.plateMesh.parent : (car.body || car.group);
+  let box; try { car.group.updateMatrixWorld(true); box = v49CarBodyBounds(host); } catch (e) { return false; }
+  if (!box || !isFinite(box.max.x) || box.max.x - box.min.x < 0.8) return false;
+  if (!v49State.tex.decal) { const dc = document.createElement('canvas'); dc.width = 512; dc.height = 256; const dctx = dc.getContext('2d', { willReadFrequently: true }); const dt = new THREE.CanvasTexture(dc); dt.colorSpace = THREE.SRGBColorSpace; dt.anisotropy = 4; v49State.tex.decal = { canvas: dc, ctx: dctx, tex: dt, w: 512, h: 256 }; }
+  const H = v49State.tex.decal; v49DrawBrandDecal(H.ctx, H.w, H.h); H.tex.needsUpdate = true; v49State.counts.decalDraws += 1;
+  const mat = new THREE.MeshBasicMaterial({ map: H.tex, transparent: true, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const halfW = Math.max(box.max.x, -box.min.x) + 0.014;
+  const len = box.max.z - box.min.z, hgt = box.max.y - box.min.y;
+  const dw = Math.min(1.0, Math.max(0.68, len * 0.22)), dh = dw * 0.5;
+  const y = box.min.y + hgt * 0.56, z = (box.min.z + box.max.z) / 2 + len * 0.05;
+  const geo = new THREE.PlaneGeometry(dw, dh);
+  for (const sgn of [1, -1]) {
+    const m = new THREE.Mesh(geo, mat); m.name = 'v49BrandDecal';
+    m.position.set(sgn * halfW, y, z); m.rotation.y = sgn > 0 ? Math.PI / 2 : -Math.PI / 2;
+    m.userData = { brand: b.name, side: sgn > 0 ? 'right' : 'left' };
+    host.add(m); v49State.brandDecal.meshes.push(m);
+  }
+  v49State.brandDecal.sig = v49BrandSig(); v49State.brandDecal.key = v49BrandSig() + '|' + state.carId;
+  return true;
+}
+function v49ApplyBrandDecal() {
+  const sig = v49BrandSig();
+  if (!sig) { if (v49State.brandDecal.meshes.length || v49State.brandDecal.key) v49RemoveBrandDecal(); return false; }
+  const key = sig + '|' + state.carId;
+  const meshes = v49State.brandDecal.meshes;
+  if (v49State.brandDecal.key === key && meshes.length && meshes[0].parent) return true;
+  return v49AttachBrandDecal();
+}
+function v49RefreshBrandDecal() {
+  // redraw every brand texture in place (signs · pylons · billboards · car decal) — the per-frame hook re-attaches the decal
+  v49RefreshBranchVisual();
+  return true;
+}
+
+// ------------------------------------------------------------------ brand / billboard actions (UI)
+function v49BrandCreate(input) {
+  const r = v49.createBrand(input || v49State.brandDraft);
+  if (r.ok) { v49RefreshBranchVisual(); toast(`브랜드 창업 — ${r.brand.name} (${fmtNum(V49_RULES.BRAND_FEE)}코인) · 로고 생성 완료`, 2.2); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'profanity' ? '브랜드 이름에 사용할 수 없는 단어가 포함되어 있습니다' : r.reason === 'too_short' ? `이름은 ${V49_RULES.BRAND_NAME_MIN}자 이상이어야 합니다` : r.reason === 'too_long' ? `이름은 ${V49_RULES.BRAND_NAME_MAX}자 이하여야 합니다` : r.reason === 'invalid_chars' ? '한글·영문·숫자와 . & _ - + ! 만 사용할 수 있습니다' : r.reason === 'already_created' ? '이미 브랜드가 있습니다' : '브랜드를 만들 수 없습니다', 1.9);
+  v49AfterOwnChange();
+  return r;
+}
+function v49BrandUpdate(patch) {
+  const r = v49.updateBrand(patch);
+  if (r.ok) { if (r.changed) { v49RefreshBranchVisual(); toast(`브랜드 리브랜딩 — ${r.brand.name} · 간판 · 데칼 · 광고 갱신`, 1.8); try { audio.click(560); } catch (e) { /* */ } } }
+  else toast(r.reason === 'profanity' ? '브랜드 이름에 사용할 수 없는 단어가 포함되어 있습니다' : r.reason === 'not_created' ? '먼저 브랜드를 창업하세요' : '적용할 수 없습니다', 1.6);
+  v49AfterOwnChange();
+  return r;
+}
+function v49BuyFranchise(id) {
+  const r = v49.buyFranchise(id);
+  if (r.ok) { v49RefreshBranchVisual(); toast(`프랜차이즈 개점 — ${r.name} (${fmtNum(r.price)}코인) · 1분마다 매출이 쌓입니다`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'brand_required' ? '먼저 커스텀 브랜드를 창업하세요' : r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_open' ? '이미 개점한 지점입니다' : '개점할 수 없습니다', 1.7);
+  v49AfterOwnChange();
+  return r;
+}
+function v49UpgradeFranchise(id) {
+  const r = v49.upgradeFranchise(id);
+  if (r.ok) { v49RefreshBranchVisual(); toast(`프랜차이즈 업그레이드 — Lv ${r.level} · 매출 ${r.incomePerMin}코인/분`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'max_level' ? '이미 최고 레벨입니다' : r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'not_open' ? '먼저 지점을 개점하세요' : '업그레이드할 수 없습니다', 1.7);
+  v49AfterOwnChange();
+  return r;
+}
+function v49ClaimFranchise(id) {
+  const r = v49.claimFranchise(id || null);
+  if (r.ok) { toast(`프랜차이즈 매출 수령 — +${fmtNum(r.amount)}코인`, 1.6); try { audio.chime(); } catch (e) { /* */ } }
+  else toast('수령할 매출이 아직 없습니다', 1.2);
+  v49AfterOwnChange();
+  return r;
+}
+function v49BuyIsland() {
+  const r = v49.buyIsland();
+  if (r.ok) { v49ApplyIslandMood('day'); toast(`프라이빗 아일랜드 인수 — ${fmtNum(r.price)}코인 · 요트/헬기로만 입장`, 2.4); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_owned' ? '이미 보유한 아일랜드입니다' : '인수할 수 없습니다', 1.7);
+  v49AfterOwnChange();
+  return r;
+}
+function v49RentBillboard(id, slotId) {
+  const defaults = v49AdDefaults();
+  const saved = v49.adContentView();
+  const draft = v49State.adDraft || {};
+  const content = {};
+  // precedence: what the player just typed (draft) → already-saved ad content → live defaults (name · car · crew · brand)
+  for (const k of Object.keys(defaults)) content[k] = sanitizeAdDraft(draft[k]) || saved[k] || defaults[k] || '';
+  const r = v49.rentBillboard(id, slotId || 'short', content);
+  if (r.ok) {
+    v49State.adDraft = { ...r.content };
+    v49RefreshAllBillboards(); v49RefreshBrandDecal();
+    toast(`전광판 임대 — ${billboardDef(id).name} · ${billboardSlotDef(r.slot).name} (${fmtNum(r.price)}코인) · 송출 시작`, 2.2); try { audio.chime(); } catch (e) { /* */ }
+  } else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_active' ? '이미 임대 중인 전광판입니다 (만료 후 재임대)' : '임대할 수 없습니다', 1.7);
+  v49AfterOwnChange();
+  return r;
+}
+function sanitizeAdDraft(v) { return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim(); }
+function v49AdDefaults() {
+  let cs = {}; try { cs = v45Crew.state(); } catch (e) { cs = {}; }
+  let carLabel = '';
+  try { carLabel = (getBrandInfo(state.carId) || {}).fullName || ''; } catch (e) { carLabel = state.carSpec ? state.carSpec.name : state.carId; }
+  try { const act = v48ActiveLimited(); if (act) carLabel += ` ${fmtSerial(act.rec.serial)}/${V48_RULES.SERIAL_MAX}`; } catch (e) { /* */ }
+  let ownerName = ''; try { ownerName = v48MpName() || '드라이버'; } catch (e) { ownerName = '드라이버'; }
+  const b = v49.brandState();
+  return {
+    ownerName: ownerName.slice(0, V49_RULES.AD_TEXT_MAX.ownerName),
+    carLabel: carLabel.slice(0, V49_RULES.AD_TEXT_MAX.carLabel),
+    crewTag: (cs.joined && cs.tag ? crewFormatTag(cs.tag) : '').slice(0, V49_RULES.AD_TEXT_MAX.crewTag),
+    headline: (b.created ? b.name : 'SNOW DRIFT 3D').slice(0, V49_RULES.AD_TEXT_MAX.headline),
+  };
+}
+function v49SetAdContent(patch) {
+  v49State.adDraft = { ...(v49State.adDraft || {}), ...patch };
+  const r = v49.setAdContent(patch);
+  if (r.changed) { v49RefreshAllBillboards(); if (v49SyncLiveAd()) v49RefreshAllBillboards(); }
+  v49AfterOwnChange();
+  return r;
+}
+function v49SyncLiveAd() {
+  // keep the live ad content fields filled from the current car / crew / name when empty (defaults at rent time)
+  return false;
+}
+function v49AfterOwnChange() {
+  refreshWalletUI(); v49UpdateMenus();
+  if (v49State.panels.own) v49RenderOwnPanel();
+}
+
+// ------------------------------------------------------------------ per-frame hook (called from step() in drive mode, after v48Step)
+function v49Step(dt) {
+  v49State.tickT += dt;
+  if (v49State.tickT >= 1.0) {
+    v49State.tickT = 0;
+    const t = Date.now();
+    const r = v49.tick(t);
+    if (r.autoPaid > 0) { toast(`프랜차이즈 자동 적립 +${fmtNum(r.autoPaid)}코인`, 1.6); refreshWalletUI(); if (v49State.panels.own) v49RenderOwnPanel(); }
+    if (r.expired > 0) { v49RefreshAllBillboards(); if (v49State.panels.own) v49RenderOwnPanel(); }
+    v49UpdateMenus();
+  }
+  // billboard marquee (real-time canvas texture while any rental is active)
+  v49State.bb.animT += dt;
+  if (v49State.bb.animT >= 0.12) {
+    v49State.bb.animT = 0;
+    const now = Date.now(); let any = false;
+    for (const id of BILLBOARD_IDS) if (v49.billboardActive(id, now)) { any = true; break; }
+    if (any) { v49State.bb.frame += 1; v49RefreshAllBillboards(); }
+  }
+  v49ApplyBrandDecal();
+  // inje circuit branch visibility
+  try {
+    if (v49State.groups.inje) {
+      if (inje.active && !v49State.groups.inje.visible) v49State.groups.inje.visible = true;
+      else if (!inje.active && v49State.groups.inje.visible) v49State.groups.inje.visible = false;
+    }
+  } catch (e) { /* */ }
+  // island road guard prompt (land vehicles are refused)
+  const hit = v49RoadNear();
+  if (hit) v49SetPrompt('island_road', '프라이빗 아일랜드 — 요트 · 헬기로만 입장 (차량 진입 불가 · E 안내)');
+  else if (v49State.prompt && v49State.prompt.kind === 'island_road') v49SetPrompt(null);
+  // auto-refresh the open own panel (1 s cadence)
+  if (v49State.panels.own && (v49State.panelT = (v49State.panelT || 0) + dt) >= 1.0) { v49State.panelT = 0; v49RenderOwnPanel(); }
+}
+function v49Boot() {
+  try { v49.tick(Date.now()); } catch (e) { /* */ }
+  try { v49ApplyIslandMood(v49.save.island.mood || 'day', false); } catch (e) { /* */ }
+  try { v49RefreshBranchVisual(); } catch (e) { /* */ }
+  try { if (v49.brandState().created) v49ApplyBrandDecal(); } catch (e) { /* */ }
+  v49State.brandDraft = { name: '', emblem: 'hex', color: '#C8A96A' };
+  v49UpdateMenus();
+}
+function v49UpdateMenus() {
+  if (!elV49OwnMenuVal) return;
+  const isl = v49.save.island.owned ? '섬 보유' : '섬 —';
+  const b = v49.brandState();
+  const opened = Object.keys(v49.save.brand.branches).length;
+  const btxt = b.created ? `${b.name} ${opened}/3` : '브랜드 —';
+  const now = Date.now(); let bb = 0; for (const id of BILLBOARD_IDS) if (v49.billboardActive(id, now)) bb += 1;
+  elV49OwnMenuVal.textContent = `${isl} · ${btxt} · 광고 ${bb}/3`;
+}
+
+// ------------------------------------------------------------------ V4.9 helpers shared with the V4.8 system
+function v49AssetsForV48() {
+  try { const a = v49.assetsV49(); return { island: a.island, brand: a.brand, billboard: a.billboard }; } catch (e) { return { island: 0, brand: 0, billboard: 0 }; }
+}
+function v49HeliGround(s, lat) {
+  // the private-island front-yard helipad sits on the grass plateau (pad top y = ISLAND_DEF.pad.y) — heli skids rest on it
+  if (!v49State.groups.island) return null;
+  const dS = Math.abs(wrapDelta(s, ISLAND_DEF.pad.s)), dL = Math.abs(lat - ISLAND_DEF.pad.lat);
+  if (dS <= ISLAND_DEF.pad.r + 0.4 && dL <= ISLAND_DEF.pad.r + 0.4) return ISLAND_DEF.pad.y - 0.18;
+  return null;
+}
+
+// ------------------------------------------------------------------ own panel (island · brand/franchise · billboards)
+function v49CloseAllPanels(except) {
+  if (except === 'own') return;
+  if (v49State.panels.own) { v49State.panels.own = false; if (elV49OwnPanel) elV49OwnPanel.classList.remove('open'); }
+}
+function v49OpenPanel(k) {
+  if ((k || 'own') !== 'own') return;
+  setMenuOpen(false);
+  try { v43ClosePanelsExcept('v49-own'); } catch (e) { /* */ }
+  try { if (v46State.panels.salon) v46CloseSalonPanel(); if (v46State.panels.fashion) v46CloseFashionPanel(); } catch (e) { /* */ }
+  try { v48CloseAllPanels(); } catch (e) { /* */ }
+  v49State.panels.own = true;
+  if (elV49OwnPanel) elV49OwnPanel.classList.add('open');
+  if (!v49State.adDraft) v49State.adDraft = v49AdDefaults();
+  v49.accrueFranchises(Date.now());
+  v49RenderOwnPanel();
+  try { audio.click(520); } catch (e) { /* */ }
+}
+function v49ClosePanel() { v49State.panels.own = false; if (elV49OwnPanel) elV49OwnPanel.classList.remove('open'); }
+if ($('v49OwnBtn')) $('v49OwnBtn').addEventListener('click', (e) => { e.stopPropagation(); v49OpenPanel('own'); });
+if (elV49OwnClose) elV49OwnClose.addEventListener('click', (e) => { e.stopPropagation(); v49ClosePanel(); });
+if (elV49OwnPanel) elV49OwnPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+function v49Input(placeholder, value, onInput, id, maxLen) {
+  const inp = v46El('input', null, null); if (id) inp.id = id;
+  inp.type = 'text'; inp.placeholder = placeholder || ''; inp.value = value || '';
+  if (maxLen) inp.maxLength = maxLen;
+  inp.style.cssText = 'width:100%;padding:7px 9px;background:rgba(255,255,255,0.05);border:1px solid var(--line);color:#F1EFEA;font-family:var(--sans);font-size:12px;border-radius:2px;box-sizing:border-box;';
+  inp.addEventListener('input', () => onInput(inp.value));
+  inp.addEventListener('pointerdown', (e) => e.stopPropagation());
+  return inp;
+}
+function v49RenderOwnPanel() {
+  if (!elV49OwnBody) return;
+  v46Clear(elV49OwnBody);
+  const now = Date.now();
+  const snap = v49.snapshot(now);
+  const b = v49.brandState(); const br = snap.brand;
+  if (elV49OwnNote) { elV49OwnNote.textContent = '로컬 자산'; elV49OwnNote.dataset.state = 'off'; }
+  // 1) portfolio summary
+  { const a = snap.assets;
+    const sec = v44Sec('오너십 포트폴리오', `총자산 가산 ${fmtNum(a.total)}코인 · 아일랜드 ${a.island ? '보유' : '미보유'} · 브랜드 ${b.created ? b.name : '—'} · 전광판 ${snap.billboards.list.filter((x) => x.active).length}/3 임대 중`);
+    const kv = v46El('div', 'v4-kv');
+    v44Kv(kv, '프라이빗 아일랜드', a.island ? `보유 · 장부가 ${fmtNum(a.island)}코인 · 조명 ${snap.island.moodName}` : `미보유 — 인수 ${fmtNum(ISLAND_DEF.price)}코인 (요트·헬기 전용)`, a.island ? 'ok' : '');
+    v44Kv(kv, '브랜드 · 프랜차이즈', b.created ? `${b.name} (${b.emblemName} · ${b.color}) · 프랜차이즈 장부가 ${fmtNum(a.franchise)}코인` : `미창업 — 창업비 ${fmtNum(V49_RULES.BRAND_FEE)}코인 + 프랜차이즈 3지점`);
+    v44Kv(kv, '도심 전광판', a.billboard ? `임대 중 ${snap.billboards.list.filter((x) => x.active).length}/3 · 임대 장부가 ${fmtNum(a.billboard)}코인` : '3곳 모두 유휴 — 단기 30분 2,400 / 장기 24시간 12,000코인');
+    v44Kv(kv, 'V4.8 총자산 합산', `아일랜드 + 브랜드 + 전광판 = +${fmtNum(a.total)}코인 (억만장자 리더보드에 실시간 반영)`, 'ok');
+    sec.appendChild(kv); elV49OwnBody.appendChild(sec); }
+
+  // 2) private island
+  { const isl = snap.island;
+    const sec = v44Sec('프라이빗 아일랜드 · AURORA CAY', '노을 해안도로 외해(s 22,400 · lat 104) 3D 섬 · 요트 선착장 / 헬기 헬리패드로만 입장 · 육상 차량 진입 불가');
+    const card = v46El('div', 'v44-card' + (isl.owned ? ' me' : ''));
+    const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+    bb.appendChild(document.createTextNode('AURORA CAY · 프라이빗 아일랜드')); bb.appendChild(v46El('i', 'v44-tag ' + (isl.owned ? 'owned' : 'gold'), isl.owned ? '보유' : '매물'));
+    top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(isl.price)}코인`)); card.appendChild(top);
+    card.appendChild(v46El('div', 'c-desc', isl.owned ? `${isl.desc} — 방문 거실 ${isl.views.find((v) => v.id === 'living').visits} · 침실 ${isl.views.find((v) => v.id === 'bedroom').visits} · 풀 ${isl.views.find((v) => v.id === 'pool').visits}회 · 휴식 ${isl.rests}회 · 현재 조명 ${isl.moodName}` : `${isl.desc} — 섬 인수 후 요트로 선착장에 접안하거나 헬리콥터로 앞마당 H 패드에 착륙하면 별장에 입장할 수 있습니다.`));
+    const row = v46El('div', 'v4-row');
+    if (!isl.owned) row.appendChild(v45Btn(`아일랜드 인수 ${fmtNum(isl.price)}코인`, 'v4-btn', () => v49BuyIsland(), 'v49IslandBuy'));
+    else {
+      for (const m of ISLAND_DEF.moods) row.appendChild(v45Btn(`${isl.mood === m.id ? '● ' : ''}조명 ${m.name}`, 'v4-chip' + (isl.mood === m.id ? ' on' : ''), () => v49SetIslandMood(m.id), 'v49Mood_' + m.id));
+    }
+    card.appendChild(row); sec.appendChild(card); elV49OwnBody.appendChild(sec); }
+
+  // 3) custom brand
+  { const sec = v44Sec('커스텀 브랜드 창업 · 내 로고', `브랜드 이름(욕설 필터 · 2~${V49_RULES.BRAND_NAME_MAX}자) · 대표 색상 8종 · 기하학 엠블럼 6종 → 캔버스 로고(brandLogoTex)를 차량 데칼 · 매장 간판 · 전광판에 실제 송출`);
+    const card = v46El('div', 'v44-card' + (b.created ? ' me' : ''));
+    const pv = document.createElement('canvas'); pv.id = 'v49BrandPreview'; pv.style.cssText = 'width:100%;height:72px;display:block;margin:2px 0 8px;border-radius:4px;';
+    card.appendChild(pv);
+    if (!b.created) {
+      const nameRow = v46El('div', 'v4-row');
+      nameRow.appendChild(v49Input('브랜드 이름 (예: AURORA WORKS)', v49State.brandDraft.name, (v) => { v49State.brandDraft.name = v; v49DrawBrandPreview(pv, 600, 144); }, 'v49BrandNameInput', 20));
+      card.appendChild(nameRow);
+      const emRow = v46El('div', 'v4-row');
+      for (const em of BRAND_EMBLEMS) emRow.appendChild(v45Btn(`${v49State.brandDraft.emblem === em.id ? '● ' : ''}${em.name}`, 'v4-chip' + (v49State.brandDraft.emblem === em.id ? ' on' : ''), () => { v49State.brandDraft.emblem = em.id; v49RenderOwnPanel(); }, 'v49Emblem_' + em.id));
+      card.appendChild(v46El('div', 'c-desc', '엠블럼 6종 — ' + BRAND_EMBLEMS.map((e) => `${e.name}(${e.desc})`).join(' · ')));
+      card.appendChild(emRow);
+      const coRow = v46El('div', 'v4-row');
+      for (const c of BRAND_COLORS) { const bt = v45Btn(`${v49State.brandDraft.color === c.hex ? '● ' : ''}${c.name}`, 'v4-chip' + (v49State.brandDraft.color === c.hex ? ' on' : ''), () => { v49State.brandDraft.color = c.hex; v49RenderOwnPanel(); }, 'v49Color_' + c.id); bt.style.borderColor = c.hex; coRow.appendChild(bt); }
+      card.appendChild(coRow);
+      const goRow = v46El('div', 'v4-row');
+      goRow.appendChild(v45Btn(`브랜드 창업 ${fmtNum(V49_RULES.BRAND_FEE)}코인`, 'v4-btn', () => v49BrandCreate(v49State.brandDraft), 'v49BrandCreateBtn'));
+      card.appendChild(goRow);
+      v49DrawBrandPreview(pv, 600, 144);
+      card.appendChild(v46El('div', 'c-desc', `이름 검증: 2~${V49_RULES.BRAND_NAME_MAX}자 · 한글/영문/숫자/. & _ - + ! · 욕설 필터 적용`));
+    } else {
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(document.createTextNode(`${b.name} · ${b.emblemName}`)); bb.appendChild(v46El('i', 'v44-tag owned', '브랜드'));
+      top.appendChild(bb); top.appendChild(v46El('span', null, b.color)); card.appendChild(top);
+      const nameRow = v46El('div', 'v4-row');
+      nameRow.appendChild(v49Input('브랜드 이름', b.name, (v) => { v49State.brandDraft.name = v; }, 'v49BrandNameInput', 20));
+      card.appendChild(nameRow);
+      const emRow = v46El('div', 'v4-row');
+      for (const em of BRAND_EMBLEMS) emRow.appendChild(v45Btn(`${v49State.brandDraft.emblem === em.id ? '● ' : ''}${em.name}`, 'v4-chip' + (b.emblem === em.id ? ' on' : ''), () => { v49State.brandDraft.emblem = em.id; v49BrandUpdate({ emblem: em.id }); }, 'v49Emblem_' + em.id));
+      card.appendChild(emRow);
+      const coRow = v46El('div', 'v4-row');
+      for (const c of BRAND_COLORS) { const bt = v45Btn(`${b.color === c.hex ? '● ' : ''}${c.name}`, 'v4-chip' + (b.color === c.hex ? ' on' : ''), () => { v49State.brandDraft.color = c.hex; v49BrandUpdate({ color: c.hex }); }, 'v49Color_' + c.id); bt.style.borderColor = c.hex; coRow.appendChild(bt); }
+      card.appendChild(coRow);
+      const goRow = v46El('div', 'v4-row');
+      goRow.appendChild(v45Btn('이름 적용', 'v4-btn', () => v49BrandUpdate({ name: v49State.brandDraft.name || b.name }), 'v49BrandApplyBtn'));
+      card.appendChild(goRow);
+      v49DrawBrandPreview(pv, 600, 144);
+      const dec = v49State.brandDecal;
+      card.appendChild(v46El('div', 'c-desc', `로고 캔버스 ${v49State.counts.decalDraws}회 생성 · 간판 ${v49State.counts.signDraws}회 갱신 · 내 차량 데칼 ${dec.meshes.length ? dec.meshes.length + '면 송출 중' : '장착 대기'} · 브랜드 장부가 ${fmtNum(V49_RULES.BRAND_FEE)}코인`));
+    }
+    sec.appendChild(card); elV49OwnBody.appendChild(sec); }
+
+  // 4) franchise branches (3)
+  { const frs = br.branches; const opened = frs.filter((f) => f.open).length;
+    const sec = v44Sec('튜닝샵 프랜차이즈 — 3지점', `도심 · 해안 · 인제 패독 · 개점 후 60초 주기 매출 · 보유 ${opened}/3 · 오프라인 최대 12시간 적립`);
+    const rowA = v46El('div', 'v4-row');
+    rowA.appendChild(v45Btn(br.auto ? '자동 적립 ON — 끄기' : '자동 적립 OFF — 켜기', 'v4-chip' + (br.auto ? ' on' : ''), () => { v49.setFranchiseAuto(!v49.save.brand.auto); toast(v49.save.brand.auto ? '프랜차이즈 자동 적립 ON' : '프랜차이즈 자동 적립 OFF', 1.4); v49AfterOwnChange(); }, 'v49FrAuto'));
+    rowA.appendChild(v45Btn('전체 수령', 'v4-btn', () => v49ClaimFranchise(null), 'v49FrClaimAll'));
+    sec.appendChild(rowA);
+    for (const f of frs) {
+      const def = franchiseDef(f.id);
+      const card = v46El('div', 'v44-card' + (f.open ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(document.createTextNode(f.name)); bb.appendChild(v46El('i', 'v44-tag ' + (f.open ? 'owned' : 'gold'), f.open ? `Lv ${f.level}` : (f.zone === 'inje' ? '인제 패독' : f.zone === 'coast' ? '해안' : '도심')));
+      top.appendChild(bb); top.appendChild(v46El('span', null, f.open ? `${fmtNum(f.incomePerMin)}코인/분` : `${fmtNum(f.price)}코인`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', f.open
+        ? `${f.desc} — 미수령 ${fmtNum(f.unclaimed)}코인 · 누적 수익 ${fmtNum(f.total)}코인 (회수율 ${f.paybackPct}% · ${f.cycles}회) · 회수까지 ${f.paybackLeftMin}분 · 장부가 ${fmtNum(f.bookValue)}코인${f.nextCost != null ? ` · 다음 Lv ${f.level + 1} ${fmtNum(f.nextCost)}코인 → ${f.nextIncome}코인/분` : ' · 최고 레벨'}`
+        : `${f.desc} — 매출 ${def.income[0]}코인/분 · 회수 ${f.paybackLeftMin}분`));
+      const row = v46El('div', 'v4-row');
+      if (!f.open) row.appendChild(v45Btn(`개점 ${fmtNum(f.price)}코인`, 'v4-btn', () => v49BuyFranchise(f.id), 'v49FrBuy_' + f.id));
+      else {
+        row.appendChild(v45Btn(`수령 +${fmtNum(f.unclaimed)}`, 'v4-btn', () => v49ClaimFranchise(f.id), 'v49FrClaim_' + f.id));
+        if (f.nextCost != null) row.appendChild(v45Btn(`업그레이드 Lv ${f.level + 1} · ${fmtNum(f.nextCost)}코인`, 'v4-chip', () => v49UpgradeFranchise(f.id), 'v49FrUp_' + f.id));
+      }
+      card.appendChild(row); sec.appendChild(card);
+    }
+    elV49OwnBody.appendChild(sec); }
+
+  // 5) city LED billboards (3)
+  { const bl = snap.billboards.list; const ad = v49State.adDraft || v49AdDefaults();
+    const sec = v44Sec('도심 대형 LED 전광판 — 3곳 임대', '타워 월 · 스카이 게이트(고가) · 시티 파일론 · 단기 30분 2,400코인 / 장기 24시간 12,000코인 · 내 이름 · 차/시리얼 · 브랜드 로고 · 크루 태그 · 한줄 문구 실시간 송출');
+    const form = v46El('div', 'v44-card');
+    form.appendChild(v46El('div', 'c-desc', '광고 문구 (전광판 3곳에 실시간 캔버스 텍스처로 크게 송출 + 하단 스크롤 티커)'));
+    const fr1 = v46El('div', 'v4-row'); fr1.appendChild(v49Input('한줄 문구 (헤드라인)', ad.headline, (v) => { v49State.adDraft = { ...ad, headline: v }; v49SetAdContent({ headline: v }); }, 'v49AdHeadline', V49_RULES.AD_TEXT_MAX.headline)); form.appendChild(fr1);
+    const fr2 = v46El('div', 'v4-row'); fr2.appendChild(v49Input('내 이름', ad.ownerName, (v) => { v49State.adDraft = { ...ad, ownerName: v }; v49SetAdContent({ ownerName: v }); }, 'v49AdOwner', V49_RULES.AD_TEXT_MAX.ownerName)); form.appendChild(fr2);
+    const fr3 = v46El('div', 'v4-row'); fr3.appendChild(v49Input('내 차 이름 · 시리얼', ad.carLabel, (v) => { v49State.adDraft = { ...ad, carLabel: v }; v49SetAdContent({ carLabel: v }); }, 'v49AdCar', V49_RULES.AD_TEXT_MAX.carLabel)); form.appendChild(fr3);
+    const fr4 = v46El('div', 'v4-row'); fr4.appendChild(v49Input('크루 태그 (예: [BKD])', ad.crewTag, (v) => { v49State.adDraft = { ...ad, crewTag: v }; v49SetAdContent({ crewTag: v }); }, 'v49AdCrew', V49_RULES.AD_TEXT_MAX.crewTag)); form.appendChild(fr4);
+    sec.appendChild(form);
+    for (const x of bl) {
+      const card = v46El('div', 'v44-card' + (x.active ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(document.createTextNode(x.name)); bb.appendChild(v46El('i', 'v44-tag ' + (x.active ? 'owned' : 'gold'), x.active ? `${billboardSlotDef(x.slot).name} · ${x.remainMin}분 남음` : x.kind === 'gantry' ? '고가' : x.kind === 'tower' ? '빌딩 외벽' : '로드사이드'));
+      top.appendChild(bb); top.appendChild(v46El('span', null, x.active ? `${fmtNum(x.price)}코인` : `${x.screenW}×${x.screenH} m`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', `${x.desc}${x.active ? ` — 만료 ${new Date(x.endsAt).toLocaleTimeString('ko-KR', { hour12: false })} · 누적 ${x.rented}회 임대` : ''}`));
+      const row = v46El('div', 'v4-row');
+      if (!x.active) {
+        row.appendChild(v45Btn(`단기 30분 · ${fmtNum(V49_RULES.BILLBOARD_SHORT_PRICE)}코인`, 'v4-btn', () => v49RentBillboard(x.id, 'short'), 'v49BbShort_' + x.id));
+        row.appendChild(v45Btn(`장기 24시간 · ${fmtNum(V49_RULES.BILLBOARD_LONG_PRICE)}코인`, 'v4-chip', () => v49RentBillboard(x.id, 'long'), 'v49BbLong_' + x.id));
+      } else {
+        row.appendChild(v46El('span', 'v47-plate-chip gold', `송출 중 · ${x.content.headline || x.content.ownerName}`));
+      }
+      card.appendChild(row); sec.appendChild(card);
+    }
+    elV49OwnBody.appendChild(sec); }
+}
+
+// ------------------------------------------------------------------ debug / test API (__game.v49)
+const v49DebugApi = {
+  constants: { ...V49_RULES },
+  defs: () => ({
+    island: { ...ISLAND_DEF, dock: { ...ISLAND_DEF.dock }, pad: { ...ISLAND_DEF.pad }, moods: ISLAND_DEF.moods.map((m) => ({ ...m })), views: ISLAND_DEF.views.map((v) => ({ ...v })) },
+    emblems: BRAND_EMBLEMS.map((e) => ({ ...e })), colors: BRAND_COLORS.map((c) => ({ ...c })),
+    franchises: FRANCHISE_DEFS.map((d) => ({ ...d })), billboards: BILLBOARD_DEFS.map((d) => ({ ...d })), slots: BILLBOARD_SLOTS.map((s) => ({ ...s })),
+  }),
+  place: () => ({
+    franchises: v49Place.franchises.map((f) => ({ id: f.id, zone: f.zone, ci: f.ci, s: f.s == null ? null : Math.round(f.s), side: f.side, lat: f.lat == null ? null : Math.round(f.lat), len: f.len, depth: f.depth, h: f.h, missing: !!f.missing, inje: f.inje || null })),
+    billboards: v49Place.billboards.map((b) => ({ id: b.id, kind: b.kind, ci: b.ci, s: Math.round(b.s), side: b.side, lat: b.lat == null ? null : Math.round(b.lat), len: b.len || null, depth: b.depth || null, h: b.h || null, screenW: b.screenW, screenH: b.screenH, curv: b.curv == null ? null : b.curv, missing: !!b.missing })),
+    audit: { ...v49Place.audit }, island: { s: ISLAND_DEF.s, lat: ISLAND_DEF.lat, price: ISLAND_DEF.price },
+  }),
+  state: (nowMs) => v49.snapshot(nowMs == null ? Date.now() : nowMs),
+  assets: () => ({ ...v49.assetsV49(), v48: v48.assetsBreakdown(), v48total: v48.membership().total }),
+  save: () => JSON.parse(JSON.stringify(save.v49)),
+  tick: (ms) => { const r = v49.tick(ms == null ? Date.now() : ms); v49RefreshAllBillboards(); v49AfterOwnChange(); return r; },
+  // ---- island
+  buyIsland: () => v49BuyIsland(),
+  island: () => {
+    const st = v49State.island; const v = v49.islandView();
+    const c = v49State.islandCenter;
+    return { ...v, active: st.active, from: st.from, view: st.view, seconds: +st.seconds.toFixed(1),
+      hud: { open: !!(elV49Hud && elV49Hud.classList.contains('open')), view: elV49HudView ? elV49HudView.textContent : '', mood: elV49HudMood ? elV49HudMood.textContent : '', info: elV49HudInfo ? elV49HudInfo.textContent : '', btns: document.querySelectorAll('#v49IslandHud button').length },
+      bodyClass: document.body.classList.contains('v49-island'),
+      camera: camera.position.toArray().map((x) => +x.toFixed(2)), fov: +camera.fov.toFixed(1), center: { x: +c.x.toFixed(1), z: +c.z.toFixed(1) },
+      lights: { pool: v49State.lights.poolMat ? '#' + v49State.lights.poolMat.color.getHexString() : null, poolEm: v49State.lights.poolMat ? +v49State.lights.poolMat.emissiveIntensity.toFixed(2) : null, poolI: v49State.lights.poolLight ? +v49State.lights.poolLight.intensity.toFixed(1) : null, insideI: v49State.lights.interior[0] ? +v49State.lights.interior[0].intensity.toFixed(1) : null, stringI: v49State.lights.stringMat ? +v49State.lights.stringMat.emissiveIntensity.toFixed(2) : null, partyI: v49State.lights.party[0] ? +v49State.lights.party[0].light.intensity.toFixed(1) : null } };
+  },
+  enterIsland: (from) => v49EnterIsland(from || 'yacht'), exitIsland: () => v49ExitIsland(),
+  setView: (view) => v49SetIslandView(view), cycleView: () => { const st = v49State.island; return v49SetIslandView(ISLAND_VIEWS[(ISLAND_VIEWS.indexOf(st.view) + 1) % ISLAND_VIEWS.length]); },
+  setMood: (m) => v49SetIslandMood(m), cycleMood: () => v49CycleIslandMood(), rest: () => v49IslandRest(),
+  prompt: () => ({ open: !!(elV49Prompt && elV49Prompt.classList.contains('open')), text: elV49PromptTxt ? elV49PromptTxt.textContent : '', kind: v49State.prompt ? v49State.prompt.kind : null }),
+  interact: () => v49PromptInteract(), roadInteract: () => v49RoadInteract(),
+  dockNear: () => v49DockNear(), padNear: () => v49PadNear(), roadNear: () => !!v49RoadNear(),
+  // ---- brand + franchise
+  validateName: (n) => validateBrandName(n),
+  setBrandDraft: (o = {}) => { for (const k of Object.keys(v49State.brandDraft)) if (o[k] != null) v49State.brandDraft[k] = String(o[k]); return { ...v49State.brandDraft }; },
+  createBrand: (input) => v49BrandCreate(input || v49State.brandDraft),
+  updateBrand: (patch) => v49BrandUpdate(patch || {}),
+  brand: () => {
+    const b = v49.brandState(); const dec = v49State.brandDecal; const H = v49State.tex.decal;
+    const signs = {}; for (const def of FRANCHISE_DEFS) { const h = v49State.tex.sign[def.id]; const m = v49State.groups.branches[def.id] ? v49State.groups.branches[def.id].sign : null; signs[def.id] = h ? { draws: h.draws || 0, lines: h.lines || [], canvas: [h.w, h.h], texIsCanvas: !!h.tex.isCanvasTexture, inScene: !!(m && m.parent), mapped: !!(m && m.material && m.material.map === h.tex), w: m ? +m.geometry.parameters.width.toFixed(2) : null, h: m ? +m.geometry.parameters.height.toFixed(2) : null } : null; }
+    return { ...b, branches: v49.franchiseList(), stats: { ...v49.save.brand.stats },
+      logo: { decalDraws: v49State.counts.decalDraws, signDraws: v49State.counts.signDraws, hasTex: !!(H && H.tex), decalHasMap: !!(dec.meshes[0] && dec.meshes[0].material && dec.meshes[0].material.map === (H && H.tex)),
+        decal: dec.meshes.length ? { count: dec.meshes.length, inScene: dec.meshes.some((m) => !!m.parent), names: dec.meshes.map((m) => m.name), sides: dec.meshes.map((m) => m.userData.side), pos: dec.meshes.map((m) => m.position.toArray().map((x) => +x.toFixed(3))) } : null,
+        previewLen: (() => { try { return H ? H.canvas.toDataURL('image/png').length : 0; } catch (e) { return 0; } })(),
+        canvasPixels: (() => { try { if (!H) return 0; const d = H.ctx.getImageData(0, 0, H.w, H.h).data; let n = 0; for (let i = 3; i < d.length; i += 4 * 17) if (d[i] > 20) n += 1; return n; } catch (e) { return 0; } })() },
+      signs, pylonDraws: FRANCHISE_DEFS.map((d) => (v49State.tex.sign[d.id + '_pylon'] ? v49State.tex.sign[d.id + '_pylon'].draws || 0 : 0)) };
+  },
+  buyFranchise: (id) => v49BuyFranchise(id), upgradeFranchise: (id) => v49UpgradeFranchise(id), claimFranchise: (id) => v49ClaimFranchise(id || null),
+  setFranchiseAuto: (on) => { const r = v49.setFranchiseAuto(on); v49AfterOwnChange(); return r; },
+  franchises: (ms) => v49.franchiseList(ms == null ? Date.now() : ms),
+  // ---- billboards
+  setAdDraft: (o = {}) => { v49State.adDraft = { ...(v49State.adDraft || v49AdDefaults()), ...o }; return { ...v49State.adDraft }; },
+  adDefaults: () => v49AdDefaults(),
+  rentBillboard: (id, slot, content) => { if (content) v49State.adDraft = { ...(v49State.adDraft || v49AdDefaults()), ...content }; const r = v49RentBillboard(id, slot || 'short'); return r; },
+  setAdContent: (patch) => v49SetAdContent(patch || {}),
+  billboards: (ms) => v49.billboardList(ms == null ? Date.now() : ms),
+  billboard: (id) => {
+    const H = v49State.tex.bill[id]; const info = v49State.bb.info[id] || {}; const built = v49State.groups.billboards[id];
+    return { id, ...info, canvas: H ? [H.w, H.h] : null, texIsCanvas: !!(H && H.tex.isCanvasTexture), texVersion: H ? H.tex.version : null, texUuid: H ? H.tex.uuid : null,
+      mesh: built ? { name: built.g.name, ledInScene: !!built.g.parent, ledName: built.ledMat ? 'v49Led_' + id : null, mapped: !!(H && built.ledMat.map === H.tex), ledChildren: (() => { let n = 0; built.g.traverse((o) => { if (o.isMesh && o.name === 'v49Led_' + id) n += 1; }); return n; })(), pos: built.g.position.toArray().map((x) => +x.toFixed(1)), rotationY: +built.g.rotation.y.toFixed(3) } : null,
+      active: v49.billboardActive(id, Date.now()) };
+  },
+  // ---- 3D
+  world: () => {
+    const summarize = (g) => { if (!g) return null; const names = {}; let meshes = 0; g.traverse((o) => { if (o.isMesh) meshes += 1; if (o.name) names[o.name] = (names[o.name] || 0) + 1; }); return { meshes, names, inWorld: !!g.parent, visible: g.visible, pos: g.position.toArray().map((x) => +x.toFixed(2)) }; };
+    const branches = {}; for (const def of FRANCHISE_DEFS) branches[def.id] = v49State.groups.branches[def.id] ? summarize(v49State.groups.branches[def.id].g) : null;
+    const billboards = {}; for (const def of BILLBOARD_DEFS) billboards[def.id] = v49State.groups.billboards[def.id] ? summarize(v49State.groups.billboards[def.id].g) : null;
+    return { island: summarize(v49State.groups.island), branches, billboards, inje: summarize(v49State.groups.inje) };
+  },
+  injeBranchVisible: () => !!(v49State.groups.inje && v49State.groups.inje.visible),
+  // ---- panel
+  panel: () => { const body = elV49OwnBody; const el = elV49OwnPanel; return { open: v49State.panels.own, domOpen: !!(el && el.classList.contains('open')), note: elV49OwnNote ? elV49OwnNote.textContent : '', cards: body ? body.querySelectorAll('.v44-card').length : 0, buttons: body ? body.querySelectorAll('button').length : 0, inputs: body ? body.querySelectorAll('input').length : 0, hasPreview: !!(body && body.querySelector('#v49BrandPreview')), text: body ? body.textContent.slice(0, 2600) : '' }; },
+  open: () => v49OpenPanel('own'), close: () => v49ClosePanel(),
+  menuVal: () => (elV49OwnMenuVal ? elV49OwnMenuVal.textContent : ''),
+};
+try { v49BuildGroups(); } catch (e) { console.warn('v49 groups init failed', e); }
 
 // ------------------------------------------------------------------ panels open / close
 function v47CloseAllPanels(except) {
@@ -12689,6 +14163,8 @@ if (save.v46 && save.v46.realtime && save.v46.realtime.on) { try { v46RealtimeAp
 try { v47Boot(); } catch (e) { /* */ }
 // V4.8: restore high-end asset visuals (limited serial badge/finish) · settle closed-time accrual & auction timers
 try { v48Boot(); } catch (e) { /* */ }
+// V4.9: restore brand logos/signs/decal · island mood · billboard ads · settle franchise accrual & billboard expiry
+try { v49Boot(); } catch (e) { /* */ }
 state.speed = 0;
 
 const clock = new THREE.Clock();
@@ -13046,6 +14522,8 @@ window.__game = {
   v47: v47DebugApi,
   // ---- V4.8 hooks: commercial buildings · yacht · helicopter · limited serials · billionaire board
   v48: v48DebugApi,
+  // ---- V4.9 hooks: private island villa · custom brand + tuning franchise · city LED billboards
+  v49: v49DebugApi,
 };
 
 if (AUTORUN) startGame();

@@ -624,8 +624,13 @@ export function createLuxurySystem(opts = {}) {
     const limited = S.limited.owned.reduce((a, r) => a + num(r.price, 0), 0);
     const yacht = ownsVehicle('yacht') ? YACHT_DEF.price : 0;
     const heli = ownsVehicle('heli') ? HELI_DEF.price : 0;
-    const total = cash + cars + properties + commercial + limited + yacht + heli;
-    return { cash, cars, properties, commercial, limited, yacht, heli, total };
+    // V4.9: private island villa + custom brand/franchise book value + active billboard rentals are added to the total live
+    const x49 = extra.v49 && typeof extra.v49 === 'object' ? extra.v49 : {};
+    const island = Math.max(0, Math.round(num(x49.island, 0)));
+    const brand = Math.max(0, Math.round(num(x49.brand, 0)));
+    const billboard = Math.max(0, Math.round(num(x49.billboard, 0)));
+    const total = cash + cars + properties + commercial + limited + yacht + heli + island + brand + billboard;
+    return { cash, cars, properties, commercial, limited, yacht, heli, island, brand, billboard, total };
   }
   function membership() {
     const breakdown = assetsBreakdown();

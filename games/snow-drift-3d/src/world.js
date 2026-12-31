@@ -2402,28 +2402,50 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
       uDeep: { value: new THREE.Color(0x041a2b) },
       tReflect: opts.tReflect || { value: null },
       uReflMatrix: opts.uReflMatrix || { value: new THREE.Matrix4() },
+      // V4.9 eye-review: world texel size of the planar-reflection target (drives the multi-tap blur below)
+      uReflTexel: opts.uReflTexel || { value: new THREE.Vector2(1 / 640, 1 / 400) },
     },
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
       precision highp float;
       varying vec3 vW;
       uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSky; uniform vec3 uDeep;
-      uniform sampler2D tReflect; uniform mat4 uReflMatrix;
+      uniform sampler2D tReflect; uniform mat4 uReflMatrix; uniform vec2 uReflTexel;
+      vec3 seaRefl(vec2 uv, vec2 off) {
+        vec2 c = clamp(uv, vec2(0.002), vec2(0.998));
+        vec3 s = texture2D(tReflect, c).rgb;
+        return s;
+      }
       void main(){
         vec2 p = vW.xz; float t = uTime;
         float w1 = sin(p.x * 0.13 + p.y * 0.05 + t * 1.3);
         float w2 = sin(p.x * 0.31 - p.y * 0.22 + t * 1.9);
         float w3 = sin(p.y * 0.47 + p.x * 0.17 + t * 2.6);
+        // V4.9: two extra fine ripple octaves so the reflection wobble breaks up into smooth swells instead of hard blocks
+        float w4 = sin(p.x * 1.7 + p.y * 1.3 + t * 4.1);
+        float w5 = sin(p.x * 2.9 - p.y * 2.3 + t * 5.3);
         vec3 n = normalize(vec3(
-          0.055 * cos(p.x * 0.13 + p.y * 0.05 + t * 1.3) + 0.045 * cos(p.x * 0.31 - p.y * 0.22 + t * 1.9) + 0.02 * cos(p.x * 0.8 + t * 3.0),
+          0.055 * cos(p.x * 0.13 + p.y * 0.05 + t * 1.3) + 0.045 * cos(p.x * 0.31 - p.y * 0.22 + t * 1.9) + 0.02 * cos(p.x * 0.8 + t * 3.0) + 0.010 * cos(p.x * 1.7 + p.y * 1.3 + t * 4.1) + 0.006 * cos(p.x * 2.9 - p.y * 2.3 + t * 5.3),
           1.0,
-          0.03 * cos(p.x * 0.13 + p.y * 0.05 + t * 1.3) - 0.04 * cos(p.x * 0.31 - p.y * 0.22 + t * 1.9) + 0.04 * cos(p.y * 0.47 + p.x * 0.17 + t * 2.6)));
+          0.03 * cos(p.x * 0.13 + p.y * 0.05 + t * 1.3) - 0.04 * cos(p.x * 0.31 - p.y * 0.22 + t * 1.9) + 0.04 * cos(p.y * 0.47 + p.x * 0.17 + t * 2.6) + 0.008 * cos(p.x * 1.7 + p.y * 1.3 + t * 4.1) - 0.006 * cos(p.x * 2.9 - p.y * 2.3 + t * 5.3)));
         vec3 V = normalize(cameraPosition - vW);
         float fres = pow(1.0 - max(dot(n, V), 0.0), 3.4);
         vec3 R = reflect(-V, n);
         vec4 rc = uReflMatrix * vec4(vW, 1.0);
-        vec2 ruv = rc.xy / max(rc.w, 1e-4) + n.xz * 0.018;
-        vec3 refl = texture2D(tReflect, clamp(ruv, vec2(0.002), vec2(0.998))).rgb;
+        // half-res reflection target → 5-tap cross blur (smooths the pixel stair-steps) + a wider 4-tap ring for swell blur
+        vec2 ruv = rc.xy / max(rc.w, 1e-4) + n.xz * 0.012;
+        vec2 tx = uReflTexel * 1.7;
+        vec3 refl = texture2D(tReflect, clamp(ruv, vec2(0.002), vec2(0.998))).rgb * 0.30;
+        refl += texture2D(tReflect, clamp(ruv + vec2(tx.x, 0.0), vec2(0.002), vec2(0.998))).rgb * 0.175;
+        refl += texture2D(tReflect, clamp(ruv - vec2(tx.x, 0.0), vec2(0.002), vec2(0.998))).rgb * 0.175;
+        refl += texture2D(tReflect, clamp(ruv + vec2(0.0, tx.y), vec2(0.002), vec2(0.998))).rgb * 0.175;
+        refl += texture2D(tReflect, clamp(ruv - vec2(0.0, tx.y), vec2(0.002), vec2(0.998))).rgb * 0.175;
+        vec2 wide = uReflTexel * 3.6;
+        vec3 ring = texture2D(tReflect, clamp(ruv + vec2(wide.x, wide.y * 0.6), vec2(0.002), vec2(0.998))).rgb
+                  + texture2D(tReflect, clamp(ruv - vec2(wide.x, wide.y * 0.6), vec2(0.002), vec2(0.998))).rgb
+                  + texture2D(tReflect, clamp(ruv + vec2(-wide.x, wide.y * 0.6), vec2(0.002), vec2(0.998))).rgb
+                  + texture2D(tReflect, clamp(ruv - vec2(-wide.x, wide.y * 0.6), vec2(0.002), vec2(0.998))).rgb;
+        refl = mix(refl, ring * 0.25, 0.42);
         vec3 water = mix(uDeep, vec3(0.020, 0.165, 0.235), 0.32 + 0.28 * (w2 * 0.5 + 0.5));
         vec3 reflT = mix(refl, refl * vec3(0.42, 0.70, 0.95), 0.62);
         vec3 col = mix(water, reflT, clamp(0.14 + 0.80 * fres, 0.0, 1.0));
