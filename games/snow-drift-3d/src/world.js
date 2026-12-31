@@ -1590,7 +1590,7 @@ function addServiceVehicle(add, kind, x, z) {
 
 function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
   // V4.6: lifestyle venues share the civic builder (same sign / facade / collider) but stay OUT of world.civicSlots
-  const slots = (world.civicSlots || []).filter((c) => c.ci === ci).concat((world.v46VenueSlots || []).filter((c) => c.ci === ci));
+  const slots = (world.civicSlots || []).filter((c) => c.ci === ci).concat((world.v46VenueSlots || []).filter((c) => c.ci === ci)).concat((world.v48Slots || []).filter((c) => c.ci === ci));
   if (!slots.length) return;
   const cs = world.civicStats || (world.civicStats = { buildings: 0, signs: 0, parts: 0, colliders: 0 });
   const box = new THREE.BoxGeometry(1, 1, 1);
@@ -2337,6 +2337,8 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     civicSlots: layout.civic.map((c) => ({ ...c, lat: c.side * 11.0 })),
     // V4.6: 3 enterable lifestyle venues (hair salon · street casual shop · luxury boutique) resolved by src/v46_life.js
     v46VenueSlots: (opts.venues || []).filter((v) => !v.missing),
+    // V4.8: 4 acquirable commercial buildings (cafe · mart · wash chain · hotel) resolved by src/luxury_assets.js
+    v48Slots: (opts.commercial || []).filter((v) => !v.missing),
     // V4.2.1: 5 standalone fuel stations (alpine 3,430 · rest 9,800 · highway 15,000 · coast 20,200 · city 29,400)
     fuelSlots: layout.fuel.map((f) => ({ id: 'fuel-' + (f.id || f.ci), ci: f.ci, s: f.s, side: f.side, len: f.len, name: '주유소', en: 'FUEL STATION', fuel: true, lat: f.side * 11.0, latFront: f.latFront })),
     landmarkBuilt: [], fuelBuilt: [],

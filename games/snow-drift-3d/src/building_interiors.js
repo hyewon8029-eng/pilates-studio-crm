@@ -16,6 +16,8 @@ export const BUILDING_TEMPLATES = {
   salon: { name: '헤어 살롱', w: 12.0, d: 9.6, h: 3.9 },
   shop: { name: '스트리트 캐주얼 숍', w: 11.6, d: 9.0, h: 3.7 },
   boutique: { name: '명품 부티크', w: 12.4, d: 9.8, h: 4.0 },
+  // V4.8 — convenience store (acquirable commercial building '나이트 마트 24')
+  mart: { name: '24시 편의점', w: 11.8, d: 9.2, h: 3.6 },
 };
 
 const G = {
@@ -368,14 +370,47 @@ function buildTemplate(slot, tpl, g, parts) {
     previewSpot = lux ? { x: 0.6, z: 1.5 } : { x: -0.7, z: 2.3 };
   }
 
+  // ---------------- V4.8 convenience store (biz_mart) — gondola shelves, drinks fridge, snack rack, checkout counter
+  if (tpl === 'mart') {
+    const packC = [0xd93a2a, 0x2a6bff, 0xe3b23a, 0x2f8f5a, 0xe0e0e0, 0x9a4fd0, 0xff7a2a, 0x3ad0d0];
+    const packMats = packC.map((hex) => mat('b:v48pack:' + hex, { color: hex, roughness: 0.7, metalness: 0.05 }));
+    const shelfM = mat('b:v48shelf', { color: 0xE8EAEE, roughness: 0.55, metalness: 0.25 });
+    for (let r = 0; r < 3; r += 1) {
+      const gx = -3.6 + r * 3.0;
+      add(shelfM, gx, 0.72, -1.3, 0.7, 1.44, 3.4, 'gondola');
+      add(blackM, gx, 1.47, -1.3, 0.76, 0.05, 3.46, 'gondolaCap');
+      for (let lv = 0; lv < 3; lv += 1) for (let c = 0; c < 6; c += 1) {
+        add(packMats[(r * 3 + lv + c) % packMats.length], gx + (c % 2 ? 0.36 : -0.36), 0.28 + lv * 0.44, -2.75 + c * 0.58, 0.06, 0.3, 0.42, 'product');
+        add(packMats[(r * 3 + lv + c + 3) % packMats.length], gx + (c % 2 ? -0.36 : 0.36), 0.28 + lv * 0.44, -2.75 + c * 0.58, 0.06, 0.3, 0.42, 'product');
+      }
+      add(accentGlow, gx, 1.56, -1.3, 0.06, 0.04, 3.2, 'gondolaLed');
+    }
+    // drinks fridge wall (back)
+    add(glassM, 1.4, 1.25, -hd + 0.35, 5.0, 2.3, 0.1, 'fridgeGlass');
+    add(blackM, 1.4, 2.44, -hd + 0.35, 5.2, 0.12, 0.22, 'fridgeFrame');
+    for (let k = 0; k < 5; k += 1) {
+      add(packMats[k % packMats.length], -0.6 + k * 1.0, 0.5 + (k % 3) * 0.6, -hd + 0.42, 0.34, 0.62, 0.12, 'bottle');
+      add(ledCoolM, -0.6 + k * 1.0, 2.25, -hd + 0.42, 0.7, 0.03, 0.04, 'fridgeLed');
+    }
+    // snack rack by the door + checkout counter (front-right)
+    add(woodM, hw - 0.6, 0.9, -1.6, 0.5, 1.8, 2.2, 'snackRack');
+    for (let k = 0; k < 4; k += 1) add(packMats[k % packMats.length], hw - 0.88, 0.5 + k * 0.4, -2.3 + (k % 2) * 0.9, 0.06, 0.26, 0.5, 'snack');
+    add(blackM, hw - 1.7, 0.52, hd - 1.8, 2.2, 1.04, 0.72, 'desk');
+    add(stoneM, hw - 1.7, 1.06, hd - 1.8, 2.3, 0.05, 0.8, 'deskTop');
+    add(accentGlow, hw - 1.7, 0.06, hd - 1.42, 2.1, 0.03, 0.03, 'deskLed');
+    add(blackM, hw - 1.7, 1.32, hd - 1.94, 0.64, 0.4, 0.04, 'monitor');
+    add(ledCoolM, hw - 1.7, 1.32, hd - 1.91, 0.56, 0.32, 0.02, 'monitorGlow');
+    for (let k = 0; k < 3; k += 1) add(ledCoolM, -3 + k * 3, h - 0.12, 0, 2.4, 0.05, 0.16, 'ceilingBar');
+  }
+
   // reception NPC stand point (the rigged CC0 character is placed here by main.js when the interior opens)
-  const npcPos = tpl === 'cafe' ? [-1.6, -hd + 0.85] : tpl === 'public' ? [1.4, -2.6] : tpl === 'garage' ? [2.6, hd - 1.35] : tpl === 'hub' ? [2.0, hd - 1.45] : tpl === 'office' ? [-hw + 1.8, hd - 1.45] : tpl === 'salon' ? [-hw + 2.0, hd - 1.35] : (tpl === 'shop' || tpl === 'boutique') ? [hw - 1.7, hd - 1.35] : [-hw + 2.3, hd - 1.45];
+  const npcPos = tpl === 'cafe' ? [-1.6, -hd + 0.85] : tpl === 'public' ? [1.4, -2.6] : tpl === 'garage' ? [2.6, hd - 1.35] : tpl === 'hub' ? [2.0, hd - 1.45] : tpl === 'office' ? [-hw + 1.8, hd - 1.45] : tpl === 'salon' ? [-hw + 2.0, hd - 1.35] : (tpl === 'shop' || tpl === 'boutique') ? [hw - 1.7, hd - 1.35] : tpl === 'mart' ? [hw - 1.7, hd - 1.35] : [-hw + 2.3, hd - 1.45];
   // name plate + small accent lamp at the reception desk
   add(blackM, npcPos[0], 0.03, npcPos[1] + 0.42, 0.7, 0.04, 0.18, 'npcMark');
   add(accentGlow, npcPos[0], 0.05, npcPos[1] + 0.42, 0.66, 0.02, 0.14, 'npcMarkGlow');
   // interaction marker ring in front of the counter
-  const ix = tpl === 'cafe' ? -1.6 : tpl === 'public' ? 0.2 : tpl === 'showroom' ? -hw + 2.2 : tpl === 'office' ? -hw + 1.8 : tpl === 'salon' ? 0 : previewSpot ? previewSpot.x : 2.0;
-  const iz = tpl === 'cafe' ? -hd + 2.5 : tpl === 'public' ? -0.2 : tpl === 'showroom' ? hd - 3.2 : tpl === 'office' ? hd - 3.1 : tpl === 'salon' ? 0.7 : previewSpot ? previewSpot.z : hd - 3.1;
+  const ix = tpl === 'cafe' ? -1.6 : tpl === 'public' ? 0.2 : tpl === 'showroom' ? -hw + 2.2 : tpl === 'office' ? -hw + 1.8 : tpl === 'salon' ? 0 : tpl === 'mart' ? hw - 1.7 : previewSpot ? previewSpot.x : 2.0;
+  const iz = tpl === 'cafe' ? -hd + 2.5 : tpl === 'public' ? -0.2 : tpl === 'showroom' ? hd - 3.2 : tpl === 'office' ? hd - 3.1 : tpl === 'salon' ? 0.7 : tpl === 'mart' ? hd - 2.7 : previewSpot ? previewSpot.z : hd - 3.1;
   const ring = add(P.ringM, ix, 0.03, iz, 1, 1, 1, 'interactRing'); ring.rotation.x = -Math.PI / 2;
   return { interact: { x: ix, z: iz }, npcPos: { x: npcPos[0], z: npcPos[1] }, previewSpot: previewSpot || null };
 }

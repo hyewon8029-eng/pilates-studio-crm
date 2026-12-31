@@ -144,6 +144,9 @@ export class MultiplayerClient {
     this.onPartyOpen = options.onPartyOpen || null;
     this.onPartyState = options.onPartyState || null;
     this.onPartyClosed = options.onPartyClosed || null;
+    // V4.8: billionaire asset board (asset_board) — real players only
+    this.onAssetBoard = options.onAssetBoard || null;
+    this.assetBoard = null;
     this.plates = null;
     this.parties = null;
     this.lastCarMeet = null;
@@ -494,6 +497,14 @@ export class MultiplayerClient {
     return this._sendAction({ t: 'party_state', mood: state.mood, tvOn: state.tvOn !== false, tvCh: Math.round(Number(state.tvCh) || 0), bgm: state.bgm, coffee: Math.round(Number(state.coffee) || 0) });
   }
   sendPartyClose() { return this._sendAction({ t: 'party_close' }); }
+  // V4.8 — billionaire asset board (asset_report → asset_board)
+  sendAssetReport(p) {
+    if (!p || typeof p !== 'object') return false;
+    const total = Math.round(Number(p.total));
+    if (!isFinite(total) || total < 0 || total > 9999999999) return false;
+    const tier = p && ['silver', 'gold', 'black'].includes(p.tier) ? p.tier : 'silver';
+    return this._sendAction({ t: 'asset_report', total, tier });
+  }
 
   // ───────────────────────────── receiving ─────────────────────────────
 
@@ -522,6 +533,7 @@ export class MultiplayerClient {
         if (Array.isArray(msg.ghosts) && typeof this.onGhostList === 'function') this.onGhostList({ ghosts: msg.ghosts });
         if (Array.isArray(msg.plates) && typeof this.onPlateList === 'function') this.onPlateList({ listings: msg.plates });
         if (Array.isArray(msg.parties) && typeof this.onPartyList === 'function') this.onPartyList({ parties: msg.parties });
+        if (Array.isArray(msg.assetBoard) && typeof this.onAssetBoard === 'function') this.onAssetBoard({ entries: msg.assetBoard });
         if (typeof this.onWelcome === 'function') this.onWelcome(msg);
         break;
       case 'room':
@@ -645,6 +657,10 @@ export class MultiplayerClient {
       case 'party_closed':
         this.party = null;
         if (typeof this.onPartyClosed === 'function') this.onPartyClosed(msg);
+        break;
+      case 'asset_board':
+        this.assetBoard = msg;
+        if (typeof this.onAssetBoard === 'function') this.onAssetBoard(msg);
         break;
       case 'error':
         this.lastError = msg;

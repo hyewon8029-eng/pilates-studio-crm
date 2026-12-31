@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.7</title>
+<title>SNOW DRIFT 3D — V4.8</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -273,13 +273,13 @@
   /* ---------------- slide-in sheets (garage / shop / jobs / stamps / properties) ---------------- */
   /* V4.4 mobile-artifact fix: a CLOSED drawer must not paint (no backdrop-filter / box-shadow / compositing layer off-screen —
      on Android Chrome a transformed backdrop-filter drawer produced a black gradient wall & vertical stretch blur on the right 40%). */
-  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel, #mpPanel, #physPanel, #meetPanel, #boardPanel, #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel, #v47PlatePanel, #v47EventPanel, #v47PartyPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility .3s; display: flex; flex-direction: column; pointer-events: none; visibility: hidden; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel, #mpPanel, #physPanel, #meetPanel, #boardPanel, #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel, #v47PlatePanel, #v47EventPanel, #v47PartyPanel, #v48AssetPanel, #v48BoardPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1), visibility .3s; display: flex; flex-direction: column; pointer-events: none; visibility: hidden; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
   #charPanel { z-index: 22; }
   #shopPanel { z-index: 21; }
   #jobsPanel { z-index: 21; }
   #stampsPanel { z-index: 22; width: min(390px, 92vw); }
   #propPanel { z-index: 23; }
-  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open, #fuelPanel.open, #liveryPanel.open, #bayPanel.open, #mpPanel.open, #physPanel.open, #meetPanel.open, #boardPanel.open, #pursuitPanel.open, #marketPanel.open, #audioPanel.open, #restPanel.open, #seasonPanel.open, #showroomPanel.open, #windingPanel.open, #crewPanel.open, #campPanel.open, #v47PlatePanel.open, #v47EventPanel.open, #v47PartyPanel.open { transform: translateX(0); visibility: visible; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); }
+  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open, #fuelPanel.open, #liveryPanel.open, #bayPanel.open, #mpPanel.open, #physPanel.open, #meetPanel.open, #boardPanel.open, #pursuitPanel.open, #marketPanel.open, #audioPanel.open, #restPanel.open, #seasonPanel.open, #showroomPanel.open, #windingPanel.open, #crewPanel.open, #campPanel.open, #v47PlatePanel.open, #v47EventPanel.open, #v47PartyPanel.open, #v48AssetPanel.open, #v48BoardPanel.open { transform: translateX(0); visibility: visible; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); }
 
   /* V4.1.1 character customisation panel */
   #charBody { flex: 1; overflow-y: auto; padding-bottom: 8px; }
@@ -822,7 +822,7 @@
   }
 
   /* ============================================================ V4.4 — pursuit · used-car market · drive audio rhythm · dawn rest stop */
-  #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel, #v47PlatePanel, #v47EventPanel, #v47PartyPanel { z-index: 25; width: min(470px, 96vw); }
+  #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel, #v47PlatePanel, #v47EventPanel, #v47PartyPanel, #v48AssetPanel, #v48BoardPanel { z-index: 25; width: min(470px, 96vw); }
   #pursuitStatus, #marketNote, #audioNote, #restNote, #seasonNote, #showroomNote, #windingNote, #crewNote, #campNote { font-family: var(--sans); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; padding: 2px 8px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.16); color: rgba(241,239,234,0.65); white-space: nowrap; }
   #pursuitStatus[data-state="chase"] { color: #FFB49E; border-color: rgba(224,104,74,0.6); }
   #pursuitStatus[data-state="patrol"] { color: #9BD8FF; border-color: rgba(127,198,224,0.55); }
@@ -1009,6 +1009,56 @@
   #v47PartyHud.open { display: flex; }
   #v47PartyHud b { color: #C7B3FF; letter-spacing: 0.1em; font-size: 9.5px; font-weight: 800; }
   .v47-mood-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; border: 1px solid rgba(255,255,255,0.4); }
+  /* ---- V4.8 high-end assets: commercial buildings · yacht · helicopter · limited serials · billionaire board ---- */
+  #v48AssetPanel #v48AssetBody, #v48BoardPanel #v48BoardBody { flex: 1; overflow-y: auto; padding: 10px 14px 16px; scrollbar-width: thin; }
+  #v48AssetBody input, #v48BoardBody input { box-sizing: border-box; }
+  #v48Prompt { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 150px); z-index: 9; display: none; align-items: center; gap: 8px; padding: 8px 14px; background: rgba(10, 12, 16, 0.86); border: 1px solid rgba(200, 169, 106, 0.62); border-radius: 4px; font-family: var(--sans); font-size: 12px; font-weight: 700; color: #F1EFEA; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); pointer-events: none; white-space: nowrap; }
+  #v48Prompt.open { display: inline-flex; }
+  #v48Prompt b { color: #E3C98E; letter-spacing: 0.1em; font-size: 9.5px; font-weight: 800; }
+  #v48SerialHud { position: absolute; right: max(20px, env(safe-area-inset-right)); top: calc(max(16px, env(safe-area-inset-top)) + 288px); z-index: 8; display: none; flex-direction: column; align-items: flex-end; gap: 1px; padding: 6px 10px; background: linear-gradient(135deg, rgba(14, 12, 8, 0.92), rgba(26, 22, 12, 0.92)); border: 1px solid rgba(200, 169, 106, 0.7); border-radius: 3px; font-family: var(--sans); pointer-events: none; }
+  #v48SerialHud.open { display: flex; }
+  #v48SerialHud b { font-size: 8.5px; letter-spacing: 0.16em; color: #C8A96A; font-weight: 800; }
+  #v48SerialHud #v48SerialHudName { font-size: 11px; color: #F6E7BF; font-weight: 700; letter-spacing: 0.04em; }
+  #v48SerialHud .sh-row { display: flex; gap: 6px; align-items: baseline; }
+  #v48SerialHud #v48SerialHudNo { font-size: 15px; font-weight: 800; color: #FFE9B8; font-variant-numeric: tabular-nums; letter-spacing: 0.06em; }
+  #v48SerialHud #v48SerialHudTier { font-size: 8.5px; color: rgba(241,239,234,0.66); letter-spacing: 0.08em; }
+  #v48CruiseHud, #v48HeliHud { position: absolute; left: 50%; transform: translateX(-50%); top: max(14px, env(safe-area-inset-top)); z-index: 10; display: none; flex-direction: column; gap: 5px; padding: 8px 14px; background: rgba(8, 12, 18, 0.86); border: 1px solid rgba(95, 212, 255, 0.5); border-radius: 5px; font-family: var(--sans); color: #F1EFEA; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); min-width: 290px; max-width: 92vw; pointer-events: auto; }
+  #v48CruiseHud.open, #v48HeliHud.open { display: flex; }
+  #v48CruiseHud b, #v48HeliHud b { font-size: 9px; letter-spacing: 0.16em; color: #5FD4FF; font-weight: 800; }
+  #v48HeliHud { border-color: rgba(227, 201, 142, 0.55); }
+  #v48HeliHud b { color: #E3C98E; }
+  .v48h-row { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
+  .v48h-row .v48h-big { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.03em; }
+  .v48h-row .v48h-sub { font-size: 9.5px; color: rgba(241,239,234,0.7); letter-spacing: 0.05em; }
+  .v48h-info { font-size: 10px; color: rgba(241,239,234,0.78); line-height: 1.4; }
+  .v48h-btns { display: flex; gap: 5px; flex-wrap: wrap; }
+  .v48h-btns button { padding: 5px 9px; border: 1px solid var(--line); background: rgba(255,255,255,0.05); color: rgba(241,239,234,0.9); font-family: var(--sans); font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; cursor: pointer; border-radius: 2px; }
+  .v48h-btns button.on { background: var(--gold); border-color: var(--gold); color: #0B0C0F; }
+  #v48HeliHud .v48h-btns { justify-content: center; }
+  body.v48-cruise #hud, body.v48-heli #hud { display: none; }
+  body.v48-cruise #v48SerialHud, body.v48-heli #v48SerialHud { display: none !important; }
+  .v48-card { position: relative; border-radius: 10px; padding: 15px 16px 13px; margin: 4px 0 12px; overflow: hidden; border: 1px solid rgba(255,255,255,0.14); background: linear-gradient(135deg, #2b303a 0%, #14171c 55%, #2f3540 100%); color: #E9EDF3; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+  .v48-card::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, rgba(255,255,255,0.16), rgba(255,255,255,0) 40%); pointer-events: none; }
+  .v48-card.tier-gold { background: linear-gradient(135deg, #5a4418 0%, #1c1509 52%, #7a5f24 100%); color: #F7E9C2; border-color: rgba(227,201,142,.6); }
+  .v48-card.tier-black { background: linear-gradient(135deg, #08080a 0%, #1a1a1e 48%, #2e2617 100%); color: #EADBB2; border-color: rgba(200,169,106,.8); }
+  .v48-card .vc-top { font-family: var(--sans); font-size: 8.5px; letter-spacing: 0.16em; opacity: 0.78; font-weight: 700; }
+  .v48-card .vc-tier { font-size: 24px; letter-spacing: 0.14em; font-weight: 800; margin: 10px 0 1px; }
+  .v48-card .vc-total { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+  .v48-card .vc-no { font-size: 11px; letter-spacing: 0.2em; opacity: .85; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .v48-card .vc-bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.16); margin-top: 11px; overflow: hidden; }
+  .v48-card .vc-bar i { display: block; height: 100%; background: linear-gradient(90deg, #C8A96A, #F8ECC8); }
+  .v48-card .vc-progress-txt { font-family: var(--sans); font-size: 9.5px; opacity: .82; margin-top: 5px; letter-spacing: .04em; }
+  .v48-card .vc-holder { display: flex; justify-content: space-between; font-family: var(--sans); font-size: 9px; letter-spacing: 0.14em; opacity: .82; margin-top: 11px; }
+  .v48-lb { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
+  .v48-lb-row { display: grid; grid-template-columns: 34px 1fr auto auto; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 3px; font-family: var(--sans); font-size: 11px; color: #F1EFEA; }
+  .v48-lb-row.me { border-color: rgba(200,169,106,.7); background: rgba(200,169,106,.08); }
+  .v48-lb-row .lb-rank { font-weight: 800; color: #E3C98E; font-variant-numeric: tabular-nums; }
+  .v48-lb-row .lb-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .v48-lb-row .lb-tier { font-size: 8.5px; letter-spacing: .1em; padding: 1px 5px; border-radius: 2px; border: 1px solid var(--line); }
+  .v48-lb-row .lb-tier.t-silver { color: #C9D1DB; border-color: rgba(201,209,219,.5); }
+  .v48-lb-row .lb-tier.t-gold { color: #E3C98E; border-color: rgba(227,201,142,.6); }
+  .v48-lb-row .lb-tier.t-black { color: #F1D488; border-color: rgba(200,169,106,.85); background: rgba(200,169,106,.14); }
+  .v48-lb-row .lb-total { font-variant-numeric: tabular-nums; font-weight: 700; color: #F6E7BF; }
 </style>
 </head>
 <body>
@@ -1297,6 +1347,20 @@
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4.2-7.4M20 20l-4.2-7.4M12 4.5v3M9.5 20h5M7.5 12.5h9"/><circle cx="12" cy="11" r="2.2"/></svg>
           <span class="m-txt"><b>홈 파티</b><span class="m-en">Home Party</span></span>
           <span class="m-val" id="v47PartyMenuVal">파티 없음</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="v48AssetBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V9.5l5 3V10l5 3V9.5l6 3.5V20z"/><path d="M3 20h18M7 20v-3.5M12 20v-3.5M17 20v-3.5"/></svg>
+          <span class="m-txt"><b>하이엔드 자산</b><span class="m-en">Commercial · Yacht · Heli · Limited</span></span>
+          <span class="m-val" id="v48AssetMenuVal">0/4</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="v48BoardBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 18.5V13M9.5 18.5V8.5M14.5 18.5V11M19.5 18.5V5.5"/><path d="M3.5 20.5h17"/><path d="M5.5 5.5l2-1 2 1M14.5 5.5h4"/></svg>
+          <span class="m-txt"><b>억만장자 랭킹</b><span class="m-en">Billionaire Board · Membership</span></span>
+          <span class="m-val" id="v48BoardMenuVal">SILVER · 0</span>
         </button>
       </div>
       <div class="mrow">
@@ -1803,11 +1867,52 @@
   <!-- V4.7 home party HUD (outside #hud: #hud is hidden in interior mode) -->
   <div id="v47PartyHud"><b>HOME PARTY</b><span id="v47PartyHudTxt">—</span></div>
 
+  <!-- V4.8 marina / helipad prompt + yacht cruise HUD + helicopter flight HUD + limited serial badge (outside #hud) -->
+  <div id="v48Prompt"><b>E</b><span id="v48PromptTxt">—</span></div>
+  <div id="v48SerialHud"><b>LIMITED EDITION</b><span id="v48SerialHudName">—</span><div class="sh-row"><span id="v48SerialHudNo">#000 / 100</span><span id="v48SerialHudTier">—</span></div></div>
+  <div id="v48CruiseHud">
+    <div class="v48h-row"><b>SUNSET 62 · 요트</b><span class="v48h-sub" id="v48CruiseMode">데크 투어</span></div>
+    <div class="v48h-row"><span class="v48h-big" id="v48CruiseSpd">0.0 km/h</span><span class="v48h-sub" id="v48CruiseInfo">—</span></div>
+    <div class="v48h-btns">
+      <button id="v48CruiseTour" type="button">데크 투어</button>
+      <button id="v48CruiseHelm" type="button">수상 조종 (W/S·A/D)</button>
+      <button id="v48CruiseExit" type="button">하선 (E)</button>
+    </div>
+  </div>
+  <div id="v48HeliHud">
+    <div class="v48h-row"><b>AEROX X1 · 헬리콥터</b><span class="v48h-sub" id="v48HeliRotor">로터 0%</span></div>
+    <div class="v48h-row"><span class="v48h-big" id="v48HeliAlt">0.0 m</span><span class="v48h-big" id="v48HeliSpd">0 km/h</span></div>
+    <div class="v48h-info" id="v48HeliInfo">—</div>
+    <div class="v48h-btns">
+      <button id="v48HeliLeft" type="button">◀ 선회</button>
+      <button id="v48HeliRight" type="button">선회 ▶</button>
+      <button id="v48HeliFwd" type="button">▲ 전진</button>
+      <button id="v48HeliBack" type="button">▼ 후진</button>
+      <button id="v48HeliUp" type="button">상승 (W)</button>
+      <button id="v48HeliDown" type="button">하강 (S)</button>
+      <button id="v48HeliExit" type="button">하기 (E)</button>
+    </div>
+  </div>
+
   <!-- V4.7 ③ home party panel -->
   <div id="v47PartyPanel">
     <div class="garage-head"><span>HOME PARTY — 내 집 멀티 홈 파티</span><span id="v47PartyNote" data-state="off">파티 없음</span><button id="v47PartyClose" aria-label="닫기">✕</button></div>
     <div id="v47PartyBody"></div>
     <div class="garage-foot">내 집(5룸 멀티룸)에서 홈 파티 열기 · 6자리 초대 코드 · 강퇴 · 닫기 · TV 채널 · 커피머신 · 테라스 야경 조명 무드 3종 · 파티 BGM → 실제 3D 실내 조명/라디오 + localStorage + 서버 브로드캐스트 · 오프라인 '로컬 홈 파티'(가짜 게스트 없음)</div>
+  </div>
+
+  <!-- V4.8 ① high-end assets: commercial buildings · yacht · helicopter · limited serials -->
+  <div id="v48AssetPanel">
+    <div class="garage-head"><span>HIGH-END ASSETS — 하이엔드 자산</span><span id="v48AssetNote" data-state="off">로컬 자산</span><button id="v48AssetClose" aria-label="닫기">✕</button></div>
+    <div id="v48AssetBody"></div>
+    <div class="garage-foot">상업 빌딩 4곳(카페·편의점·세차 체인·호텔) 인수 → 60초 주기 매출(수령/자동 적립) → 매각 70% · 해안 선착장 요트(데크 투어/수상 조종) · 도심 헬리패드 헬리콥터(이착륙·비행) · 한정판 슈퍼카 3종 × 시리얼 #001~#100 (지정 구매/경매) → 차고 편입 + 3D 시리얼 배지 · localStorage 영속</div>
+  </div>
+
+  <!-- V4.8 ② billionaire leaderboard + membership card -->
+  <div id="v48BoardPanel">
+    <div class="garage-head"><span>BILLIONAIRE BOARD — 억만장자 리더보드</span><span id="v48BoardNote" data-state="off">로컬 기록</span><button id="v48BoardClose" aria-label="닫기">✕</button></div>
+    <div id="v48BoardBody"></div>
+    <div class="garage-foot">총자산 = 현금 + 보유 차량 + 부동산 + 상업 빌딩 + 한정판 + 요트 + 헬기 (실시간) → SILVER → GOLD → BLACK 멤버십 카드 자동 승급 · 오프라인 '로컬 기록'(정직 표기, 다른 플레이어 없음) · 온라인 asset_report → asset_board (같은 방 실제 플레이어만)</div>
   </div>
 
   <div id="fuelPanel">

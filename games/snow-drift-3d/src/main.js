@@ -72,6 +72,8 @@ import * as BRK from './breakdown.js';
 import { createPlateBook, RARE_PLATES, PLATE_RULES } from './plate_auction.js';
 import { createGuerrillaSystem, GUERRILLA, GUERRILLA_TYPES } from './guerrilla_event.js';
 import { createPartySystem, PARTY_MOODS, PARTY_BGM, PARTY_TV_CHANNELS, PARTY_RULES, moodById as v47MoodById, bgmById as v47BgmById, validateCode as v47PartyCode } from './home_party.js';
+// V4.8: high-end assets — commercial buildings · yacht · helicopter · limited supercars (#001/100) · billionaire board
+import { createLuxurySystem, placeV48, COMMERCIAL_DEFS, COMMERCIAL_IDS, commercialDef, YACHT_DEF, HELI_DEF, LIMITED_DEFS, LIMITED_IDS, limitedDef, MEMBERSHIP_TIERS, V48_RULES, serialPrice, serialTier, fmtSerial, serialKey, tierForTotal } from './luxury_assets.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -235,9 +237,12 @@ const worldLayout = generateWorld30Layout({ track: mainTrack });
 const propDefs = worldLayout.properties;
 // V4.6: 3 enterable lifestyle venues (hair salon · street casual shop · luxury boutique) resolved against the layout
 const v46VenuePlace = L46.placeV46Venues(mainTrack, worldLayout);
+// V4.8: 4 acquirable commercial buildings + 1 helipad resolved against the full footprint set (incl. the V4.6 venues)
+const v48Place = placeV48(mainTrack, worldLayout, v46VenuePlace.footprints);
 const world = buildWorld(worldContent, track, mats, assets, {
   layout: worldLayout,
   venues: v46VenuePlace.venues,
+  commercial: v48Place.commercial,
   glowTex, uTime: sharedTime, uSunDir: shared.uSunDir,
   tReflect: shared.tReflect, uReflMatrix: shared.uReflMatrix,
   parkedCar: (kind, i) => createTraffic(kind, i),
@@ -1808,6 +1813,8 @@ function resetGame() {
   try { if (v44) v44ResetGame(); } catch (e) { /* */ }
   // V4.5: leave the showroom / winding course, retract the camp, reset fatigue
   try { if (v45) v45ResetGame(); } catch (e) { /* */ }
+  // V4.8: leave yacht cruise / helicopter flight before the state reset
+  try { if (typeof v48ResetModes === 'function') v48ResetModes(); } catch (e) { /* */ }
   // V4.3: close car meet / passenger / drone / body panels before the state reset
   try { if (state.meet && state.meet.active) v43ExitMeet(''); } catch (e) { /* */ }
   try { if (state.passenger && state.passenger.mode) v43PassengerExit(false); } catch (e) { /* */ }
@@ -2073,6 +2080,9 @@ function step(dt) {
     updateFsd(dt);
     return;
   }
+  // V4.8: yacht water steering / deck tour and helicopter flight are self-contained step branches
+  if (v48State.cruise.active) { v48CruiseStep(dt); return; }
+  if (v48State.heli.active) { v48HeliStep(dt); return; }
   if (v45 && v45.showroom.active) { v45ShowroomStep(dt); return; }
   if (state.appMode === 'walk') {
     stepWalk(dt);
@@ -2355,6 +2365,8 @@ function step(dt) {
   v46Step(dt, f);
   // V4.7: rare plate auction tick & 3D plate texture · guerrilla event 3D spawn/HUD
   v47Step(dt);
+  // V4.8: commercial passive income tick · limited auction timer · yacht/heli idle · serial badge · marina/helipad prompt
+  v48Step(dt);
   audio.update({
     rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
     nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
@@ -3035,6 +3047,7 @@ window.addEventListener('keydown', (e) => {
   if (c === 'ShiftLeft' || c === 'ShiftRight') keys.sprint = true;
   if (e.repeat) return;
   audio.unlock();
+  if (v48ModeKeyDown(c)) return;
   if (c === 'KeyF') toggleAll();
   if (c === 'KeyM') { audio.setMuted(!audio.muted); updateMuteUI(); }
   if (c === 'KeyC') { if (state.appMode === 'walk' || state.appMode === 'interior') toggleWalkCam(); else cycleCamera(); }
@@ -3045,6 +3058,7 @@ window.addEventListener('keydown', (e) => {
     else if (state.appMode === 'walk') enterCar();
     else if (v46State.bayActive) v46WashStartAuto();
     else if (v46State.bayNear && Math.abs(state.speed) < 2.5) v46WashEnterBay();
+    else if (v48BoardNear()) v48PromptInteract();
     else if (v47EventNear()) v47EventInteract();
     else exitCar();
   }
@@ -3096,6 +3110,7 @@ window.addEventListener('keyup', (e) => {
   if (c === 'KeyQ' && !(state.cameraMode === 'drone')) { if (jobMech) jobMech.keyUp(); }
   if (c === 'KeyQ' && state.cameraMode === 'drone') v43DroneKeys.up = false;
   if (c === 'KeyE' && state.cameraMode === 'drone') v43DroneKeys.down = false;
+  v48ModeKeyUp(c);
 });
 
 // ------------------------------------------------------------------ input: touch pedals & gear
@@ -4884,7 +4899,7 @@ function exitInterior() {
   if (state.appMode !== 'interior') return false;
   const kind = state.interior.kind;
   const p = kind === 'building' ? null : props.byId[state.interior.propId];
-  const b = kind === 'building' ? world.civicSlots.find((c) => c.id === state.interior.bldgId) : null;
+  const b = kind === 'building' ? (world.civicSlots.find((c) => c.id === state.interior.bldgId) || v48BuildingById(state.interior.bldgId)) : null;
   closeInterior();
   if (p) {
     const pos = props.doorStandPos(p);
@@ -4917,6 +4932,8 @@ function buildingActionFor(slot) {
   // V4.6 lifestyle venues — the interior ring at the podium / fitting room opens the salon / fashion panel
   if (slot.action === 'venue-salon') return { label: '헤어 살롱 — 시술 · 360° 미리보기', run: () => { v46OpenSalonPanel(); } };
   if (slot.action === 'venue-street' || slot.action === 'venue-boutique') return { label: '피팅룸 — 3D 착용 미리보기 · 구매', run: () => { v46OpenFashionPanel(slot.venue === 'boutique' ? 'boutique' : 'street'); } };
+  // V4.8 commercial buildings — the reception desk opens the acquisition / revenue panel
+  if (slot.bizId) { const bd = commercialDef(slot.bizId); const own = v48 && v48.save && v48.save.commercial ? v48.save.commercial.owned.includes(slot.bizId) : false; return { label: own ? `${slot.name} — 매출 수령 · 경영` : `${slot.name} — 인수 ${bd ? fmtNum(bd.price) : ''}코인 · 경영`, run: () => { v48OpenPanel('asset'); } }; }
   if (job) return { label: `업무 수락 — ${job.name}`, run: () => { exitInterior(); startJob(job.id); } };
   return { label: '안내 데스크', run: () => toast('안녕하세요!', 1.0) };
 }
@@ -5007,7 +5024,7 @@ function updateInteriorAction() {
   if (!info || !elInteriorAct) { state.interiorAct = null; return null; }
   let best = null, bestD = 1e9;
   if (it.kind === 'building') {
-    const b = world.civicSlots.find((c) => c.id === it.bldgId);
+    const b = world.civicSlots.find((c) => c.id === it.bldgId) || v48BuildingById(it.bldgId);
     const act = buildingActionFor(b);
     if (act && info.interact && !it.sitting) {
       const d = Math.hypot(info.interact.x - it.x, info.interact.z - it.z);
@@ -5024,7 +5041,7 @@ function updateInteriorAction() {
 function runInteriorAction() {
   const it = state.interior;
   if (it.kind === 'building') {
-    const b = world.civicSlots.find((c) => c.id === it.bldgId); const act = buildingActionFor(b);
+    const b = world.civicSlots.find((c) => c.id === it.bldgId) || v48BuildingById(it.bldgId); const act = buildingActionFor(b);
     return act ? act.run() : null;
   }
   const a = it.sitting ? { id: 'sofa' } : (updateInteriorAction());
@@ -5156,7 +5173,7 @@ function updateHomePrompt() {
   if (state.mode !== 'playing' || state.appMode !== 'walk' || state.photo.on) { elHomeBtn.classList.remove('open'); return; }
   // job buildings (17 landmarks) + V4.6 lifestyle venues (hair salon · street shop · boutique) — ENTER in front of the door
   let bHit = null, bD = 1e9;
-  for (const c of (world.civicSlots || []).concat(world.v46VenueSlots || [])) {
+  for (const c of (world.civicSlots || []).concat(world.v46VenueSlots || []).concat(world.v48Slots || [])) {
     const dp = buildingDoorPos(c);
     const ds = wrapDelta(dp.s, state.walk.s), dl = state.walk.lat - dp.lat;
     const d = Math.hypot(ds, dl);
@@ -6269,6 +6286,8 @@ mpUI = createMpUI({
   // V4.7: rare plate auction (plate_*) + home party (party_*) broadcasts → game systems
   onPlateList: (msg) => v47OnPlateList(msg), onPlateBid: (msg) => v47OnPlateBid(msg), onPlateSold: (msg) => v47OnPlateSold(msg), onPlateExpired: (msg) => v47OnPlateExpired(msg),
   onPartyList: (msg) => v47OnPartyList(msg), onPartyOpen: (msg) => v47OnPartyOpen(msg), onPartyState: (msg) => v47OnPartyState(msg), onPartyClosed: (msg) => v47OnPartyClosed(msg),
+  // V4.8: billionaire asset board (asset_board) — real players only
+  onAssetBoard: (msg) => v48OnAssetBoard(msg),
 });
 if (elMpBtn) elMpBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); mpUI.open(); });
 
@@ -6918,7 +6937,8 @@ function v43OnLeaderboard(snap) {
 function v43ClosePanelsExcept(which) {
   if (which !== 'meet' && elMeetPanel) { elMeetPanel.classList.remove('open'); v43MeetUi.open = false; }
   if (which !== 'board' && elBoardPanel) { elBoardPanel.classList.remove('open'); v43BoardUI.open = false; }
-  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel', 'pursuitPanel', 'marketPanel', 'audioPanel', 'restPanel', 'seasonPanel', 'showroomPanel', 'windingPanel', 'crewPanel', 'campPanel', 'v47PlatePanel', 'v47EventPanel', 'v47PartyPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
+  for (const id of ['physPanel', 'mpPanel', 'fuelPanel', 'liveryPanel', 'bayPanel', 'propPanel', 'charPanel', 'garagePanel', 'shopPanel', 'jobsPanel', 'stampsPanel', 'pursuitPanel', 'marketPanel', 'audioPanel', 'restPanel', 'seasonPanel', 'showroomPanel', 'windingPanel', 'crewPanel', 'campPanel', 'v47PlatePanel', 'v47EventPanel', 'v47PartyPanel', 'v48AssetPanel', 'v48BoardPanel']) { const p = $(id); if (p) p.classList.remove('open'); }
+  if (typeof v48State !== 'undefined' && v48State.panels) { const cur48 = String(which || '').startsWith('v48-') ? String(which).slice(4) : ''; for (const k of ['asset', 'board']) if (k !== cur48) v48State.panels[k] = false; }
   if (typeof v47State !== 'undefined' && v47State.panels) { const cur47 = String(which || '').startsWith('v47-') ? String(which).slice(4) : ''; for (const k of ['plate', 'event', 'party']) if (k !== cur47) v47State.panels[k] = false; }
   if (v44 && v44.panels) { if (which !== 'pursuit') v44.panels.pursuit = false; if (which !== 'market') v44.panels.market = false; if (which !== 'audio') v44.panels.audio = false; if (which !== 'rest') v44.panels.rest = false; }
   if (v45) { const cur = String(which || '').startsWith('v45-') ? String(which).slice(4) : ''; for (const k of Object.keys(v45.panels)) if (k !== cur) v45.panels[k] = false; }
@@ -10950,7 +10970,7 @@ function v47RenderPlatePanel() {
       let desc = p.desc;
       if (owned) desc = `${p.desc} — 보유 중${equipped ? ' · 내 차량 3D 번호판에 장착됨' : ''}`;
       else if (h && h.activeBid) desc = `진행 중 — 최고 입찰 ${fmtNum(h.topBid)}코인 · ${h.topBidderId === 'me' ? '나' : h.topBidderName} · 남은 ${v47PlateFmtLeft(h.endsAt - now)} · 다음 최소 ${fmtNum(h.topBid + h.bidStep)}코인`;
-      else desc = `${p.desc} — 시작가 ${fmtNum(p.startPrice)}코인 · 입찰 단위 ${fmtNum(p.bidStep)}코인`;
+      else desc = `${p.desc} — 시작가 ${fmtNum(p.basePrice)}코인 · 입찰 단위 ${fmtNum(p.bidStep)}코인`;   // V4.8 fix: RARE_PLATES carry basePrice (the old p.startPrice rendered '시작가 NaN코인' on 1004/0404)
       card.appendChild(v46El('div', 'c-desc', desc));
       const row = v46El('div', 'v4-row');
       if (!owned) {
@@ -11451,6 +11471,1102 @@ function v47OnPartyState(msg) {
 }
 function v47OnPartyClosed(msg) { v47Party.applyServerClosed(msg || {}); v47State.party.appliedSig = ''; if (v47State.panels.party) v47RenderPartyPanel(); v47UpdatePartyMenu(); }
 
+// =====================================================================================
+// V4.8 — 하이엔드 자산 · 럭셔리 소비
+//   ① 상업 빌딩 4곳(카페·편의점·세차 체인·호텔) 인수/매각 + 60초 주기 매출 패시브 수익   src/luxury_assets.js
+//   ② 해안 선착장 요트 — 승선 · 데크 투어 · 수상 조종(속도·조향·좌초 경계)
+//   ③ 도심 외곽 헬리패드 + 헬리콥터 — 로터 스풀업 · 실제 이착륙 · 상승/하강 · 선회 · 전진 비행
+//   ④ 한정판 슈퍼카 3종 × 시리얼 #001~#100 — 시리얼 지정 구매 · 경매(입찰/즉시구매) · 3D/HUD 시리얼 배지 · 차고 편입
+//   ⑤ 억만장자 리더보드 + SILVER → GOLD → BLACK 멤버십 카드 (로컬 정직 표기 / 온라인 asset_report·asset_board)
+// =====================================================================================
+const elV48AssetPanel = $('v48AssetPanel'), elV48AssetBody = $('v48AssetBody'), elV48AssetNote = $('v48AssetNote'), elV48AssetClose = $('v48AssetClose'), elV48AssetMenuVal = $('v48AssetMenuVal');
+const elV48BoardPanel = $('v48BoardPanel'), elV48BoardBody = $('v48BoardBody'), elV48BoardNote = $('v48BoardNote'), elV48BoardClose = $('v48BoardClose'), elV48BoardMenuVal = $('v48BoardMenuVal');
+const elV48Prompt = $('v48Prompt'), elV48PromptTxt = $('v48PromptTxt');
+const elV48CruiseHud = $('v48CruiseHud'), elV48CruiseSpd = $('v48CruiseSpd'), elV48CruiseInfo = $('v48CruiseInfo'), elV48CruiseMode = $('v48CruiseMode');
+const elV48CruiseTour = $('v48CruiseTour'), elV48CruiseHelm = $('v48CruiseHelm'), elV48CruiseExit = $('v48CruiseExit');
+const elV48HeliHud = $('v48HeliHud'), elV48HeliAlt = $('v48HeliAlt'), elV48HeliSpd = $('v48HeliSpd'), elV48HeliRotor = $('v48HeliRotor'), elV48HeliInfo = $('v48HeliInfo');
+const elV48HeliExit = $('v48HeliExit'), elV48HeliUp = $('v48HeliUp'), elV48HeliDown = $('v48HeliDown'), elV48HeliFwd = $('v48HeliFwd'), elV48HeliBack = $('v48HeliBack'), elV48HeliLeft = $('v48HeliLeft'), elV48HeliRight = $('v48HeliRight');
+const elV48SerialHud = $('v48SerialHud'), elV48SerialHudName = $('v48SerialHudName'), elV48SerialHudNo = $('v48SerialHudNo'), elV48SerialHudTier = $('v48SerialHudTier');
+
+function v48MpClient() { try { return (mpUI && mpUI.state().status === 'online') ? mpUI.client : null; } catch (e) { return null; } }
+function v48MpOnline() { if (v48State.simOnline && v48State.simOnline.on) return true; try { const c = v48MpClient(); return !!(c && c.joined); } catch (e) { return false; } }
+function v48MpSelfId() { if (v48State.simOnline && v48State.simOnline.on) return v48State.simOnline.selfId || 'me'; try { return (mpUI && mpUI.state().selfId) || 'me'; } catch (e) { return 'me'; } }
+function v48MpName() { if (v48State.simOnline && v48State.simOnline.on) return v48State.simOnline.name || '나'; try { return (mpUI && mpUI.state().name) || '나'; } catch (e) { return '나'; } }
+function v48CarValue() { let sum = 0; for (const id of (save.ownedCars || [])) { const p = priceOfCar(id); sum += (p && Number.isFinite(p.coins) ? p.coins : 0); } return sum; }
+function v48PropertyValue() { let sum = 0; for (const id of (save.ownedProperties || [])) { const p = props.byId[id]; if (p && Number.isFinite(p.price)) sum += p.price; } return sum; }
+function v48BuildingById(id) { try { return (world.v48Slots || []).find((c) => c.id === id) || null; } catch (e) { return null; } }
+
+const v48 = createLuxurySystem({
+  save, now: () => Date.now(), persist: () => persist(),
+  getSelfId: () => v48MpSelfId(), getSelfName: () => v48MpName(), isOnline: () => v48MpOnline(),
+  getExtraAssets: () => ({ carValue: v48CarValue(), propertyValue: v48PropertyValue() }),
+  onSend: (t, p) => { if (v48State.simOnline && v48State.simOnline.on) { v48State.simOnline.sent.push({ t, ...p }); return true; } const c = v48MpClient(); if (!c || !c.joined) return false; try { if (t === 'asset_report') return !!c.sendAssetReport(p); } catch (e) { /* */ } return false; },
+});
+
+const v48State = {
+  panels: { asset: false, board: false },
+  lastCarId: null, badge: null, badgeKey: '',
+  limitedActive: null, serialInput: {},
+  prompt: null,
+  cruise: { active: false, mode: 'deck', s: YACHT_DEF.berth.s, lat: YACHT_DEF.berth.lat, hdg: 0, speed: 0, t: 0, camT: 0, seconds: 0, dist: 0, topKmh: 0, sessionOpen: false, camInit: false },
+  heli: { active: false, s: 0, lat: 0, alt: 0, yaw: 0, vspd: 0, fwd: 0, rotor: 0, seconds: 0, maxAlt: 0, topKmh: 0, landings: 0, airborne: false, camInit: false, keys: { up: false, down: false, fwd: false, back: false, left: false, right: false } },
+  tickT: 0, animT: 0, limGaragePaint: null, groups: { yacht: null, marina: null, helipad: null, heli: null }, simOnline: { on: false, selfId: 'me', name: '나', sent: [] },
+  frames: { y: {}, h: {} },
+};
+const v48FrameM = {};   // dedicated track-sample scratch frame (never clobbers the car's `frame`)
+
+// ------------------------------------------------------------------ 3D: marina dressing + yacht (no external assets — procedural geometry)
+function v48CanvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); draw(x, w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+function v48BuildMarina() {
+  const M = YACHT_DEF.marina;
+  const f = mainTrack.sample(M.s, {});
+  const g = new THREE.Group(); g.name = 'v48Marina'; g.position.set(f.px, 0, f.pz); g.rotation.y = f.yaw;
+  const std = (color, rough = 0.7, metal = 0.1, emissive = 0, emI = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, emissiveIntensity: emI });
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 14), sph = new THREE.SphereGeometry(0.5, 10, 8);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  const deckTop = M.deckTopY, side = M.side;
+  const wood = std(0x7a5a3a, 0.86, 0.02), teak = std(0x9a7a52, 0.8, 0.02), steel = std(0xb9c0c8, 0.3, 0.85), navy = std(0x14243a, 0.6, 0.2), white = std(0xe9edf2, 0.5, 0.1), glow = std(0xffe0a8, 0.6, 0.1, 0xffd28a, 2.0), cyan = std(0x2ad0e8, 0.5, 0.2, 0x2ad0e8, 1.6);
+  // marina entrance arch at the pier head (road side, lat 10.6)
+  for (const dz of [-5.6, 5.6]) add(steel, side * 10.6, 3.2, dz, 0.28, 6.4, 0.28, cyl, 'v48MarinaPost');
+  add(navy, side * 10.6, 6.5, 0, 0.42, 0.5, 12.0, box, 'v48MarinaBeam');
+  const signTex = v48CanvasTex(512, 96, (x, w, h) => {
+    x.fillStyle = '#0d1218'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#C8A96A'; x.lineWidth = 4; x.strokeRect(4, 4, w - 8, h - 8);
+    x.fillStyle = '#E8D9B0'; x.font = '700 44px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('선셋 마리나 · SUNSET MARINA', w / 2, h / 2 + 2);
+  });
+  const signMat = new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.7, roughness: 0.5 });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(10.6, 1.9), signMat); sign.position.set(side * 10.38, 6.55, 0); sign.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2; sign.name = 'v48MarinaSign'; g.add(sign);
+  // mooring bollards along the pier head edge (lat 52~56) + lantern string posts
+  for (let i = 0; i < 5; i++) {
+    const lat = 50.5 + i * 1.6;
+    add(steel, side * lat, deckTop + 0.28, 9.5, 0.34, 0.56, 0.34, cyl, 'v48Bollard');
+    add(steel, side * lat, deckTop + 0.28, -9.5, 0.34, 0.56, 0.34, cyl, 'v48Bollard');
+  }
+  for (let i = 0; i < 6; i++) {
+    const lat = 16 + i * 7.2;
+    for (const dz of [-11.5, 11.5]) {
+      add(navy, side * lat, deckTop + 1.6, dz, 0.12, 3.2, 0.12, cyl, 'v48LampPost');
+      add(glow, side * lat, deckTop + 3.28, dz, 0.32, 0.32, 0.32, sph, 'v48LampBulb');
+    }
+  }
+  // marina kiosk (small ticket booth at the pier root, lat 15.5)
+  add(white, side * 15.0, deckTop + 1.35, -6.5, 3.0, 2.7, 4.2, box, 'v48Kiosk');
+  add(navy, side * 15.0, deckTop + 2.82, -6.5, 3.5, 0.24, 4.8, box, 'v48KioskRoof');
+  add(glow, side * 13.46, deckTop + 1.65, -6.5, 0.08, 1.1, 2.6, box, 'v48KioskWindow');
+  add(cyan, side * 15.0, deckTop + 3.05, -6.5, 3.56, 0.1, 4.86, box, 'v48KioskLed');
+  // fuel dock pump
+  add(navy, side * 30, deckTop + 1.1, -10.2, 1.6, 2.2, 1.0, box, 'v48FuelDock');
+  add(cyan, side * 30, deckTop + 2.26, -10.2, 1.7, 0.12, 1.1, box, 'v48FuelDockLed');
+  worldContent.add(g);
+  v48State.groups.marina = g;
+  return g;
+}
+function v48BuildYacht() {
+  const g = new THREE.Group(); g.name = 'v48Yacht';
+  const std = (color, rough = 0.5, metal = 0.2, emissive = 0, emI = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, emissiveIntensity: emI });
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 16), sph = new THREE.SphereGeometry(0.5, 12, 10);
+  const hullM = std(0xf1f3f6, 0.28, 0.25), stripeM = std(0x12263e, 0.35, 0.4), bottomM = std(0x0d1a2a, 0.6, 0.2);
+  const teakM = std(0xa07c52, 0.82, 0.02), glassM = std(0x0a1826, 0.06, 0.85, 0x1f4a6a, 0.55), chromeM = std(0xcfd4da, 0.16, 0.95);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  const LEN = YACHT_DEF.len, B = YACHT_DEF.beam;
+  // hull: main body + tapered bow (local -Z = bow) + swim platform (stern +Z)
+  add(hullM, 0, 0.35, 2.2, B, 2.3, LEN * 0.62, box, 'v48Hull');
+  add(bottomM, 0, -0.6, 2.2, B * 0.88, 0.5, LEN * 0.6, box, 'v48HullBottom');
+  const bow = add(hullM, 0, 0.42, -LEN * 0.37, B * 0.98, 2.0, LEN * 0.30, box, 'v48Bow');
+  bow.scale.z = LEN * 0.30;
+  // bow taper (pyramid-ish nose)
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(B * 0.5, LEN * 0.26, 4), hullM); nose.rotation.x = -Math.PI / 2; nose.rotation.y = Math.PI / 4; nose.scale.set(1, 1, 0.55);
+  nose.position.set(0, 0.42, -LEN * 0.60); nose.name = 'v48Nose'; g.add(nose);
+  // hull stripe + rub rail
+  add(stripeM, 0, 0.92, 1.2, B + 0.06, 0.22, LEN * 0.86, box, 'v48Stripe');
+  add(stripeM, 0, 0.1, 2.2, B + 0.08, 0.16, LEN * 0.62, box, 'v48RubRail');
+  // teak deck + side decks
+  add(teakM, 0, 1.51, 1.6, B - 0.5, 0.08, LEN * 0.72, box, 'v48Deck');
+  add(teakM, 0, 1.5, -LEN * 0.40, B - 1.4, 0.08, LEN * 0.2, box, 'v48ForeDeck');
+  // superstructure (saloon) + glass band + roof
+  add(hullM, 0, 2.6, 2.2, B - 1.0, 2.1, LEN * 0.40, box, 'v48Saloon');
+  add(glassM, 0, 2.85, 2.2, B - 0.82, 0.95, LEN * 0.40 + 0.06, box, 'v48SaloonGlass');
+  add(teakM, 0, 3.72, 2.4, B - 0.9, 0.16, LEN * 0.44, box, 'v48FlyDeck');
+  // flybridge console + hard top + radar arch + dome + antenna mast
+  add(hullM, 0, 4.25, 3.6, B - 2.2, 0.9, 4.2, box, 'v48FlyConsole');
+  add(glassM, 0, 4.45, 3.6, B - 2.05, 0.42, 4.3, box, 'v48FlyGlass');
+  add(teakM, 0, 5.9, 3.2, B - 1.4, 0.18, 6.4, box, 'v48HardTop');
+  for (const dx of [-1.55, 1.55]) for (const dz of [0.4, 5.9]) add(chromeM, dx, 4.85, dz, 0.14, 2.0, 0.14, cyl, 'v48HardTopPost');
+  for (const dx of [-1.2, 1.2]) { const a = add(chromeM, dx, 6.75, 6.2, 0.16, 1.7, 0.16, cyl, 'v48RadarLeg'); a.rotation.x = 0.35; }
+  add(chromeM, 0, 7.55, 6.45, 3.0, 0.18, 0.3, box, 'v48RadarArch');
+  add(new THREE.MeshStandardMaterial({ color: 0xf4f6f8, roughness: 0.4, metalness: 0.3 }), 0, 7.95, 6.45, 0.85, 0.5, 0.85, sph, 'v48RadarDome');
+  add(chromeM, 0, 8.7, 6.45, 0.08, 1.6, 0.08, cyl, 'v48Mast');
+  add(std(0xff5a4a, 0.5, 0.1, 0xff5a4a, 2.2), 0, 9.55, 6.45, 0.18, 0.18, 0.18, sph, 'v48MastLight');
+  // bow rails (chrome posts + rail)
+  for (let i = 0; i < 8; i++) { const t = i / 7; const z = -LEN * 0.78 + t * LEN * 0.42; const w = (B - 1.3) * (0.12 + t * 0.86) / 2; for (const s of [-1, 1]) add(chromeM, s * w, 2.05, z, 0.07, 1.05, 0.07, cyl, 'v48RailPost'); if (i > 0) { const zPrev = -LEN * 0.78 + (i - 1) / 7 * LEN * 0.42; const wPrev = (B - 1.3) * (0.12 + (i - 1) / 7 * 0.86) / 2; for (const s of [-1, 1]) { const r = add(chromeM, s * (w + wPrev) / 2, 2.58, (z + zPrev) / 2, 0.06, 0.06, z - zPrev, box, 'v48Rail'); } } }
+  // stern swim platform + name plate + nav lights + portholes
+  add(teakM, 0, 0.78, LEN * 0.52 + 1.0, B - 0.6, 0.16, 2.2, box, 'v48SwimPlatform');
+  const nameTex = v48CanvasTex(512, 96, (x, w, h) => { x.fillStyle = '#0d1a2a'; x.fillRect(0, 0, w, h); x.fillStyle = '#E8D9B0'; x.font = '800 54px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('SUNSET 62', w / 2, h / 2 + 2); });
+  const nameMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.8), new THREE.MeshStandardMaterial({ map: nameTex, roughness: 0.5, metalness: 0.3, emissive: 0xffffff, emissiveMap: nameTex, emissiveIntensity: 0.25 }));
+  nameMesh.position.set(0, 1.0, LEN * 0.52 + 0.06); nameMesh.name = 'v48YachtName'; g.add(nameMesh);
+  add(std(0xff3a3a, 0.4, 0.1, 0xff3a3a, 2.6), -B * 0.42, 1.85, -LEN * 0.28, 0.16, 0.16, 0.16, sph, 'v48NavRed');
+  add(std(0x2aff8a, 0.4, 0.1, 0x2aff8a, 2.6), B * 0.42, 1.85, -LEN * 0.28, 0.16, 0.16, 0.16, sph, 'v48NavGreen');
+  add(std(0xfff0c8, 0.4, 0.1, 0xfff0c8, 2.2), 0, 6.0, LEN * 0.40, 1.6, 0.08, 0.08, box, 'v48SternLight');
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) add(std(0x9fe0ff, 0.3, 0.2, 0x9fe0ff, 1.3), s * (B / 2 + 0.02), 0.95, -2.2 + i * 2.9, 0.06, 0.3, 0.7, box, 'v48Porthole');
+  // wake (transparent plane behind the stern — visible only while moving)
+  const wakeMat = new THREE.MeshBasicMaterial({ color: 0xdfeef6, transparent: true, opacity: 0.0, depthWrite: false });
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 14), wakeMat); wake.rotation.x = -Math.PI / 2; wake.position.set(0, 0.2, LEN * 0.52 + 8.0); wake.name = 'v48Wake'; g.add(wake);
+  g.userData.wakeMat = wakeMat;
+  worldContent.add(g);
+  v48State.groups.yacht = g;
+  return g;
+}
+
+// ------------------------------------------------------------------ 3D: helipad + helicopter
+function v48BuildHelipad() {
+  const hp = v48Place.helipad;
+  if (!hp) return null;
+  const f = mainTrack.sample(hp.s, {});
+  const g = new THREE.Group(); g.name = 'v48Helipad'; g.position.set(f.px, 0.15, f.pz); g.rotation.y = f.yaw;
+  const std = (color, rough = 0.7, metal = 0.1, emissive = 0, emI = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, emissiveIntensity: emI });
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 36), sph = new THREE.SphereGeometry(0.5, 10, 8);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  const cx = hp.side * (Math.abs(hp.latFront) + hp.depth / 2);     // local lateral centre of the pad (lat 27)
+  const R = HELI_DEF.padRadius;
+  // concrete apron + asphalt pad + elevation lip
+  add(std(0x3a3f46, 0.9, 0.05), cx, -0.02, 0, 24, 0.2, 24, box, 'v48PadApron');
+  add(std(0x20252b, 0.82, 0.08), cx, 0.1, 0, R * 2 + 0.6, 0.14, R * 2 + 0.6, cyl, 'v48PadCyl');
+  // 'H' pad marking (canvas decal)
+  const padTex = v48CanvasTex(1024, 1024, (x, w, h) => {
+    x.clearRect(0, 0, w, h);
+    const c = w / 2;
+    x.strokeStyle = '#F2C230'; x.lineWidth = 26; x.beginPath(); x.arc(c, c, 462, 0, Math.PI * 2); x.stroke();
+    x.setLineDash([46, 30]); x.lineWidth = 12; x.strokeStyle = 'rgba(242,194,48,0.8)'; x.beginPath(); x.arc(c, c, 372, 0, Math.PI * 2); x.stroke(); x.setLineDash([]);
+    x.fillStyle = '#F4F6F8'; x.fillRect(322, 292, 96, 440); x.fillRect(606, 292, 96, 440); x.fillRect(322, 468, 380, 88);
+    x.font = '800 54px sans-serif'; x.textAlign = 'center'; x.fillStyle = '#E3C98E'; x.fillText('AEROX X1 · HELIPAD', c, 984 - 20);
+  });
+  const padMat = new THREE.MeshBasicMaterial({ map: padTex, transparent: true, depthWrite: false, toneMapped: false });
+  const decal = new THREE.Mesh(new THREE.PlaneGeometry(R * 2 - 0.2, R * 2 - 0.2), padMat); decal.rotation.x = -Math.PI / 2; decal.rotation.z = Math.PI / 2; decal.position.set(cx, 0.185, 0); decal.name = 'v48PadMarking'; g.add(decal);
+  // perimeter lights (12 amber emissive domes)
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2, px = cx + Math.cos(a) * (R + 0.2), pz = Math.sin(a) * (R + 0.2);
+    add(std(0xffc14d, 0.4, 0.1, 0xffc14d, 2.4), px, 0.22, pz, 0.34, 0.2, 0.34, sph, 'v48PadLight');
+  }
+  // windsock pole + sock
+  add(std(0x9aa0a8, 0.4, 0.8), cx + R + 1.6, 3.0, -R + 2.0, 0.14, 6.0, 0.14, cyl, 'v48WindPole');
+  const sock = add(std(0xff7a2a, 0.7, 0.05, 0xff7a2a, 0.35), cx + R + 2.9, 5.7, -R + 2.0, 2.4, 0.5, 0.5, cyl, 'v48Windsock'); sock.rotation.z = Math.PI / 2; sock.rotation.y = 0.3;
+  // operations kiosk at the back of the pad
+  add(std(0x1d232b, 0.7, 0.1), cx, 1.6, R + 3.4, 7.0, 3.0, 4.2, box, 'v48HeliOps');
+  add(std(0x14181e, 0.5, 0.2), cx, 3.22, R + 3.4, 7.6, 0.26, 4.8, box, 'v48HeliOpsRoof');
+  add(std(0xffd28a, 0.5, 0.1, 0xffd28a, 1.9), cx - hp.side * 0, 2.0, R + 1.28, 4.6, 1.0, 0.08, box, 'v48HeliOpsWindow');
+  add(std(0xE3C98E, 0.4, 0.4, 0xE3C98E, 1.2), cx, 3.55, R + 1.28, 5.4, 0.3, 0.1, box, 'v48HeliOpsSign');
+  // collider so the car cannot drive through the kiosk
+  world.addCollider(hp.ci, { s: hp.s, lat: cx, halfS: 3.7, halfLat: 2.3, kind: 'building' });
+  worldContent.add(g);
+  v48State.groups.helipad = g;
+  return g;
+}
+function v48BuildHeli() {
+  const g = new THREE.Group(); g.name = 'v48Heli';
+  const std = (color, rough = 0.45, metal = 0.3, emissive = 0, emI = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive, emissiveIntensity: emI });
+  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 14), sph = new THREE.SphereGeometry(0.5, 18, 14);
+  const body = std(0x23272e, 0.3, 0.55), stripe = std(0xD9B877, 0.28, 0.8), glass = std(0x0b1a28, 0.06, 0.9, 0x1a3a55, 0.5), dark = std(0x0e1014, 0.5, 0.5), steel = std(0xaab1ba, 0.3, 0.85);
+  const add = (mat, x, y, z, sx, sy, sz, geo, name) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (name) m.name = name; g.add(m); return m; };
+  // fuselage (egg) + belly stripe + cockpit canopy
+  add(body, 0, 0.55, 0, 2.7, 2.5, 6.0, sph, 'v48HeliFuselage');
+  add(stripe, 0, 0.62, 0.1, 2.78, 0.34, 5.7, sph, 'v48HeliStripe');
+  add(glass, 0, 0.6, -1.9, 2.2, 1.72, 2.6, sph, 'v48HeliCanopy');
+  add(dark, 0, -0.15, 0.2, 2.2, 0.7, 4.6, sph, 'v48HeliBelly');
+  // engine cowl + exhausts
+  add(body, 0, 1.62, 0.9, 1.5, 0.9, 2.2, box, 'v48HeliCowl');
+  for (const sx of [-0.55, 0.55]) add(steel, sx, 1.62, 2.25, 0.34, 0.34, 0.6, cyl, 'v48HeliExhaust');
+  // tail boom + fin + stabiliser
+  const boom = add(body, 0, 1.15, 4.6, 0.62, 0.62, 5.2, cyl, 'v48HeliBoom'); boom.rotation.x = Math.PI / 2 - 0.06;
+  add(body, 0, 2.15, 7.2, 0.14, 1.8, 1.3, box, 'v48HeliFin');
+  add(body, 0, 1.2, 6.9, 2.5, 0.12, 0.8, box, 'v48HeliStab');
+  add(stripe, 0, 2.25, 7.24, 0.16, 0.7, 0.9, box, 'v48HeliFinStripe');
+  // main rotor hub + 4 blades + blur disc
+  add(steel, 0, 2.05, 0, 0.36, 0.5, 0.36, cyl, 'v48HeliRotorMast');
+  const rotor = new THREE.Group(); rotor.name = 'v48HeliMainRotor'; rotor.position.set(0, 2.42, 0); g.add(rotor);
+  for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(box, dark); b.scale.set(0.3, 0.045, 6.4); b.position.set(Math.sin(i * Math.PI / 2) * 3.2, 0, Math.cos(i * Math.PI / 2) * 3.2); b.rotation.y = i * Math.PI / 2; b.name = 'v48HeliBlade'; rotor.add(b); }
+  const discMat = new THREE.MeshBasicMaterial({ color: 0xbfc8d4, transparent: true, opacity: 0.04, depthWrite: false, side: THREE.DoubleSide });
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(6.5, 40), discMat); disc.rotation.x = -Math.PI / 2; disc.position.y = 2.44; disc.name = 'v48HeliRotorDisc'; g.add(disc);
+  // tail rotor (spin around X)
+  const tail = new THREE.Group(); tail.name = 'v48HeliTailRotor'; tail.position.set(0.42, 2.05, 7.55); g.add(tail);
+  for (let i = 0; i < 2; i++) { const b = new THREE.Mesh(box, dark); b.scale.set(0.05, 1.3, 0.2); b.rotation.x = i * Math.PI / 2; b.name = 'v48HeliTailBlade'; tail.add(b); }
+  // skids
+  for (const sx of [-1.05, 1.05]) {
+    add(steel, sx, -0.72, 0.2, 0.1, 0.1, 3.9, cyl, 'v48HeliSkid').rotation.x = Math.PI / 2;
+    add(steel, sx, -0.7, -1.5, 0.1, 0.1, 0.7, cyl, 'v48HeliSkidStrut').rotation.x = 0.7;
+    add(steel, sx, -0.7, 1.2, 0.1, 0.1, 0.7, cyl, 'v48HeliSkidStrut').rotation.x = -0.7;
+  }
+  // lights: red beacon + landing light + position lights
+  const beacon = add(std(0xff3a3a, 0.4, 0.1, 0xff3a3a, 2.4), 0, 2.95, 7.2, 0.18, 0.18, 0.18, sph, 'v48HeliBeacon');
+  add(std(0xfff2c8, 0.3, 0.1, 0xfff2c8, 2.6), 0, 0.3, -2.95, 0.3, 0.22, 0.3, sph, 'v48HeliLandingLight');
+  add(std(0xff4a4a, 0.5, 0.1, 0xff4a4a, 1.8), -0.9, 1.1, 6.9, 0.12, 0.12, 0.12, sph, 'v48HeliPosRed');
+  add(std(0x36ff8a, 0.5, 0.1, 0x36ff8a, 1.8), 0.9, 1.1, 6.9, 0.12, 0.12, 0.12, sph, 'v48HeliPosGreen');
+  g.userData.mainRotor = rotor; g.userData.tailRotor = tail; g.userData.disc = disc; g.userData.beacon = beacon;
+  worldContent.add(g);
+  v48State.groups.heli = g;
+  return g;
+}
+function v48BuildGroups() {
+  try { v48BuildMarina(); } catch (e) { console.warn('v48 marina build failed', e); }
+  try { v48BuildYacht(); } catch (e) { console.warn('v48 yacht build failed', e); }
+  try { v48BuildHelipad(); } catch (e) { console.warn('v48 helipad build failed', e); }
+  try { v48BuildHeli(); } catch (e) { console.warn('v48 heli build failed', e); }
+  const hp = v48Place.helipad;
+  if (hp) { v48State.heli.s = hp.s; v48State.heli.lat = hp.lat; }
+  v48State.heli.alt = 0;
+}
+
+// ------------------------------------------------------------------ yacht · helicopter visual + camera
+function v48YachtWorldPos(s, lat, out) {
+  const f = mainTrack.sample(s, v48FrameM);
+  out.x = f.px + f.rx * lat; out.z = f.pz + f.rz * lat; out.yaw = f.yaw; out.tx = -Math.sin(f.yaw); out.tz = -Math.cos(f.yaw); out.rx = f.rx; out.rz = f.rz;
+  return out;
+}
+const v48YachtPos = { x: 0, y: 0, z: 0, yaw: 0, tx: 0, tz: 0, rx: 0, rz: 0 };
+const v48HeliPos = { x: 0, y: 0, z: 0, yaw: 0, tx: 0, tz: 0, rx: 0, rz: 0 };
+function v48UpdateYachtVisual(dt) {
+  const g = v48State.groups.yacht; if (!g) return;
+  const c = v48State.cruise;
+  const s = c.active ? c.s : YACHT_DEF.berth.s, lat = c.active ? c.lat : YACHT_DEF.berth.lat, hdg = c.active ? c.hdg : 0;
+  const p = v48YachtWorldPos(s, lat, v48YachtPos);
+  const bob = Math.sin(state.time * 1.15) * 0.09 + Math.sin(state.time * 0.53 + 1.2) * 0.05;
+  const roll = Math.sin(state.time * 0.9) * 0.022 + (c.active && c.mode === 'helm' && Math.abs(c.speed) > 0.2 ? -Math.sign(c.hdg || 0.0001) * Math.min(0.09, Math.abs(c.speed) / YACHT_DEF.maxSpeed * 0.09) : 0);
+  g.position.set(p.x, YACHT_DEF.marina.seaY + bob, p.z);
+  g.rotation.y = p.yaw - hdg;
+  g.rotation.z = roll;
+  g.rotation.x = Math.sin(state.time * 0.7) * 0.012;
+  if (g.userData.wakeMat) g.userData.wakeMat.opacity = c.active && c.mode === 'helm' ? Math.min(0.5, Math.abs(c.speed) / YACHT_DEF.maxSpeed * 0.55) : 0;
+  p.y = YACHT_DEF.marina.seaY + bob;
+  v48YachtPos.y = p.y;
+}
+function v48YachtCamera(dt) {
+  const c = v48State.cruise; const p = v48YachtPos;
+  camera.near = 0.3; camera.fov = 58; camera.updateProjectionMatrix();
+  if (c.mode === 'deck') {
+    // slow cinematic orbit around the moored yacht — pier, deck and sunset sea in frame
+    const a = c.camT * (Math.PI * 2 / YACHT_DEF.tour.period) + 0.9;
+    const R = YACHT_DEF.tour.radius;
+    const ox = (p.tx * Math.cos(a) + p.rx * Math.sin(a)) * R, oz = (p.tz * Math.cos(a) + p.rz * Math.sin(a)) * R;
+    camera.position.set(p.x + ox, p.y + YACHT_DEF.tour.height + Math.sin(a * 1.3) * 0.9, p.z + oz);
+    camLookAt(p.x, p.y + YACHT_DEF.tour.lookY, p.z);
+  } else {
+    // helm chase camera
+    const hx = p.tx * Math.cos(c.hdg) + p.rx * Math.sin(c.hdg), hz = p.tz * Math.cos(c.hdg) + p.rz * Math.sin(c.hdg);
+    const dist = 26 - Math.min(4, Math.abs(c.speed) * 0.2), h = 9.5;
+    const tx = p.x - hx * dist, ty = p.y + h, tz = p.z - hz * dist;
+    if (!c.camInit) { camPos.set(tx, ty, tz); camLook.set(p.x, p.y + 2.4, p.z); c.camInit = true; }
+    const k = 1 - Math.exp(-dt * 3.2);
+    camPos.lerp(new THREE.Vector3(tx, ty, tz), k); camLook.lerp(new THREE.Vector3(p.x + hx * 8, p.y + 2.6, p.z + hz * 8), k);
+    camera.position.copy(camPos); camLookAt(camLook);
+  }
+  camera.updateMatrixWorld();
+}
+function v48UpdateHeliVisual(dt) {
+  const g = v48State.groups.heli; if (!g) return;
+  const h = v48State.heli;
+  const p = v48YachtWorldPos(h.s, h.lat, v48HeliPos);
+  let gy = 0; try { gy = world.groundY ? world.groundY(h.s, h.lat) : 0; } catch (e) { gy = 0; }
+  gy += 0.16;                                                 // pad top surface
+  const y = gy + h.alt + 0.95;                                // skid offset (skids sit at local y −0.72)
+  g.position.set(p.x, y, p.z);
+  g.rotation.y = p.yaw - h.yaw;
+  if (g.userData.mainRotor) {
+    const spin = 2 + 52 * h.rotor + (h.rotor > 0.9 ? 22 : 0);
+    g.userData.mainRotor.rotation.y -= dt * spin;
+    if (g.userData.tailRotor) g.userData.tailRotor.rotation.x += dt * spin * 1.9;
+    if (g.userData.disc) g.userData.disc.material.opacity = 0.02 + 0.14 * h.rotor;
+    if (g.userData.beacon) g.userData.beacon.material.emissiveIntensity = (Math.sin(state.time * 7) > 0.1 ? 2.8 : 0.35) * (h.rotor > 0.15 ? 1 : 0.25);
+  }
+  g.rotation.x = clamp(h.fwd / HELI_DEF.maxSpeed, -1, 1) * 0.13 - clamp(h.vspd / HELI_DEF.climbRate, -1, 1) * 0.05;
+  g.rotation.z = clamp(h.yaw * 0.0, -1, 1);
+  p.y = y;
+  v48HeliPos.y = y;
+}
+function v48HeliCamera(dt) {
+  const h = v48State.heli; const p = v48HeliPos;
+  camera.near = 0.3; camera.fov = 62; camera.updateProjectionMatrix();
+  const hx = p.tx * Math.cos(h.yaw) + p.rx * Math.sin(h.yaw), hz = p.tz * Math.cos(h.yaw) + p.rz * Math.sin(h.yaw);
+  const spd = Math.abs(h.fwd) / HELI_DEF.maxSpeed;
+  const dist = 17 + spd * 5, up = 5.6 + h.alt * 0.03;
+  const tx = p.x - hx * dist, ty = p.y + up, tz = p.z - hz * dist;
+  if (!h.camInit) { camPos.set(tx, ty, tz); camLook.set(p.x, p.y + 1.2, p.z); h.camInit = true; }
+  const k = 1 - Math.exp(-dt * 4.2);
+  camPos.lerp(new THREE.Vector3(tx, ty, tz), k); camLook.lerp(new THREE.Vector3(p.x + hx * 7, p.y + 1.2, p.z + hz * 7), k);
+  camera.position.copy(camPos); camLookAt(camLook);
+  camera.updateMatrixWorld();
+}
+
+// ------------------------------------------------------------------ board / exit
+function v48BoardNear() {
+  if (state.mode !== 'playing' || state.appMode !== 'drive' || state.photo.on || altWorld()) return null;
+  const dS = wrapDelta(state.s, YACHT_DEF.marina.s);
+  if (Math.abs(dS) <= YACHT_DEF.approachS) return { kind: 'marina' };
+  const h = v48State.heli;
+  const dH = wrapDelta(state.s, h.s);
+  if (Math.abs(dH) <= HELI_DEF.approachS) return { kind: 'helipad' };
+  return null;
+}
+function v48PromptLabel(hit) {
+  if (!hit) return '';
+  if (hit.kind === 'marina') return v48.ownsVehicle('yacht') ? 'E — 요트 승선 / 데크 투어' : `E — 선셋 마리나 · 요트 ${fmtNum(YACHT_DEF.price)}코인`;
+  return v48.ownsVehicle('heli') ? 'E — 헬리콥터 탑승' : `E — 헬리패드 · 헬기 ${fmtNum(HELI_DEF.price)}코인`;
+}
+function v48PromptInteract() {
+  const hit = v48BoardNear();
+  if (!hit) return { ok: false, reason: 'not_near' };
+  if (Math.abs(state.speed) * 3.6 > 6) { toast('정차 후 상호작용하세요', 1.3); return { ok: false, reason: 'moving' }; }
+  if (hit.kind === 'marina') {
+    if (!v48.ownsVehicle('yacht')) { v48OpenPanel('asset'); toast('선셋 마리나 — 요트를 먼저 인수하세요', 1.6); return { ok: false, reason: 'not_owned', opened: true }; }
+    return v48BoardYacht('deck');
+  }
+  if (!v48.ownsVehicle('heli')) { v48OpenPanel('asset'); toast('헬리패드 — 헬리콥터를 먼저 인수하세요', 1.6); return { ok: false, reason: 'not_owned', opened: true }; }
+  return v48BoardHeli();
+}
+function v48BoardYacht(mode) {
+  if (!v48.ownsVehicle('yacht')) return { ok: false, reason: 'not_owned' };
+  if (state.appMode !== 'drive') return { ok: false, reason: 'not_drive' };
+  if (state.photo.on) togglePhoto(false);
+  if (state.auto) setAuto(false);
+  v48CloseAllPanels();
+  const c = v48State.cruise;
+  c.active = true; c.mode = mode === 'helm' ? 'helm' : 'deck';
+  if (!c.sessionOpen) {
+    c.s = YACHT_DEF.berth.s; c.lat = YACHT_DEF.berth.lat; c.hdg = 0; c.speed = 0; c.t = 0; c.camT = 0; c.seconds = 0; c.dist = 0; c.topKmh = 0; c.camInit = false; c.sessionOpen = true;
+  }
+  if (state.gear !== 'P') setGear('P');
+  state.speed = 0; state.latVel = 0;
+  document.body.classList.add('v48-cruise');
+  if (elV48Prompt) elV48Prompt.classList.remove('open');
+  if (elV48CruiseHud) elV48CruiseHud.classList.add('open');
+  v48UpdateYachtVisual(0);
+  v48State.cruise.camInit = false;
+  try { audio.click(520); } catch (e) { /* */ }
+  toast(c.mode === 'helm' ? '요트 조종 — W/S 스로틀 · A/D 조향 · T 데크 투어 · E 하선' : '요트 데크 투어 — T 조종석 · E 하선', 2.2);
+  return { ok: true, mode: c.mode };
+}
+function v48SetYachtMode(mode) {
+  const c = v48State.cruise; if (!c.active) return { ok: false, reason: 'not_active' };
+  c.mode = mode === 'helm' ? 'helm' : 'deck'; c.camInit = false; c.t = 0; c.camT = 0;
+  return { ok: true, mode: c.mode };
+}
+function v48ExitYacht() {
+  const c = v48State.cruise; if (!c.active) return { ok: false, reason: 'not_active' };
+  c.active = false; c.sessionOpen = false; c.mode = 'deck'; c.speed = 0;
+  document.body.classList.remove('v48-cruise');
+  if (elV48CruiseHud) elV48CruiseHud.classList.remove('open');
+  const km = c.dist / 1000;
+  const rec = v48.recordYacht({ seconds: c.seconds, km, topKmh: c.topKmh });
+  v48UpdateYachtVisual(0);
+  refreshWalletUI(); snapCamera();
+  if (v48State.panels.asset) v48RenderAssetPanel();
+  toast(`요트 하선 — ${Math.round(c.dist)} m 항해 · 최고 ${c.topKmh.toFixed(0)} km/h (누적 ${rec.trips}회)`, 2.2);
+  return { ok: true, km, seconds: c.seconds, topKmh: c.topKmh, trips: rec.trips };
+}
+function v48BoardHeli() {
+  if (!v48.ownsVehicle('heli')) return { ok: false, reason: 'not_owned' };
+  if (state.appMode !== 'drive') return { ok: false, reason: 'not_drive' };
+  const hp = v48Place.helipad; if (!hp) return { ok: false, reason: 'no_helipad' };
+  if (state.photo.on) togglePhoto(false);
+  if (state.auto) setAuto(false);
+  v48CloseAllPanels();
+  const h = v48State.heli;
+  h.active = true; h.alt = 0; h.yaw = 0; h.vspd = 0; h.fwd = 0; h.rotor = 0; h.seconds = 0; h.maxAlt = 0; h.topKmh = 0; h.landings = 0; h.airborne = false; h.camInit = false;
+  for (const k of Object.keys(h.keys)) h.keys[k] = false;
+  if (state.gear !== 'P') setGear('P');
+  state.speed = 0; state.latVel = 0;
+  document.body.classList.add('v48-heli');
+  if (elV48Prompt) elV48Prompt.classList.remove('open');
+  if (elV48HeliHud) elV48HeliHud.classList.add('open');
+  world.update(h.s, true); props.update(h.s);
+  v48UpdateHeliVisual(0);
+  try { audio.click(600); } catch (e) { /* */ }
+  toast('헬리콥터 탑승 — W 상승 · S 하강 · A/D 선회 · ↑/↓ 전진/후진 · 착륙 후 E 하기', 2.8);
+  return { ok: true };
+}
+function v48ExitHeli() {
+  const h = v48State.heli; if (!h.active) return { ok: false, reason: 'not_active' };
+  if (h.alt > 0.6) { toast('착륙 후 헬기에서 내릴 수 있어요 — S 로 하강', 1.6); return { ok: false, reason: 'airborne', alt: +h.alt.toFixed(2) }; }
+  if (Math.abs(h.fwd) > 1.5) { toast('거의 정지 후 내리세요', 1.4); return { ok: false, reason: 'moving' }; }
+  h.active = false; h.rotor = 0; h.vspd = 0; h.fwd = 0;
+  document.body.classList.remove('v48-heli');
+  if (elV48HeliHud) elV48HeliHud.classList.remove('open');
+  const rec = v48.recordHeli({ seconds: h.seconds, maxAlt: h.maxAlt, maxKmh: h.topKmh, landings: h.landings });
+  if (!altWorld() && state.appMode === 'drive') {
+    // the car is summoned to the road lane nearest the landing spot
+    state.s = ((h.s % L) + L) % L; state.lat = clamp(h.lat, -5.2, 5.2); state.latVel = 0; state.speed = 0; state.gear = 'P'; state.prevS = state.s;
+    v422ResetState(vd);
+    world.update(state.s, true); props.update(state.s);
+    const tf = track.sample(state.s, {}); w30Recenter(tf.px + tf.rx * state.lat, tf.pz + tf.rz * state.lat);
+    snapCamera();
+  }
+  refreshWalletUI();
+  if (v48State.panels.asset) v48RenderAssetPanel();
+  toast(`헬기 하기 — 비행 ${Math.round(h.seconds)}초 · 최고 고도 ${h.maxAlt.toFixed(0)} m · 최고 ${h.topKmh.toFixed(0)} km/h (누적 ${rec.flights}회)`, 2.5);
+  return { ok: true, maxAlt: h.maxAlt, topKmh: h.topKmh, seconds: h.seconds, landings: h.landings, flights: rec.flights };
+}
+
+// ------------------------------------------------------------------ per-step modes (called from step() before the car sim)
+function v48CruiseStep(dt) {
+  const c = v48State.cruise;
+  c.t = (c.t || 0) + dt; c.camT += dt; c.seconds += dt;
+  if (c.mode === 'deck') {
+    c.speed *= Math.max(0, 1 - dt * 2.4); if (Math.abs(c.speed) < 0.01) c.speed = 0;
+  } else {
+    const thr = (keys.up ? 1 : 0) - (keys.down ? 1 : 0);
+    const st = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const D = YACHT_DEF;
+    if (thr > 0) c.speed = Math.min(D.maxSpeed, c.speed + (c.speed < 0 ? D.brake : D.accel) * dt);
+    else if (thr < 0) c.speed = Math.max(-D.reverse, c.speed - (c.speed > 0 ? D.brake : D.accel * 0.7) * dt);
+    else c.speed *= Math.max(0, 1 - D.drag * dt);
+    if (Math.abs(c.speed) < 0.02) c.speed = 0;
+    const auth = clamp(Math.abs(c.speed) / 4.0, 0, 1);
+    c.hdg += st * D.turnRate * auth * dt * (c.speed < 0 ? -1 : 1);
+    c.hdg = clamp(c.hdg, -1.35, 1.35);
+  }
+  const ds = c.speed * Math.cos(c.hdg) * dt, dl = c.speed * Math.sin(c.hdg) * dt;
+  let ns = c.s + ds, nlat = c.lat + dl, hit = null;
+  const B = YACHT_DEF.bounds;
+  if (nlat < B.latMin) { nlat = B.latMin; hit = 'shallow'; }
+  if (nlat > B.latMax) { nlat = B.latMax; hit = 'bound'; }
+  if (ns < B.s0) { ns = B.s0; hit = 'bound'; }
+  if (ns > B.s1) { ns = B.s1; hit = 'bound'; }
+  if (hit) { c.speed *= 0.15; if (!v48State.cruise.hitMsgT || state.time - v48State.cruise.hitMsgT > 2.5) { v48State.cruise.hitMsgT = state.time; toast(hit === 'shallow' ? '얕은 바다 — 더 나가면 좌초합니다 (lat 15.5 경계)' : '항로 경계 — 해안 구역 안에서만 운항할 수 있습니다', 1.6); } }
+  c.s = ns; c.lat = nlat;
+  c.dist += Math.abs(c.speed) * dt;
+  const kmh = Math.abs(c.speed) * 3.6; if (kmh > c.topKmh) c.topKmh = kmh;
+  world.update(c.s, true); props.update(c.s);
+  const f = mainTrack.sample(c.s, v48FrameM);
+  w30Recenter(f.px + f.rx * c.lat, f.pz + f.rz * c.lat);
+  v48UpdateYachtVisual(dt);
+  v48YachtCamera(dt);
+  v48CruiseHudSync();
+  audio.update({ rpm: 0.12 + 0.25 * Math.abs(c.speed) / YACHT_DEF.maxSpeed, speedNorm: 0, throttle: 0, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: 0 });
+  v48State.tickT += dt;
+  if (v48State.tickT >= 1) { v48State.tickT = 0; v48.tick(Date.now()); }
+}
+function v48CruiseHudSync() {
+  const c = v48State.cruise;
+  if (elV48CruiseSpd) elV48CruiseSpd.textContent = `${(Math.abs(c.speed) * 3.6).toFixed(1)} km/h`;
+  if (elV48CruiseMode) elV48CruiseMode.textContent = c.mode === 'helm' ? '수상 조종' : '데크 투어';
+  if (elV48CruiseInfo) elV48CruiseInfo.textContent = c.mode === 'helm' ? `선착장 기준 ${Math.round(c.lat - YACHT_DEF.berth.lat)} m · 항해 ${Math.round(c.dist)} m · 최고 ${c.topKmh.toFixed(0)} km/h` : `정박 중 · 투어 ${Math.round(c.camT)}초 / ${YACHT_DEF.tour.period}초 주기`;
+  if (elV48CruiseTour) elV48CruiseTour.classList.toggle('on', c.mode === 'deck');
+  if (elV48CruiseHelm) elV48CruiseHelm.classList.toggle('on', c.mode === 'helm');
+}
+function v48HeliStep(dt) {
+  const h = v48State.heli, K = h.keys, D = HELI_DEF;
+  h.seconds += dt;
+  const onGround = h.alt <= 0.001;
+  // rotor spool up: spools while the collective is pulled (W) or once airborne; winds down after landing
+  if (K.up || !onGround) h.rotor = Math.min(1, h.rotor + dt * 1000 / D.rotorSpoolMs);
+  else h.rotor = Math.max(0, h.rotor - dt * 1000 / (D.rotorSpoolMs * 1.5));
+  if (!onGround || h.rotor >= 0.85) {
+    if (K.up && h.rotor >= 0.85) h.vspd = Math.min(D.climbRate, h.vspd + 6.5 * dt);
+    else if (K.down) h.vspd = Math.max(-D.descendRate, h.vspd - 7.0 * dt);
+    else h.vspd += (-h.vspd) * Math.min(1, dt * 2.4);
+    h.alt += h.vspd * dt;
+    if (h.alt <= 0) {
+      h.alt = 0;
+      if (h.vspd < 0) h.vspd = 0;
+      if (h.airborne) { h.airborne = false; h.landings += 1; toast('헬기 착륙 완료 — E 로 내리기', 1.6); }
+    }
+    if (h.alt > D.maxAlt) { h.alt = D.maxAlt; h.vspd = Math.min(0, h.vspd); }
+    if (h.alt > 1.0) h.airborne = true;
+  } else { h.vspd = 0; }
+  if (h.alt > h.maxAlt) h.maxAlt = h.alt;
+  // yaw (A = left · D = right; stronger in the air)
+  const yawRate = D.yawRate * (0.4 + 0.6 * h.rotor) * (onGround ? 0.55 : 1);
+  h.yaw += ((K.right ? 1 : 0) - (K.left ? 1 : 0)) * yawRate * dt;
+  if (h.yaw > Math.PI) h.yaw -= Math.PI * 2; else if (h.yaw < -Math.PI) h.yaw += Math.PI * 2;
+  // cyclic: forward / back (needs air)
+  if (!onGround) {
+    const fin = (K.fwd ? 1 : 0) - (K.back ? 1 : 0);
+    if (fin > 0) h.fwd = Math.min(D.maxSpeed, h.fwd + D.accel * dt);
+    else if (fin < 0) h.fwd = Math.max(-D.maxSpeed * 0.5, h.fwd - D.accel * dt);
+    else h.fwd *= Math.max(0, 1 - D.drag * dt);
+    if (Math.abs(h.fwd) < 0.02) h.fwd = 0;
+  } else h.fwd *= Math.max(0, 1 - dt * 5);
+  const ds = h.fwd * Math.cos(h.yaw) * dt, dl = h.fwd * Math.sin(h.yaw) * dt;
+  h.s = ((h.s + ds) % L + L) % L; h.lat = clamp(h.lat + dl, -420, 420);
+  const kmh = Math.abs(h.fwd) * 3.6; if (kmh > h.topKmh) h.topKmh = kmh;
+  world.update(h.s, true); props.update(h.s);
+  const f = mainTrack.sample(h.s, v48FrameM);
+  w30Recenter(f.px + f.rx * h.lat, f.pz + f.rz * h.lat);
+  v48UpdateHeliVisual(dt);
+  v48HeliCamera(dt);
+  v48HeliHudSync();
+  audio.update({ rpm: 0.2 + 0.65 * h.rotor, speedNorm: Math.abs(h.fwd) / D.maxSpeed, throttle: h.rotor, nitro: 0, slip: 0, braking: 0, gear: 1, exhaust: garage.exhaust, tunnel: 0 });
+  v48State.tickT += dt;
+  if (v48State.tickT >= 1) { v48State.tickT = 0; v48.tick(Date.now()); }
+}
+function v48HeliHudSync() {
+  const h = v48State.heli;
+  if (elV48HeliAlt) elV48HeliAlt.textContent = `${h.alt.toFixed(1)} m`;
+  if (elV48HeliSpd) elV48HeliSpd.textContent = `${(Math.abs(h.fwd) * 3.6).toFixed(0)} km/h`;
+  if (elV48HeliRotor) elV48HeliRotor.textContent = `${Math.round(h.rotor * 100)}%`;
+  if (elV48HeliInfo) elV48HeliInfo.textContent = h.alt > 0.6 ? `고도 ${h.alt.toFixed(1)} m · 최고 ${h.maxAlt.toFixed(0)} m · 착륙 ${h.landings}회 · 착륙 후 E 하기` : (h.rotor >= 0.85 ? '이륙 가능 — W 상승' : '로터 스풀업 — W 를 누르고 있으세요');
+}
+function v48ResetModes() {
+  const c = v48State.cruise, h = v48State.heli;
+  if (c.active) { c.active = false; c.sessionOpen = false; c.mode = 'deck'; c.speed = 0; document.body.classList.remove('v48-cruise'); if (elV48CruiseHud) elV48CruiseHud.classList.remove('open'); }
+  if (h.active) { h.active = false; h.rotor = 0; h.vspd = 0; h.fwd = 0; h.alt = 0; document.body.classList.remove('v48-heli'); if (elV48HeliHud) elV48HeliHud.classList.remove('open'); }
+  if (elV48Prompt) elV48Prompt.classList.remove('open');
+  v48CloseAllPanels();
+}
+function v48ModeKeyDown(c) {
+  if (v48State.heli.active) {
+    const K = v48State.heli.keys;
+    if (c === 'KeyW') K.up = true; else if (c === 'KeyS') K.down = true;
+    else if (c === 'ArrowUp') K.fwd = true; else if (c === 'ArrowDown') K.back = true;
+    else if (c === 'KeyA' || c === 'ArrowLeft') K.left = true; else if (c === 'KeyD' || c === 'ArrowRight') K.right = true;
+    else if (c === 'KeyE') v48ExitHeli();
+    return true;
+  }
+  if (v48State.cruise.active) {
+    if (c === 'KeyE') v48ExitYacht();
+    else if (c === 'KeyT') { const m = v48SetYachtMode(v48State.cruise.mode === 'helm' ? 'deck' : 'helm'); toast(m.mode === 'helm' ? '요트 조종 모드 — W/S 스로틀 · A/D 조향' : '요트 데크 투어 모드', 1.6); }
+    return true;
+  }
+  return false;
+}
+function v48ModeKeyUp(c) {
+  if (!v48State.heli.active) return false;
+  const K = v48State.heli.keys;
+  if (c === 'KeyW') K.up = false; else if (c === 'KeyS') K.down = false;
+  else if (c === 'ArrowUp') K.fwd = false; else if (c === 'ArrowDown') K.back = false;
+  else if (c === 'KeyA' || c === 'ArrowLeft') K.left = false; else if (c === 'KeyD' || c === 'ArrowRight') K.right = false;
+  return true;
+}
+if (elV48CruiseTour) elV48CruiseTour.addEventListener('click', (e) => { e.stopPropagation(); v48SetYachtMode('deck'); });
+if (elV48CruiseHelm) elV48CruiseHelm.addEventListener('click', (e) => { e.stopPropagation(); v48SetYachtMode('helm'); });
+if (elV48CruiseExit) elV48CruiseExit.addEventListener('click', (e) => { e.stopPropagation(); v48ExitYacht(); });
+if (elV48HeliExit) elV48HeliExit.addEventListener('click', (e) => { e.stopPropagation(); v48ExitHeli(); });
+{
+  const hold = (id, k) => { const el = $(id); if (!el) return; const on = (v) => (e) => { e.stopPropagation(); e.preventDefault(); v48State.heli.keys[k] = v; }; el.addEventListener('pointerdown', on(true)); el.addEventListener('pointerup', on(false)); el.addEventListener('pointerleave', on(false)); el.addEventListener('pointercancel', on(false)); };
+  hold('v48HeliUp', 'up'); hold('v48HeliDown', 'down'); hold('v48HeliFwd', 'fwd'); hold('v48HeliBack', 'back'); hold('v48HeliLeft', 'left'); hold('v48HeliRight', 'right');
+}
+
+// ------------------------------------------------------------------ limited serial badge (3D mesh + HUD)
+function v48BadgeTexture(def, serial) {
+  return v48CanvasTex(512, 128, (x, w, h) => {
+    x.fillStyle = '#0b0d11'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#C8A96A'; x.lineWidth = 6; x.strokeRect(5, 5, w - 10, h - 10);
+    x.fillStyle = '#C8A96A'; x.font = '700 20px sans-serif'; x.textAlign = 'left'; x.fillText('LIMITED EDITION · 1 OF ' + V48_RULES.SERIAL_MAX, 24, 36);
+    x.fillStyle = '#F6E7BF'; x.font = '800 44px sans-serif'; x.fillText(def.name.split(' ').slice(-2).join(' '), 24, 92);
+    x.textAlign = 'right'; x.fillStyle = '#E3C98E'; x.font = '800 52px sans-serif'; x.fillText(`${fmtSerial(serial)}/${V48_RULES.SERIAL_MAX}`, w - 24, 96);
+  });
+}
+function v48RemoveBadge() {
+  const b = v48State.badge;
+  if (b) { try { if (b.parent) b.parent.remove(b); if (b.geometry) b.geometry.dispose(); if (b.material) { if (b.material.map) b.material.map.dispose(); b.material.dispose(); } } catch (e) { /* */ } }
+  v48State.badge = null; v48State.badgeKey = '';
+}
+function v48AttachBadge(rec) {
+  v48RemoveBadge();
+  const def = limitedDef(rec.model); if (!def || !car || !car.plateMesh) return false;
+  try {
+    const tex = v48BadgeTexture(def, rec.serial);
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35, metalness: 0.6, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.22 });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.155), mat); mesh.name = 'v48SerialBadge';
+    const pm = car.plateMesh;
+    mesh.position.copy(pm.position); mesh.position.y += 0.26; mesh.quaternion.copy(pm.quaternion);
+    const n = new THREE.Vector3(0, 0, 1).applyQuaternion(pm.quaternion).multiplyScalar(0.02);
+    mesh.position.add(n);
+    (pm.parent || car.group).add(mesh);
+    v48State.badge = mesh; v48State.badgeKey = rec.id;
+    return true;
+  } catch (e) { return false; }
+}
+function v48ActiveLimited() {
+  const rec = v48.equippedRecord(); if (!rec) return null;
+  const def = limitedDef(rec.model); if (!def) return null;
+  if (state.carId !== def.baseCarId) return null;
+  return { rec, def };
+}
+function v48ApplyLimitedVisual() {
+  if (state.carId !== v48State.lastCarId) { v48State.lastCarId = state.carId; if (v48State.badge && v48State.badgeKey && !v48ActiveLimited()) v48RemoveBadge(); }
+  const act = v48ActiveLimited();
+  if (!act) {
+    if (v48State.badge) v48RemoveBadge();
+    v48State.limitedActive = null;
+    if (elV48SerialHud) elV48SerialHud.classList.remove('open');
+    return false;
+  }
+  try {
+    if (car && car.M) {
+      // the V4.6 car-wash dirt layer keeps its own "clean paint" base (userData.v46Base) and re-applies it every frame,
+      // so the limited finish must invalidate that base whenever it differs — the dirt/foam overlay then sits on top of the limited paint
+      const mat = car.M.paint;
+      if (mat && mat.color) {
+        const ud = mat.userData || (mat.userData = {});
+        const baseHex = ud.v46Base && ud.v46Base.color ? ud.v46Base.color.getHex() : null;
+        // a garage paint change (garage.paint) while the limited finish is equipped also forces a re-apply
+        const gp = garage && garage.paint !== undefined ? garage.paint : '';
+        const garagePaintChanged = v48State.limGaragePaint !== gp;
+        if (garagePaintChanged) v48State.limGaragePaint = gp;
+        if (baseHex !== act.def.paint || garagePaintChanged) {
+          if (mat.color.getHex() !== act.def.paint) mat.color.setHex(act.def.paint);
+          ud.v46BaseSrc = ''; delete ud.v46Base;
+        }
+      }
+      if (car.M.rim && car.M.rim.color && car.M.rim.color.getHex() !== act.def.rim) car.M.rim.color.setHex(act.def.rim);
+      if (car.M.caliper && car.M.caliper.color && car.M.caliper.color.getHex() !== act.def.caliper) car.M.caliper.color.setHex(act.def.caliper);
+    }
+  } catch (e) { /* */ }
+  if (!v48State.badge || v48State.badgeKey !== act.rec.id || !v48State.badge.parent) v48AttachBadge(act.rec);
+  v48State.limitedActive = act.rec.id;
+  if (elV48SerialHud) {
+    elV48SerialHud.classList.add('open');
+    if (elV48SerialHudName) elV48SerialHudName.textContent = act.def.name;
+    if (elV48SerialHudNo) elV48SerialHudNo.textContent = `${fmtSerial(act.rec.serial)} / ${V48_RULES.SERIAL_MAX}`;
+    if (elV48SerialHudTier) elV48SerialHudTier.textContent = `${serialTier(act.rec.serial).label} 한정`;
+  }
+  return true;
+}
+function v48EquipLimited(modelId, serial) {
+  const key = serialKey(modelId, serial);
+  const r = v48.equipLimited(key);
+  if (!r.ok) { toast('보유하지 않은 한정판입니다', 1.4); return r; }
+  const def = limitedDef(modelId);
+  try { if (def && !save.ownedCars.includes(def.baseCarId)) { save.ownedCars.push(def.baseCarId); persist(); } } catch (e) { /* */ }
+  // mount the base car so the limited finish + 3D serial badge really appear on the vehicle
+  if (def && state.appMode === 'drive' && def.baseCarId !== state.carId) { selectCar(def.baseCarId, { silent: true }); } else { try { car.applyGarage(garage); } catch (e) { /* */ } }
+  v48State.lastCarId = null;
+  v47ApplyPlate(true);
+  syncGarageUI();
+  toast(`한정판 장착 — ${def ? def.name : modelId} ${fmtSerial(serial)}/${V48_RULES.SERIAL_MAX}`, 1.8); try { audio.chime(); } catch (e) { /* */ }
+  if (v48State.panels.asset) v48RenderAssetPanel();
+  if (v48State.panels.board) v48RenderBoardPanel();
+  return r;
+}
+function v48UnequipLimited() {
+  const r = v48.unequipLimited();
+  v48RemoveBadge(); v48State.limitedActive = null; v48State.lastCarId = null; v48State.limGaragePaint = null;
+  if (elV48SerialHud) elV48SerialHud.classList.remove('open');
+  try { car.applyGarage(garage); const m = car && car.M ? car.M.paint : null; if (m && m.userData) { m.userData.v46BaseSrc = ''; delete m.userData.v46Base; } } catch (e) { /* */ }
+  v47ApplyPlate(true);
+  if (v48State.panels.asset) v48RenderAssetPanel();
+  if (v48State.panels.board) v48RenderBoardPanel();
+  toast('한정판 해제 — 기본 마감으로 복귀', 1.5);
+  return r;
+}
+
+// ------------------------------------------------------------------ panel actions (commercial · vehicles · limited)
+function v48AfterAssetChange() {
+  refreshWalletUI();
+  v48UpdateMenus();
+  if (v48State.panels.asset) v48RenderAssetPanel();
+  if (v48State.panels.board) v48RenderBoardPanel();
+}
+function v48BuyBiz(id) {
+  const r = v48.buyCommercial(id);
+  if (r.ok) { toast(`인수 완료 — ${r.name} (${fmtNum(r.price)}코인) · 1분마다 매출이 쌓입니다`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_owned' ? '이미 보유한 사업장입니다' : '인수할 수 없습니다', 1.6);
+  v48AfterAssetChange();
+  return r;
+}
+function v48SellBiz(id) {
+  const r = v48.sellCommercial(id);
+  if (r.ok) { toast(`매각 완료 — 환급 ${fmtNum(r.refund)} + 미수령 ${fmtNum(r.unpaid)} = ${fmtNum(r.payout)}코인`, 2.0); try { audio.click(420); } catch (e) { /* */ } }
+  else toast('매각할 수 없습니다', 1.4);
+  v48AfterAssetChange();
+  return r;
+}
+function v48ClaimBiz(id) {
+  const r = v48.claim(id || null);
+  if (r.ok) { toast(`임대료 수령 — +${fmtNum(r.amount)}코인`, 1.6); try { audio.chime(); } catch (e) { /* */ } }
+  else toast('수령할 금액이 아직 없습니다', 1.2);
+  v48AfterAssetChange();
+  return r;
+}
+function v48ClaimAll() { return v48ClaimBiz(null); }
+function v48BuyVehicle(kind) {
+  const r = v48.buyVehicle(kind);
+  if (r.ok) { toast(`인수 완료 — ${r.name} (${fmtNum(r.price)}코인)`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : '이미 보유 중입니다', 1.6);
+  v48AfterAssetChange();
+  return r;
+}
+function v48SellVehicle(kind) {
+  const r = v48.sellVehicle(kind);
+  if (r.ok) toast(`매각 완료 — 환급 ${fmtNum(r.refund)}코인`, 1.8); else toast('매각할 수 없습니다', 1.4);
+  v48AfterAssetChange();
+  return r;
+}
+function v48LimitedBuySerial(modelId) {
+  const raw = v48State.serialInput[modelId] != null ? v48State.serialInput[modelId] : '7';
+  const n = parseInt(String(raw).replace(/[^0-9]/g, ''), 10);
+  const r = v48.buySerial(modelId, n);
+  if (r.ok) {
+    const def = limitedDef(modelId);
+    toast(`시리얼 구매 완료 — ${def.name} ${fmtSerial(n)}/${V48_RULES.SERIAL_MAX} (${fmtNum(r.price)}코인) · 차고 편입`, 2.2); try { audio.chime(); } catch (e) { /* */ }
+    v48EquipLimited(modelId, n);
+  } else toast(r.reason === 'serial_taken' ? `#${fmtSerial(n)} 는 이미 보유 중입니다` : r.reason === 'invalid_serial' ? '시리얼은 1~100 사이의 번호입니다' : r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : '구매할 수 없습니다', 1.7);
+  v48AfterAssetChange();
+  return r;
+}
+function v48LimitedBid(modelId, amount) {
+  const offer = v48.houseListing(modelId, Date.now());
+  const amt = amount != null ? amount : (offer ? (offer.topBid != null ? offer.topBid + offer.bidStep : offer.startPrice) : 0);
+  const r = v48.bidLimited(modelId, amt);
+  if (r.ok) { toast(`입찰 — ${limitedDef(modelId).name} ${fmtSerial(r.serial)} ${fmtNum(r.amount)}코인 (타이머 ${Math.round(V48_RULES.HOUSE_AUCTION_MS / 1000)}초 · 다음 최소 ${fmtNum(r.min)}코인)`, 2.2); try { audio.click(560); } catch (e) { /* */ } }
+  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.min)}코인 필요` : r.reason === 'bid_too_low' ? `최소 입찰가보다 낮습니다 — ${fmtNum(r.min)}코인` : r.reason === 'already_top_bidder' ? '이미 최고 입찰자입니다 — 타이머 후 낙찰' : '입찰할 수 없습니다', 1.7);
+  v48AfterAssetChange();
+  return r;
+}
+function v48LimitedBuyNow(modelId) {
+  const r = v48.buyNowLimited(modelId);
+  if (r.ok) {
+    const def = limitedDef(modelId);
+    toast(`즉시구매 완료 — ${def.name} ${fmtSerial(r.record.serial)}/${V48_RULES.SERIAL_MAX} (${fmtNum(r.price)}코인) · 차고 편입`, 2.2); try { audio.chime(); } catch (e) { /* */ }
+    v48EquipLimited(modelId, r.record.serial);
+  } else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : '즉시구매할 수 없습니다', 1.6);
+  v48AfterAssetChange();
+  return r;
+}
+function v48SettleLimited(nowMs) {
+  const r = v48.tickLimited(nowMs == null ? Date.now() : nowMs);
+  const last = v48.save.limited.last;
+  if (r.changed && last) {
+    if (last.type === 'limited_won') { const def = limitedDef(last.model); toast(`한정판 낙찰 — ${def ? def.name : last.model} ${fmtSerial(last.serial)} (${fmtNum(last.price)}코인) · 차고 편입`, 2.4); try { audio.chime(); } catch (e) { /* */ } if (def) v48EquipLimited(last.model, last.serial); }
+    else if (last.type === 'limited_failed_funds') toast(`낙찰 실패 — 코인 부족 (${fmtNum(last.need)}코인 필요)`, 2.0);
+    v48AfterAssetChange();
+  }
+  return r;
+}
+function v48OnAssetBoard(msg) {
+  const entries = v48.applyBoard(msg || {});
+  if (v48State.panels.board) v48RenderBoardPanel();
+  return entries;
+}
+function v48RefreshBoard(force) {
+  v48.noteBest();
+  const r = v48.reportBoard(force !== false);
+  v48UpdateMenus();
+  if (v48State.panels.board) v48RenderBoardPanel();
+  return r;
+}
+
+// ------------------------------------------------------------------ per-frame hook (called from step() in drive mode, after v47Step)
+function v48Step(dt) {
+  // 1 s settle tick: passive income accrual (auto collect when ON) + limited auction timer + best-asset record
+  v48State.tickT += dt;
+  if (v48State.tickT >= 1.0) {
+    v48State.tickT = 0;
+    const t = Date.now();
+    const lastLim = v48.save.limited.last ? `${v48.save.limited.last.type}|${v48.save.limited.last.t}` : '';
+    const r = v48.tick(t);
+    const lastLim2 = v48.save.limited.last ? `${v48.save.limited.last.type}|${v48.save.limited.last.t}` : '';
+    if (r.autoPaid > 0) { toast(`자동 적립 — 상업 빌딩 매출 +${fmtNum(r.autoPaid)}코인`, 1.6); refreshWalletUI(); if (v48State.panels.asset) v48RenderAssetPanel(); }
+    if (lastLim2 !== lastLim) v48SettleLimited(t);
+    v48UpdateMenus();
+  }
+  // idle 3D animation (moored yacht bob · parked helicopter)
+  if (!v48State.cruise.active) v48UpdateYachtVisual(dt);
+  if (!v48State.heli.active) v48UpdateHeliVisual(dt);
+  // limited serial finish + badge on the mounted car
+  v48ApplyLimitedVisual();
+  // marina / helipad prompt
+  const hit = v48BoardNear();
+  v48State.prompt = hit;
+  if (hit) {
+    const label = v48PromptLabel(hit);
+    if (elV48Prompt && !elV48Prompt.classList.contains('open')) elV48Prompt.classList.add('open');
+    if (elV48PromptTxt && elV48PromptTxt.textContent !== label) elV48PromptTxt.textContent = label;
+  } else if (elV48Prompt && elV48Prompt.classList.contains('open')) elV48Prompt.classList.remove('open');
+  // auto-refresh open panels (1 s cadence) — accrual counters tick live
+  if (v48State.panels.asset && (v48State.panelT = (v48State.panelT || 0) + dt) >= 1.0) { v48State.panelT = 0; v48RenderAssetPanel(); }
+  if (v48State.panels.board && (v48State.panelBT = (v48State.panelBT || 0) + dt) >= 1.0) { v48State.panelBT = 0; v48RenderBoardPanel(); }
+}
+function v48Boot() {
+  if (v48Place.helipad) { v48State.heli.s = v48Place.helipad.s; v48State.heli.lat = v48Place.helipad.lat; v48State.heli.alt = 0; }
+  try { v48.tick(Date.now()); } catch (e) { /* */ }
+  v48State.lastCarId = null;
+  v48ApplyLimitedVisual();
+  v48UpdateMenus();
+}
+function v48UpdateMenus() {
+  if (elV48AssetMenuVal) {
+    const owned = v48.save.commercial.owned.length; const v = v48.save.vehicles;
+    elV48AssetMenuVal.textContent = `${owned}/4 · ${v.yacht.owned ? '요트' : ''}${v.heli.owned ? ' 헬기' : ''}`.trim() || '0/4';
+  }
+  if (elV48BoardMenuVal) {
+    const m = v48.membership();
+    elV48BoardMenuVal.textContent = `${m.tierName} · ${fmtNum(m.total)}`;
+  }
+}
+
+// ------------------------------------------------------------------ panels
+function v48CloseAllPanels(except) {
+  for (const k of ['asset', 'board']) {
+    if (k === except) continue;
+    if (v48State.panels[k]) { v48State.panels[k] = false; const el = k === 'asset' ? elV48AssetPanel : elV48BoardPanel; if (el) el.classList.remove('open'); }
+  }
+}
+function v48OpenPanel(k) {
+  setMenuOpen(false);
+  try { v43ClosePanelsExcept('v48-' + k); } catch (e) { /* */ }
+  try { if (v46State.panels.salon) v46CloseSalonPanel(); if (v46State.panels.fashion) v46CloseFashionPanel(); } catch (e) { /* */ }
+  v48CloseAllPanels(k);
+  v48State.panels[k] = true;
+  const el = k === 'asset' ? elV48AssetPanel : elV48BoardPanel;
+  if (el) el.classList.add('open');
+  if (k === 'asset') { v48.accrue(Date.now()); v48RenderAssetPanel(); }
+  else { v48.noteBest(); if (v48MpOnline()) v48.reportBoard(false); v48RenderBoardPanel(); }
+  try { audio.click(520); } catch (e) { /* */ }
+}
+function v48ClosePanel(k) { v48State.panels[k] = false; const el = k === 'asset' ? elV48AssetPanel : elV48BoardPanel; if (el) el.classList.remove('open'); }
+if ($('v48AssetBtn')) $('v48AssetBtn').addEventListener('click', (e) => { e.stopPropagation(); v48OpenPanel('asset'); });
+if ($('v48BoardBtn')) $('v48BoardBtn').addEventListener('click', (e) => { e.stopPropagation(); v48OpenPanel('board'); });
+if (elV48AssetClose) elV48AssetClose.addEventListener('click', (e) => { e.stopPropagation(); v48ClosePanel('asset'); });
+if (elV48BoardClose) elV48BoardClose.addEventListener('click', (e) => { e.stopPropagation(); v48ClosePanel('board'); });
+for (const id of ['v48AssetPanel', 'v48BoardPanel']) { const p = $(id); if (p) p.addEventListener('pointerdown', (e) => e.stopPropagation()); }
+
+function v48RenderAssetPanel() {
+  if (!elV48AssetBody) return;
+  v46Clear(elV48AssetBody);
+  const now = Date.now();
+  const online = v48MpOnline();
+  const snap = v48.snapshot(now);
+  const m = snap.membership;
+  if (elV48AssetNote) { elV48AssetNote.textContent = online ? '온라인' : '로컬 자산'; elV48AssetNote.dataset.state = online ? 'ok' : 'off'; }
+  // 1) portfolio summary
+  { const sec = v44Sec('하이엔드 포트폴리오', `총자산 ${fmtNum(m.total)}코인 · ${m.tierName} 멤버십 · 지갑 ${fmtNum(save.coins)}코인`);
+    const kv = v46El('div', 'v4-kv');
+    v44Kv(kv, '총자산', `${fmtNum(m.total)}코인 → ${m.tierName} (${m.tierKo}) · ${m.next ? `다음 ${m.nextName} 까지 ${fmtNum(m.toNext)}코인` : '최상위 BLACK 등급'}`, 'ok');
+    v44Kv(kv, '구성', `현금 ${fmtNum(m.breakdown.cash)} · 차량 ${fmtNum(m.breakdown.cars)} · 부동산 ${fmtNum(m.breakdown.properties)} · 상업 ${fmtNum(m.breakdown.commercial)} · 한정판 ${fmtNum(m.breakdown.limited)} · 요트 ${fmtNum(m.breakdown.yacht)} · 헬기 ${fmtNum(m.breakdown.heli)}`);
+    v44Kv(kv, '매출 자동 적립', snap.commercial.auto ? 'ON — 1분마다 매출이 지갑으로 자동 입금' : 'OFF — [수령] 버튼으로 직접 받기', snap.commercial.auto ? 'ok' : '');
+    sec.appendChild(kv); elV48AssetBody.appendChild(sec); }
+  // 2) commercial buildings
+  { const sec = v44Sec('상업 빌딩 · 가게 인수 — 패시브 수익', `도심 상업 건물 4곳 · 60초 주기 매출 · 보유 중에만 발생 · 보유 ${snap.commercial.owned.length}/4 · 오프라인 최대 12시간 적립`);
+    const rowA = v46El('div', 'v4-row');
+    rowA.appendChild(v45Btn(snap.commercial.auto ? '자동 적립 ON — 끄기' : '자동 적립 OFF — 켜기', 'v4-chip' + (snap.commercial.auto ? ' on' : ''), () => { v48.setAuto(!v48.save.commercial.auto); toast(v48.save.commercial.auto ? '매출 자동 적립 ON' : '매출 자동 적립 OFF — 수령 버튼으로 받기', 1.4); v48AfterAssetChange(); }, 'v48BizAuto'));
+    rowA.appendChild(v45Btn('전체 수령', 'v4-btn', () => v48ClaimAll(), 'v48BizClaimAll'));
+    sec.appendChild(rowA);
+    for (const b of snap.commercial.list) {
+      const card = v46El('div', 'v44-card' + (b.owned ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(document.createTextNode(b.name)); bb.appendChild(v46El('i', 'v44-tag ' + (b.owned ? 'owned' : 'gold'), b.owned ? '보유' : b.kind));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(b.price)}코인`)); card.appendChild(top);
+      const desc = b.owned
+        ? `매출 ${fmtNum(b.incomePerMin)}코인/분 · 미수령 ${fmtNum(b.unclaimed)}코인 · 누적 수익 ${fmtNum(b.total)}코인 (회수율 ${b.paybackPct}% · ${b.cycles}회 정산) · 회수까지 ${b.paybackLeftMin}분`
+        : `${b.desc} — 매출 ${fmtNum(b.incomePerMin)}코인/분 · 회수 ${b.paybackLeftMin}분`;
+      card.appendChild(v46El('div', 'c-desc', desc));
+      const row = v46El('div', 'v4-row');
+      if (!b.owned) {
+        row.appendChild(v45Btn(`인수 ${fmtNum(b.price)}코인`, 'v4-btn', () => v48BuyBiz(b.id), 'v48BizBuy_' + b.id));
+      } else {
+        row.appendChild(v45Btn(`수령 +${fmtNum(b.unclaimed)}`, 'v4-btn', () => v48ClaimBiz(b.id), 'v48BizClaim_' + b.id));
+        row.appendChild(v45Btn(`매각 +${fmtNum(b.refund + b.unclaimed)}`, 'v4-chip', () => v48SellBiz(b.id), 'v48BizSell_' + b.id));
+      }
+      card.appendChild(row); sec.appendChild(card);
+    }
+    elV48AssetBody.appendChild(sec); }
+  // 3) yacht · helicopter
+  { const sec = v44Sec('요트 · 헬리콥터 — 해안 선착장 · 도심 헬리패드', '구매 후 실제 3D 탈것 승선 → 수상 조종 / 비행');
+    const vy = snap.vehicles.yacht, vh = snap.vehicles.heli;
+    { // yacht
+      const card = v46El('div', 'v44-card' + (vy.owned ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, ''); bb.appendChild(document.createTextNode(YACHT_DEF.name)); bb.appendChild(v46El('i', 'v44-tag ' + (vy.owned ? 'owned' : 'gold'), vy.owned ? '보유' : '요트'));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(YACHT_DEF.price)}코인`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', vy.owned ? `${YACHT_DEF.desc} — 누적 ${vy.trips}회 항해 · ${fmtNum(Math.round(vy.km * 1000))} m · 최고 ${vy.topKmh.toFixed(0)} km/h` : `${YACHT_DEF.desc} — 해안 선착장(s 19,000) 정박`));
+      const row = v46El('div', 'v4-row');
+      if (!vy.owned) row.appendChild(v45Btn(`요트 인수 ${fmtNum(YACHT_DEF.price)}코인`, 'v4-btn', () => v48BuyVehicle('yacht'), 'v48YachtBuy'));
+      else {
+        row.appendChild(v45Btn('데크 투어', 'v4-chip', () => { v48CloseAllPanels(); v48BoardYacht('deck'); }, 'v48YachtTour'));
+        row.appendChild(v45Btn('수상 조종', 'v4-btn', () => { v48CloseAllPanels(); if (state.appMode === 'drive') v48BoardYacht('helm'); else toast('도로에서 승선하세요 — 선착장으로 이동', 1.4); }, 'v48YachtHelm'));
+        row.appendChild(v45Btn(`매각 +${fmtNum(Math.floor(YACHT_DEF.price * V48_RULES.SELL_REFUND))}`, 'v4-chip', () => v48SellVehicle('yacht'), 'v48YachtSell'));
+      }
+      card.appendChild(row); sec.appendChild(card);
+    }
+    { // helicopter
+      const card = v46El('div', 'v44-card' + (vh.owned ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, ''); bb.appendChild(document.createTextNode(HELI_DEF.name)); bb.appendChild(v46El('i', 'v44-tag ' + (vh.owned ? 'owned' : 'gold'), vh.owned ? '보유' : '헬기'));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(HELI_DEF.price)}코인`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', vh.owned ? `${HELI_DEF.desc} — 누적 ${vh.flights}회 비행 · 최고 고도 ${vh.maxAlt.toFixed(0)} m · 최고 ${vh.maxKmh.toFixed(0)} km/h · 착륙 ${vh.landings}회` : `${HELI_DEF.desc} — 도심 외곽 헬리패드`));
+      const row = v46El('div', 'v4-row');
+      if (!vh.owned) row.appendChild(v45Btn(`헬기 인수 ${fmtNum(HELI_DEF.price)}코인`, 'v4-btn', () => v48BuyVehicle('heli'), 'v48HeliBuy'));
+      else {
+        row.appendChild(v45Btn('탑승 · 비행', 'v4-btn', () => { v48CloseAllPanels(); if (state.appMode === 'drive') v48BoardHeli(); else toast('도로에서 탑승하세요 — 헬리패드로 이동', 1.4); }, 'v48HeliBoardBtn'));
+        row.appendChild(v45Btn(`매각 +${fmtNum(Math.floor(HELI_DEF.price * V48_RULES.SELL_REFUND))}`, 'v4-chip', () => v48SellVehicle('heli'), 'v48HeliSell'));
+      }
+      card.appendChild(row); sec.appendChild(card);
+    }
+    elV48AssetBody.appendChild(sec); }
+  // 4) limited-edition supercars — 3 models × 100 serials
+  { const sec = v44Sec('희귀 한정판 슈퍼카 — 시리얼 #001 / 100', '3종 × 100대 한정 · 시리얼 지정 구매(번호별 프리미엄 가격) · 경매(입찰 → 타이머 정산 / 즉시구매) · 차고 편입 + 3D 시리얼 배지');
+    for (const def of LIMITED_DEFS) {
+      const owned = snap.limited.owned.filter((r) => r.model === def.id);
+      const card = v46El('div', 'v44-card' + (owned.length ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
+      bb.appendChild(document.createTextNode(def.name)); bb.appendChild(v46El('i', 'v44-tag ' + (owned.length ? 'owned' : 'gold'), owned.length ? `보유 ${owned.length}/100` : `#001~#100`));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(def.basePrice)}~`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', `${def.desc} · 베이스 ${def.baseCarName} · #001 ${fmtNum(serialPrice(def, 1))} · #002~010 ${fmtNum(serialPrice(def, 2))} · #011~050 ${fmtNum(serialPrice(def, 11))} · #051~100 ${fmtNum(serialPrice(def, 51))}코인`));
+      // house auction
+      const offer = v48.houseListing(def.id, now);
+      if (offer) {
+        const aDesc = offer.topBid != null
+          ? `경매 진행 중 — ${fmtSerial(offer.serial)} 최고 입찰 ${fmtNum(offer.topBid)}코인 (나) · 남은 ${v47PlateFmtLeft(offer.endsAt - now)} · 다음 최소 ${fmtNum(offer.topBid + offer.bidStep)}코인`
+          : `오늘의 경매 — ${fmtSerial(offer.serial)} / ${V48_RULES.SERIAL_MAX} · 시작가 ${fmtNum(offer.startPrice)}코인 · 입찰 단위 ${fmtNum(offer.bidStep)}코인 · 즉시구매 ${fmtNum(offer.buyNow)}코인`;
+        card.appendChild(v46El('div', 'c-desc', aDesc));
+        const rowA = v46El('div', 'v4-row');
+        const iAmTop = offer.topBid != null && offer.topBidder === 'me';
+        const bBid = v45Btn(iAmTop ? `최고 입찰자 · ${fmtNum(offer.topBid)}코인` : `${offer.topBid != null ? '입찰' : '입찰 시작'} ${fmtNum(offer.topBid != null ? offer.topBid + offer.bidStep : offer.startPrice)}코인`, 'v4-chip' + (iAmTop ? ' on' : ''), () => v48LimitedBid(def.id, null), 'v48LimBid_' + def.id);
+        if (iAmTop) { bBid.disabled = true; bBid.style.opacity = '0.55'; }
+        rowA.appendChild(bBid);
+        rowA.appendChild(v45Btn(`즉시구매 ${fmtNum(offer.buyNow)}코인`, 'v4-btn', () => v48LimitedBuyNow(def.id), 'v48LimBuyNow_' + def.id));
+        card.appendChild(rowA);
+      } else card.appendChild(v46El('div', 'c-desc', '100대 모두 보유 — 한정판 컬렉션 완성'));
+      // direct serial pick
+      const inpRow = v46El('div', 'v4-row');
+      const inp = v46El('input', null, null); inp.id = 'v48LimSerialInput_' + def.id; inp.type = 'number'; inp.min = '1'; inp.max = '100'; inp.placeholder = '시리얼 1~100';
+      inp.value = v48State.serialInput[def.id] != null ? v48State.serialInput[def.id] : '7';
+      inp.style.cssText = 'width:96px;padding:6px 8px;background:rgba(255,255,255,0.05);border:1px solid var(--line);color:#F1EFEA;font-family:var(--sans);font-size:12px;border-radius:2px;';
+      inp.addEventListener('input', () => { v48State.serialInput[def.id] = inp.value; const pv = $(`v48LimSerialBuy_${def.id}`); if (pv) { const n = parseInt(String(inp.value).replace(/[^0-9]/g, ''), 10); const pr = serialPrice(def, n); pv.textContent = pr ? `시리얼 구매 ${fmtRound(pr)}코인` : '시리얼 1~100'; } });
+      inp.addEventListener('pointerdown', (e) => e.stopPropagation());
+      inpRow.appendChild(inp);
+      const cur = parseInt(String(v48State.serialInput[def.id] != null ? v48State.serialInput[def.id] : '7').replace(/[^0-9]/g, ''), 10);
+      const curP = serialPrice(def, cur);
+      inpRow.appendChild(v45Btn(curP ? `시리얼 구매 ${fmtRound(curP)}코인` : '시리얼 1~100', 'v4-btn', () => v48LimitedBuySerial(def.id), 'v48LimSerialBuy_' + def.id));
+      card.appendChild(inpRow);
+      // owned serials with equip / unequip
+      for (const rec of owned) {
+        const eq = snap.limited.equipped === rec.id;
+        const rrow = v46El('div', 'v4-row');
+        rrow.appendChild(v46El('span', 'v47-plate-chip ' + (eq ? 'gold' : 'none'), `${def.name.split(' ').slice(-2).join(' ')} ${fmtSerial(rec.serial)}/${V48_RULES.SERIAL_MAX}`));
+        if (eq) rrow.appendChild(v45Btn('장착 해제', 'v4-chip', () => v48UnequipLimited(), 'v48LimUnequip_' + def.id + '_' + rec.serial));
+        else rrow.appendChild(v45Btn('장착', 'v4-btn', () => v48EquipLimited(def.id, rec.serial), 'v48LimEquip_' + def.id + '_' + rec.serial));
+        card.appendChild(rrow);
+      }
+      sec.appendChild(card);
+    }
+    elV48AssetBody.appendChild(sec); }
+  // 5) link to the billionaire board
+  { const sec = v44Sec('억만장자 리더보드 · 멤버십 카드', `${m.tierName} 멤버십 · 총자산 ${fmtNum(m.total)}코인`);
+    sec.appendChild(v46El('div', 'c-desc', `현재 등급 ${m.tierName} (${m.tierKo}) · ${m.next ? `다음 ${m.nextName} 까지 ${fmtNum(m.toNext)}코인 (${Math.round(m.progress * 100)}%)` : '최상위 BLACK 등급 달성'} — [억만장자 랭킹]에서 카드와 리더보드를 확인하세요.`));
+    const row = v46El('div', 'v4-row');
+    row.appendChild(v45Btn('억만장자 랭킹 열기', 'v4-btn', () => v48OpenPanel('board'), 'v48OpenBoardBtn'));
+    sec.appendChild(row); elV48AssetBody.appendChild(sec); }
+}
+function fmtRound(n) { return fmtNum(Math.round(Number(n) || 0)); }
+
+function v48RenderBoardPanel() {
+  if (!elV48BoardBody) return;
+  v46Clear(elV48BoardBody);
+  const view = v48.boardView();
+  const card = v48.card(v48MpName());
+  const m = v48.membership();
+  if (elV48BoardNote) { elV48BoardNote.textContent = view.online ? '온라인 리더보드' : '로컬 기록'; elV48BoardNote.dataset.state = view.online ? 'ok' : 'off'; }
+  // membership card
+  const c = v46El('div', 'v48-card tier-' + card.tier); c.id = 'v48Card'; c.dataset.tier = card.tier;
+  c.appendChild(v46El('div', 'vc-top', 'SNOW DRIFT 3D · BILLIONAIRE MEMBERSHIP · 자동 승급'));
+  const tierEl = v46El('div', 'vc-tier', `${card.tierName} · ${card.tierKo}`); tierEl.id = 'v48CardTier'; c.appendChild(tierEl);
+  const totEl = v46El('div', 'vc-total', `${fmtNum(card.total)} 코인`); totEl.id = 'v48CardTotal'; c.appendChild(totEl);
+  const noEl = v46El('div', 'vc-no', card.number); noEl.id = 'v48CardNo'; c.appendChild(noEl);
+  const bar = v46El('div', 'vc-bar'); const fill = v46El('i'); fill.id = 'v48CardProgress'; fill.style.width = `${Math.round(card.progress * 100)}%`; bar.appendChild(fill); c.appendChild(bar);
+  const nextEl = v46El('div', 'vc-progress-txt', card.next ? `다음 등급 ${card.nextName} 까지 ${fmtNum(card.toNext)}코인 · ${Math.round(card.progress * 100)}%` : '최상위 BLACK 등급 — 총자산 200,000코인 이상'); nextEl.id = 'v48CardNext'; c.appendChild(nextEl);
+  const holder = v46El('div', 'vc-holder'); holder.appendChild(v46El('span', null, `MEMBER · ${card.holder}`)); holder.appendChild(v46El('span', null, 'V4.8 · NON-TRANSFERABLE')); c.appendChild(holder);
+  elV48BoardBody.appendChild(c);
+  // breakdown
+  { const sec = v44Sec('총자산 실시간 계산', `현금 + 보유 차량 + 부동산 + 상업 빌딩 + 한정판 + 요트 + 헬기 = ${fmtNum(m.total)}코인`);
+    const kv = v46El('div', 'v4-kv');
+    v44Kv(kv, '현금', `${fmtNum(m.breakdown.cash)}코인`);
+    v44Kv(kv, '보유 차량', `${fmtNum(m.breakdown.cars)}코인 (${(save.ownedCars || []).length}대)`);
+    v44Kv(kv, '부동산', `${fmtNum(m.breakdown.properties)}코인 (${(save.ownedProperties || []).length}채)`);
+    v44Kv(kv, '상업 빌딩', `${fmtNum(m.breakdown.commercial)}코인 (${v48.save.commercial.owned.length}/4)`);
+    v44Kv(kv, '한정판 슈퍼카', `${fmtNum(m.breakdown.limited)}코인 (${v48.save.limited.owned.length}대)`);
+    v44Kv(kv, '요트 · 헬기', `${fmtNum(m.breakdown.yacht)} + ${fmtNum(m.breakdown.heli)}코인`);
+    v44Kv(kv, '총자산', `${fmtNum(m.total)}코인 → ${m.tierName}`, 'ok');
+    sec.appendChild(kv); elV48BoardBody.appendChild(sec); }
+  // tiers
+  { const sec = v44Sec('멤버십 등급 — SILVER → GOLD → BLACK', '총자산이 기준을 넘으면 카드가 자동으로 승급됩니다');
+    for (const t of MEMBERSHIP_TIERS) {
+      const cur = t.id === card.tier;
+      const row = v46El('div', 'v44-card' + (cur ? ' me' : ''));
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, ''); bb.appendChild(document.createTextNode(`${t.name} · ${t.ko}`)); bb.appendChild(v46El('i', 'v44-tag ' + (cur ? 'owned' : 'gold'), cur ? '현재 등급' : `총자산 ${fmtNum(t.min)}코인~`)); top.appendChild(bb);
+      row.appendChild(top); row.appendChild(v46El('div', 'c-desc', t.desc)); sec.appendChild(row);
+    }
+    elV48BoardBody.appendChild(sec); }
+  // billionaire leaderboard
+  { const sec = v44Sec('억만장자 리더보드', view.honestLabel);
+    const list = v46El('div', 'v48-lb'); list.id = 'v48BoardList';
+    for (const e of view.entries) {
+      const row = v46El('div', 'v48-lb-row' + (e.isMe ? ' me' : ''));
+      row.appendChild(v46El('span', 'lb-rank', `#${e.rank}`));
+      row.appendChild(v46El('span', 'lb-name', e.isMe ? `${e.name} (나)` : e.name));
+      row.appendChild(v46El('span', 'lb-tier t-' + e.tier, String(e.tier).toUpperCase()));
+      row.appendChild(v46El('span', 'lb-total', `${fmtNum(e.total)}코인`));
+      list.appendChild(row);
+    }
+    sec.appendChild(list);
+    const row = v46El('div', 'v4-row');
+    row.appendChild(v45Btn(view.online ? '자산 보고 · 리더보드 갱신' : '총자산 갱신', 'v4-btn', () => { const r = v48RefreshBoard(true); toast(r.ok ? '자산 보고 전송 — 같은 방 실제 플레이어와 순위 비교' : (view.online ? '잠시 후 다시 시도하세요' : '로컬 기록 갱신 — 온라인 방에 접속하면 실제 플레이어와 비교됩니다'), 1.6); }, 'v48BoardRefresh'));
+    sec.appendChild(row);
+    sec.appendChild(v46El('div', 'c-desc', `역대 최고 총자산 ${fmtNum(view.best)}코인${view.bestAt ? ` · ${new Date(view.bestAt).toLocaleString('ko-KR', { hour12: false })}` : ''} · 온라인 보고 ${v48.save.board.reports}회 · ${view.online ? '온라인 방 접속 중 — asset_report → asset_board (실제 플레이어만)' : '오프라인 — 다른 플레이어 순위는 표시하지 않습니다'}`));
+    if (view.online && view.myRank) sec.appendChild(v46El('div', 'c-desc', `내 순위 #${view.myRank} / ${view.entries.length}명`));
+    elV48BoardBody.appendChild(sec); }
+}
+
+// ------------------------------------------------------------------ debug / test API (__game.v48)
+const v48DebugApi = {
+  state: (nowMs) => v48.snapshot(nowMs == null ? Date.now() : nowMs),
+  tierInfo: (total) => { const r = tierForTotal(Number(total) || 0); return { total: Number(total) || 0, tier: r.cur.id, tierName: r.cur.name, tierKo: r.cur.ko, next: r.next ? r.next.id : null, nextName: r.next ? r.next.name : null, nextMin: r.next ? r.next.min : null, progress: r.progress, toNext: r.toNext }; },
+  membership: () => v48.membership(), card: () => v48.card(v48MpName()), board: () => v48.boardView(), applyBoard: (msg) => v48OnAssetBoard(msg), reportBoard: (force) => v48.reportBoard(force),
+  simOnline: (on, selfId, name) => { const o = v48State.simOnline; o.on = !!on; if (selfId) o.selfId = String(selfId); if (name) o.name = String(name); if (!on) { o.sent.length = 0; } v48UpdateMenus(); return { on: o.on, selfId: o.selfId, name: o.name }; },
+  simSent: () => v48State.simOnline.sent.slice(),
+  total: () => v48.assetsBreakdown(),
+  constants: { ...V48_RULES }, defs: { commercial: COMMERCIAL_DEFS.map((d) => ({ ...d })), yacht: { ...YACHT_DEF }, heli: { ...HELI_DEF }, limited: LIMITED_DEFS.map((d) => ({ ...d })), tiers: MEMBERSHIP_TIERS.map((t) => ({ ...t })) },
+  place: () => ({ commercial: (world.v48Slots || []).map((v) => ({ id: v.id, name: v.name, ci: v.ci, s: Math.round(v.s), side: v.side, len: v.len, depth: v.depth, h: v.h, tpl: v.tpl })), audit: { ...v48Place.commercialAudit }, helipad: v48Place.helipad ? { ci: v48Place.helipad.ci, s: Math.round(v48Place.helipad.s), lat: Math.round(v48Place.helipad.lat), side: v48Place.helipad.side } : null }),
+  // commercial
+  buyBiz: (id) => v48BuyBiz(id), sellBiz: (id) => v48SellBiz(id), claimBiz: (id) => v48ClaimBiz(id), claimAll: () => v48ClaimAll(),
+  setAuto: (on) => { const r = v48.setAuto(on); v48AfterAssetChange(); return r; },
+  accrue: (ms) => v48.accrue(ms == null ? Date.now() : ms), tick: (ms) => { const r = v48.tick(ms == null ? Date.now() : ms); v48AfterAssetChange(); return r; },
+  commercial: (ms) => v48.commercialList(ms == null ? Date.now() : ms),
+  // vehicles
+  buyVehicle: (k) => v48BuyVehicle(k), sellVehicle: (k) => v48SellVehicle(k),
+  boardYacht: (mode) => v48BoardYacht(mode || 'deck'), setYachtMode: (m) => v48SetYachtMode(m), exitYacht: () => v48ExitYacht(),
+  setHeli: (o = {}) => { const h = v48State.heli; for (const k of ['s', 'lat', 'alt', 'yaw', 'fwd', 'vspd']) if (o[k] != null) h[k] = Number(o[k]); return { s: h.s, lat: h.lat, alt: h.alt, yaw: h.yaw }; },
+  setCruise: (o = {}) => { const c = v48State.cruise; for (const k of ['s', 'lat', 'hdg', 'speed']) if (o[k] != null) c[k] = Number(o[k]); c.camInit = false; return { s: c.s, lat: c.lat, hdg: c.hdg, speed: c.speed }; },
+  boardHeli: () => v48BoardHeli(), exitHeli: () => v48ExitHeli(),
+  cruise: () => ({ active: v48State.cruise.active, mode: v48State.cruise.mode, s: +v48State.cruise.s.toFixed(2), lat: +v48State.cruise.lat.toFixed(2), hdg: +v48State.cruise.hdg.toFixed(3), speed: +v48State.cruise.speed.toFixed(2), kmh: +(Math.abs(v48State.cruise.speed) * 3.6).toFixed(1), dist: +v48State.cruise.dist.toFixed(1), topKmh: +v48State.cruise.topKmh.toFixed(1), seconds: +v48State.cruise.seconds.toFixed(1),
+    hud: { open: !!(elV48CruiseHud && elV48CruiseHud.classList.contains('open')), spd: elV48CruiseSpd ? elV48CruiseSpd.textContent : '', mode: elV48CruiseMode ? elV48CruiseMode.textContent : '', info: elV48CruiseInfo ? elV48CruiseInfo.textContent : '' }, bodyClass: document.body.classList.contains('v48-cruise'), camera: camera.position.toArray().map((v) => +v.toFixed(2)) }),
+  heli: () => ({ active: v48State.heli.active, s: +v48State.heli.s.toFixed(2), lat: +v48State.heli.lat.toFixed(2), alt: +v48State.heli.alt.toFixed(3), yaw: +v48State.heli.yaw.toFixed(3), vspd: +v48State.heli.vspd.toFixed(2), fwd: +v48State.heli.fwd.toFixed(2), rotor: +v48State.heli.rotor.toFixed(3), kmh: +(Math.abs(v48State.heli.fwd) * 3.6).toFixed(1), maxAlt: +v48State.heli.maxAlt.toFixed(2), topKmh: +v48State.heli.topKmh.toFixed(1), landings: v48State.heli.landings, airborne: v48State.heli.airborne, seconds: +v48State.heli.seconds.toFixed(1),
+    hud: { open: !!(elV48HeliHud && elV48HeliHud.classList.contains('open')), alt: elV48HeliAlt ? elV48HeliAlt.textContent : '', spd: elV48HeliSpd ? elV48HeliSpd.textContent : '', rotor: elV48HeliRotor ? elV48HeliRotor.textContent : '', info: elV48HeliInfo ? elV48HeliInfo.textContent : '' }, bodyClass: document.body.classList.contains('v48-heli'), camera: camera.position.toArray().map((v) => +v.toFixed(2)), pos: v48HeliPos.y ? [+v48HeliPos.x.toFixed(2), +v48HeliPos.y.toFixed(2), +v48HeliPos.z.toFixed(2)] : null }),
+  driveKeys: (o = {}) => { for (const k of ['up', 'down', 'left', 'right', 'nitro', 'brake']) if (o[k] != null) keys[k] = !!o[k]; return { up: keys.up, down: keys.down, left: keys.left, right: keys.right }; },
+  heliKeys: (o = {}) => { const K = v48State.heli.keys; for (const k of Object.keys(K)) if (o[k] != null) K[k] = !!o[k]; return { ...K }; },
+  // limited
+  buySerial: (m, s) => { const r = v48.buySerial(m, s); v48AfterAssetChange(); return r; }, buySerialAndEquip: (m) => v48LimitedBuySerial(m),
+  bid: (m, amt) => v48LimitedBid(m, amt), buyNow: (m) => v48LimitedBuyNow(m), settle: (ms) => v48SettleLimited(ms),
+  houseOffer: (m, ms) => v48.houseListing(m, ms == null ? Date.now() : ms), slotSerial: (m, ms) => v48.slotSerial(m, ms == null ? Date.now() : ms), serialPrice: (m, s) => serialPrice(m, s),
+  equip: (m, s) => v48EquipLimited(m, s), unequip: () => v48UnequipLimited(),
+  setSerialInput: (m, v) => { v48State.serialInput[m] = String(v); return v48State.serialInput[m]; },
+  limited: () => ({ owned: JSON.parse(JSON.stringify(v48.save.limited.owned)), equipped: v48.save.limited.equipped, auctions: JSON.parse(JSON.stringify(v48.save.limited.auctions)), stats: { ...v48.save.limited.stats }, last: v48.save.limited.last ? JSON.parse(JSON.stringify(v48.save.limited.last)) : null,
+    active: v48ActiveLimited() ? { id: v48ActiveLimited().rec.id, model: v48ActiveLimited().rec.model, serial: v48ActiveLimited().rec.serial, name: v48ActiveLimited().def.name, paint: '#' + v48ActiveLimited().def.paint.toString(16).padStart(6, '0') } : null,
+    badge: v48State.badge ? { name: v48State.badge.name, inScene: !!v48State.badge.parent, pos: v48State.badge.position.toArray().map((v) => +v.toFixed(3)), hasMap: !!(v48State.badge.material && v48State.badge.material.map) } : null,
+    hud: { open: !!(elV48SerialHud && elV48SerialHud.classList.contains('open')), name: elV48SerialHudName ? elV48SerialHudName.textContent : '', no: elV48SerialHudNo ? elV48SerialHudNo.textContent : '', tier: elV48SerialHudTier ? elV48SerialHudTier.textContent : '' },
+    car: { id: state.carId, paint: car && car.M && car.M.paint ? '#' + car.M.paint.color.getHexString() : null, rim: car && car.M && car.M.rim ? '#' + car.M.rim.color.getHexString() : null, caliper: car && car.M && car.M.caliper ? '#' + car.M.caliper.color.getHexString() : null, inGarage: (save.ownedCars || []).slice() } }),
+  // 3D groups
+  world: () => {
+    const out = {};
+    for (const k of ['marina', 'yacht', 'helipad', 'heli']) {
+      const g = v48State.groups[k]; if (!g) { out[k] = null; continue; }
+      const names = {}; let meshes = 0; g.traverse((o) => { if (o.isMesh) meshes += 1; if (o.name) names[o.name] = (names[o.name] || 0) + 1; });
+      out[k] = { meshes, names, inWorld: !!g.parent, pos: g.position.toArray().map((v) => +v.toFixed(2)), visible: g.visible };
+    }
+    return out;
+  },
+  prompt: () => ({ open: !!(elV48Prompt && elV48Prompt.classList.contains('open')), text: elV48PromptTxt ? elV48PromptTxt.textContent : '', kind: v48State.prompt ? v48State.prompt.kind : null }),
+  interact: () => v48PromptInteract(),
+  panel: (k) => { const isA = k !== 'board'; const body = isA ? elV48AssetBody : elV48BoardBody; const el = isA ? elV48AssetPanel : elV48BoardPanel; return { open: v48State.panels[isA ? 'asset' : 'board'], domOpen: !!(el && el.classList.contains('open')), note: (isA ? elV48AssetNote : elV48BoardNote) ? (isA ? elV48AssetNote : elV48BoardNote).textContent : '', cards: body ? body.querySelectorAll('.v44-card').length : 0, buttons: body ? body.querySelectorAll('button').length : 0, text: body ? body.textContent.slice(0, 2400) : '', html: body ? body.innerHTML.length : 0, card: body && body.querySelector('#v48Card') ? { tier: body.querySelector('#v48Card').dataset.tier, text: body.querySelector('#v48Card').textContent.slice(0, 220) } : null, rows: body ? body.querySelectorAll('#v48BoardList .v48-lb-row').length : 0 } },
+  open: (k) => v48OpenPanel(k || 'asset'), close: (k) => v48ClosePanel(k || 'asset'),
+  save: () => JSON.parse(JSON.stringify(save.v48)),
+};
+
+try { v48BuildGroups(); } catch (e) { console.warn('v48 groups init failed', e); }
+
 // ------------------------------------------------------------------ panels open / close
 function v47CloseAllPanels(except) {
   for (const k of ['plate', 'event', 'party']) { if (k === except) continue; if (v47State.panels[k]) { v47State.panels[k] = false; const el = k === 'plate' ? elV47PlatePanel : k === 'event' ? elV47EventPanel : elV47PartyPanel; if (el) el.classList.remove('open'); } }
@@ -11571,6 +12687,8 @@ if (playerChar) { try { await v46ApplyCharacterLook(); } catch (e) { /* */ } }
 if (save.v46 && save.v46.realtime && save.v46.realtime.on) { try { v46RealtimeApply(false); } catch (e) { /* */ } }
 // V4.7: restore the equipped rare plate onto the car's 3D plateMesh + settle auctions that expired while closed
 try { v47Boot(); } catch (e) { /* */ }
+// V4.8: restore high-end asset visuals (limited serial badge/finish) · settle closed-time accrual & auction timers
+try { v48Boot(); } catch (e) { /* */ }
 state.speed = 0;
 
 const clock = new THREE.Clock();
@@ -11926,6 +13044,8 @@ window.__game = {
   v46: v46DebugApi,
   // ---- V4.7 hooks: rare plate auction · guerrilla event · home party
   v47: v47DebugApi,
+  // ---- V4.8 hooks: commercial buildings · yacht · helicopter · limited serials · billionaire board
+  v48: v48DebugApi,
 };
 
 if (AUTORUN) startGame();

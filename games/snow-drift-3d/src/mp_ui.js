@@ -282,6 +282,8 @@ export function createMpUI(ctx) {
       onPartyOpen: (msg) => { if (ctx.onPartyOpen) { try { ctx.onPartyOpen(msg); } catch { /* */ } } },
       onPartyState: (msg) => { if (ctx.onPartyState) { try { ctx.onPartyState(msg); } catch { /* */ } } },
       onPartyClosed: (msg) => { if (ctx.onPartyClosed) { try { ctx.onPartyClosed(msg); } catch { /* */ } } },
+      // V4.8: billionaire asset board broadcast → forwarded to the game
+      onAssetBoard: (msg) => { if (ctx.onAssetBoard) { try { ctx.onAssetBoard(msg); } catch { /* */ } } },
       onError: (err) => {
         st.error = err || null;
         st.lastErrorText = err ? `${err.code || 'error'}${err.reason ? ' · ' + err.reason : ''}${err.fatal ? ' (fatal)' : ''}` : '';

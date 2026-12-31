@@ -8,6 +8,7 @@ import { HAIR_DYE_IDS, WARDROBE_IDS, WARDROBE, defaultV46Save } from './v46_life
 import { defaultV47Plates, migrateV47Plates } from './plate_auction.js';
 import { defaultV47Guerrilla, migrateV47Guerrilla } from './guerrilla_event.js';
 import { defaultV47Party, migrateV47Party } from './home_party.js';
+import { defaultV48Save, migrateV48 } from './luxury_assets.js';
 export const SAVE_VERSION = 1;
 export const STARTER_COINS = 1500;
 // V3.6: starter pair upgraded from the boxy Kenney k_sedan to realistic vinish models
@@ -68,6 +69,8 @@ export function defaultSave() {
     },
     // ---- V4.7: rare plate auction · guerrilla events · home party
     v47: { plates: defaultV47Plates(), guerrilla: defaultV47Guerrilla(), party: defaultV47Party() },
+    // ---- V4.8: high-end assets — commercial buildings · yacht · helicopter · limited supercars · billionaire board
+    v48: defaultV48Save(),
   };
 }
 
@@ -286,6 +289,8 @@ export function migrateSave(raw) {
     }
     out.v47 = V47;
   }
+  // V4.8: high-end assets — commercial buildings · yacht · helicopter · limited serials · billionaire board
+  out.v48 = migrateV48(raw.v48);
   out.v = SAVE_VERSION;
   return out;
 }
