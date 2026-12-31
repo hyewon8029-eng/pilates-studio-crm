@@ -1,0 +1,476 @@
+// SNOW DRIFT 3D — V4.2 multiplayer client module (browser-ready, self-contained ES module).
+//
+// Usage (from the game main loop):
+//   import { MultiplayerClient } from './server/client_protocol.js';
+//   const mp = new MultiplayerClient({
+//     url: 'wss://snow-drift-mp.<account>.workers.dev/ws',
+//     room: 'inje-morning', name: '드리프터', carId: 'r911', character: { gender: 'm', hair: 2, ... },
+//     onRoomState: (room, selfId) => { ... },       // roster / pair / phase changes
+//     onPeerState: (id, interpolated, raw) => { ... }, // remote car pose (interpolated, ~20 Hz)
+//     onTandemTick: (tick) => { ... },              // 5 Hz tandem score updates
+//     onTandemResult: (result) => { ... },          // run finished: scores + replay frames
+//   });
+//   mp.connect();
+//   // every frame:
+//   mp.updateLocalState({ pos: [x, y, z], yaw, speed, driftAngle, gear, brake, boost });
+//   // remote cars:
+//   for (const [id, st] of mp.getInterpolatedPeers()) { ... }
+//
+// Features: reconnect with exponential backoff + jitter, 20 Hz throttled state send,
+// interpolation buffer for peers, heartbeat ping/pong, four event callbacks
+// (onRoomState / onPeerState / onTandemTick / onTandemResult) plus extras
+// (onTandemMatch / onTandemStart / onTandemCountdown / onTandemDissolved / onError / onWelcome).
+
+export const PROTOCOL_VERSION = 1;
+export const CLIENT_DEFAULTS = {
+  sendHz: 20,
+  interpDelayMs: 100,       // render remote cars 100 ms in the past (smooth interpolation)
+  interpBufferMs: 1000,     // keep ~1 s of samples per peer
+  baseReconnectMs: 500,
+  maxReconnectMs: 15000,
+  jitterRatio: 0.25,
+  heartbeatMs: 10000,
+};
+
+function wrapAngle(a) {
+  const TWO_PI = Math.PI * 2;
+  let r = a % TWO_PI;
+  if (r > Math.PI) r -= TWO_PI;
+  if (r < -Math.PI) r += TWO_PI;
+  return r;
+}
+
+function lerpNum(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function lerpAngle(a, b, t) {
+  const TWO_PI = Math.PI * 2;
+  let d = (b - a) % TWO_PI;
+  if (d > Math.PI) d -= TWO_PI;
+  if (d < -Math.PI) d += TWO_PI;
+  return wrapAngle(a + d * t);
+}
+
+/** Interpolate two canonical peer states (pos/yaw/speed/driftAngle/boost; discrete fields from b). */
+export function lerpState(a, b, t) {
+  const out = { ...b };
+  if (Array.isArray(a.pos) && Array.isArray(b.pos) && a.pos.length === 3 && b.pos.length === 3) {
+    out.pos = [
+      lerpNum(a.pos[0], b.pos[0], t),
+      lerpNum(a.pos[1], b.pos[1], t),
+      lerpNum(a.pos[2], b.pos[2], t),
+    ];
+  }
+  if (typeof a.yaw === 'number' && typeof b.yaw === 'number') out.yaw = lerpAngle(a.yaw, b.yaw, t);
+  for (const key of ['speed', 'driftAngle', 'boost']) {
+    if (typeof a[key] === 'number' && typeof b[key] === 'number') out[key] = lerpNum(a[key], b[key], t);
+  }
+  // gear / brake / carId / seq are discrete → take the newer sample.
+  return out;
+}
+
+export class MultiplayerClient {
+  constructor(options = {}) {
+    this.url = options.url || '';
+    this.room = options.room || 'public';
+    this.name = options.name || '드리프터';
+    this.carId = options.carId || 'starter';
+    this.character = options.character === undefined ? null : options.character;
+
+    this.WebSocketImpl = options.WebSocketImpl || (typeof WebSocket !== 'undefined' ? WebSocket : null);
+    const defaultNow = (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+      ? () => performance.now()
+      : () => Date.now();
+    this.now = options.now || defaultNow;
+    this.timers = options.timers || {
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (id) => clearTimeout(id),
+      setInterval: (fn, ms) => setInterval(fn, ms),
+      clearInterval: (id) => clearInterval(id),
+    };
+    this.random = options.random || Math.random;
+
+    this.sendHz = options.sendHz || CLIENT_DEFAULTS.sendHz;
+    this.sendIntervalMs = 1000 / this.sendHz;
+    this.interpDelayMs = options.interpDelayMs ?? CLIENT_DEFAULTS.interpDelayMs;
+    this.interpBufferMs = options.interpBufferMs ?? CLIENT_DEFAULTS.interpBufferMs;
+    this.baseReconnectMs = options.baseReconnectMs ?? CLIENT_DEFAULTS.baseReconnectMs;
+    this.maxReconnectMs = options.maxReconnectMs ?? CLIENT_DEFAULTS.maxReconnectMs;
+    this.jitterRatio = options.jitterRatio ?? CLIENT_DEFAULTS.jitterRatio;
+    this.heartbeatMs = options.heartbeatMs ?? CLIENT_DEFAULTS.heartbeatMs;
+
+    // Event callbacks (V4.2 contract: four core callbacks + optional extras).
+    this.onRoomState = options.onRoomState || null;
+    this.onPeerState = options.onPeerState || null;
+    this.onTandemTick = options.onTandemTick || null;
+    this.onTandemResult = options.onTandemResult || null;
+    // Extras
+    this.onWelcome = options.onWelcome || null;
+    this.onTandemMatch = options.onTandemMatch || null;
+    this.onTandemCountdown = options.onTandemCountdown || null;
+    this.onTandemStart = options.onTandemStart || null;
+    this.onTandemDissolved = options.onTandemDissolved || null;
+    this.onError = options.onError || null;
+    this.onOpen = options.onOpen || null;
+    this.onClose = options.onClose || null;
+
+    this.status = 'idle'; // idle | connecting | open | reconnecting | closed
+    this.joined = false;   // true after the server's welcome (join accepted)
+    this.ws = null;
+    this.id = null;
+    this.roomState = null;
+    this.serverConfig = null;
+    this.peers = new Map(); // peerId -> { buffer: [{at, state}], latest, lastAt }
+    this.localState = null;
+    this._pendingCharacter = undefined;
+    this.seq = 0;
+
+    this.tandem = null;        // { pairId, players }
+    this.countdown = null;     // last tandem_countdown msg
+    this.run = null;           // last tandem_start msg
+    this.lastTick = null;      // last tandem_tick msg
+    this.lastResult = null;    // last tandem_result msg
+    this.lastError = null;
+    this.latencyMs = null;
+
+    this.reconnectAttempt = 0;
+    this.reconnectTimer = null;
+    this._flushTimer = null;
+    this._hbTimer = null;
+    this._lastStateSentAt = -1e15;
+    this._lastRecvAt = 0;
+    this.manualClose = false;
+
+    this.stats = { stateSent: 0, sent: 0, recv: 0, dropped: 0, reconnects: 0 };
+  }
+
+  // ───────────────────────────── connection ─────────────────────────────
+
+  connect() {
+    this.manualClose = false;
+    if (this.status === 'open' || this.status === 'connecting' || this.status === 'reconnecting') return;
+    this._open();
+  }
+
+  _open() {
+    if (!this.WebSocketImpl) {
+      this._emitError({ code: 'websocket_unavailable', fatal: true });
+      return;
+    }
+    this.joined = false;
+    this.status = this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting';
+    const sep = this.url.includes('?') ? '&' : '?';
+    const full = `${this.url}${sep}room=${encodeURIComponent(this.room)}`;
+    this.lastUrl = full;
+    let ws;
+    try {
+      ws = new this.WebSocketImpl(full);
+    } catch {
+      this.status = 'reconnecting';
+      this.stats.reconnects += 1;
+      this._scheduleReconnect();
+      return;
+    }
+    this.ws = ws;
+    ws.onopen = () => this._onOpen(ws);
+    ws.onmessage = (ev) => {
+      if (ws !== this.ws) return;
+      const data = ev && ev.data !== undefined ? ev.data : ev;
+      this._onRaw(data);
+    };
+    ws.onclose = (ev) => this._onClose(ws, ev);
+    ws.onerror = () => { /* a close event always follows in browsers/Workers */ };
+  }
+
+  _onOpen(ws) {
+    if (ws !== this.ws) return;
+    this.status = 'open';
+    this._lastRecvAt = this.now();
+    this._sendRaw({ t: 'join', v: PROTOCOL_VERSION, name: this.name, carId: this.carId, character: this.character });
+    this._startHeartbeat();
+    if (typeof this.onOpen === 'function') this.onOpen();
+  }
+
+  disconnect(code = 1000, reason = 'client_disconnect') {
+    this.manualClose = true;
+    this.joined = false;
+    this._clearTimers();
+    const ws = this.ws;
+    this.ws = null;
+    this.status = 'closed';
+    try { if (ws) ws.close(code, reason); } catch { /* ignore */ }
+  }
+
+  _clearTimers() {
+    this._stopHeartbeat();
+    if (this.reconnectTimer !== null) { this.timers.clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
+    if (this._flushTimer !== null) { this.timers.clearTimeout(this._flushTimer); this._flushTimer = null; }
+  }
+
+  _startHeartbeat() {
+    this._stopHeartbeat();
+    this._hbTimer = this.timers.setInterval(() => {
+      if (this.status === 'open') this._sendRaw({ t: 'ping', ts: this.now() });
+    }, this.heartbeatMs);
+  }
+
+  _stopHeartbeat() {
+    if (this._hbTimer !== null) {
+      this.timers.clearInterval(this._hbTimer);
+      this._hbTimer = null;
+    }
+  }
+
+  _onClose(ws, ev) {
+    if (ws !== this.ws) return;
+    this.ws = null;
+    this.joined = false;
+    this._stopHeartbeat();
+    if (this._flushTimer !== null) { this.timers.clearTimeout(this._flushTimer); this._flushTimer = null; }
+    if (this.manualClose) {
+      this.status = 'closed';
+      if (typeof this.onClose === 'function') this.onClose(ev);
+      return;
+    }
+    this.status = 'reconnecting';
+    this.stats.reconnects += 1;
+    if (typeof this.onClose === 'function') this.onClose(ev);
+    this._scheduleReconnect();
+  }
+
+  _scheduleReconnect() {
+    if (this.reconnectTimer !== null) return;
+    const attempt = this.reconnectAttempt; // 0-based
+    const base = Math.min(this.maxReconnectMs, this.baseReconnectMs * Math.pow(2, attempt));
+    const jitter = base * this.jitterRatio * (this.random() * 2 - 1);
+    const delay = Math.max(0, Math.round(base + jitter));
+    this.reconnectAttempt += 1;
+    this.nextReconnectDelayMs = delay;
+    this.reconnectTimer = this.timers.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (!this.manualClose) this._open();
+    }, delay);
+  }
+
+  // ───────────────────────────── sending ─────────────────────────────
+
+  isConnected() {
+    return this.status === 'open' && this.ws !== null;
+  }
+
+  _sendRaw(obj) {
+    if (this.status !== 'open' || !this.ws) return false;
+    try {
+      this.ws.send(JSON.stringify(obj));
+      this.stats.sent += 1;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Game-facing actions are only valid after the server accepted our join (welcome). */
+  _sendAction(obj) {
+    if (!this.joined) return false;
+    return this._sendRaw(obj);
+  }
+
+  /**
+   * Feed the latest local vehicle telemetry (called every frame). Sends at most
+   * `sendHz` (default 20 Hz); calls in between coalesce into one trailing send.
+   * Returns true when the frame was sent immediately.
+   */
+  updateLocalState(partial) {
+    if (!partial || typeof partial !== 'object') return false;
+    // `character` is sent once on the next state frame (join already carried the initial one).
+    if (partial.character !== undefined) this._pendingCharacter = partial.character;
+    const { character: _character, ...rest } = partial;
+    this.localState = { ...(this.localState || {}), ...rest };
+    if (this.status !== 'open' || !this.joined) {
+      this.stats.dropped += 1;
+      return false;
+    }
+    return this._throttledSend(this.now());
+  }
+
+  _throttledSend(now) {
+    const due = this._lastStateSentAt + this.sendIntervalMs;
+    if (now >= due) return this._flushState(now);
+    if (this._flushTimer === null) {
+      const wait = Math.max(1, Math.ceil(due - now));
+      this._flushTimer = this.timers.setTimeout(() => {
+        this._flushTimer = null;
+        if (this.status === 'open' && this.joined && this.localState) this._flushState(this.now());
+      }, wait);
+    }
+    return false;
+  }
+
+  _flushState(now) {
+    if (this.status !== 'open' || !this.joined || !this.localState) return false;
+    this.seq += 1;
+    const payload = { t: 'state', seq: this.seq, ...this.localState };
+    if (this._pendingCharacter !== undefined) {
+      payload.character = this._pendingCharacter;
+      this._pendingCharacter = undefined;
+    }
+    const ok = this._sendRaw(payload);
+    if (ok) {
+      this._lastStateSentAt = now;
+      this.stats.stateSent += 1;
+    }
+    return ok;
+  }
+
+  sendReady(ready = true) { return this._sendAction({ t: 'ready', ready: ready === true }); }
+  joinTandem() { return this._sendAction({ t: 'join_tandem' }); }
+  leaveTandem() { return this._sendAction({ t: 'leave_tandem' }); }
+  sendFinish() { return this._sendAction({ t: 'finish' }); }
+  sendRematch() { return this._sendAction({ t: 'rematch' }); }
+  sendPing() { return this._sendRaw({ t: 'ping', ts: this.now() }); }
+
+  // ───────────────────────────── receiving ─────────────────────────────
+
+  _onRaw(data) {
+    if (typeof data !== 'string' || data.length > 65536) return;
+    let msg;
+    try { msg = JSON.parse(data); } catch { return; }
+    if (!msg || typeof msg !== 'object' || typeof msg.t !== 'string') return;
+    this.stats.recv += 1;
+    this._lastRecvAt = this.now();
+    this._handleMessage(msg);
+  }
+
+  _handleMessage(msg) {
+    switch (msg.t) {
+      case 'welcome':
+        this.id = msg.id;
+        this.joined = true;
+        this.serverConfig = msg.config || null;
+        this.reconnectAttempt = 0;
+        this.status = 'open';
+        this._setRoom(msg.room);
+        if (typeof this.onWelcome === 'function') this.onWelcome(msg);
+        break;
+      case 'room':
+        this._setRoom(msg.room || msg);
+        break;
+      case 'peer':
+        this._onPeer(msg);
+        break;
+      case 'tandem_match':
+        this.tandem = { pairId: msg.pairId, players: msg.players || [], swapped: !!msg.swapped };
+        if (typeof this.onTandemMatch === 'function') this.onTandemMatch(msg);
+        break;
+      case 'tandem_countdown':
+        this.countdown = msg;
+        if (typeof this.onTandemCountdown === 'function') this.onTandemCountdown(msg);
+        break;
+      case 'tandem_start':
+        this.run = msg;
+        this.countdown = null;
+        if (typeof this.onTandemStart === 'function') this.onTandemStart(msg);
+        break;
+      case 'tandem_tick':
+        this.lastTick = msg;
+        if (typeof this.onTandemTick === 'function') this.onTandemTick(msg);
+        break;
+      case 'tandem_result':
+        this.lastResult = msg;
+        this.run = null;
+        if (typeof this.onTandemResult === 'function') this.onTandemResult(msg);
+        break;
+      case 'tandem_dissolved':
+        this.tandem = null;
+        this.run = null;
+        this.countdown = null;
+        if (typeof this.onTandemDissolved === 'function') this.onTandemDissolved(msg);
+        break;
+      case 'pong':
+        if (typeof msg.ts === 'number') this.latencyMs = Math.max(0, this.now() - msg.ts);
+        break;
+      case 'error':
+        this.lastError = msg;
+        if (typeof this.onError === 'function') this.onError(msg);
+        break;
+      default:
+        break;
+    }
+  }
+
+  _setRoom(room) {
+    if (!room || typeof room !== 'object') return;
+    this.roomState = room;
+    if (Array.isArray(room.players)) {
+      const ids = new Set(room.players.map((p) => p.id));
+      for (const id of [...this.peers.keys()]) {
+        if (id === this.id || !ids.has(id)) this.peers.delete(id);
+      }
+    }
+    if (typeof this.onRoomState === 'function') this.onRoomState(room, this.id);
+  }
+
+  _onPeer(msg) {
+    const id = msg.id;
+    const state = msg.state;
+    if (!id || !state || typeof state !== 'object' || !Array.isArray(state.pos)) return;
+    if (id === this.id) return;
+    const at = this.now();
+    let buf = this.peers.get(id);
+    if (!buf) {
+      buf = { id, buffer: [], latest: null, lastAt: 0 };
+      this.peers.set(id, buf);
+    }
+    buf.buffer.push({ at, state });
+    buf.latest = state;
+    buf.lastAt = at;
+    const cutoff = at - this.interpBufferMs;
+    while (buf.buffer.length > 2 && buf.buffer[0].at < cutoff) buf.buffer.shift();
+    if (buf.buffer.length > 40) buf.buffer.splice(0, buf.buffer.length - 40);
+    if (typeof this.onPeerState === 'function') {
+      const interp = this.getPeerState(id, at - this.interpDelayMs) || state;
+      this.onPeerState(id, interp, state);
+    }
+  }
+
+  /**
+   * Interpolated remote car state at `renderAt` (default: now - interpDelayMs).
+   * Linear for pos/speed/driftAngle/boost, shortest-arc for yaw, clamped at the newest sample.
+   */
+  getPeerState(id, renderAt = this.now() - this.interpDelayMs) {
+    const buf = this.peers.get(id);
+    if (!buf || buf.buffer.length === 0) return null;
+    const arr = buf.buffer;
+    if (renderAt <= arr[0].at) return { ...arr[0].state, pos: arr[0].state.pos ? arr[0].state.pos.slice() : undefined };
+    const last = arr[arr.length - 1];
+    if (renderAt >= last.at) return { ...last.state, pos: last.state.pos ? last.state.pos.slice() : undefined };
+    for (let i = arr.length - 1; i > 0; i -= 1) {
+      const a = arr[i - 1];
+      const b = arr[i];
+      if (a.at <= renderAt) {
+        const span = b.at - a.at;
+        const alpha = span > 0 ? (renderAt - a.at) / span : 1;
+        return lerpState(a.state, b.state, alpha);
+      }
+    }
+    return { ...last.state };
+  }
+
+  /** All peers' interpolated states as a Map(id → state). */
+  getInterpolatedPeers(renderAt = this.now() - this.interpDelayMs) {
+    const out = new Map();
+    for (const id of this.peers.keys()) {
+      const st = this.getPeerState(id, renderAt);
+      if (st) out.set(id, st);
+    }
+    return out;
+  }
+
+  _emitError(err) {
+    this.lastError = err;
+    if (typeof this.onError === 'function') this.onError(err);
+  }
+}
+
+export default MultiplayerClient;

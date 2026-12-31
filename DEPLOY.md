@@ -1,3 +1,16 @@
+# snow-drift-3d V4.2.1 배포 안내 (30 km Floating-Origin 월드 · 5권역 구역 · Cloudflare 실시간 멀티클라이언트 — 배포 총 용량은 동기화 후 측정값으로 갱신, 초기 번들 증가 거의 없음)
+
+**V4.2.1 (2026-12-31)** — 독립 검증된 `world30_staging/`(53/53) · `server/`(125/125)를 본체 `src/`에 연동(껍데기 없음 — 모든 좌표·네트워크 상태·오프라인 폴백이 실제 동작):
+- **30 km 월드** `src/world30_layout.js` 편입: 75청크 × 400 m = 30,000 m 폐루프(seed 30075) · 5권역(알파인 6.8 km / 휴게소 4.4 / 터널·고속도로 4.8 / 해안선 7.6 / 네온 도심 6.4) · civic 17 · 주거 76(터널 0) · 주유소 5 · 랜드마크 12 · 톨 2 · 카메라 10 · overlapAudit 겹침 0.
+- **Floating Origin** `src/floating_origin.js` 편입: `worldRoot.position = −원점`, 차·카메라가 1,500 m 넘게 벗어나면 400 m 격자에 재중심 → 렌더 좌표 항상 ≤ 1,500 m(30 km 1랩 200 km/h 자기검증: 재중심 19회 · 왕복/연속 오차 < 1e-9 m · FP32 ULP ≥ 2× 개선). 인제 서킷 진입 중 원점 (0,0) 고정 · 퇴장 시 s/origin/청크/미니맵 정확 복원.
+- **청크 스트리밍** `World30Streamer` + `ChunkLodPool`(런타임 ±2 = 5슬롯, 클래스는 ±5 = 11슬롯 검증): 풀 슬롯 재사용 · build/dispose 동수 · 메모리 평탄. 권역별 랜드마크(구조기지·전망대·휴게소·캠핑장·터널 대피소×3·포털×2·선착장·등대·야시장) · 독립 주유소 5(주유원 NPC) · 직업 건물 17종 실좌표 생성.
+- **멀티플레이** `src/mp_client.js`(=`server/client_protocol.js`) + `src/mp_ui.js`: `≡ → 멀티플레이` 패널 — 방 만들기/참가/빠른 입장/서버 주소 설정/연결 해제, 로스터, LEAD/CHASE 텐덤(대기·READY·틱 점수·결과), 20 Hz 상태·100 ms 보간, 원격 클론(공유 GLB 분리만, dispose 금지), 재연결 백오프, **주소가 없으면 "오프라인 — 서버 미배포" 정직 표시, AI 라이벌 없음**, 전 DOM `createElement`/`textContent`(innerHTML 0).
+- **공개 서버 배포(사용자 PC 1회)**: `cd server && wrangler login && wrangler deploy` → 출력된 `wss://<name>.workers.dev/ws`를 패널 "서버 주소"에 입력·저장. 로컬 테스트: `deno run --allow-net --allow-read server/tests/local_ws_server.mjs 8787` → `ws://127.0.0.1:8787/ws`.
+- **검증**: `tools/functest.py` **302 체크**(신규 11) → **301/302 통과 · errors 0** (실패 1건 헤드리스 SwiftShader `CONTEXT_LOST_WEBGL` 콘솔 경고). 스크린샷 `shots/v421_world30_overview.png` · `v421_world30_zoning.png` · `v421_landmarks.png` · `v421_floating_origin.png` · `v421_multiplayer_ui.png` · `v421_multiplayer_online.png` · `v421_inje_return.png` (`tools/capture_v421.py`). `main` 브랜치 무변경, `snow-drift-3d` 브랜치에만 커밋.
+- **한계**: 런타임 청크 창 ±2(±800 m — 먼 지평선 팝인 있음), 공개 Cloudflare 서버 미배포(로컬 릴레이·커스텀 주소만 실제 온라인), 원격 클론은 트래픽 GLB 4종 클론(911 GLB 아님), 커스텀 캐릭터는 패널 요약만, LOD는 단계 기록만(메시 동일), SwiftShader 경고 227건(오류 0).
+
+---
+
 # snow-drift-3d V4.2.0 배포 안내 (옥탄가·타이어 물리 · 리버리 에디터 · 셀프 세차·다이노 · Poly Haven CC0 프롭 16종 · 인제 감성 산악 서킷 — 배포 총 55.5 MB, 초기 첫 화면 +0 MB(비차량 GLB는 전부 지연 로딩))
 
 **V4.2.0 (2026-12-31)** — 독립 검증된 스테이징 모듈 3종을 본체에 합체(모든 기능 실제 물리·상태·코인·localStorage·3D 반영):

@@ -44,6 +44,10 @@ import * as CW from './carwash_dyno.js';
 import * as INJE from './inje_circuit.js';
 import { createInjeTrackAdapter } from './inje_adapter.js';
 import { createV420UI } from './v420_ui.js';
+// V4.2.1: 30 km floating-origin world (world30 layout + fixed chunk pool) and the Cloudflare multiplayer client
+import { WORLD30, ZONES, ZONE_BY_ID, zoneOfS, zoneOfChunk, generateWorld30Layout, layoutSummary } from './world30_layout.js';
+import { FloatingOrigin, ChunkLodPool } from './floating_origin.js';
+import { createMpUI } from './mp_ui.js';
 
 const params = new URLSearchParams(location.search);
 const AUTORUN = params.get('autorun') === '1';
@@ -103,7 +107,7 @@ const elCharBtn = $('charBtn'), elCharPanel = $('charPanel'), elCharBody = $('ch
 const elFsdHud = $('fsdHud'), elFsdState = $('fsdState'), elFsdLead = $('fsdLead'), elFsdViewBtn = $('fsdViewBtn'), elFsdCanvas = $('fsdCanvas');
 const elBldgBtn = $('bldgBtn'), elInteriorAct = $('interiorAct'), elInteriorBtnRow = $('interiorBtns');
 const elWalkCamBtn = $('walkCamBtn');
-const fsdCtx = elFsdCanvas ? elFsdCanvas.getContext('2d') : null;
+const fsdCtx = elFsdCanvas ? elFsdCanvas.getContext('2d', { willReadFrequently: true }) : null;   // CPU-backed: a SwiftShader WebGL context reset must not blank the vector overlay
 
 // ------------------------------------------------------------------ V4.0: command tray (≡) · vector wanted stars · mute icon state
 function setMenuOpen(on) {
@@ -113,7 +117,7 @@ function setMenuOpen(on) {
 elMenuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(!elMenuTray.classList.contains('open')); });
 elMenuTray.addEventListener('pointerdown', (e) => e.stopPropagation());
 // V4.1.5: in-app CC BY 4.0 / CC0 1.0 license & credits modal (credits_view.js injects its own CSS, zero innerHTML)
-const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: 'SNOW DRIFT 3D · V4.2.0' });
+const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: 'SNOW DRIFT 3D · V4.2.1' });
 if (elCreditsBtn) elCreditsBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); creditsModal.open(); audio.click(520); });
 const STAR_PATH = 'M12 3.4l2.55 5.4 5.9.75-4.35 4.15 1.1 5.9L12 16.75 6.8 19.6l1.1-5.9L3.55 9.55l5.9-.75z';
 function setWantedStars(n) { if (elWantedStars) elWantedStars.innerHTML = [0, 1, 2].map((i) => `<svg class="${i < n ? 'lit' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`).join(''); }
@@ -148,6 +152,14 @@ renderer.toneMapping = THREE.NoToneMapping;
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); }, false);
 
 const scene = new THREE.Scene();
+// V4.2.1 floating origin: every world-space object lives under worldRoot, whose position is −origin
+// (origin snaps to a 400 m lattice whenever the car drifts > 1,500 m away → GPU-visible coords stay ≤ ±1,500 m).
+// worldContent holds the main-world stream (chunks · props · NPCs · traffic · interiors · FX) and is what gets
+// hidden while the Inje circuit is active; car / camera / sky / lights / precipitation stay direct children of worldRoot.
+const worldRoot = new THREE.Group(); worldRoot.name = 'worldRoot';
+const worldContent = new THREE.Group(); worldContent.name = 'worldContent';
+worldRoot.add(worldContent);
+scene.add(worldRoot);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.25, 3200);
 camera.layers.enable(1);
 
@@ -167,14 +179,34 @@ const mats = makeWorldMaterials(shared, assets);
 const createTraffic = makeTrafficFactory(assets);
 const glowTex = makeGlowTexture('rgba(255,214,150,1)', 'rgba(255,120,60,0.35)');
 // V3.6: 76 real-estate listings are generated first so the city tower row can reserve their footprints
-const propDefs = buildPropertyDefs(track, L / NCH, L);
-const world = buildWorld(scene, track, mats, assets, {
+// V4.2.1: 30 km layout (seed 30075) — civic 17 · properties 76 · fuel 5 · landmarks 12 · tolls 2 · cameras 10
+const worldLayout = generateWorld30Layout({ track: mainTrack });
+const propDefs = worldLayout.properties;
+const world = buildWorld(worldContent, track, mats, assets, {
+  layout: worldLayout,
   glowTex, uTime: sharedTime, uSunDir: shared.uSunDir,
   tReflect: shared.tReflect, uReflMatrix: shared.uReflMatrix,
   parkedCar: (kind, i) => createTraffic(kind, i),
   reservations: propDefs.filter((p) => p.cityFront).map((p) => ({ ci: p.ci, side: p.side, s: p.s, len: p.w })),
 });
-const props = createProperties(scene, track, world, { defs: propDefs, mats, assets });
+const props = createProperties(worldContent, track, world, { defs: propDefs, mats, assets });
+// V4.2.1 floating origin (1,500 m threshold · 400 m snap lattice)
+const w30Origin = new FloatingOrigin({ threshold: 1500, snap: 400 });
+w30Origin.applyRoot(worldRoot);
+// V4.2.1: camera lives inside worldRoot (world position = local − origin). Every lookAt target in this file is
+// written in the same absolute frame as camera.position, so the target must be shifted by −origin for THREE.lookAt.
+function camLookAt(x, y, z) {
+  // V4.2.1: accepts either numeric x,y,z or a Vector3 (snapCamera / cinematic orbit pass camLook) — the world-space
+  // target is shifted by the floating-origin offset because the camera lives inside worldRoot.
+  if (x && typeof x === 'object') camera.lookAt(x.x - w30Origin.ox, x.y, x.z - w30Origin.oz);
+  else camera.lookAt(x - w30Origin.ox, y, z - w30Origin.oz);
+}
+function w30Recenter(x, z) {
+  if (inje.active) return null;
+  const ev = w30Origin.update(x, z);
+  if (ev) { w30Origin.applyRoot(worldRoot); state.w30 = { ox: ev.ox, oz: ev.oz, recenters: ev.count }; }
+  return ev;
+}
 
 // ------------------------------------------------------------------ sky (Poly Haven CC0 HDRIs + dark) & PMREM env maps
 function makeDarkSkyTex() {
@@ -226,14 +258,14 @@ const skyMat = new THREE.ShaderMaterial({
 });
 const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), skyMat);
 skyDome.scale.setScalar(2500); skyDome.frustumCulled = false; skyDome.renderOrder = -10;
-scene.add(skyDome);
+worldRoot.add(skyDome);
 scene.environment = envMaps.alpine;
 scene.environmentIntensity = 0.55;
 
 const fog = new THREE.FogExp2(0xab818a, 0.00055);
 scene.fog = fog;
 const hemi = new THREE.HemisphereLight(0x8aa2dc, 0x94809a, 0.30);
-scene.add(hemi);
+worldRoot.add(hemi);
 const sun = new THREE.DirectionalLight(0xffa25e, 4.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -241,7 +273,7 @@ sun.shadow.camera.left = -46; sun.shadow.camera.right = 46;
 sun.shadow.camera.top = 46; sun.shadow.camera.bottom = -46;
 sun.shadow.camera.near = 10; sun.shadow.camera.far = 330;
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
-scene.add(sun); scene.add(sun.target);
+worldRoot.add(sun); worldRoot.add(sun.target);
 
 const sunHaze = new THREE.Group();
 {
@@ -252,12 +284,12 @@ const sunHaze = new THREE.Group();
   const s2 = new THREE.Sprite(m2); s2.scale.set(1500, 1100, 1); s2.position.copy(sunDir).multiplyScalar(1150).setY(140);
   sunHaze.add(s1, s2);
 }
-scene.add(sunHaze);
+worldRoot.add(sunHaze);
 
 // tunnel ceiling fill lights (enabled while driving through the tunnel)
 const tunnelLights = [0, 1].map(() => {
   const l = new THREE.PointLight(0xfff0d8, 0, 55, 1.6);
-  scene.add(l); return l;
+  worldRoot.add(l); return l;
 });
 
 const post = createPost(renderer);
@@ -322,7 +354,7 @@ let carCacheEvictions = 0;
 const carDisposeStats = { rigs: 0, ownGeos: 0, ownMats: 0, textures: 0, canvasTexs: 0, sharedGeos: 0, sharedMats: 0, sharedTexs: 0 };
 const carCacheFreed = { geos: 0, mats: 0, texs: 0 };
 let car = makePlayerCar(assets.playerCar, assets);
-scene.add(car.group);
+worldRoot.add(car.group);
 // V4.1.1: rigged CC0 third-person character (Idle / Walk / Run) for on-foot play, homes and job buildings.
 // The look is a small JSON spec { gender, skin, hairStyle, hairColor, topColor, bottomColor } saved in
 // localStorage `snowdrift3d.character.v1` (shared with the ≡ → 캐릭터 panel).
@@ -363,7 +395,7 @@ const contactShadow = (() => {
   const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 1, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   const grp = new THREE.Group(); grp.name = 'contactShadow'; grp.renderOrder = 1;
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat); plane.rotation.x = -Math.PI / 2; grp.add(plane);
-  scene.add(grp);
+  worldRoot.add(grp);
   // warm headlight pool on the asphalt in front of the car (visible at night / dusk / rain)
   const hpC = document.createElement('canvas'); hpC.width = 128; hpC.height = 128; const hx = hpC.getContext('2d');
   const hg = hx.createRadialGradient(64, 64, 2, 64, 64, 62); hg.addColorStop(0, 'rgba(255,236,200,0.95)'); hg.addColorStop(0.45, 'rgba(255,214,160,0.35)'); hg.addColorStop(1, 'rgba(255,200,140,0)');
@@ -483,9 +515,9 @@ function selectCar(id, opts = {}) {
     next.applyGarage(garage);
     next.setBlinkers(false, false);
     disposeCarRig(car);
-    scene.remove(car.group);
+    worldRoot.remove(car.group);
     car = next;
-    scene.add(car.group);
+    worldRoot.add(car.group);
     state.carId = spec.id; state.carSpec = spec;
     v420OnCarChange();     // V4.2.0: fuel tank · tyre set · wash state · saved livery follow the mounted car
     carVisits[spec.id] = (carVisits[spec.id] || 0) + 1;
@@ -543,13 +575,13 @@ const trafficPool = [];
     const kind = kinds[i];
     const mesh = createTraffic(kind, i);
     mesh.visible = false;
-    scene.add(mesh);
+    worldContent.add(mesh);
     trafficPool.push({ mesh, kind, active: false, s: 0, lat: 0, v: 0, prevDs: 999, hitT: 0, halfLen: halfLen[kind] || 2.3 });
   }
 }
 const TRAFFIC_TARGET = 8;
 const LANES = [-3.6, 0, 3.6];
-const fsd = createFsd(scene, { track, lanes: LANES });
+const fsd = createFsd(worldContent, { track, lanes: LANES });
 
 function wrapDelta(a, b) { let d = (a - b) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L; return d; }
 
@@ -620,7 +652,7 @@ function makeParticleSystem(count, blending, additive = false) {
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false; points.layers.set(1);
   points.renderOrder = additive ? 8 : 6;
-  scene.add(points);
+  worldRoot.add(points);
   return { points, geo, mat, pos, size, alpha, color, rot, variant, count, active: count, cursor: 0 };
 }
 const dotTex = makeSoftDotTexture();
@@ -688,7 +720,7 @@ const snowfall = (() => {
   });
   const pts = new THREE.Points(geo, mat);
   pts.frustumCulled = false; pts.layers.set(1); pts.renderOrder = 4;
-  scene.add(pts);
+  worldRoot.add(pts);
   return { pts, geo, pos, seed, N, base: pos.slice(), mat };
 })();
 
@@ -709,7 +741,7 @@ const rainfall = (() => {
   });
   const pts = new THREE.Points(geo, mat);
   pts.frustumCulled = false; pts.layers.set(1); pts.renderOrder = 4; pts.visible = false;
-  scene.add(pts);
+  worldRoot.add(pts);
   return { pts, geo, pos, seed, N, base: pos.slice(), mat };
 })();
 
@@ -733,7 +765,7 @@ function makeTrailStrip() {
   g.setIndex(idx);
   const mesh = new THREE.Mesh(g, trailMat);
   mesh.frustumCulled = false; mesh.layers.set(1); mesh.renderOrder = 1;
-  scene.add(mesh);
+  worldRoot.add(mesh);
   return { mesh, geo: g, pts: [], lastX: 1e9, lastZ: 1e9, dist: 0 };
 }
 const trailL = makeTrailStrip(), trailR = makeTrailStrip();
@@ -1054,6 +1086,7 @@ const state = {
   prevS: 0, signalLast: null, tollLast: null, camLast: null, camBest: {}, topSpeedKmh: 0,
   policeActive: 0, sirenOn: false,
   jobSiren: false,            // V4.1.2: siren from a job (paramedic / police) — OR'ed into the wanted siren state
+  w30: { ox: 0, oz: 0, recenters: 0 },   // V4.2.1 floating-origin snapshot (render root offset = −ox,−oz)
 };
 
 // V4.1.2: per-job unique mechanic system (created at the bottom once every module helper exists)
@@ -1454,7 +1487,7 @@ function desiredCamera(f, outPos, outLook) {
 function snapCamera() {
   const f = track.sample(state.s, frame);
   desiredCamera(f, camPos, camLook);
-  camera.position.copy(camPos); camera.lookAt(camLook); camInit = true;
+  camera.position.copy(camPos); camLookAt(camLook); camInit = true;
 }
 
 function updateCamera(dt, f) {
@@ -1473,7 +1506,8 @@ function updateCamera(dt, f) {
     // pitch kick & shake
     const kick = state.camKick * (mode === 'cockpit' ? 0.016 : 0.012);
     local.y += car.body.position.y + kick * 0.25;
-    tmpV.copy(local); car.group.localToWorld(tmpV); // car.group has the car's world transform (body offset added above)
+    tmpV.copy(local); car.group.localToWorld(tmpV); // V4.2.1: localToWorld returns render space (world − origin) → back to the absolute frame
+    tmpV.x += w30Origin.ox; tmpV.z += w30Origin.oz;
     camera.position.copy(tmpV);
     if (state.shake > 0.001) {
       const s = state.shake * 0.10;
@@ -1483,7 +1517,7 @@ function updateCamera(dt, f) {
     const yaw = f.yaw + state.steerVis * (mode === 'cockpit' ? -0.11 : -0.05) * (state.speed > 2 ? 1 : 0);
     const pitch = (mode === 'cockpit' ? rig.cockpitPitch : rig.hoodPitch) - kick * 2.0 - (state.camKick > 0.01 ? state.camKick * 0.01 : 0);
     const dx = -Math.sin(yaw) * Math.cos(pitch), dz = -Math.cos(yaw) * Math.cos(pitch), dy = Math.sin(pitch);
-    camera.lookAt(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10);
+    camLookAt(camera.position.x + dx * 10, camera.position.y + dy * 10, camera.position.z + dz * 10);
     camera.rotation.z += car.body.rotation.z * 0.25;
     fovT = (mode === 'cockpit' ? 82 + aspectF * 6 : 70 + aspectF * 4) + Math.min(1, state.speed / 90) * 3;
     camera.fov += (fovT - camera.fov) * Math.min(1, dt * 6);
@@ -1509,7 +1543,7 @@ function updateCamera(dt, f) {
     fovT = 40 + Math.min(1, state.speed / 90) * 5;
     camera.fov += (fovT - camera.fov) * Math.min(1, dt * 3);
     camera.position.copy(camPos);
-    camera.lookAt(camLook);
+    camLookAt(camLook);
     camera.updateMatrixWorld();
     return;
   }
@@ -1531,7 +1565,7 @@ function updateCamera(dt, f) {
     camera.position.y += (Math.random() - 0.5) * s * 0.7;
     camera.position.z += (Math.random() - 0.5) * s;
   }
-  camera.lookAt(camLook.x + (Math.random() - 0.5) * state.shake * 0.5, camLook.y + (Math.random() - 0.5) * state.shake * 0.4 - state.camKick * 0.10, camLook.z);
+  camLookAt(camLook.x + (Math.random() - 0.5) * state.shake * 0.5, camLook.y + (Math.random() - 0.5) * state.shake * 0.4 - state.camKick * 0.10, camLook.z);
   camera.updateMatrixWorld();
 }
 
@@ -1572,7 +1606,7 @@ function updateWalkCamera(dt) {
   camera.updateProjectionMatrix();
   if (state.walkCam === 'first') {
     camera.position.set(px, gy + 1.65 + bob, pz);
-    camera.lookAt(camera.position.x + lx * 10, camera.position.y + ly * 10, camera.position.z + lz * 10);
+    camLookAt(camera.position.x + lx * 10, camera.position.y + ly * 10, camera.position.z + lz * 10);
     camera.updateMatrixWorld();
     w.eyeY = camera.position.y; w.camDist = 0;
     return;
@@ -1592,7 +1626,7 @@ function updateWalkCamera(dt) {
   const camGy = world.groundY(camS, camLat);
   const camY = Math.max(camGy + 0.5, gy + 1.95 + spch * 1.7 + bob * 0.4);
   camera.position.set(cf.px + cf.rx * camLat, camY, cf.pz + cf.rz * camLat);
-  camera.lookAt(px + lx * 4, gy + 1.35 + (spch > 0 ? spch * 2.2 : 0), pz + lz * 4);
+  camLookAt(px + lx * 4, gy + 1.35 + (spch > 0 ? spch * 2.2 : 0), pz + lz * 4);
   camera.updateMatrixWorld();
   w.eyeY = camera.position.y; w.camDist = dist;
 }
@@ -1723,6 +1757,7 @@ function emitFlames(dur = 0.12) {
   car.group.updateMatrixWorld(true);
   for (const tip of car.exhaustTips) {
     tmpV.copy(tip); car.group.localToWorld(tmpV);
+    tmpV.x += w30Origin.ox; tmpV.z += w30Origin.oz;   // V4.2.1: particles live in the absolute world frame
     for (let k = 0; k < n; k++) {
       const back = 3.5 + Math.random() * 4.5;
       const fwd = car.group.rotation.y;
@@ -1919,6 +1954,7 @@ function step(dt) {
     stepTraffic(dt, false);
     updateCarVisual(dt, f);
     updateWalkCamera(dt);
+    if (!inje.active) w30Recenter(f.px + f.rx * state.walk.lat, f.pz + f.rz * state.walk.lat);
     updateBiome(dt);
     updateParticles(dt, f, true);
     updateCameraEffectsDecay(dt);
@@ -1953,6 +1989,7 @@ function step(dt) {
     // ready screen: keep the world alive around the parked car
     updateCarVisual(dt, f);
     updateCamera(dt, f);
+    if (!inje.active) w30Recenter(f.px + f.rx * state.lat, f.pz + f.rz * state.lat);
     updateBiome(dt);
     updateEngineVoice(dt);
     return;
@@ -2121,6 +2158,7 @@ function step(dt) {
   // ---------------- car visual & world
   updateCarVisual(dt, f);
   updateCamera(dt, f);
+  if (!inje.active) w30Recenter(f.px + f.rx * state.lat, f.pz + f.rz * state.lat);
   updateBiome(dt);
   if (!inje.active) world.update(state.s);
   // V3.5: stamps, job mission, coin earning, building prompts, NPCs, wiper
@@ -2684,13 +2722,33 @@ function buildMinimapBase() {
     c.beginPath(); c.moveTo(a[0] * sc + ox, a[1] * sc + oz); c.lineTo(b[0] * sc + ox, b[1] * sc + oz); c.stroke();
   };
   for (let i = 0; i < pts.length; i++) seg(i, 7, 'rgba(0,0,0,0.55)');
-  for (let i = 0; i < pts.length; i++) seg(i, 3, 'rgba(214,218,224,0.82)');
-  // subtle biome ticks: tiny brighter ticks at each biome boundary
-  const bounds = [0, 6, 10, 14, 21, 27];
-  for (const cIdx of bounds) {
-    const sB = cIdx * world.chunkLen; if (sB >= L) continue;
-    const fb = track.sample(sB, {});
-    c.fillStyle = 'rgba(200,169,106,0.9)'; c.beginPath(); c.arc(fb.px * sc + ox, fb.pz * sc + oz, 2.4, 0, 6.283); c.fill();
+  // V4.2.1 30 km overview: each of the 5 zones is drawn in its zone colour (zones from world30_layout ZONES)
+  if (inje.active) {
+    for (let i = 0; i < pts.length; i++) seg(i, 3, 'rgba(214,218,224,0.82)');
+  } else {
+    for (let i = 0; i < pts.length; i++) {
+      const s0 = pts[i][2];
+      const z = ZONES.find((zz) => s0 >= zz.s0 && s0 < zz.s1) || ZONES[0];
+      seg(i, 3.4, z.color || 'rgba(214,218,224,0.82)');
+    }
+    // zone boundary ticks + tiny labels (canvas text, no DOM)
+    const bounds = [0, 17, 28, 40, 59];   // V4.2.1: 5 zone start chunks on the 30 km loop
+    c.font = '600 9px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (const cIdx of bounds) {
+      const sB = cIdx * world.chunkLen; if (sB >= L) continue;
+      const fb = track.sample(sB, {});
+      c.fillStyle = 'rgba(200,169,106,0.95)'; c.beginPath(); c.arc(fb.px * sc + ox, fb.pz * sc + oz, 2.6, 0, 6.283); c.fill();
+    }
+    for (const z of ZONES) {
+      const mid = (z.s0 + z.s1) / 2;
+      const fm = track.sample(mid, {});
+      const lx = fm.px * sc + ox, lz = fm.pz * sc + oz;
+      const dxc = lx - W / 2, dzc = lz - H / 2; const dl = Math.hypot(dxc, dzc) || 1;
+      const tx = W / 2 + dxc * (1 + 34 / dl), tz = H / 2 + dzc * (1 + 34 / dl);
+      c.fillStyle = 'rgba(10,12,16,0.72)'; c.fillRect(tx - 21, tz - 7, 42, 14);
+      c.fillStyle = z.color || '#F1EFEA';
+      c.fillText(z.short || z.id, Math.max(24, Math.min(W - 24, tx)), Math.max(10, Math.min(H - 10, tz)));
+    }
   }
 }
 function drawMinimap() {
@@ -3664,7 +3722,7 @@ const jobBeacon = (() => {
   const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 3.4, 28), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.28; g.add(ring);
   const gemMat = new THREE.MeshBasicMaterial({ color: 0xffc21a, fog: false });
   const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), gemMat); gem.position.y = 5.2; g.add(gem);
-  scene.add(g);
+  worldContent.add(g);
   return { group: g, beam, beamMat, core, coreMat, ring, ringMat, gem, gemMat };
 })();
 let jobFilter = 'all';
@@ -3855,6 +3913,7 @@ function earnDrive(dt) {
 let nearBuilding = null;
 function civicAt(s, margin = 0) {
   for (const c of world.civicSlots) if (Math.abs(wrapDelta(s, c.s)) < c.len / 2 + margin) return c;
+  for (const c of (world.fuelSlots || [])) if (Math.abs(wrapDelta(s, c.s)) < c.len / 2 + margin) return c;   // V4.2.1: 5 standalone fuel stations
   return null;
 }
 function checkBuildingProximity() {
@@ -3872,14 +3931,14 @@ function checkBuildingProximity() {
   if (!c) { elNearbyBtn.classList.remove('open'); return; }
   nearBuilding = c;
   // V3.6: gas station now actually refuels the car (coins spent per litre missing)
-  if (c.id === 'gas' && stopped && state.fuel < 99.5 && state.time - earn.fuelCd > 12) {
+  if ((c.id === 'gas' || c.fuel) && stopped && state.fuel < 99.5 && state.time - earn.fuelCd > 12) {
     earn.fuelCd = state.time;
     v420RefuelCar();     // V4.2.0: refuels with the car's selected octane (fuel_tires.js quote)
   }
   const jd = c.job ? JOBS.find((j) => j.id === c.job) : null;
   const label = c.id === 'tuning' ? (state.health < 99.5 ? `정비소 — 수리 ${fmtNum(repairCost())}코인 · 튜닝 상점 (J)` : '정비소 — 튜닝 상점 열기 (J)')
     : c.id === 'dealer' ? '전시장 — 차종 상점 열기 (J)'
-    : c.id === 'gas' ? (stopped ? `주유소 — 주유 완료 (연료 ${Math.round(state.fuel)}%)` : `주유소 — 정차하면 주유 (연료 ${Math.round(state.fuel)}%)`)
+    : (c.id === 'gas' || c.fuel) ? (stopped ? `주유소 — 주유 완료 (연료 ${Math.round(state.fuel)}%)` : `주유소 — 정차하면 주유 (연료 ${Math.round(state.fuel)}%)`)
     : c.id === 'cafe' ? '카페 · 편의점 — 직업·휴식 (J)'
     : c.id === 'realty' ? '부동산 사무소 — 매물 보기 (J)'
     : jd ? `${c.name} — ${jd.name} 미션 (J)` : `${c.name} — 실내 입장 (J)`;
@@ -3892,7 +3951,7 @@ function interactBuilding() {
   if (!c) return false;
   if (c.id === 'tuning') { if (state.health < 99.5) repairCar(); openShop('parts'); return true; }
   if (c.id === 'dealer') { openShop('cars'); return true; }
-  if (c.id === 'gas') {
+  if (c.id === 'gas' || c.fuel) {
     if (Math.abs(state.speed) < 1.2) return !!refuelCar().ok;
     toast('정차 후 주유할 수 있어요', 1.3);
     return true;
@@ -3905,7 +3964,7 @@ function interactBuilding() {
 elNearbyBtn.addEventListener('click', (e) => { e.stopPropagation(); interactBuilding(); });
 
 // ---------------------------------------------------------------- NPC crew + walk-mode interaction
-const npcCrew = buildNpcCrew(scene, track, world);
+const npcCrew = buildNpcCrew(worldContent, track, world);
 let nearNpc = null;
 function npcCtx() {
   return { time: state.time, appMode: state.appMode, playing: state.mode === 'playing', carS: state.s, carLat: state.lat, focusS: state.appMode === 'walk' ? state.walk.s : state.s };
@@ -3990,7 +4049,7 @@ function updatePhotoCamera() {
   const cp = Math.cos(PHOTO.pitch), sp = Math.sin(PHOTO.pitch);
   camera.near = 0.1; camera.fov = 48; camera.updateProjectionMatrix();
   camera.position.set(tx + Math.sin(PHOTO.yaw) * cp * PHOTO.dist, Math.max(0.4, ty + sp * PHOTO.dist + 0.35), tz + Math.cos(PHOTO.yaw) * cp * PHOTO.dist);
-  camera.lookAt(tx, ty, tz);
+  camLookAt(tx, ty, tz);
   camera.updateMatrixWorld();
 }
 function savePhoto() {
@@ -4049,7 +4108,7 @@ canvas.addEventListener('wheel', (e) => {
 // V3.6: the old blades stood vertically through the steering wheel & dashboard. Now each pivot sits on the cowl at the
 // bottom corners of the windshield (view space z = -0.85, y ≈ +0.08 — just above the dash line), the blade lies flat
 // along the glass at rest (rotation.z = -1.48 rad ≈ horizontal) and fans up over the windshield (0.66 rad sweep).
-scene.add(camera);   // camera-attached wiper blades render in view space (first-person windshield)
+worldRoot.add(camera);   // camera-attached wiper blades render in view space (first-person windshield)
 const WIPER_REST = -1.50, WIPER_SWEEP = 0.30, WIPER_Z = -0.85;
 const wiper = (() => {
   const g = new THREE.Group(); g.name = 'wiperRig'; g.visible = false;
@@ -4119,7 +4178,7 @@ function ensurePolice(idx) {
   const redS = mkS(0xff2a1a); redS.position.set(-0.3, 0.08, 0); barG.add(redS);
   const blueS = mkS(0x2a5cff); blueS.position.set(0.3, 0.08, 0); blueS.material.opacity = 0.08; barG.add(blueS);
   const light = new THREE.PointLight(0xff2a1a, 0, 20, 1.8); light.position.set(0, topY + 0.4, 0); g.add(light);
-  scene.add(g);
+  worldContent.add(g);
   policePool[idx] = { group: g, active: false, s: 0, lat: 0, v: 0, redM, blueM, redS, blueS, light };
   return policePool[idx];
 }
@@ -4272,7 +4331,7 @@ skidGeo.setAttribute('position', new THREE.BufferAttribute(skidPos, 3));
 skidGeo.setAttribute('color', new THREE.BufferAttribute(skidCol, 4));
 skidGeo.setDrawRange(0, 0);
 const skidMat = new THREE.MeshBasicMaterial({ color: 0x0d0e11, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -8 });
-const skidMesh = new THREE.Mesh(skidGeo, skidMat); skidMesh.frustumCulled = false; skidMesh.layers.set(1); skidMesh.renderOrder = 1; scene.add(skidMesh);
+const skidMesh = new THREE.Mesh(skidGeo, skidMat); skidMesh.frustumCulled = false; skidMesh.layers.set(1); skidMesh.renderOrder = 1; worldRoot.add(skidMesh);
 const skidTrail = { L: null, R: null };
 function clearSkids() { state.skid.cursor = 0; state.skid.count = 0; skidGeo.setDrawRange(0, 0); skidTrail.L = null; skidTrail.R = null; }
 function updateSkids(dt, f) {
@@ -4618,7 +4677,7 @@ function enterBuilding(slot) {
   closePhone(); closeProperties(); closeShop(); closeJobs();
   props.exit(); disposeBuildingInterior();
   const bi = buildBuildingInterior(slot, { displayCars: slot.tpl === 'showroom' ? makeShowroomDisplayCars() : null });
-  scene.add(bi.group);
+  worldContent.add(bi.group);
   state.buildingInterior = bi;
   v420AttachNoncarInterior(bi, slot);   // V4.2.0: real Poly Haven CC0 lounge furniture in showroom / cafe
   Object.assign(state.interior, { kind: 'building', propId: null, bldgId: slot.id, active: true, owned: false,
@@ -4728,7 +4787,7 @@ function updateInteriorCamera() {
     const yaw = it.sitYaw != null ? it.sitYaw : it.yaw;
     camera.position.set(O.x + sx, O.y + 1.14, O.z + sz);
     const cp = Math.cos(it.pitch);
-    camera.lookAt(camera.position.x - Math.sin(yaw) * cp * 10, camera.position.y + Math.sin(it.pitch) * 10, camera.position.z - Math.cos(yaw) * cp * 10);
+    camLookAt(camera.position.x - Math.sin(yaw) * cp * 10, camera.position.y + Math.sin(it.pitch) * 10, camera.position.z - Math.cos(yaw) * cp * 10);
     camera.updateMatrixWorld();
     return;
   }
@@ -4736,7 +4795,7 @@ function updateInteriorCamera() {
   const dx = -Math.sin(it.yaw) * cp, dz = -Math.cos(it.yaw) * cp;
   if (state.walkCam === 'first') {
     camera.position.set(O.x + it.x, O.y + 1.62 + bob, O.z + it.z);
-    camera.lookAt(camera.position.x + dx * 10, camera.position.y + Math.sin(it.pitch) * 10, camera.position.z + dz * 10);
+    camLookAt(camera.position.x + dx * 10, camera.position.y + Math.sin(it.pitch) * 10, camera.position.z + dz * 10);
     camera.updateMatrixWorld();
     return;
   }
@@ -4753,7 +4812,7 @@ function updateInteriorCamera() {
   }
   const camY = clamp(O.y + 2.15 - Math.sin(it.pitch) * 1.3 + bob, O.y + 0.7, O.y + R.h - 0.14);
   camera.position.set(O.x + it.x - dx * dist, camY, O.z + it.z - dz * dist);
-  camera.lookAt(O.x + it.x, O.y + 1.18, O.z + it.z);
+  camLookAt(O.x + it.x, O.y + 1.18, O.z + it.z);
   camera.updateMatrixWorld();
 }
 function stepInterior(dt) {
@@ -5125,6 +5184,7 @@ let washAuto = false;
 let washLastResult = null;
 let washSaveTick = 0;
 let ui420 = null;
+let mpUI = null;   // V4.2.1 multiplayer UI + live session (src/mp_ui.js)
 let v420LiveryTex = null;
 let v420LiveryState = { hash: null, applied: false, spec: null };
 let v420DynoLast = null;
@@ -5135,6 +5195,7 @@ const elInjeHud = $('injeHud'), ihLap = $('ihLap'), ihBest = $('ihBest'), ihLaps
   ihCombo = $('ihCombo'), ihBar = $('ihBar'), ihScore = $('ihScore'), ihClip = $('ihClip'), ihMsg = $('ihMsg'), elInjeCount = $('injeCount');
 const elFuelMenuVal = $('fuelMenuVal'), elLiveryMenuVal = $('liveryMenuVal'), elBayMenuVal = $('bayMenuVal'), elInjeMenuVal = $('injeMenuVal');
 const elFuelBtn = $('fuelBtn'), elLiveryBtn = $('liveryBtn'), elBayBtn = $('bayBtn'), elInjeBtn = $('injeBtn');
+const elMpBtn = $('mpBtn'), elMpMenuVal = $('mpMenuVal');
 
 // ------------------------------------------------------------------ fuel tank / tyres / wash state helpers
 function v420FuelIdFor(carId) {
@@ -5503,7 +5564,7 @@ async function v420PlaceStreetProps() {
       obj.rotation.y = f.yaw + yawOff;
       obj.name = 'noncar_street_' + key;
       obj.userData.noncar = { group: 'street', key, s: +s.toFixed(1), lat };
-      scene.add(obj);
+      worldContent.add(obj);
       obj.updateMatrixWorld(true);
       const bb = new THREE.Box3().setFromObject(obj);
       noncarPlaced.street.push({ key, s: +s.toFixed(1), lat, minY: +bb.min.y.toFixed(3), groundY: y, h: +(bb.max.y - bb.min.y).toFixed(2), grounded: Math.abs(bb.min.y - y) < 0.03 });
@@ -5572,16 +5633,26 @@ function v420EnterInje() {
     if (jobCtx.active) endJob(false);
     closePhone(); closeProperties(); closeShop(); closeJobs(); closeStamps();
     if (!inje.adapter) inje.adapter = createInjeTrackAdapter();
-    if (!inje.circuit) inje.circuit = INJE.buildInjeCircuit({ scene, shadows: qualityName !== 'LOW' });
-    // hide the main world (chunks / props / npc / traffic) but keep sky, sun, hemi, car, snowfall, camera
+    if (!inje.circuit) inje.circuit = INJE.buildInjeCircuit({ scene: worldRoot, shadows: qualityName !== 'LOW' });
+    // V4.2.1: hide every main-world object under worldRoot (worldContent = chunks/props/npc/traffic/FX, plus the
+    // main-world-only planes & particles that sit directly under worldRoot — road reflection sheet, skid/skid-echo
+    // groups, contact shadow…) but keep car, camera, sky, sun, hemi, sunHaze, precipitation and skidMesh.
     inje.hidden = [];
-    for (const o of scene.children) {
-      if (o === car.group || o === inje.circuit.group || o === inje.propsGroup) continue;
-      if (o === skyDome || o === sun || o === hemi || o === sunHaze) continue;
-      if (o === snowfall.pts || o === rainfall.pts || o === skidMesh) continue;
-      if (o.isLight) continue;
-      if (o.visible) { inje.hidden.push(o); o.visible = false; }
+    {
+      const keep = new Set([car.group, skyDome, sun, hemi, sunHaze, camera, snowfall.pts, rainfall.pts, skidMesh]);
+      if (inje.circuit && inje.circuit.group) keep.add(inje.circuit.group);
+      for (const o of worldRoot.children) {
+        if (keep.has(o)) continue;
+        if (o === inje.propsGroup) continue;
+        if (o.isLight) continue;
+        if (o.visible) { inje.hidden.push(o); o.visible = false; }
+      }
     }
+    // floating origin: save the world offset, park the render origin at (0,0) while on the circuit
+    inje.saved.origin = { ox: w30Origin.ox, oz: w30Origin.oz, recenters: w30Origin.recenters, maxRenderDist: w30Origin.maxRenderDist };
+    w30Origin.ox = 0; w30Origin.oz = 0;
+    w30Origin.applyRoot(worldRoot);
+    state.w30 = { ox: 0, oz: 0, recenters: w30Origin.recenters };
     track = inje.adapter; L = inje.adapter.L;
     mmBase = null; mmMap = null;
     state.s = ((L - 3) % L + L) % L; state.lat = 2.7; state.latVel = 0; state.speed = 0; state.prevS = state.s;
@@ -5614,11 +5685,16 @@ function v420ExitInje() {
   if (!inje.active) return false;
   inje.active = false;
   if (inje.circuit) { try { inje.circuit.dispose(); } catch (e) { /* noop */ } inje.circuit = null; }
-  if (inje.propsGroup) { while (inje.propsGroup.firstChild) inje.propsGroup.removeChild(inje.propsGroup.firstChild); scene.remove(inje.propsGroup); inje.propsGroup = null; }
+  if (inje.propsGroup) { while (inje.propsGroup.children.length) inje.propsGroup.remove(inje.propsGroup.children[0]); worldRoot.remove(inje.propsGroup); inje.propsGroup = null; }
   for (const o of inje.hidden) o.visible = true; inje.hidden = [];
   track = mainTrack; L = mainTrack.L;
   mmBase = null; mmMap = null;
   if (inje.saved) { state.s = inje.saved.s; state.lat = inje.saved.lat; state.speed = 0; state.latVel = 0; state.prevS = state.s; state.biome = inje.saved.biome; setDestIdx(inje.saved.destIdx); }
+  // V4.2.1: restore the floating-origin offset exactly as it was before entering the circuit
+  if (inje.saved && inje.saved.origin) { w30Origin.ox = inje.saved.origin.ox; w30Origin.oz = inje.saved.origin.oz; w30Origin.recenters = inje.saved.origin.recenters; w30Origin.maxRenderDist = inje.saved.origin.maxRenderDist; }
+  else { w30Origin.ox = 0; w30Origin.oz = 0; }
+  w30Origin.applyRoot(worldRoot);
+  state.w30 = { ox: w30Origin.ox, oz: w30Origin.oz, recenters: w30Origin.recenters };
   state.gear = 'P'; state.speed = 0; state.latVel = 0;
   inje.countdown = null; inje.lap = null; inje.drift = null;
   document.body.classList.remove('inje-mode');
@@ -5631,7 +5707,7 @@ function v420ExitInje() {
   return true;
 }
 function v420PlaceCircuitProps() {
-  if (!inje.propsGroup) { inje.propsGroup = new THREE.Group(); inje.propsGroup.name = 'noncarCircuitProps'; scene.add(inje.propsGroup); }
+  if (!inje.propsGroup) { inje.propsGroup = new THREE.Group(); inje.propsGroup.name = 'noncarCircuitProps'; worldRoot.add(inje.propsGroup); }
   const pg = inje.propsGroup;
   // [key, s, lat, yawOff, scale]
   const defs = [
@@ -5869,6 +5945,38 @@ elInjeBtn.addEventListener('click', (e) => {
 // boot: fuel tank, tyre set, wash state, saved livery for the mounted car
 v420OnCarChange();
 
+// ------------------------------------------------------------------ V4.2.1 multiplayer (Cloudflare Workers + Durable Objects protocol)
+function mpLocalState() {
+  if (inje.active || state.appMode === 'interior' || state.photo.on) return null;
+  const f = track.sample(state.s, frameW);
+  const x = f.px + f.rx * state.lat, z = f.pz + f.rz * state.lat;
+  const yaw = Math.atan2(-f.tx, -f.tz);
+  const speed = clamp(state.speed, -35, 95);
+  const drift = clamp(Math.atan2(state.latVel, Math.max(4, Math.abs(state.speed))) * 180 / Math.PI, -90, 90);
+  const gear = state.gear === 'P' ? 0 : state.gear === 'R' ? -1 : (state.gearIdx | 0);
+  return {
+    pos: [+x.toFixed(3), 0.4, +z.toFixed(3)], yaw: +yaw.toFixed(4), speed: +speed.toFixed(2), driftAngle: +drift.toFixed(2),
+    gear, brake: state.braking ? 1 : 0, boost: state.nitroActive ? 1 : 0, carId: state.carId,
+    character: playerChar ? { gender: playerChar.spec.gender, skin: playerChar.spec.skin, hair: playerChar.spec.hairStyle, hairColor: playerChar.spec.hairColor, shirt: playerChar.spec.topColor, pants: playerChar.spec.bottomColor } : undefined,
+  };
+}
+function mpMakeRemoteCar(carId, idx) {
+  const id = String(carId || '');
+  const kind = /truck|bus|van/i.test(id) ? 'truck' : /suv|range|rr_/i.test(id) ? 'suv' : /hatch|mini|fit/i.test(id) ? 'hatch' : /sport|911|gt|m3|rs|supra|rx|civic|supra|shelby|mustang|f40|mclaren/i.test(id) ? 'sport' : 'sedan';
+  const g = createTraffic(kind, idx || 0);
+  g.userData.mpRemote = true;
+  return g;
+}
+mpUI = createMpUI({
+  THREE, container: worldContent, audio, toast, closeMenus: () => setMenuOpen(false),
+  getCarId: () => state.carId,
+  getCharSpec: () => (playerChar ? playerChar.spec : null),
+  getLocalState: mpLocalState,
+  makeRemoteCar: mpMakeRemoteCar,
+  onRender: () => { if (elMpMenuVal) elMpMenuVal.textContent = mpUI && mpUI.state().status === 'online' ? '온라인' : (mpUI && mpUI.state().joined ? '온라인' : '오프라인'); },
+});
+if (elMpBtn) elMpBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); mpUI.open(); });
+
 
 // ------------------------------------------------------------------ boot
 buildEnvUI();
@@ -5895,13 +6003,14 @@ function loop() {
   lastFrameMs = dt * 1000;
   lastFps = dt > 0 ? 1 / dt : 0;
   step(dt);
+  if (mpUI) mpUI.update(dt);
   renderFrame();
 }
 
 // ------------------------------------------------------------------ V4.1.2 job mechanics (25 unique mechanics)
 jobUI = createJobUI();
 jobMech = createJobMechanics({
-  scene, camera, track, L, state, getCar: () => car, save, persist, refreshWalletUI, gainCoins,
+  scene: worldContent, camera, track, L, state, getCar: () => car, save, persist, refreshWalletUI, gainCoins,
   toast, fmtNum, fmtDist, wrapDelta, audio, ui: jobUI, keys,
   getTraffic: () => trafficPool, getProperties: () => props.list, setSiren, getSiren: () => sirenState,
   setSteer: (v) => { wheelSteer = clamp(v, -1, 1); },
@@ -5938,11 +6047,11 @@ window.__game = {
   warp(chunkFrac) { // teleport to s = chunkFrac * L
     state.s = ((chunkFrac % 1) + 1) % 1 * L; state.lat = 0; state.latVel = 0;
     state.prevS = state.s;
-    if (!inje.active) { world.update(state.s, true); props.update(state.s); }
+    if (!inje.active) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); }
     clearSkids();
     snapCamera();
   },
-  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; state.prevS = state.s; if (!inje.active) { world.update(state.s, true); props.update(state.s); } clearSkids(); snapCamera(); },
+  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; state.prevS = state.s; if (!inje.active) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); } clearSkids(); snapCamera(); },
   info() {
     const b = BIOMES[state.biome];
     const w = state.walk;
@@ -6041,6 +6150,11 @@ window.__game = {
       engineVoice: carVoice ? { profileId: carVoice.profileId, attached: audio.engineVoiceAttached, events: carVoice.log.length, lastEvents: carVoice.log.slice(-8).map((e) => e.e) } : null,
       engineGain: audio.nodes && audio.nodes.engine ? +audio.nodes.engine.gain.gain.value.toFixed(4) : null,
       creditsOpen: creditsModal.isOpen,
+      w30: { L: Math.round(L), chunkLen: +world.chunkLen.toFixed(1), ox: state.w30.ox, oz: state.w30.oz, recenters: state.w30.recenters,
+        rootX: +worldRoot.position.x.toFixed(2), rootZ: +worldRoot.position.z.toFixed(2), zone: inje.active ? 'inje' : zoneOfS(state.s).id,
+        activeChunks: world.activeChunks ? world.activeChunks.slice() : [...world.chunks.keys()].sort((a, b2) => a - b2),
+        landmarks: world.landmarkStats ? { ...world.landmarkStats } : null, fuel: world.fuelStats ? { ...world.fuelStats } : null,
+        streamer: world.streaming ? world.streaming() : null },
     };
   },
   getStats() {
@@ -6137,6 +6251,33 @@ window.__game = {
   toggleFsdVector: () => { state.fsd.vectorOn = fsd.setVector(!state.fsd.vectorOn); return state.fsd.vectorOn; },
   // ---- V4.2.0 hooks: octane fuel & tyres · livery · wash & dyno · noncar props · Inje circuit
   v420,
+  // ---- V4.2.1 hooks: 30 km floating origin world + Cloudflare multiplayer
+  w30: {
+    origin: () => w30Origin.stats, root: worldRoot, content: worldContent,
+    zones: () => ZONES.map((z) => ({ ...z })), zoneOfS, zoneOfChunk,
+    layout: () => ({ summary: worldLayout.summary, audit: { ok: worldLayout.audit.ok, buildings: worldLayout.audit.buildings, roadOverlaps: worldLayout.audit.roadOverlaps.length, buildingOverlaps: worldLayout.audit.buildingOverlaps.length, houseJobOverlaps: worldLayout.audit.houseJobOverlaps.length, minBuildingGap: +worldLayout.audit.minBuildingGap.gap.toFixed(2), minRoadClearance: +worldLayout.audit.minRoadClearance.value.toFixed(2) }, problems: worldLayout.problems }),
+    streaming: () => world.streaming(),
+    landmarks: () => world.landmarkBuilt.slice(), landmarkStats: () => { const byKind = {}; for (const l of world.landmarkBuilt) byKind[l.kind] = (byKind[l.kind] || 0) + 1; return { built: world.landmarkBuilt.length, total: world.landmarks.length, parts: world.landmarkStats.parts, byKind }; },
+    fuel: () => ({ built: world.fuelBuilt.slice(), stats: { ...world.fuelStats }, slots: world.fuelSlots.map((f) => ({ id: f.id, s: Math.round(f.s), side: f.side })) }),
+    chunks: () => ({ current: world.current, active: world.activeChunks ? world.activeChunks.slice() : [], built: [...world.chunks.keys()].sort((a, b) => a - b), slots: world.pool ? world.pool.stats : null, lod: world.streamer ? world.streamer.lodHistogram() : null }),
+    worldXZ: (s, lat) => { const f = mainTrack.sample(s, {}); return [f.px + f.rx * (lat || 0), f.pz + f.rz * (lat || 0)]; },
+    rootOffset: () => [worldRoot.position.x, worldRoot.position.y, worldRoot.position.z],
+    minimap: () => ({ base: !!mmBase, map: mmMap ? { sc: +mmMap.sc.toFixed(4), ox: +mmMap.ox.toFixed(1), oz: +mmMap.oz.toFixed(1) } : null, canvas: [elMinimap.width, elMinimap.height] }),
+    cameraRenderPos: () => { camera.updateMatrixWorld(true); const v = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld); return [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]; },
+  },
+  mp: {
+    open: () => mpUI && mpUI.open(), close: () => mpUI && mpUI.close(),
+    connect: (url, room, name) => mpUI && mpUI.connect(url, room, name),
+    disconnect: () => mpUI && mpUI.disconnect(),
+    createRoom: () => mpUI && mpUI.createRoom(), joinRoom: (r) => mpUI && mpUI.joinRoom(r), quickJoin: () => mpUI && mpUI.quickJoin(),
+    setServerUrl: (u) => mpUI && mpUI.setServerUrl(u),
+    joinTandem: () => mpUI && mpUI.joinTandem(), leaveTandem: () => mpUI && mpUI.leaveTandem(), sendReady: (v) => mpUI && mpUI.sendReady(v),
+    sendFinish: () => mpUI && mpUI.sendFinish(), sendRematch: () => mpUI && mpUI.sendRematch(),
+    state: () => (mpUI ? mpUI.state() : null),
+    tick: (dt) => { if (mpUI) mpUI.update(dt == null ? 0.016 : dt); },
+    normalizeWsUrl: (u) => (mpUI ? mpUI.normalizeWsUrl(u) : null),
+    characterToWire: (spec) => (mpUI ? mpUI.characterToWire(spec) : null),
+  },
 };
 
 if (AUTORUN) startGame();

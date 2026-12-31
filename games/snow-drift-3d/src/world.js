@@ -11,6 +11,8 @@ import {
   makeSidewalkTexture, makeGrilleTexture, mulberry32, ROAD_W, ROAD_TILE,
 } from './textures.js';
 import { NCH, BIOME_CHUNKS, biomeOfChunk, BIOMES } from './config.js';
+import { WORLD30, ZONES, ZONE_BY_ID, zoneOfS, zoneOfChunk, makeTrack30, generateWorld30Layout } from './world30_layout.js';
+import { ChunkLodPool, World30Streamer } from './floating_origin.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -22,61 +24,11 @@ function n1(x) {
 }
 function smoothstep(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
 
-// ------------------------------------------------------------------ track: ~10.9 km closed loop
+// ------------------------------------------------------------------ track: V4.2.1 30 km closed loop (world30_layout.makeTrack30)
+// Same contract as before: { L, M, ds, sample(s,out) -> {px,pz,tx,tz,rx,rz,k,yaw}, place(s,lat,y,out), pointAt(s,lat) }.
+// 75 chunks x 400 m = 30,000 m; 5 zones (alpine 6.8 · rest 4.4 · tunnel 4.8 · coast 7.6 · city 6.4 km).
 export function buildTrack() {
-  const pts = [];
-  const N = 168;
-  for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2;
-    const r = 1700 + 130 * Math.sin(a * 3 + 0.5) + 45 * Math.sin(a * 5 + 1.2) + 18 * Math.cos(a * 9);
-    pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
-  }
-  const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal', 0.5);
-  const L = curve.getLength();
-  const M = Math.floor(L); // 1 m spacing
-  const ds = L / M;
-  const pos = new Float32Array(M * 3), tan = new Float32Array(M * 3), right = new Float32Array(M * 3);
-  const yaw = new Float32Array(M), curv = new Float32Array(M);
-  const tmp = new THREE.Vector3();
-  for (let i = 0; i < M; i++) {
-    curve.getPointAt((i / M) % 1, tmp);
-    pos[i * 3] = tmp.x; pos[i * 3 + 1] = tmp.y; pos[i * 3 + 2] = tmp.z;
-  }
-  for (let i = 0; i < M; i++) {
-    const a = (i * 3), b = (((i + 1) % M) * 3), c = (((i - 1 + M) % M) * 3);
-    let tx = pos[b] - pos[c], tz = pos[b + 2] - pos[c + 2];
-    const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
-    tan[a] = tx; tan[a + 1] = 0; tan[a + 2] = tz;
-    right[a] = -tz; right[a + 1] = 0; right[a + 2] = tx;
-    yaw[i] = Math.atan2(-tx, -tz);
-  }
-  for (let i = 0; i < M; i++) {
-    const a = (((i + 1) % M) * 3), c = (((i - 1 + M) % M) * 3);
-    const dtx = tan[a] - tan[c], dtz = tan[a + 2] - tan[c + 2];
-    const r = right[i * 3], rz = right[i * 3 + 2];
-    curv[i] = (dtx * r + dtz * rz) / (2 * ds);
-  }
-  function sample(s, out) {
-    let f = (s / ds) % M; if (f < 0) f += M;
-    const i0 = Math.floor(f) % M, i1 = (i0 + 1) % M, t = f - Math.floor(f);
-    const i3 = i0 * 3, j3 = i1 * 3;
-    out.px = pos[i3] + (pos[j3] - pos[i3]) * t;
-    out.pz = pos[i3 + 2] + (pos[j3 + 2] - pos[i3 + 2]) * t;
-    let tx = tan[i3] + (tan[j3] - tan[i3]) * t, tz = tan[i3 + 2] + (tan[j3 + 2] - tan[i3 + 2]) * t;
-    const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
-    out.tx = tx; out.tz = tz;
-    out.rx = -tz; out.rz = tx;
-    out.k = curv[i0] + (curv[i1] - curv[i0]) * t;
-    out.yaw = Math.atan2(-tx, -tz);
-    return out;
-  }
-  const _f = {};
-  function place(s, lat, y, out) {
-    const f = sample(s, _f);
-    out.set(f.px + f.rx * lat, y, f.pz + f.rz * lat);
-    return out;
-  }
-  return { curve, L, M, ds, sample, place };
+  return makeTrack30();
 }
 
 // alpine / rest snow terrain height (V2 shape, gentler for rest)
@@ -453,7 +405,7 @@ function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -
       const ground = terrainHeight(s, d, gentle);
       const y = ground - 0.25; // trunk base buried 25 cm below the real terrain mesh height
       places.push({ x: f.px + f.rx * lat, y, z: f.pz + f.rz * lat, sc: 0.85 + rnd() * 0.65, rot: rnd() * 6.28, hue: rnd() });
-      if (world && world.firAudit) world.firAudit.push({ ci, s: +s.toFixed(2), lat: +lat.toFixed(2), side, gentle, ground: +ground.toFixed(3), y: +y.toFixed(3), diff: +(y - ground).toFixed(3) });
+      if (world && world.firAudit) world.firAudit.push({ ci, s: +s.toFixed(3), lat: +lat.toFixed(3), side, gentle, ground: +ground.toFixed(4), y: +y.toFixed(4), diff: +(y - ground).toFixed(3) });
       if (side > 0 && world.inParkRange(s, 24) && d < 46) world.addCollider(ci, { s, lat: d, halfS: 0.5, halfLat: 0.5, kind: 'fir' });
       if (side > 0 && world.inParkRange(s, 2)) world.firMinParkDist = Math.min(world.firMinParkDist ?? 1e9, d);
     }
@@ -1506,8 +1458,8 @@ function buildRest(group, track, s0, s1, mats, world, assets, rnd, texOn, ci, me
       put(mex.parkedCar('hatch', 2), parkS0 + 26, 24.3, 0.02, Math.PI / 2, 1.0); col(parkS0 + 26, 24.3, 1.05, 2.25, 'parked_car');
     }
   }
-  // viewpoint deck (chunk 8): wooden platform on the left with railing + bench + post lamp
-  if (ci === 8) {
+  // viewpoint deck (rest zone chunk 23): wooden platform on the left with railing + bench + post lamp
+  if (ci === 23) {
     const vS = s0 + 190;
     const fr = track.sample(vS, {});
     const deck = new THREE.Group();
@@ -1535,8 +1487,8 @@ function buildRest(group, track, s0, s1, mats, world, assets, rnd, texOn, ci, me
     const fl = track.sample(vS + 8, {});
     group.add(makeStreetLamp(track, vS + 8, -10.8, 0, fl.yaw + 0.6, mats, assets, world, ci, false));
   }
-  // rest-area sign at the beginning
-  if (ci === 6) {
+  // rest-area sign at the beginning of the rest zone apron (chunk 18)
+  if (ci === 18) {
     makeSign(track, s0 + 24, 10.2, ['휴게소·전망대', '주차장 P 200 m'], 1, mats, world, group, world.signTexCache);
   }
   // firs sparse around rest area (right side pushed ≥ 34 m clear of the apron inside buildFirs)
@@ -1646,11 +1598,11 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
     const f = track.sample(slot.s, {});
     const g = new THREE.Group(); g.name = 'civic_' + slot.id;
     const { side, len, depth, h } = slot;
-    const front = 13.15;
+    const front = Math.abs(slot.latFront ?? 13.15);   // V4.2.1: layout front (13.15 for all 17 civic slots)
     const xC = side * (front + depth / 2);
     // V4.1: city landmarks sit on the flat sidewalk (y = 0.15); alpine / coast landmarks sit on the
     // terrain — pad to the highest corner and drop a deep plinth so no gap ever shows under the base.
-    const isCity = slot.ci >= 21;
+    const isCity = slot.zone === 'city' || slot.ci >= 59;   // V4.2.1: zone flag from world30 layout
     // local geometry ground plane sits at local y = 0.15; plinthBottom is LOCAL (world bottom = baseY + plinthBottom)
     let baseY = 0.15, plinthBottom = -0.95;
     if (!isCity) {
@@ -2051,21 +2003,291 @@ const SPEED_CAMERA_SPOTS = {
 };
 
 // ------------------------------------------------------------------ world
+// ------------------------------------------------------------------ V4.2.1: tunnel-zone highway approach (chunks 28–29 · 36–39)
+// Open mountain highway before/after the 2.4 km bore: snow terrain banks, both guardrails, sparse firs, sign.
+function buildHighwayApproach(group, track, s0, s1, ci, mats, world, texOn) {
+  const sample = track.sample;
+  for (const side of [-1, 1]) {
+    const lats = side > 0 ? [7.0, 8.3, 9.7, 11.5, 14, 17.5, 22, 28, 35, 43, 52] : [-52, -43, -35, -28, -22, -17.5, -14, -11.5, -9.7, -8.3, -7.0];
+    const g = ribbonGeo(track, s0, s1, lats, (s, lat) => (Math.abs(lat) <= 7.01 ? 0.01 : terrainHeight(s, Math.abs(lat), 0.45)), (s, lat) => [lat / 9, s / 9], 3);
+    group.add(new THREE.Mesh(g, mats.terrain));
+  }
+  for (const side of [-1, 1]) {
+    const rows = Math.round((s1 - s0) / 2) + 1;
+    const pos = new Float32Array(rows * 2 * 3), uv = new Float32Array(rows * 2 * 2), idx = [];
+    const f = {};
+    for (let r = 0; r < rows; r++) {
+      const s = s0 + (s1 - s0) * (r / (rows - 1));
+      sample(s, f);
+      for (let c = 0; c < 2; c++) {
+        const k = r * 2 + c, y = c === 0 ? 0.30 : 0.78;
+        pos[k * 3] = f.px + f.rx * side * 7.35; pos[k * 3 + 1] = y; pos[k * 3 + 2] = f.pz + f.rz * side * 7.35;
+        uv[k * 2] = s / 5; uv[k * 2 + 1] = c;
+      }
+    }
+    for (let r = 0; r < rows - 1; r++) { const a = r * 2, b2 = a + 1, c = a + 2, d = a + 3; idx.push(a, b2, c, b2, d, c); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    const rail = new THREE.Mesh(g, texOn ? mats.rail : mats.railToy);
+    group.add(rail);
+    if (texOn) world.swaps.push({ mesh: rail, tex: mats.rail, toy: mats.railToy });
+  }
+  buildFirs(group, track, s0, s1, 7700 + ci * 41, world, texOn, 0.5, ci, 0.45);
+  if (ci % 2 === 0) makeSign(track, s0 + 200, -10.4, ['고속도로', 'HI-PASS · 터널 2.4 km'], 0, mats, world, group, world.signTexCache);
+}
+
+// ------------------------------------------------------------------ V4.2.1: zone landmarks (12) from the world30 layout
+// kinds: rescue · viewpoint · reststop · campsite · portal(×2) · shelter(×3, tunnel-wall niche) · pier · lighthouse · market
+function buildLandmarksForChunk(group, track, ci, mats, world, texOn, assets) {
+  const recs = (world.landmarks || []).filter((l) => l.ci === ci);
+  if (!recs.length) return;
+  const ls = world.landmarkStats || (world.landmarkStats = { built: 0, parts: 0, byKind: {} });
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 16);
+  const cone = new THREE.ConeGeometry(1, 1, 8);
+  const tmpMat = (opts) => { const m = new THREE.MeshStandardMaterial(opts); m.userData.temp = true; return m; };
+
+  for (const rec of recs) {
+    const f = track.sample(rec.s, {});
+    const { side, len, depth, h, kind } = rec;
+    const lf = rec.latFront;
+    const g = new THREE.Group(); g.name = 'landmark_' + rec.id + '_' + kind;
+    const bodyC = rec.color != null ? rec.color : 0x2a2e36;
+    const accentC = rec.accent != null ? rec.accent : 0xC8A96A;
+    const wall = tmpMat({ color: bodyC, roughness: 0.78, metalness: 0.08, envMapIntensity: 0.45 });
+    const accent = tmpMat({ color: accentC, roughness: 0.42, metalness: 0.35, emissive: accentC, emissiveIntensity: 0.16 });
+    const glow = tmpMat({ color: 0x3a2e20, emissive: 0xffe2b4, emissiveIntensity: 1.9, roughness: 0.85 });
+    const roof = mats.roofMat || wall;
+    const glass = mats.glassShowroomMat || wall;
+    const parts = [];
+    const add = (mat, x, y, z, sx, sy, sz, geo, ry = 0) => {
+      const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); if (ry) m.rotation.y = ry;
+      g.add(m); parts.push(m); ls.parts++; return m;
+    };
+
+    // ---- tunnel emergency shelters: flush alcove panels on the tunnel wall (lat ±7.2, no ground pad)
+    if (kind === 'shelter') {
+      g.position.set(f.px, 0, f.pz); g.rotation.y = f.yaw;
+      const bx = side * (Math.abs(lf) + 0.12);          // wall plane lat ±7.32, just proud of the 7.7 bore wall
+      add(tmpMat({ color: 0x12161c, roughness: 0.9 }), bx, 1.5, 0, 0.22, 3.0, len);
+      add(accent, side * (Math.abs(lf) + 0.02), 3.02, 0, 0.12, 0.16, len + 0.4);
+      add(glow, side * (Math.abs(lf) - 0.02), 2.55, 0, 0.08, 0.26, 2.6);
+      add(tmpMat({ color: 0xd8dee6, roughness: 0.5 }), side * (Math.abs(lf) - 0.01), 1.45, 0, 0.1, 2.5, 1.5);
+      add(accent, side * (Math.abs(lf) - 0.03), 2.2, 0, 0.05, 0.34, 0.34);
+      add(accent, side * (Math.abs(lf) - 0.03), 2.2, -2.6, 0.05, 0.3, 0.3);
+      add(accent, side * (Math.abs(lf) - 0.03), 2.2, 2.6, 0.05, 0.3, 0.3);
+      group.add(g);
+      world.landmarkBuilt = world.landmarkBuilt.filter((x) => x.id !== rec.id); world.landmarkBuilt.push({ id: rec.id, kind, ci, s: Math.round(rec.s), lat: +lf.toFixed(1) });
+      ls.built++; ls.byKind[kind] = (ls.byKind[kind] || 0) + 1;
+      continue;
+    }
+
+    // ---- ground height (same rule as the civic landmark builder)
+    let baseY = 0.15, plinthBottom = -0.95;
+    {
+      let hi = -1e9, lo = 1e9;
+      for (const ds of [-len / 2, 0, len / 2]) for (const k of [1, depth / 2, depth]) {
+        const gy = world.groundY(rec.s + ds, side * (Math.abs(lf) + k));
+        hi = Math.max(hi, gy); lo = Math.min(lo, gy);
+      }
+      baseY = Math.max(hi, 0.15);
+      plinthBottom = Math.min(-0.95, (lo - 1.6) - baseY);
+    }
+    g.position.set(f.px, baseY, f.pz); g.rotation.y = f.yaw;
+    const cx = side * (Math.abs(lf) + depth / 2);       // building centre in local lateral coordinates
+    const bottom = plinthBottom, top = 0;
+
+    if (kind === 'rescue' || kind === 'portal' || kind === 'reststop' || kind === 'market') {
+      // ---- box building with plinth, roof slab, accent band, glass front strip, door, sign
+      add(wall, cx, (bottom + 0.3) / 2 + 0.15, 0, depth, 0.3 - bottom, len);
+      add(wall, cx, h / 2, 0, depth, h, len);
+      add(roof, cx, h + 0.18, 0, depth + 0.5, 0.36, len + 0.5);
+      add(accent, side * (Math.abs(lf) + 0.03) * 0 + cx - side * (depth / 2 + 0.04), h * 0.82, 0, 0.12, 0.42, len * 0.86);
+      // glass storefront along the road-facing side
+      const frontX = cx - side * (depth / 2 + 0.04);
+      add(glass, frontX, Math.min(2.1, h * 0.45), -len * 0.18, 0.1, Math.min(3.2, h * 0.62), len * 0.42);
+      add(glass, frontX, Math.min(2.1, h * 0.45), len * 0.28, 0.1, Math.min(3.2, h * 0.62), len * 0.26);
+      // entrance door + glow strip
+      add(glow, frontX - side * 0.02, 1.35, 0, 0.06, 2.5, 2.2);
+      // roof canopy over the entrance (rescue / reststop / portal)
+      add(accent, cx - side * (depth / 2 + 1.3), Math.min(h, 4.6), 0, 2.8, 0.24, len * 0.45);
+      // sign board on the road side
+      const sw = Math.min(14, len * 0.5), board = add(accent, cx - side * (depth / 2 + 0.12), h + 0.95, -len * 0.12, 0.18, 1.1, sw);
+      board.name = 'landmark_sign';
+      add(glow, cx - side * (depth / 2 + 0.06), h + 0.95, -len * 0.12, 0.08, 0.55, sw * 0.8);
+      // collider (building body only)
+      world.addCollider(ci, { s: rec.s, lat: cx, halfS: len / 2 + 0.2, halfLat: depth / 2 + 0.2, kind: 'building' });
+      if (kind === 'reststop') {
+        // forecourt canopy on the apron side + two lamp posts
+        add(accent, cx - side * (depth / 2 + 5.0), 4.9, -len * 0.26, 8.5, 0.28, 10);
+        for (const dx of [-8.2, 8.2]) for (const dz of [-4.2, 4.2]) add(roof, cx - side * (depth / 2 + 5.0) + dx, 2.45, dz - len * 0.26, 0.26, 4.9, 0.26, cyl);
+      }
+      if (kind === 'market') {
+        // four striped stalls in front
+        for (let i = 0; i < 4; i++) {
+          const zz = -len * 0.36 + i * (len * 0.24);
+          add(i % 2 ? accent : wall, cx - side * (depth / 2 + 2.2), 1.0, zz, 3.2, 2.0, 3.4);
+          add(i % 2 ? wall : accent, cx - side * (depth / 2 + 2.2), 2.25, zz, 3.8, 0.16, 4.0);
+        }
+      }
+    } else if (kind === 'viewpoint') {
+      // ---- open pavilion: platform + 6 posts + flat roof + railing + bench + sign
+      add(wall, cx, (bottom + 0.24) / 2 + 0.12, 0, depth, 0.24 - bottom, len);
+      add(mats.wood || wall, cx, 0.3, 0, depth, 0.12, len);
+      for (const dx of [-depth / 2 + 0.6, depth / 2 - 0.6]) for (const dz of [-len / 2 + 0.8, 0, len / 2 - 0.8]) add(roof, cx + dx, h / 2 + 0.2, dz, 0.22, h, 0.22, cyl);
+      add(roof, cx, h + 0.25, 0, depth + 0.8, 0.3, len + 0.8);
+      add(accent, cx - side * (depth / 2 + 0.42), h + 0.25, 0, 0.14, 0.34, len + 0.8);
+      for (const dz of [-len / 2 + 0.1, len / 2 - 0.1]) add(mats.wood || wall, cx - side * (depth / 2 - 0.1), 0.8, dz, 0.08, 0.9, len * 0.9);
+      add(mats.wood || wall, cx - side * (depth / 2 + 0.2), 0.82, 0, 0.5, 0.1, len * 0.5);   // viewing bench
+      add(glow, cx - side * (depth / 2 + 0.12), h - 0.35, 0, 0.1, 0.16, len * 0.6);
+      world.addCollider(ci, { s: rec.s, lat: cx, halfS: len / 2 + 0.2, halfLat: depth / 2 + 0.2, kind: 'building' });
+    } else if (kind === 'campsite') {
+      // ---- camp ground: gravel pad + 5 tents + fire ring + sign post
+      add(wall, cx, (bottom + 0.1) / 2 + 0.05, 0, depth, 0.1 - bottom, len);
+      add(tmpMat({ color: 0x3b4a3a, roughness: 0.95 }), cx, 0.14, 0, depth - 1.2, 0.08, len - 1.2);
+      const tentC = [0x8a5a3a, 0x3f6b8a, 0x7a3f4a, 0x4a6b4a, 0x6b5a3a];
+      for (let i = 0; i < 5; i++) {
+        const tz = -len / 2 + 7 + i * ((len - 14) / 4);
+        const tx = cx + (i % 2 ? 3.4 : -3.4) * 1.0;
+        const tm = tmpMat({ color: tentC[i], roughness: 0.85 });
+        const tent = add(tm, tx, 1.25, tz, 2.6, 2.5, 2.6, cone);
+        tent.rotation.y = i * 0.7;
+        add(tmpMat({ color: 0x1a1c20, roughness: 0.9 }), tx, 0.55, tz + 1.25, 0.6, 0.85, 0.1);
+        world.addCollider(ci, { s: rec.s + tz, lat: tx, halfS: 1.3, halfLat: 1.3, kind: 'lamp' });
+      }
+      add(accent, cx, 0.32, 0, 1.3, 0.26, 1.3, cyl);   // fire ring
+      add(glow, cx, 0.62, 0, 0.5, 0.5, 0.5, cone);
+      add(accent, cx - side * (depth / 2 + 0.5), 2.0, -len / 2 + 3, 0.16, 2.2, 3.2);
+      add(roof, cx - side * (depth / 2 + 0.5), 1.0, -len / 2 + 3, 0.18, 2.0, 0.18, cyl);
+    } else if (kind === 'pier') {
+      // ---- wooden pier deck reaching out to sea (latFront ±11 → +57 m) on piles
+      const dLat = Math.abs(lf);                        // 11
+      const plen = depth;                               // 46 → out to 57 m
+      const deck = new THREE.Group();
+      deck.position.set(f.px, 0.3, f.pz); deck.rotation.y = f.yaw;
+      const segs = 8, sw = len / segs;
+      for (let i = 0; i < segs; i++) {
+        const lx = side * (dLat + (i + 0.5) * (plen / segs));
+        const plank = new THREE.Mesh(box, mats.wood || wall);
+        plank.position.set(lx, 0, 0); plank.scale.set(plen / segs - 0.06, 0.22, len); deck.add(plank);
+        if (i % 2 === 0) for (const dz of [-len / 2 + 0.3, 0, len / 2 - 0.3]) {
+          const pile = new THREE.Mesh(cyl, roof); pile.position.set(lx, -2.2, dz); pile.scale.set(0.42, 4.4, 0.42); deck.add(pile);
+          ls.parts++;
+        }
+        for (const dz of [-len / 2 + 0.2, len / 2 - 0.2]) {
+          const post = new THREE.Mesh(box, mats.wood || wall); post.position.set(lx + side * 0.2, 0.62, dz); post.scale.set(0.12, 0.8, 0.12); deck.add(post);
+        }
+      }
+      const deckMesh = new THREE.Mesh(box, mats.wood || wall);
+      deckMesh.position.set(-side * 2.4, 0, 0); deckMesh.scale.set(0.3, 0.2, len); deck.add(deckMesh);   // ramp start into the coast kerb
+      group.add(deck);
+      add(accent, cx - side * (depth / 2 + 0.4), 1.6, -len / 2 + 2, 0.14, 1.6, 2.6);
+      world.addCollider(ci, { s: rec.s, lat: cx, halfS: len / 2 + 0.2, halfLat: depth / 2 + 0.2, kind: 'building' });
+    } else if (kind === 'lighthouse') {
+      // ---- lighthouse: octagonal base + tapered tower + gallery + lantern + beam glow
+      add(wall, cx, (bottom + 0.4) / 2 + 0.2, 0, depth * 0.92, 0.4 - bottom, depth * 0.92);
+      add(wall, cx, 1.3, 0, depth * 0.72, 2.2, depth * 0.72);
+      const tower = add(tmpMat({ color: 0xe8ecf0, roughness: 0.6 }), cx, h * 0.56, 0, depth * 0.5, h * 0.72, depth * 0.5, cyl);
+      const stripe = add(accent, cx, h * 0.52, 0, depth * 0.512, h * 0.16, depth * 0.512, cyl);
+      add(roof, cx, h * 0.93, 0, depth * 0.66, 0.34, depth * 0.66, cyl);
+      add(glow, cx, h * 0.99, 0, depth * 0.34, 1.2, depth * 0.34, cyl);
+      add(accent, cx, h * 1.08, 0, depth * 0.44, 0.7, depth * 0.44, cone);
+      world.addCollider(ci, { s: rec.s, lat: cx, halfS: depth * 0.5, halfLat: depth * 0.5, kind: 'building' });
+    }
+    // landing pad under the building group so nothing opens to the sky on slopes
+    add(wall, cx, plinthBottom - 0.3, 0, depth + 1.5, 0.6, len + 1.5);
+    group.add(g);
+    world.landmarkBuilt = world.landmarkBuilt.filter((x) => x.id !== rec.id); world.landmarkBuilt.push({ id: rec.id, kind, ci, s: Math.round(rec.s), lat: +lf.toFixed(1) });
+    ls.built++; ls.byKind[kind] = (ls.byKind[kind] || 0) + 1;
+  }
+}
+
+// ------------------------------------------------------------------ V4.2.1: 5 standalone fuel stations (world30 layout.fuel)
+function buildFuelForChunk(group, track, ci, mats, world, texOn) {
+  const recs = (world.fuelDefs || []).filter((l) => l.ci === ci);
+  if (!recs.length) return;
+  const fs = world.fuelStats || (world.fuelStats = { built: 0, parts: 0 });
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
+  const tmpMat = (opts) => { const m = new THREE.MeshStandardMaterial(opts); m.userData.temp = true; return m; };
+  for (const rec of recs) {
+    const f = track.sample(rec.s, {});
+    const { side, len, depth, h } = rec;
+    const lf = Math.abs(rec.latFront != null ? rec.latFront : 13.5);
+    const g = new THREE.Group(); g.name = 'fuelstation_' + ci;
+    const bodyC = rec.color != null ? rec.color : 0x2a2c30;
+    const accentC = rec.accent != null ? rec.accent : 0xD9B877;
+    const wall = tmpMat({ color: bodyC, roughness: 0.78, metalness: 0.1 });
+    const accent = tmpMat({ color: accentC, roughness: 0.42, metalness: 0.35, emissive: accentC, emissiveIntensity: 0.2 });
+    const glow = tmpMat({ color: 0x3a2e20, emissive: 0xffe6bc, emissiveIntensity: 2.0, roughness: 0.85 });
+    let baseY = 0.15, plinthBottom = -0.95;
+    {
+      let hi = -1e9, lo = 1e9;
+      for (const ds of [-len / 2, 0, len / 2]) for (const k of [1, depth / 2, depth]) {
+        const gy = world.groundY(rec.s + ds, side * (lf + k));
+        hi = Math.max(hi, gy); lo = Math.min(lo, gy);
+      }
+      baseY = Math.max(hi, 0.15);
+      plinthBottom = Math.min(-0.95, (lo - 1.6) - baseY);
+    }
+    g.position.set(f.px, baseY, f.pz); g.rotation.y = f.yaw;
+    const add = (mat, x, y, z, sx, sy, sz, geo) => { const m = new THREE.Mesh(geo || box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); g.add(m); fs.parts++; return m; };
+    const shopX = side * (lf + depth - 2.4), canopyX = side * (lf + 4.6);
+    // forecourt pad + plinth skirt
+    add(tmpMat({ color: 0x22262c, roughness: 0.9 }), side * (lf + depth / 2), (plinthBottom + 0.06) / 2 + 0.03, 0, depth + 2, 0.06 - plinthBottom, len + 5);
+    add(tmpMat({ color: 0x2a2e35, roughness: 0.85 }), side * (lf + depth / 2), 0.09, 0, depth, 0.08, len + 2);
+    // shop / cashier box
+    add(wall, shopX, 1.8, 0, 4.8, 3.6, 12);
+    add(mats.roofMat || wall, shopX, 3.75, 0, 5.4, 0.3, 12.6);
+    add(accent, shopX - side * 2.44, 3.1, 0, 0.1, 0.36, 11.2);
+    add(mats.glassShowroomMat || wall, shopX - side * 2.43, 1.7, -1, 0.08, 2.0, 6.4);
+    add(glow, shopX - side * 2.45, 1.35, 4.4, 0.06, 2.1, 1.6);
+    // canopy + 4 posts + 2 pump islands
+    add(accent, canopyX, 4.75, 0, 9.4, 0.42, 15);
+    add(glow, canopyX, 4.5, 0, 7.4, 0.08, 12.6);
+    for (const dx of [-3.6, 3.6]) for (const dz of [-6, 6]) add(wall, canopyX + dx, 2.35, dz, 0.3, 4.7, 0.3, cyl);
+    for (const dz of [-3.4, 3.4]) {
+      add(tmpMat({ color: 0xd8dde4, roughness: 0.55 }), canopyX, 0.42, dz, 1.0, 0.34, 3.4);
+      add(tmpMat({ color: 0x161a20, roughness: 0.6 }), canopyX, 1.05, dz, 0.62, 1.1, 1.5);
+      add(accent, canopyX - side * 0.32, 1.2, dz, 0.06, 0.5, 1.1);
+    }
+    // price sign pylon near the road
+    add(wall, side * (lf + 0.4), 2.5, -len / 2 + 1.5, 0.34, 5.0, 0.34, cyl);
+    add(accent, side * (lf + 0.4), 5.3, -len / 2 + 1.5, 0.2, 1.5, 2.6);
+    add(glow, side * (lf + 0.28), 5.3, -len / 2 + 1.5, 0.06, 0.8, 2.0);
+    // shop collider + pump island blockers
+    world.addCollider(ci, { s: rec.s, lat: shopX, halfS: 6.2, halfLat: 2.6, kind: 'building' });
+    world.addCollider(ci, { s: rec.s - 3.4, lat: canopyX, halfS: 1.8, halfLat: 0.7, kind: 'lamp' });
+    world.addCollider(ci, { s: rec.s + 3.4, lat: canopyX, halfS: 1.8, halfLat: 0.7, kind: 'lamp' });
+    group.add(g);
+    world.fuelBuilt = world.fuelBuilt.filter((x) => x.ci !== ci); world.fuelBuilt.push({ ci, s: Math.round(rec.s), side, latFront: side * lf });
+    fs.built++;
+  }
+}
+
 export function buildWorld(scene, track, mats, assets, opts = {}) {
-  const { L, M, ds, sample, curve } = track;
-  const chunkLen = L / NCH;
-  const parkS0 = 6 * chunkLen + 42;
-  const parkS1 = parkS0 + 172;
+  const { L, M, ds, sample } = track;
+  const chunkLen = WORLD30.chunkLen;                         // 400 m exactly (75 × 400 = 30,000 m)
+  const layout = opts.layout || generateWorld30Layout({ track });
+  // V4.2.1: large rest-stop apron (chunk 18, s 7,375–7,565 m on the right side) — the window between the
+  // 'reststop' landmark (s 7,340) and the gas station (s 7,720); world30 layout keeps this stretch free of homes.
+  const parkS0 = 18 * chunkLen + 175;
+  const parkS1 = parkS0 + 190;
 
   const world = {
-    track, chunkLen, NCH, parkS0, parkS1,
+    track, chunkLen, NCH, parkS0, parkS1, layout, zones: layout.zones,
+    landmarks: layout.landmarks, fuelDefs: layout.fuel, L,
     chunks: new Map(), swaps: [], signTexCache: {}, flags: { texture: true },
     glowTex: opts.glowTex || null, stats: { builds: 0, disposes: 0 },
     colliders: [], lampCount: 0, firMinParkDist: null, cityStats: null, tunnelStats: null, firAudit: [], palmAudit: [],
     trafficLights: [], tollGates: [], speedCameras: [], propertyReservations: opts.reservations || [],
-    // V3.5 job buildings (7 landmarks, 6 kinds) — placed in the city chunks along both sidewalks
-    civicSlots: CIVIC_SLOTS.map((c) => ({ ...c, s: c.ci * chunkLen + c.off, lat: c.side * 11.0 })),
-    civicStats: { buildings: 0, signs: 0, parts: 0, colliders: 0 }, mkParked: opts.parkedCar || null,
+    // V4.2.1: 17 job buildings from world30_layout (alpine 1 · rest 2 · coast 1 · city 13), s is final (shift 0)
+    civicSlots: layout.civic.map((c) => ({ ...c, lat: c.side * 11.0 })),
+    // V4.2.1: 5 standalone fuel stations (alpine 3,430 · rest 9,800 · highway 15,000 · coast 20,200 · city 29,400)
+    fuelSlots: layout.fuel.map((f) => ({ id: 'fuel-' + (f.id || f.ci), ci: f.ci, s: f.s, side: f.side, len: f.len, name: '주유소', en: 'FUEL STATION', fuel: true, lat: f.side * 11.0, latFront: f.latFront })),
+    landmarkBuilt: [], fuelBuilt: [],
+    civicStats: { buildings: 0, signs: 0, parts: 0, colliders: 0 }, landmarkStats: { built: 0, parts: 0, byKind: {} }, fuelStats: { built: 0, parts: 0 }, mkParked: opts.parkedCar || null,
     _buildingCi: -1,
     lampGlowMat: new THREE.SpriteMaterial({ map: opts.glowTex || null, color: 0xffd49a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }),
   };
@@ -2160,18 +2382,30 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
 
   const chunkSeed = (ci) => 9100 + ci * 733;
 
+  // V4.2.1 floating-origin chunk pool + 30 km streamer — runtime window cur ± 2 chunks = 5 slots (±800 m; the
+  // World30Streamer class itself supports the staging default ±5 = 11 slots and is tested that way).
+  const W30_ACTIVE_RADIUS = 2;
+  const w30Pool = new ChunkLodPool({
+    capacity: W30_ACTIVE_RADIUS * 2 + 1,
+    factory: (slot) => { const g = new THREE.Group(); g.name = 'w30_chunk_slot_' + slot; g.userData.slot = slot; scene.add(g); return g; },
+  });
+  const streamer = new World30Streamer({ activeRadius: W30_ACTIVE_RADIUS, pool: w30Pool });
+  world.pool = w30Pool; world.streamer = streamer;
+
   function buildChunk(ci) {
     const b = biomeOfChunk(ci);
     const s0 = ci * chunkLen, s1 = (ci + 1) * chunkLen;
     world._buildingCi = ci;   // V3.5: buildCity reads the civic reservations for this chunk
-    const group = new THREE.Group();
-    scene.add(group);
+    // V4.2.1: ChunkLodPool slot payload — a fixed pool of 7 THREE.Groups (zero per-chunk group allocation)
+    const slotRec = w30Pool.get(ci);
+    const group = slotRec && slotRec.payload ? slotRec.payload : new THREE.Group();
+    if (!group.parent) scene.add(group);
     const rnd = mulberry32(chunkSeed(ci));
     const texOn = world.flags.texture;
 
     // ---- road ribbon (2 m rows)
     {
-      const isSnow = b === 0 || (b === 1 && ci === 6) || (b === 1 && ci === 9);
+      const isSnow = b === 0 || (b === 1 && ci !== 18 && ci !== 19);   // V4.2.1: rest apron chunks 18–19 are asphalt
       const mat = isSnow ? mats.road : mats.roadAsphalt;
       const g = ribbonGeo(track, s0, s1, [-7.05, -5.3, -3.5, -1.75, 0, 1.75, 3.5, 5.3, 7.05],
         () => 0, (s, lat) => [lat / 14 + 0.5, s / 16], 2);
@@ -2248,8 +2482,8 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
         group.add(new THREE.Mesh(gL, mats.terrain));
         const rightLats = [7.0, 8.6, 10.4, 13, 17, 23, 31, 43];
         const hFn = (s, lat) => (Math.abs(lat) <= 7.01 ? 0.01 : terrainHeight(s, Math.abs(lat), 1));
-        // the parking lay-by (chunk 6) cuts the right-side snow bank back to the apron edge (lat 27)
-        const segs = ci === 6
+        // the parking lay-by (chunk 18) cuts the right-side snow bank back to the apron edge (lat 27)
+        const segs = ci === 18
           ? [[s0, parkS0, rightLats], [parkS0, parkS1, [27.0, 31, 43]], [parkS1, s1, rightLats]]
           : [[s0, s1, rightLats]];
         for (const [sa, sb, lats] of segs) {
@@ -2282,8 +2516,8 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
         group.add(rail);
         if (texOn) world.swaps.push({ mesh: rail, tex: mats.rail, toy: mats.railToy });
       }
-      // right side rail for chunks 7..9 outside the apron s-range
-      if (ci !== 6) {
+      // right side rail for rest chunks outside the apron s-range
+      if (ci !== 18) {
         const rows = Math.round((s1 - s0) / 2) + 1;
         const pos = new Float32Array(rows * 2 * 3), uv = new Float32Array(rows * 2 * 2), idx = [];
         const f = {};
@@ -2315,11 +2549,15 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
         group.add(m);
       }
     } else if (b === 2) {
-      // ---- TUNNEL
-      buildTunnel(group, track, s0, s1, mats, world, rnd, texOn);
-      buildTunnelMarkings(group, track, s0, s1, mats, world);
-      if (ci === 10) buildPortal(group, track, s0 + 0.5, mats);
-      if (ci === 13) buildPortal(group, track, s1 - 0.5, mats);
+      // ---- TUNNEL ZONE (4.8 km): bore 12,000–14,400 m = chunks 30–35 · highway approach chunks 28–29 / 36–39
+      if (ci >= 30 && ci <= 35) {
+        buildTunnel(group, track, s0, s1, mats, world, rnd, texOn);
+        buildTunnelMarkings(group, track, s0, s1, mats, world);
+        if (ci === 30) buildPortal(group, track, s0 + 0.5, mats);
+        if (ci === 35) buildPortal(group, track, s1 - 0.5, mats);
+      } else {
+        buildHighwayApproach(group, track, s0, s1, ci, mats, world, texOn);
+      }
     } else if (b === 3) {
       // ---- COAST
       buildCoast(group, track, s0, s1, mats, world, rnd, texOn, seaMat);
@@ -2333,16 +2571,17 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
       buildCity(group, track, s0, s1, chunkSeed(ci), mats, world, assets, rnd, texOn);
       buildCityMarkings(group, track, s0, s1, mats, world);
       buildCityTrafficLights(group, track, ci, s0, s1, mats, world);
-      if (ci === 21) makeSign(track, s0 + 40, -10.2, ['네온 시티', '다운타운 2 km'], 0, mats, world, group, world.signTexCache);
+      if (ci === 59) makeSign(track, s0 + 40, -10.2, ['네온 시티', '다운타운 2 km'], 0, mats, world, group, world.signTexCache);
     }
-    // ---- V4.1: job buildings in every biome (17 landmarks)
+    // ---- V4.2.1: job buildings (17, world30 layout) + zone landmarks (12) + standalone fuel stations (5)
     buildCivicForChunk(group, track, ci, s0, mats, world, texOn);
-    // ---- V3.6 toll gates (tunnel approach / coast entry) and speed cameras
-    if (ci === 9) buildTollGate(group, track, 10 * chunkLen - 14, { name: '산악 터널 톨게이트', en: 'TUNNEL TOLL · HI-PASS', fee: 120, accent: 0xffb347 }, mats, world, ci);
-    if (ci === 14) buildTollGate(group, track, 14 * chunkLen + 14, { name: '해안도로 톨게이트', en: 'COAST TOLL · HI-PASS', fee: 150, accent: 0x5fd4ff }, mats, world, ci);
-    for (const sp of (SPEED_CAMERA_SPOTS[ci] || [])) buildSpeedCamera(group, track, ci * chunkLen + sp.off, sp.side, sp.limit, mats, world, ci);
+    buildLandmarksForChunk(group, track, ci, mats, world, texOn, assets);
+    buildFuelForChunk(group, track, ci, mats, world, texOn);
+    // ---- V4.2.1 toll gates (2) and speed cameras (10) from the world30 layout
+    for (const t of (layout.tolls || [])) if (t.ci === ci) buildTollGate(group, track, t.s, { name: t.name, en: t.en, fee: t.fee, accent: t.accent }, mats, world, ci);
+    for (const c of (layout.cameras || [])) if (c.ci === ci) buildSpeedCamera(group, track, c.s, c.side, c.limit, mats, world, ci);
 
-    world.chunks.set(ci, { group, biome: b, s0, s1 });
+    world.chunks.set(ci, { group, biome: b, s0, s1, lod: 0 });
     world.stats.builds++;
   }
 
@@ -2368,7 +2607,11 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     world.trafficLights = world.trafficLights.filter((tl) => tl.ci !== ci);
     world.tollGates = world.tollGates.filter((g2) => g2.ci !== ci);
     world.speedCameras = world.speedCameras.filter((sc2) => sc2.ci !== ci);
-    scene.remove(c.group);
+    world.landmarkBuilt = world.landmarkBuilt.filter((x) => x.ci !== ci);
+    world.fuelBuilt = world.fuelBuilt.filter((x) => x.ci !== ci);
+    // V4.2.1: the chunk group is a pooled slot payload — detach every child, keep the group for the next chunk
+    while (c.group.children.length) c.group.remove(c.group.children[0]);
+    if (c.ownedGroup) scene.remove(c.group);
     world.chunks.delete(ci);
     world.stats.disposes++;
   }
@@ -2377,22 +2620,19 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   world.isSharedTexture = (t) => SHARED_TEX.has(t);
   world.isSharedGeometry = (g) => SHARED_GEO.has(g);
 
+  // V4.2.1: 30 km streaming — World30Streamer picks the active window (cur ± 3 chunks = 7 slots = 2.4 km) and
+  // tags each chunk with its LOD ring (|d|≤1 FULL · ≤2 MID · ≤3 LOW); ChunkLodPool recycles 7 fixed groups.
   world.update = function (s, force = false) {
-    const cur = Math.floor(((s % L) + L) % L / chunkLen) % NCH;
-    const want = new Set();
-    for (let d = -1; d <= 3; d++) want.add((cur + d + NCH) % NCH);
-    if (force) { want.add((cur + 4) % NCH); want.add((cur + 5) % NCH); }
+    const ev = streamer.update(s);
+    for (const ci of ev.removed) disposeChunk(ci);
     let built = false;
-    for (const ci of want) if (!world.chunks.has(ci)) { buildChunk(ci); built = true; }
-    // dispose chunks outside [-2, +8]
-    for (const ci of [...world.chunks.keys()]) {
-      let d = (ci - cur + NCH) % NCH;
-      if (d > NCH / 2) d -= NCH;
-      if (d < -2 || d > (force ? 7 : 3)) disposeChunk(ci);
-    }
-    world.current = cur;
+    for (const ci of ev.added) if (!world.chunks.has(ci)) { buildChunk(ci); built = true; }
+    for (const lc of ev.lodChanged) { const ch = world.chunks.get(lc.ci); if (ch) ch.lod = lc.lod; }
+    world.current = ev.cur;
+    world.activeChunks = ev.active;
     return built;
   };
+  world.streaming = () => ({ activeRadius: W30_ACTIVE_RADIUS, active: [...streamer.active.keys()].sort((a, b) => a - b), pool: w30Pool.stats, lod: streamer.lodHistogram(), cur: world.current });
 
   world.biomeAt = function (s) {
     const u = (((s % L) + L) % L) / chunkLen;
@@ -2449,7 +2689,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   };
   world.inTunnel = function (s) {
     const ss = ((s % L) + L) % L;
-    return ss >= BIOME_CHUNKS[2][0] * chunkLen + 2 && ss <= BIOME_CHUNKS[2][1] * chunkLen - 2;
+    return ss >= WORLD30.tunnelPortalIn + 2 && ss <= WORLD30.tunnelPortalOut - 2;   // V4.2.1: bore 12,000–14,400 m only
   };
   world.destS = (biomeIdx) => {
     const r = BIOME_CHUNKS[biomeIdx];

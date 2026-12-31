@@ -1105,10 +1105,12 @@ export function createProperties(scene, track, world, opts = {}) {
   // pre-build all chunks near the start (cheap: shared geos/mats)
   function update(s) {
     const cur = Math.floor(((((s % track.L) + track.L) % track.L) / world.chunkLen)) % world.NCH;
-    for (let d = -1; d <= 3; d++) buildChunkProps((cur + d + world.NCH) % world.NCH);
+    // V4.2.1: same ±3 chunk window (7 chunks) as the world30 chunk streamer → properties always exist in active chunks
+    const W3 = world.streamer && world.streamer.activeRadius != null ? world.streamer.activeRadius : 3;
+    for (let d = -W3; d <= W3; d++) buildChunkProps((cur + d + world.NCH) % world.NCH);
     for (const [ci, grp] of [...groups.entries()]) {
       let dd = (ci - cur + world.NCH) % world.NCH; if (dd > world.NCH / 2) dd -= world.NCH;
-      if (dd < -2 || dd > 4) { if (grp && grp.parent) scene.remove(grp); groups.delete(ci); stats.disposes++; }
+      if (dd < -W3 || dd > W3) { if (grp && grp.parent) scene.remove(grp); groups.delete(ci); stats.disposes++; }
     }
     world.propsBuilt = [...groups.values()].filter(Boolean).length;
   }

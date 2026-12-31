@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.2.0</title>
+<title>SNOW DRIFT 3D — V4.2.1</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -271,13 +271,13 @@
   body.photo-mode #hud > *:not(#photoBar):not(#toast) { display: none !important; }
 
   /* ---------------- slide-in sheets (garage / shop / jobs / stamps / properties) ---------------- */
-  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); }
+  #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel, #mpPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); background: linear-gradient(180deg, rgba(15, 17, 23, 0.95) 0%, rgba(10, 12, 16, 0.95) 100%); backdrop-filter: blur(22px) saturate(1.1); -webkit-backdrop-filter: blur(22px) saturate(1.1); border-left: 1px solid rgba(255, 255, 255, 0.09); z-index: 20; transform: translateX(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); display: flex; flex-direction: column; pointer-events: auto; box-shadow: -30px 0 80px rgba(0, 0, 0, 0.55); }
   #charPanel { z-index: 22; }
   #shopPanel { z-index: 21; }
   #jobsPanel { z-index: 21; }
   #stampsPanel { z-index: 22; width: min(390px, 92vw); }
   #propPanel { z-index: 23; }
-  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open, #fuelPanel.open, #liveryPanel.open, #bayPanel.open { transform: translateX(0); }
+  #garagePanel.open, #shopPanel.open, #jobsPanel.open, #stampsPanel.open, #propPanel.open, #charPanel.open, #fuelPanel.open, #liveryPanel.open, #bayPanel.open, #mpPanel.open { transform: translateX(0); }
 
   /* V4.1.1 character customisation panel */
   #charBody { flex: 1; overflow-y: auto; padding-bottom: 8px; }
@@ -640,6 +640,27 @@
 
   /* ============================================================ V4.2.0 — fuel & tires · livery · car-wash & dyno · Inje circuit */
   #fuelPanel, #liveryPanel, #bayPanel { z-index: 24; width: min(460px, 96vw); }
+  /* V4.2.1 — multiplayer (Cloudflare Workers + Durable Objects protocol) */
+  #mpPanel { z-index: 25; width: min(480px, 96vw); }
+  #mpBody { flex: 1; overflow-y: auto; padding-bottom: 10px; }
+  #mpStatus { font-family: var(--sans); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; padding: 2px 8px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.16); color: rgba(241,239,234,0.65); }
+  #mpStatus[data-state="online"] { color: #7FC6A0; border-color: rgba(127,198,160,0.55); }
+  #mpStatus[data-state="connecting"], #mpStatus[data-state="reconnecting"] { color: var(--gold-hi); border-color: rgba(200,169,106,0.6); }
+  .mp-statusbox { display: flex; flex-direction: column; gap: 5px; padding: 9px 11px; border: 1px solid rgba(255,255,255,0.10); border-radius: 4px; background: rgba(255,255,255,0.03); }
+  .mp-statusbox b { font-family: var(--sans); font-size: 12px; font-weight: 700; color: #F1EFEA; }
+  .mp-statusbox[data-state="online"] b { color: #7FC6A0; }
+  .mp-statusbox span { font-size: 10.5px; line-height: 1.5; color: rgba(241,239,234,0.60); }
+  .mp-statusbox .mp-err { color: #E0684A; }
+  .mp-input { width: 100%; box-sizing: border-box; margin: 0 0 7px; padding: 8px 10px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.14); background: rgba(8,10,14,0.7); color: #F1EFEA; font-family: var(--sans); font-size: 12px; outline: none; }
+  .mp-input:focus { border-color: rgba(200,169,106,0.7); }
+  .mp-input-sm { width: auto; flex: 1; min-width: 92px; margin: 0; padding: 7px 8px; font-size: 11px; }
+  .mp-list { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; }
+  .mp-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 8px; border-radius: 3px; background: rgba(255,255,255,0.035); font-family: var(--sans); }
+  .mp-row.me { border-left: 2px solid var(--gold); background: rgba(200,169,106,0.09); }
+  .mp-row b { font-size: 11.5px; color: #F1EFEA; font-weight: 600; }
+  .mp-row span { font-size: 10px; color: rgba(241,239,234,0.55); }
+  .mp-result { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; padding: 9px 11px; border-radius: 4px; border: 1px solid rgba(200,169,106,0.4); background: rgba(200,169,106,0.07); font-family: var(--sans); font-size: 10.5px; color: rgba(241,239,234,0.78); }
+  .mp-result b { font-size: 12px; color: var(--gold-hi); }
   #liveryPanel { width: min(520px, 96vw); }
   #fuelBody, #liveryBody, #bayBody { flex: 1; overflow-y: auto; padding-bottom: 10px; }
   .v4-sec { border-top: 1px solid var(--line-soft); padding: 10px 14px 12px; }
@@ -861,6 +882,13 @@
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18c2.5-7 5-10 8-3s5.5 2 8-6"/><path d="M4 20.5h16"/></svg>
           <span class="m-txt"><b>인제 서킷</b><span class="m-en">Inje Mountain Circuit</span></span>
           <span class="m-val" id="injeMenuVal">입장</span>
+        </button>
+      </div>
+      <div class="mrow">
+        <button id="mpBtn" class="mbtn">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.5" cy="8" r="2.6"/><circle cx="16.5" cy="8" r="2.6"/><path d="M3.8 18.4c.4-2.8 2.2-4.3 4.7-4.3s4.3 1.5 4.7 4.3M11.2 18.4c.3-2.4 2.1-4.3 5.3-4.3s5 1.9 5.3 4.3"/></svg>
+          <span class="m-txt"><b>멀티플레이</b><span class="m-en">Multiplayer</span></span>
+          <span class="m-val" id="mpMenuVal">오프라인</span>
         </button>
       </div>
       <div class="mrow">
@@ -1106,6 +1134,12 @@
   </div>
 
   <!-- real-estate panel (76 homes) -->
+  <div id="mpPanel">
+    <div class="garage-head"><span>MULTIPLAYER — 실시간 멀티</span><span id="mpStatus" data-state="offline">오프라인</span><button id="mpClose" aria-label="닫기">✕</button></div>
+    <div id="mpBody"></div>
+    <div class="garage-foot">Cloudflare Workers + Durable Objects 프로토콜 v1 · 방 만들기 / 참가 / 빠른 입장 / 서버 주소 설정</div>
+  </div>
+
   <div id="fuelPanel">
     <div class="garage-head"><span>FUEL &amp; TIRES — 주유 · 타이어</span><span id="fuelWallet">COINS 0</span><button id="fuelClose" aria-label="닫기">✕</button></div>
     <div id="fuelBody"></div>
@@ -1180,7 +1214,7 @@
 
   <div class="overlay" id="startOverlay">
     <h1 class="brand">SNOW DRIFT <i>3D</i><span>ALPINE · COAST · CITY</span></h1>
-    <div class="subtitle">10.9 km 멀티 바이옴 순환로 — 설산 알파인 패스 · 숲속 휴게소 · 산악 터널 · 노을 해안도로 · 도심<br>운전해 집을 찾아 구매하고 실내에 들어가 보세요 · 과속·신호 위반 시 수배 추격 · 스마트폰으로 차 소환·빠른 이동·세이브 백업</div>
+    <div class="subtitle">30 km 멀티 존 순환로 — 알파인 패스 · 휴게소·캠핑 · 터널·고속도로 · 해안·선착장 · 네온 도심<br>운전해 집을 찾아 구매하고 실내에 들어가 보세요 · 과속·신호 위반 시 수배 추격 · 스마트폰으로 차 소환·빠른 이동·세이브 백업</div>
     <div class="keys" id="hintDesktop">
       <span class="key">W A S D / 방향키</span><span class="key">P · R · V(D) 기어 · 1·2·3</span><span class="key">E 하차/탑승·상호작용</span><span class="key">Shift 달리기</span><span class="key">C 시점 (운전 4종 / 도보 1·3인칭)</span><span class="key">G 내 차고</span><span class="key">J 상호작용</span><span class="key">T 오토모드</span><span class="key">Z / X 방향지시등</span><span class="key">H 비상등</span><span class="key">O 포토 모드</span><span class="key">Tab 스마트폰</span><span class="key">Space 니트로</span><span class="key">N 시간대</span><span class="key">B 날씨</span><span class="key">L 라디오</span><span class="key">F FX</span>
     </div>

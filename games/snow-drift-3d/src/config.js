@@ -1,22 +1,22 @@
-// V3 configuration: 27 streaming chunks (≈400 m each, ~10.9 km loop), 5 biomes, garage tuning tables.
-
-export const NCH = 27;
+// V4.2.1 configuration: 75 streaming chunks (400 m each, 30,000 m loop), 5 zones, garage tuning tables.
+// chunk ranges mirror world30_layout.js ZONES (seed 30075): 6.8 / 4.4 / 4.8 / 7.6 / 6.4 km
+export const NCH = 75;
 
 // biome index -> chunk range [start, end)
 export const BIOME_CHUNKS = [
-  [0, 6],    // 0 ALPINE  — 설산 알파인 패스
-  [6, 10],   // 1 REST    — 숲속 휴게소 / 전망대
-  [10, 14],  // 2 TUNNEL  — 장대 산악 터널
-  [14, 21],  // 3 COAST   — 노을 해안도로
-  [21, 27],  // 4 CITY    — 네온 도심 외곽
+  [0, 17],   // 0 ALPINE  — 설산 알파인 패스 (6.8 km)
+  [17, 28],  // 1 REST    — 산악 휴게소 · 캠핑 (4.4 km)
+  [28, 40],  // 2 TUNNEL  — 터널 · 고속도로 (4.8 km; tunnel bore 12,000–14,400 m = chunks 30–35)
+  [40, 59],  // 3 COAST   — 해안선 · 선착장 (7.6 km)
+  [59, 75],  // 4 CITY    — 네온 도심 · 상업지구 (6.4 km)
 ];
 
 export const BIOMES = [
   { id: 'alpine', name: '설산 알파인 패스', short: '알파인', en: 'ALPINE PASS', icon: '' },
-  { id: 'rest', name: '숲속 휴게소 · 전망대', short: '휴게소', en: 'FOREST REST STOP', icon: '' },
-  { id: 'tunnel', name: '장대 산악 터널', short: '터널', en: 'MOUNTAIN TUNNEL', icon: '' },
-  { id: 'coast', name: '노을 해안도로', short: '해안도로', en: 'SUNSET COAST ROAD', icon: '' },
-  { id: 'city', name: '네온 도심 외곽', short: '네온도심', en: 'NEON CITY OUTSKIRTS', icon: '' },
+  { id: 'rest', name: '산악 휴게소 · 캠핑', short: '휴게소', en: 'REST STOP & CAMPING', icon: '' },
+  { id: 'tunnel', name: '터널 · 고속도로', short: '터널', en: 'TUNNEL HIGHWAY', icon: '' },
+  { id: 'coast', name: '해안선 · 선착장', short: '해안', en: 'COASTLINE & PIER', icon: '' },
+  { id: 'city', name: '네온 도심 · 상업지구', short: '도심', en: 'NEON CITY', icon: '' },
 ];
 
 export function biomeOfChunk(c) {
@@ -135,7 +135,7 @@ export function findOpt(list, id) { return list.find((o) => o.id === id) || list
 export const GEAR_GAIN = [6.25, 3.85, 2.70, 2.00, 1.59, 1.25, 1.00];
 
 // destinations = biome start/centre points (fractions of L); auto tour cycles them in order
-export const DEST_FRAC = [0.075, 0.295, 0.435, 0.635, 0.870];
+export const DEST_FRAC = [0.113, 0.300, 0.453, 0.660, 0.893];
 
 // ---------------------------------------------------------------- V3.3 garage — 13 selectable cars
 // source: '911' = bespoke player_car.glb rig | 'traffic:<kind>' = the 4 vinish GLBs already bundled for traffic

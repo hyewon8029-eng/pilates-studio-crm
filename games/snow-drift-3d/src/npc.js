@@ -92,13 +92,18 @@ export function buildNpcCrew(scene, track, world) {
   // V3.6: real-estate agents — one at the dealership forecourt + one in each property cluster
   if (dealer) makeNpc({ role: 'realtor', s: dealer.s - 6.4, lat: dealer.side * 11.4 });
   const chunkLenReal = world.chunkLen;
-  for (const [ci, off, side] of [[1, 66, 1], [8, 209, -1], [16, 186, -1], [22, 144, 1]]) {
+  // V4.2.1: one realtor in each zone's residential stretch (alpine · rest · coast · city)
+  for (const [ci, off, side] of [[3, 66, 1], [24, 209, -1], [43, 186, -1], [70, 144, 1]]) {
     makeNpc({ role: 'realtor', s: ci * chunkLenReal + off + 4, lat: side * 10.6 });
   }
+  // V4.2.1: pump attendants at the 5 standalone fuel stations (role 'gas' → interactNpc refuels)
+  for (const fs of (world.fuelSlots || [])) {
+    makeNpc({ role: 'gas', s: fs.s + 0.4, lat: fs.side * 10.7, building: fs.id });
+  }
 
-  // ---- 2) walking citizens on the city sidewalks (both sides, 2 per city chunk)
+  // ---- 2) walking citizens on the city sidewalks (both sides, 2 per city chunk — V4.2.1: chunks 59–74)
   const chunkLen = world.chunkLen;
-  for (let ci = 21; ci <= 26; ci++) {
+  for (let ci = 59; ci <= 74; ci++) {
     const s0 = ci * chunkLen;
     for (let k = 0; k < 2; k++) {
       const side = (ci + k) % 2 === 0 ? 1 : -1;
