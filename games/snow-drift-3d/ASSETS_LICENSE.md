@@ -556,3 +556,20 @@ V4.2.0 본체 통합: 거리(5) · 실내(6) · 서킷/자연(4) · 직업(1). �
 | 히든 아이템/Stage 3/밀수/금고/현상금 수치·정산 로직 | **자체 구현** (`src/underground_v410.js` 순수 로직 · `src/luxury_assets.js` `assetsBreakdown` 확장) | 외부 패키지 0 |
 
 **정직 표기** — ① V4.10은 라이선스 의무가 새로 생기는 에셋이 없습니다(절차 생성 + 기존 CC0 재사용, 신규 GLB·이미지·사운드 파일 0). ② 안전 픽션 원칙: 실제 범죄 수법·무기·유혈·마약·성적 요소 묘사는 없고, 모든 요소는 가상 게임 세계(코인·가상 번호판·가상 경찰 시스템) 안의 오락 장치입니다. IARC/Play 스토어 등급 신고는 출시 전 별도로 필요합니다. ③ 정보상·현상금은 오프라인 로컬 AI 라이벌만 상대하며 다른 실제 플레이어나 가짜 온라인 표시를 쓰지 않습니다.
+
+---
+
+## 28. V4.11 서울 야간 빗길 — Poly Haven **CC0 1.0** PBR 텍스처 3세트 + HDRI 1종 (`assets/gfx_v411/`, 3.0 MB)
+
+**V4.11(2027-01-01)은 Poly Haven CC0 1.0 에셋만 새로 편입했습니다.** CC0 1.0은 상업·수정·재배포 무제한이며 표기 의무가 없습니다(아래는 출처 기록용). 원본 출처 `https://polyhaven.com/a/<asset_id>`, 스테이징 원본·해시·라이선스 목록: `tmp/gfx_overhaul_staging/licenses.json` (배포 번들 제외).
+
+| 항목 | 파일 (`assets/gfx_v411/`) | 출처 / 라이선스 | 용도 |
+|---|---|---|---|
+| 아스팔트 `asphalt_02` (1K, diff·nor_gl·arm WebP) | `asphalt_02_diff.webp` · `asphalt_02_nor_gl.webp` · `asphalt_02_arm.webp` (1.30 MB) | Poly Haven **CC0 1.0** (asset `asphalt_02`) | 도로 노면 PBR 3맵(ARM = R AO · G Roughness · B Metal, 텍스처 1장 3역할) · 젖은 밤 반사 셰이더 입력 |
+| 콘크리트 `concrete_layers_02` (512, diff·nor_gl·arm) | `concrete_layers_02_*.webp` | Poly Haven **CC0 1.0** (asset `concrete_layers_02`) | 터널 벽면·기단·난간 콘크리트(모바일 VRAM 예산상 512 downsample) |
+| 콘크리트 월 `concrete_wall_007` (512, diff·nor_gl·arm) | `concrete_wall_007_*.webp` | Poly Haven **CC0 1.0** (asset `concrete_wall_007`) | 고가도로 방음벽 콘크리트 패널 |
+| 야경 HDRI `shanghai_bund` (1K equirect .hdr) | `shanghai_bund_1k.hdr` (1.60 MB) | Poly Haven **CC0 1.0** (asset `shanghai_bund`, Greg Zaal) | 서울 야간 프리셋 **환경맵 전용**(`envMaps.seoul`) — 차체·젖은 노면의 야간 네온 반사. 하늘돔에는 미사용(하부 광장 마스킹 회피) |
+
+- 코드 생성물(신규 이미지 파일 아님): 노선 실루엣/위치 점 SVG · `서울 순환도로` 루트 맵 DOM · 가로등 글로우/반사 스트릭/광풀 캔버스 텍스처 · 한국어 도로 안내 표지판 CanvasTexture · 암행순찰차 LED·글로우 — 전부 자체 절차 생성.
+- 차량 모델: 신규 GLB 0 — 기존 트래픽 세단 GLB(V4.3/v4.10.1, 기존 라이선스 표기 유효) 재사용.
+- **정직 표기** — ① 1K 원본 콘크리트 2세트는 `tmp/gfx_overhaul_staging/tex/1k/` 에 보존되어 있으나 번들에는 512 px만 포함(용량·VRAM). ② HDRI 하늘돔 교체는 하지 않음(환경맵 전용). ③ 라우트 이름·코스는 실제 지형이 아닌 가상 30 km 루프입니다.

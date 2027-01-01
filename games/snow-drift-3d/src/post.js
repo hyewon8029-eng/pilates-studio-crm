@@ -23,6 +23,7 @@ export function createPost(renderer) {
       uRes: { value: new THREE.Vector2(1, 1) },
       uExposure: { value: 1.14 },   // pre-ACES exposure (EV ≈ +0.2)
       uBloom: { value: 1.0 },       // restrained highlight bloom amount
+      uNight: { value: 0 },         // V4.11: Seoul rain-night grade (0 = untouched V4.0 grade)
     },
     vertexShader: `
       varying vec2 vUv;
@@ -31,7 +32,7 @@ export function createPost(renderer) {
       precision highp float;
       uniform sampler2D tScene;
       uniform float uMotion; uniform float uGrade; uniform float uTime; uniform vec2 uRes;
-      uniform float uExposure; uniform float uBloom;
+      uniform float uExposure; uniform float uBloom; uniform float uNight;
       varying vec2 vUv;
       vec3 aces(vec3 x) {
         x = max(x, vec3(0.0));
@@ -66,10 +67,18 @@ export function createPost(renderer) {
             bl += tap(uv, vec2( 22.0, 12.0) * px) + tap(uv, vec2(-22.0, 12.0) * px)
                 + tap(uv, vec2( 22.0,-12.0) * px) + tap(uv, vec2(-22.0,-12.0) * px);
             bl *= 0.125;
-            bl = max(bl - vec3(1.05), vec3(0.0));          // only genuine HDR highlights glow
-            col += bl * 0.30 * uBloom;
+            vec3 thr = mix(vec3(1.05), vec3(0.82), uNight);   // V4.11 night: lower threshold → tail lamps & sodium lamps bloom
+            bl = max(bl - thr, vec3(0.0));          // only genuine HDR highlights glow
+            col += bl * mix(0.30, 0.52, uNight) * uBloom;
+            if (uNight > 0.001) {
+              // wide soft halo (warm street lamps · police light bar) — 4 far taps, night preset only
+              vec3 wide = (tap(uv, vec2( 44.0,  0.0) * px) + tap(uv, vec2(-44.0,  0.0) * px)
+                         + tap(uv, vec2(  0.0, 30.0) * px) + tap(uv, vec2(  0.0, -30.0) * px)) * 0.25;
+              wide = max(wide - vec3(0.86), vec3(0.0));
+              col += wide * 0.42 * uNight * uBloom;
+            }
           }
-          col *= uExposure;
+          col *= uExposure * mix(1.0, 1.06, uNight);
           col = aces(col);
           float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
           // ---- split tone: deep cool slate shadows, restrained warm highlights --------------------
@@ -81,10 +90,20 @@ export function createPost(renderer) {
           col = mix(col, col * col * (3.0 - 2.0 * col), 0.20);
           float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
           col = mix(vec3(l2), col, 1.05);
+          if (uNight > 0.001) {
+            // V4.11 Seoul rain night: cold navy shadows vs warm sodium / red-lamp highlights
+            float ln = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            vec3 coolTone = col * vec3(0.80, 0.92, 1.16);
+            vec3 warmTone = col * vec3(1.12, 0.985, 0.84);
+            vec3 nc = mix(coolTone, col, smoothstep(0.02, 0.30, ln) * 0.72);
+            nc = mix(nc, warmTone, smoothstep(0.42, 0.90, ln));
+            col = mix(col, nc, uNight);
+            col += vec3(0.004, 0.009, 0.020) * (1.0 - smoothstep(0.0, 0.25, ln)) * uNight;   // faint wet-night lift
+          }
           // ---- soft vignette + fine grain ----------------------------------------------------------
           vec2 q = (uv - 0.5) * vec2(1.0, 1.12);
           float vig = smoothstep(0.96, 0.34, length(q));
-          col *= mix(0.70, 1.0, vig);
+          col *= mix(mix(0.70, 0.60, uNight), 1.0, vig);
           float g = fract(sin(dot(uv * uRes + uTime * 60.0, vec2(12.9898, 78.233))) * 43758.5453);
           col += (g - 0.5) * 0.0045;   // V4.1: grain eased (dark night facades read cleaner)
         } else {

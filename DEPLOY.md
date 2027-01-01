@@ -1,3 +1,21 @@
+# snow-drift-3d V4.11 배포 안내 (서울 야간 빗길 고가도로 — 젖은 노면 반사·암행순찰차·미니멀 루트 맵·영화급 라이팅 + CC0 1K PBR/HDRI)
+
+**V4.11 (2027-01-01)** — V4.10.2(`43f1d04`) 위 프리셋·비주얼·서스펜스 업데이트. 신규 소스 1개 `src/v411_seoul.js` · 신규 에셋 `assets/gfx_v411/` (Poly Haven CC0 1.0 3.0 MB: `asphalt_02` 1K diff/nor_gl/arm · `concrete_layers_02` 512 ×3 · `concrete_wall_007` 512 ×3 · `shanghai_bund_1k.hdr`) · 수정 `index.html` · `src/config.js` · `src/world.js` · `src/post.js` · `src/main.js` · `src/car.js` · `src/assets.js` · `README.md` · `ASSETS_LICENSE.md` §28. 하네스 `tools/functest.py` V4.11 블록 · `tools/capture_v411.py`(작업 저장소). `snow-drift-3d` 브랜치 전용, `main` 무변경.
+- **① 프리셋 `서울 야간 빗길 (내부순환로풍)`** — 날씨 모드 `seoul_rain`(`WEATHER_VIS.seoul_rain = rain 1.28 · wet 1.34 · seoul:true`). 진입 시 자동 밤 + 서울 구간(s 23,860 도심) 이동, 이탈 시 이전 시간대 복원·오버레이 페이드아웃. 구간: 고속 진입 [14,400–16,000] · 터널 [12,000–14,400] · 도심 고가 [23,600–30,000].
+- **② 고가도로 디테일** — 200 m 스트림 세그먼트(전방 800 m/후방 400 m): 우측 콘크리트 방음벽(`concrete_wall_007` + ARM), 좌측 콘크리트 기단 + 아크릴 방음판 + 금속 포스트, 44 m 간격 나트륨 가로등(HDR 헤드·글로우 포인트·노면 광풀·엣지 램프), 400 m 간격 한국어 도로 안내 표지판, 실제 나트륨 포인트 라이트 2개(최근접 등 추종), 터널 천장등 글로우 + 터널 안 빗줄기 차단.
+- **③ 젖은 노면 반사** — `asphalt_02` 1K PBR(ARM 3역할) + `uSeoul` 셰이더(기저 wet 0.72 + 웅덩이 확장 · 빗물 리플 · 반사 4-tap 수직 스트릭 블러 · 반사 ×1.72 · 야간 확산광 ×0.76) · 스트릭 InstancedMesh 1개(최대 84) · 앞차 테일램프 발광 Points 1개(최대 64점) · 타이어 물보라 파티클.
+- **④ 암행순찰차** — 일반 세단 위장 순항(LED off) → 120 km/h+ 1초 또는 근접 칼치기(플레이어 충돌 반폭 + 0.85 m, 80 km/h+, 상대 4 m/s+) → 청·적 LED 교대 점등 + 경광등 라이트 + 사이렌 + `addWanted(1, '암행순찰차 · …')` → V4.4 추격 · V4.10.2 원화 벌금(`벌금 30만 원`). 배너 `암행순찰차 발각!`(5초) → 컴팩트 칩, 수배 해제 후 순항 복귀(18초 쿨다운).
+- **⑤ 루트 맵·트래픽·칼치기** — 상단 중앙 30.0 km 순환로 SVG(`서울 순환도로` · `30.0 km · 서울 도심 한 바퀴` · 구간명 · 주행 km · 위치 점 4 Hz), 모바일 좌측 지갑 아래·배너 42% 로 겹침 0. 트래픽 풀 18대/프리셋 목표 16대 · 칼치기 콤보 ×1~×5(5,000~25,000 원 · `gainCoins(…, 'bonus')`).
+- **⑥ 라이팅** — `post.js` `uNight`(블룸 임계값 1.05→0.82 · 게인 0.30→0.52 · 와이드 헤일로 · 노출 ×1.06 · 쿨/웜 그레이딩 · 비네트), 환경맵 `envMaps.seoul`(`shanghai_bund` 1K HDRI, 하늘돔은 기존 캔버스 야경). env maps 4→5개(테스트 갱신).
+- **⑦ 회귀 방지 수정** — `car.js` `mergeStaticMeshes` 가 KHR_mesh_quantization(Uint16) 버텍스를 Float32 로 디퀀타이즈 후 행렬 적용 — V4.10.1 이후 트래픽 차체가 깨진 검은 삼각형으로 보이던 잠복 버그 해결.
+- **⑧ 버전** — `GAME_VERSION '4.11.0'` · `<title> SNOW DRIFT 3D — V4.11.0` · 푸터 상수 연동.
+- **검증** — **V4.11 9/9 · errors 0 · warnings 0**(프리셋 · 이탈 복원/기존 야간비 · 오버레이+CC0 에셋 · draw call 델타 +140/+137(686/1,126 vs 546/989) · 암행순찰차 과속 발각 · 근접 칼치기 발각·복귀 · 칼치기 콤보 ×2 15,000 원 · 터널 · 모바일 390×844 겹침 0). 회귀(섹션 단독): V4.10.2 3/3 · V4.10.1 10/10 · V4.10 11/11 · V4.6 18/18 · V4.4 27/27 · V4.3 17/17 · V4.5 24/27(기존과 동일한 단독 슬라이스 아티팩트 3건).
+- **스크린샷** — `v411_seoul_rain_night.png` · `v411_undercover_police.png` · `v411_tunnel_night.png` · `v411_mobile_rain_night.png` (작업 저장소 `shots/`, `tools/capture_v411.py`, `snowdrift.local` 프로덕션 등가 호스트).
+- **한계** — 루트는 가상 30 km 순환로(실제 지형 아님) · 콘크리트 512 px(1K 스테이징은 tmp에 보존) · HDRI 환경맵 전용 · 헤드리스 SwiftShader에서 무거운 섹션 연속 실행 시 ~60–90초 부근 WebGL 컨텍스트 손실(섹션 단독은 0 errors, 실기기 확인 권장) · 암행순찰차는 기존 트래픽 세단 GLB 재사용.
+- **배포 절차** — `snow-drift-3d` 브랜치 clone 에 `games/snow-drift-3d/` 런타임 파일(index.html · src/*.js · vendor · assets(`*_staging` 제외, `assets/gfx_v411/` 포함) · docs · README.md · ASSETS_LICENSE.md · .nojekyll) 복사 → 커밋·푸시 → GitHub Pages 재빌드 → `HTTP 200` + `md5` 일치 확인. `main` 무변경.
+
+---
+
 # snow-drift-3d V4.10.2 배포 안내 (한국 원화(원) 경제 리뉴얼 — 전 게임 가격·보상·지갑 원 표기 · formatKRW · 구 세이브 1회성 ×10,000 마이그레이션)
 
 **V4.10.2 (2027-01-01)** — V4.10.1(`d0ed1af`) 위 경제 표기 개편 · **신규 외부 에셋 0 · 신규 소스 `src/currency.js` 1개**(수정 `index.html` · `src/main.js` · `src/billing.js` · `src/config.js` · `src/shopdata.js` · `src/tuning_profiles.js` · `src/luxury_assets.js` · `src/ownership_v49.js` · `src/underground_v410.js` · `src/plate_auction.js` · `src/carwash_dyno.js` · `src/guerrilla_event.js` · `src/used_market.js` · `src/leaderboard.js` · `src/fuel_tires.js` · `src/rest_stop.js` · `src/pursuit_system.js` · `src/season_physics.js` · `src/world30_layout.js` · `src/camping_interior.js` · `src/v46_life.js` · `src/properties.js` · `src/breakdown.js` · `src/npc.js` · `src/v420_ui.js` · `src/job_mechanics.js` · `docs/PRIVACY_POLICY.md` · `README.md`; 하네스 `tools/functest.py` · `tools/capture_v4102.py`). `snow-drift-3d` 브랜치 전용, `main` 무변경.

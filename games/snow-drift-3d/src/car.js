@@ -2085,6 +2085,29 @@ export function mergeStaticMeshes(root, classify) {
   if (!root) return { merged: 0, removed: 0 };
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  // V4.11 fix: meshopt-quantized GLB geometries store positions in Uint16/Int16 raw units with a node-scale matrix
+  // (KHR_mesh_quantization). applyMatrix4 writes back into the attribute's typed array, so an un-converted Uint16
+  // geometry was truncated into garbage triangles. Dequantize to Float32 before applying the world matrix.
+  const dequantizeGeo = (g) => {
+    for (const name of Object.keys(g.attributes)) {
+      const a = g.attributes[name];
+      if (!a) continue;
+      const arr = a.isInterleavedBufferAttribute ? (a.data && a.data.array) : a.array;
+      const ct = arr && arr.constructor;
+      if (!ct || ct === Float32Array || ct === Float64Array) continue;
+      const n = a.count, is = a.itemSize;
+      const out = new Float32Array(n * is);
+      const norm = !!a.normalized;
+      const signed = ct === Int8Array || ct === Int16Array;
+      const div = ct === Int8Array ? 127 : ct === Int16Array ? 32767 : ct === Uint16Array ? 65535 : ct === Uint8Array ? 255 : 1;
+      for (let i = 0; i < n; i++) {
+        const x = a.getX(i), y = is > 1 ? a.getY(i) : 0, z = is > 2 ? a.getZ(i) : 0, w = is > 3 ? a.getW(i) : 0;
+        const v = (v2) => (norm ? (signed ? Math.max(v2 / div, -1) : v2 / div) : v2);
+        out[i * is] = v(x); if (is > 1) out[i * is + 1] = v(y); if (is > 2) out[i * is + 2] = v(z); if (is > 3) out[i * is + 3] = v(w);
+      }
+      g.setAttribute(name, new THREE.BufferAttribute(out, is, false));
+    }
+  };
   const buckets = new Map();
   root.traverse((o) => {
     if (!o.isMesh || o.isSkinnedMesh || Array.isArray(o.material) || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
@@ -2107,6 +2130,7 @@ export function mergeStaticMeshes(root, classify) {
     let attrNames = null, ok = true, totalV = 0, totalI = 0;
     for (const o of b.items) {
       const g = o.geometry.clone();
+      dequantizeGeo(g);
       m4.multiplyMatrices(inv, o.matrixWorld); g.applyMatrix4(m4);
       if (b.color) {
         const n = g.attributes.position.count;

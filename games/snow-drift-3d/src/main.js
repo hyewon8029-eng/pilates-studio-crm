@@ -79,6 +79,8 @@ import { createLuxurySystem, placeV48, COMMERCIAL_DEFS, COMMERCIAL_IDS, commerci
 import { createOwnershipSystem, placeV49, V49_RULES, ISLAND_DEF, ISLAND_MOODS, ISLAND_VIEWS, islandMoodDef, islandViewDef, FRANCHISE_DEFS, FRANCHISE_IDS, BRAND_EMBLEMS, BRAND_COLORS, BILLBOARD_DEFS, BILLBOARD_IDS, BILLBOARD_SLOTS, billboardDef, billboardSlotDef, franchiseDef, validateBrandName, brandEmblemDef, brandColorDef, franchiseIncome } from './ownership_v49.js';
 // V4.10: underground & black market (Play Store safe fiction) — hidden dock market · smuggling runs · hideout disguise · chop shop · midnight Stage 3 · vault laser grid · impound lot · local bounty board
 import { createUndergroundSystem, placeV410, buildSmuggleRoutes, V410_RULES, ITEM_DEFS, ITEM_IDS, itemDef, SPOT_DEFS, SPOT_IDS, spotDef, CHOP_DEFS, CHOP_IDS, chopDef, SMUGGLE_ROUTE_IDS, INJE_PASS_S, STAGE3_PARTS, STAGE3_IDS, stage3Def, STAGE3_SLOT_NAMES, DISGUISE_PAINTS, disguisePaintDef, fakePlateFor, VAULT_GATES, VAULT_GEO, beamYAt, BOUNTY_HONEST_LABEL, BOUNTY_TARGETS, BOUNTY_IDS, bountyDef } from './underground_v410.js';
+// V4.11: Seoul rain-night elevated expressway (내부순환로풍) — sound barriers · sodium lamps · wet-road streaks · undercover patrol · route map
+import { createSeoulNight, SEOUL_NIGHT, V411_RULES, seoulSegmentName, isSeoulRange, SEOUL_ZONE_START, SEOUL_RANGES } from './v411_seoul.js';
 
 const params = new URLSearchParams(location.search);
 // V4.10.1: developer flag — the test-mode button, cheat API and ?autorun are only available on localhost or with ?dev=1.
@@ -314,6 +316,7 @@ let L = mainTrack.L;
 const sharedTime = { value: 0 };
 const shared = {
   uUseNormal: { value: 1 }, uNoise: { value: 1 }, uSss: { value: 1 }, uRefl: { value: 1 }, uWet: { value: 1 },
+  uSeoul: { value: 0 }, uTime: sharedTime,   // V4.11: Seoul rain-night road shader overlay (streak blur · ripple · puddle spread)
   uSunDir: { value: new THREE.Vector3(0.40, 0.14, 0.90).normalize() },
   tReflect: { value: null }, uReflMatrix: { value: new THREE.Matrix4() },
   uReflTexel: { value: new THREE.Vector2(1 / 640, 1 / 400) },   // V4.9: planar-reflection texel size (sea blur taps)
@@ -390,12 +393,13 @@ function makeCityNightSkyTex() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
   return t;
 }
-const skyTex = { alpine: assets.hdri.alpine, coast: assets.hdri.coast, city: makeCityNightSkyTex(), dark: makeDarkSkyTex() };
+const skyTex = { alpine: assets.hdri.alpine, coast: assets.hdri.coast, city: makeCityNightSkyTex(), dark: makeDarkSkyTex(), seoul: assets.hdri.seoul };
 const envMaps = {};
 {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
-  for (const k of ['alpine', 'coast', 'city', 'dark']) envMaps[k] = pmrem.fromEquirectangular(skyTex[k]).texture;
+  // V4.11: 'seoul' = Poly Haven CC0 shanghai_bund night-neon HDRI → environment-map only for the Seoul rain-night preset
+  for (const k of ['alpine', 'coast', 'city', 'dark', 'seoul']) envMaps[k] = pmrem.fromEquirectangular(skyTex[k]).texture;
   pmrem.dispose();
 }
 const skyMat = new THREE.ShaderMaterial({
@@ -732,7 +736,8 @@ function selectCar(id, opts = {}) {
 // ------------------------------------------------------------------ traffic
 const trafficPool = [];
 {
-  const kinds = ['sedan', 'suv', 'hatch', 'sedan', 'suv', 'sport', 'hatch', 'sedan', 'suv', 'truck'];
+  // V4.11: pool 10 → 18 vehicles (same 5 traffic GLBs cycled) so the Seoul rain-night preset can run a dense expressway
+  const kinds = ['sedan', 'suv', 'hatch', 'sedan', 'suv', 'sport', 'hatch', 'sedan', 'suv', 'truck', 'sedan', 'sport', 'suv', 'hatch', 'sedan', 'suv', 'hatch', 'truck'];
   const halfLen = { sedan: 2.5, sport: 2.4, suv: 2.48, hatch: 2.11, truck: 3.85 };
   for (let i = 0; i < kinds.length; i++) {
     const kind = kinds[i];
@@ -743,6 +748,7 @@ const trafficPool = [];
   }
 }
 const TRAFFIC_TARGET = 8;
+const TRAFFIC_TARGET_SEOUL = 16;   // V4.11: dense Seoul expressway traffic (pool 18)
 const LANES = [-3.6, 0, 3.6];
 const fsd = createFsd(worldContent, { track, lanes: LANES });
 
@@ -761,7 +767,8 @@ function spawnTraffic(aheadMin = 300, aheadMax = 700, forceLat = null) {
   }
   if (!placed) { s = (state.s + aheadMin + Math.random() * (aheadMax - aheadMin)) % L; lat = lanes[0]; }
   t.active = true; t.s = s; t.lat = lat; t.hitT = 0;
-  t.v = t.kind === 'truck' ? 19 + Math.random() * 4 : 24 + Math.random() * 7;
+  const boost = state.weather === 'seoul_rain' ? 2.4 : 0;   // V4.11: faster expressway flow in the Seoul preset
+  t.v = t.kind === 'truck' ? 19 + boost + Math.random() * 4 : 24 + boost + Math.random() * 7;
   t.mesh.visible = true;
   t.prevDs = wrapDelta(t.s, state.s);
   return t;
@@ -1100,6 +1107,12 @@ function syncEnvUI() {
 }
 function setTimeOfDay(id) {
   if (!TIME_MODES.some((m) => m.id === id)) id = 'auto';
+  // V4.11: choosing a time preset leaves the Seoul rain-night preset (keeps the chosen time of day)
+  if (state.weather === 'seoul_rain' && id !== 'night') {
+    state.weather = state.seoulPrevWeather || 'auto';
+    state.seoulPrevWeather = null; state.seoulPrevTimeOfDay = null;
+    v411SyncActive();
+  }
   state.timeOfDay = id;
   const m = TIME_MODES.find((x) => x.id === id);
   syncEnvUI();
@@ -1107,10 +1120,21 @@ function setTimeOfDay(id) {
 }
 function setWeather(id) {
   if (!WEATHER_MODES.some((m) => m.id === id)) id = 'auto';
+  const prev = state.weather;
+  // V4.11: 서울 야간 빗길 프리셋은 밤+폭우를 함께 지정한다 (기존 낮/노을/밤/자동·다른 날씨는 그대로 보존)
+  if (id === 'seoul_rain') {
+    if (prev !== 'seoul_rain') { state.seoulPrevWeather = prev; state.seoulPrevTimeOfDay = state.timeOfDay; }
+    state.timeOfDay = 'night';
+  } else if (prev === 'seoul_rain') {
+    if (state.seoulPrevTimeOfDay) state.timeOfDay = state.seoulPrevTimeOfDay;
+    state.seoulPrevWeather = null; state.seoulPrevTimeOfDay = null;
+  }
   state.weather = id;
   const m = WEATHER_MODES.find((x) => x.id === id);
+  if (id === 'seoul_rain' && prev !== 'seoul_rain') v411OnPresetEnter();
+  v411SyncActive();
   syncEnvUI();
-  if (state.mode === 'playing') { toast(`날씨 · ${m.name}`, 1.0); audio.click(440); }
+  if (state.mode === 'playing') { toast(id === 'seoul_rain' ? '날씨 · 서울 야간 빗길 (내부순환로풍)' : `날씨 · ${m.name}`, 1.0); audio.click(440); }
 }
 function setRadio(id) {
   if (!RADIO_CHANNELS.some((m) => m.id === id)) id = 'off';
@@ -1240,6 +1264,7 @@ const state = {
   carId: '911', carSpec: CARS[0],
   timeOfDay: 'day', weather: 'auto', radio: 'off', radioVol: 0.6,
   rainAmt: 0, weatherWind: 1, wetVal: 1,
+  seoulMode: false, seoulK: 0, seoulPrevWeather: null, seoulPrevTimeOfDay: null,   // V4.11: Seoul rain-night preset state
   hazard: false,               // V3.5 hazard lights (H)
   photo: { on: false, yaw: 0.72, pitch: 0.26, dist: 7.2, filter: 'none' },   // V3.5 photo mode
   walk: { s: 0, lat: 0, yaw: 0, pitch: -0.04, bob: 0, carDist: 99, moveSpeed: 0, moveYaw: null, eyeY: 1.65, camDist: 3.9 },
@@ -1684,6 +1709,12 @@ function snapCamera() {
   desiredCamera(f, camPos, camLook);
   camera.position.copy(camPos); camLookAt(camLook); camInit = true;
 }
+// V4.11: shared teleport helper (API teleportS · Seoul preset entry jump)
+function teleportToS(s) {
+  state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; v422ResetState(vd); state.prevS = state.s;
+  if (!altWorld()) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); }
+  clearSkids(); snapCamera();
+}
 
 function updateCamera(dt, f) {
   const portrait = camera.aspect < 0.82;
@@ -1919,6 +1950,8 @@ elGearBar.querySelectorAll('.gear-btn').forEach((b) => {
 
 // ------------------------------------------------------------------ game reset / start
 function resetGame() {
+  // V4.11: clear Seoul night overlay undercover / near-miss / combo state
+  try { if (v411) v411.reset(); } catch (e) { /* */ }
   // V4.4: clear pursuit heat / patrol cars / rest-zone state before the reset
   try { if (v44) v44ResetGame(); } catch (e) { /* */ }
   // V4.5: leave the showroom / winding course, retract the camp, reset fatigue
@@ -1960,6 +1993,8 @@ function resetGame() {
   state.timeOfDay = 'day'; state.walkCam = 'third'; state.walk.moveSpeed = 0; state.walk.moveYaw = null;
   if (playerChar) { playerChar.group.visible = false; playerChar.setMode('idle'); }
   if (elWalkCamBtn) elWalkCamBtn.textContent = '시점 3인칭';
+  // V4.11: a reset while the Seoul rain-night preset is active restarts on the Seoul expressway (not on the snow pass)
+  if (state.weather === 'seoul_rain') { state.timeOfDay = 'night'; state.s = SEOUL_ZONE_START; }
   state.prevS = state.s; clearPolice(); clearSkids(); radioEnvLast = { out: -1, dist: -1 }; updateWantedUI(); closePhone(); closeProperties();
   if (state.photo.on) togglePhoto(false);
   if (jobCtx.active) clearJob();
@@ -2492,6 +2527,8 @@ function step(dt) {
   v49Step(dt);
   // V4.10: underground spots prompt · smuggling run · bounty chase · scanner HUD · panel refresh
   v410Step(dt);
+  // V4.11: 서울 야간 빗길 — 스트리밍 방음벽·나트륨 가로등 · 젖은 노면 스트릭 · 암행순찰차 · 루트 맵
+  v411Step(dt);
   audio.update({
     rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
     nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
@@ -2605,7 +2642,8 @@ function stepTraffic(dt, collide) {
   }
   if (collide || state.appMode === 'walk') {
     let activeCount = 0; for (const t of trafficPool) if (t.active) activeCount++;
-    if (activeCount < TRAFFIC_TARGET && Math.random() < 0.12) spawnTraffic(420, 760);
+    const target = state.weather === 'seoul_rain' ? TRAFFIC_TARGET_SEOUL : TRAFFIC_TARGET;
+    if (activeCount < target && Math.random() < (state.weather === 'seoul_rain' ? 0.30 : 0.12)) spawnTraffic(state.weather === 'seoul_rain' ? 180 : 420, state.weather === 'seoul_rain' ? 620 : 760);
   }
 }
 
@@ -2707,6 +2745,7 @@ function updateBiome(dt) {
   const va = BIOME_VIS[a], vb = BIOME_VIS[b];
   const T = TIME_VIS[state.timeOfDay] || null;   // V3.3 time-of-day override (null = auto → biome default)
   const W = WEATHER_VIS[state.weather] || null;   // V3.3 weather override (null = auto → biome default)
+  const seoulOn = !!(W && W.seoul);                // V4.11: 서울 야간 빗길 프리셋 (밤+폭우+서울 연출 강제)
   let ka, kb, skyInt, skyTint, skyMix, envI, lightK, lampK, hazeAmt, wetVal, snowAmt, rainAmt, fogMul, wind;
   if (T) {
     sun.color.setHex(T.sunColor); sun.intensity = T.sunInt;
@@ -2740,8 +2779,18 @@ function updateBiome(dt) {
     snowAmt = lerp(va.snow, vb.snow, t);
     rainAmt = 0; fogMul = 1; wind = 1;
   }
+  // V4.11: Seoul rain-night preset replaces the time-of-day look with its own cold night palette
+  if (seoulOn) {
+    const N = SEOUL_NIGHT;
+    sun.color.setHex(N.sunColor); sun.intensity = N.sunInt;
+    hemi.color.setHex(N.hemiSky); hemi.groundColor.setHex(N.hemiGnd); hemi.intensity = N.hemiInt;
+    fog.color.setHex(N.fog); fog.density = N.fogD;
+    ka = 'city'; kb = 'city'; skyMix = 0; skyInt = N.skyInt; skyTint = [N.skyTint[0], N.skyTint[1], N.skyTint[2]]; envI = N.env;
+    sunDir.set(N.sunDir[0], N.sunDir[1], N.sunDir[2]).normalize();
+    lightK = N.lightK; lampK = N.lamp; hazeAmt = 0;
+  }
   // V3.6: auto time-of-day drift (only when timeOfDay === 'auto'; manual day/sunset/night presets stay untouched)
-  const cyc = (!T) ? autoCycleVis(state.autoTimePhase) : null;
+  const cyc = (!T && !seoulOn) ? autoCycleVis(state.autoTimePhase) : null;
   if (cyc) {
     const tg = cyc.tgt, w = cyc.w;
     cSunB.setHex(tg.sunColor); sun.color.lerp(cSunB, w); sun.intensity = lerp(sun.intensity, tg.sunInt, w);
@@ -2779,6 +2828,12 @@ function updateBiome(dt) {
   fog.density *= fogMul;
   shared.uWet.value = wetVal;
   shared.uSss.value = FX.sss ? 1 : 0;
+  // V4.11: smooth Seoul rain-night blend → road shader streak blur/ripple · post night grade · wet asphalt chunks
+  state.seoulMode = seoulOn;
+  state.seoulK = clamp((state.seoulK || 0) + ((seoulOn ? 1 : 0) - (state.seoulK || 0)) * Math.min(1, dt * 2.6), 0, 1);
+  shared.uSeoul.value = state.seoulK;
+  world.flags.seoul = seoulOn;
+  if (post && post.mat && post.mat.uniforms.uNight) post.mat.uniforms.uNight.value = state.seoulK;
   state.wetVal = wetVal; state.rainAmt = rainAmt; state.weatherWind = wind; state.snowAmt = snowAmt;
   if (world && world.lampGlowMat) world.lampGlowMat.opacity = lampK;
 
@@ -2789,7 +2844,8 @@ function updateBiome(dt) {
   skyMat.uniforms.uTint.value.set(skyTint[0], skyTint[1], skyTint[2]);
 
   if (FX.hdri) {
-    const key = T ? T.envKey : (t < 0.5 ? ka : kb);
+    // V4.11: Seoul rain-night swaps in the night-neon HDRI environment map (sky dome keeps the cold city night canvas)
+    const key = seoulOn ? 'seoul' : (T ? T.envKey : (t < 0.5 ? ka : kb));
     if (key !== envKey) { envKey = key; scene.environment = envMaps[key]; }
     scene.environmentIntensity = envI;
   } else { scene.environmentIntensity = 0; }
@@ -2806,8 +2862,11 @@ function updateBiome(dt) {
   snowfall.mat.opacity = Math.min(0.95, 0.75 * snowAmt);
   snowfall.mat.size = 0.15 * (snowAmt > 1 ? 1.15 : 1);
   snowfall.pts.visible = FX.particles && snowAmt > 0.02;
-  rainfall.mat.opacity = 0.55 * rainAmt;
-  rainfall.pts.visible = FX.particles && rainAmt > 0.02;
+  // V4.11: Seoul rain-night — longer, denser streaks; the rain stops inside the tunnel bore
+  const tunnelRainK = seoulOn ? (1 - (state.tunnel || 0)) : 1;
+  rainfall.mat.size = seoulOn ? 0.80 : 0.62;
+  rainfall.mat.opacity = (seoulOn ? 0.64 : 0.55) * rainAmt * tunnelRainK;
+  rainfall.pts.visible = FX.particles && rainAmt > 0.02 && tunnelRainK > 0.12;
 
   // biome index
   state.biome = t < 0.5 ? a : b;
@@ -2898,6 +2957,25 @@ function updateParticles(dt, f, walking) {
         emitPS(spray, { x: px, y: 0.16, z: pz }, tmpV3, (0.9 + Math.random() * 0.7) * lifeBase,
           0.22 + Math.random() * 0.20, b, b * 0.96, b * 1.02, 2.0 + Math.random() * 1.1, 1.7, 0.46, rot, variant);
       }
+    }
+  }
+  // V4.11: rainy-night tyre spray behind the rear wheels (Seoul wet asphalt overlay)
+  if (!walking && state.mode === 'playing' && Math.abs(state.speed) > 12 && state.snowAmt <= 0.15 && (state.seoulK || 0) > 0.35 && state.rainAmt > 0.25) {
+    const speedNorm = Math.min(1, Math.abs(state.speed) / 90);
+    const rate = (40 + 210 * speedNorm + (state.braking ? 120 : 0)) * q.particles * state.seoulK;
+    emitAcc.spray += rate * dt;
+    const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
+    while (emitAcc.spray >= 1) {
+      emitAcc.spray -= 1;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const px = cx - f.tx * 1.34 + f.rx * side * 0.84 + (Math.random() - 0.5) * 0.3;
+      const pz = cz - f.tz * 1.34 + f.rz * side * 0.84 + (Math.random() - 0.5) * 0.3;
+      const fwd = state.speed * (0.06 + Math.random() * 0.10);
+      const up = 0.5 + Math.random() * 1.9;
+      const latR = side * (0.2 + Math.random() * 1.5);
+      tmpV3.set(f.tx * fwd + f.rx * latR, up, f.tz * fwd + f.rz * latR);
+      const rot = Math.random() * 6.283;
+      emitPS(spray, { x: px, y: 0.08, z: pz }, tmpV3, 0.18 + Math.random() * 0.24, 0.035 + Math.random() * 0.055, 0.70, 0.80, 0.92, 3.8 + Math.random() * 1.4, 1.6, 0.24, rot, 0);
     }
   }
   updatePS(spray, dt, -4.2, 1.3);
@@ -16156,6 +16234,48 @@ const v47DebugApi = {
   },
 };
 
+// ==================================================================================================
+// V4.11 — 서울 야간 빗길 고가도로(내부순환로풍) · 젖은 노면 반사 스트릭 · 암행순찰차 · 미니멀 루트 맵
+// ==================================================================================================
+let v411 = createSeoulNight({
+  track: mainTrack, worldContent, state, createTraffic,
+  tex: assets.tex,
+  getL: () => L,
+  getTraffic: () => trafficPool,
+  getNearLat: () => (car && car.halfExtents ? car.halfExtents.trafficLat : 1.0),
+  addWanted: (n, reason) => addWanted(n, reason),
+  gainCoins: (n, kind) => gainCoins(n, kind),
+  getFine: (stars) => (stars || 1) * FINE_PER_STAR,
+  formatKRW,
+  toast: (t, d) => toast(t, d),
+  audio,
+});
+function v411SyncActive() {
+  const on = state.weather === 'seoul_rain';
+  world.flags.seoul = on;
+  if (v411) v411.setActive(on);
+  document.body.classList.toggle('seoul-mode', on);
+}
+function v411OnPresetEnter() {
+  // 프리셋을 켰을 때 플레이어가 서울 구간(고속도로·터널·도심) 밖이면 서울 순환도로로 이동
+  if (state.mode !== 'playing' || state.appMode !== 'drive') return;
+  if (altWorld()) return;
+  if (isSeoulRange(state.s)) return;
+  teleportToS(SEOUL_ZONE_START);
+  state.lat = 0; state.latVel = 0; state.speed = 0;
+  toast('서울 야간 빗길 — 서울 순환도로 진입', 1.6);
+}
+function v411Step(dt) {
+  if (!v411 || altWorld()) return;
+  v411.update(dt);
+}
+const v411DebugApi = {
+  state: () => v411.debug.state(), placeUndercover: (o) => v411.debug.placeUndercover(o), forceTrigger: (r, k) => v411.debug.forceTrigger(r, k),
+  reset: () => v411.reset(), constants: { ...V411_RULES }, night: { ...SEOUL_NIGHT, skyTint: SEOUL_NIGHT.skyTint.slice() }, ranges: SEOUL_RANGES.map((r) => r.slice()), zoneStart: SEOUL_ZONE_START,
+  segmentName: (s) => seoulSegmentName(s), isSeoulRange: (s) => isSeoulRange(s),
+  preset: (on) => { setWeather(on ? 'seoul_rain' : (state.seoulPrevWeather || 'auto')); return state.weather; },
+};
+
 // ------------------------------------------------------------------ boot
 buildEnvUI();
 updateMuteUI();
@@ -16241,7 +16361,7 @@ window.__game = {
     clearSkids();
     snapCamera();
   },
-  teleportS(s) { state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; v422ResetState(vd); state.prevS = state.s; if (!altWorld()) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); } clearSkids(); snapCamera(); },
+  teleportS(s) { teleportToS(s); },
   info() {
     const b = BIOMES[state.biome];
     const w = state.walk;
@@ -16538,6 +16658,8 @@ window.__game = {
   v49: v49DebugApi,
   // ---- V4.10 hooks: underground & black market — hidden dock market · smuggling · hideout · chop shop · Stage 3 · vault · impound · bounty
   v410: v410DebugApi,
+  // ---- V4.11 hooks: Seoul rain-night elevated expressway · wet-road streaks · undercover patrol · route map
+  v411: v411DebugApi,
 };
 
 // ------------------------------------------------------------------ V4.10.1 production guard

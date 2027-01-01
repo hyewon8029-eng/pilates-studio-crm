@@ -143,7 +143,7 @@ export const DEST_FRAC = [0.113, 0.300, 0.453, 0.660, 0.893];
 // physics: multipliers on the garage engine/tire setup — top (top speed), accel (acceleration),
 // steer (lateral response), grip (max lateral speed), roll (body roll & pitch lean).
 // V4.10.1: single version constant (document <title>, credits footer, diagnostics all read this)
-export const GAME_VERSION = '4.10.2';
+export const GAME_VERSION = '4.11.0';
 export const GAME_VERSION_LABEL = 'SNOW DRIFT 3D · V' + GAME_VERSION;
 export const CAR_CATS = [
   { id: 'all', name: '전체' },
@@ -240,12 +240,15 @@ export const WEATHER_MODES = [
   { id: 'clear', name: '맑음', icon: '' },
   { id: 'snowstorm', name: '눈보라', icon: '' },
   { id: 'rain', name: '비', icon: '' },
+  { id: 'seoul_rain', name: '서울 야간 빗길', icon: '' },   // V4.11: 서울 야간 빗길 고가도로(내부순환로풍) 프리셋 — 밤+폭우+젖은 노면 반사+방음벽·나트륨등+암행순찰차
 ];
 // snow / rain = particle amount 0..1 (snowstorm 1.15 = denser+windier), wet = road uWet override, fogMul, wind (flake speed)
 export const WEATHER_VIS = {
   clear:    { snow: 0.0,  rain: 0.0, wet: 0.30, fogMul: 0.85, wind: 1.0,  lamp: 0.05 },
   snowstorm: { snow: 1.25, rain: 0.0, wet: 0.65, fogMul: 2.10, wind: 2.4,  lamp: 0.35 },
   rain:     { snow: 0.0,  rain: 1.0, wet: 1.00, fogMul: 1.45, wind: 1.5,  lamp: 0.35 },
+  // V4.11: Seoul night rainy expressway — forces the cold night palette + Seoul roadside overlay (seoul: true)
+  seoul_rain: { snow: 0.0, rain: 1.28, wet: 1.34, fogMul: 1.32, wind: 1.45, lamp: 1.0, seoul: true },
 };
 export const RADIO_CHANNELS = [
   { id: 'off', name: 'OFF' },

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.10.2</title>
+<title>SNOW DRIFT 3D — V4.11.0</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -29,6 +29,47 @@
   #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   svg.ic { width: 17px; height: 17px; flex: none; display: block; }
   .caps { text-transform: uppercase; letter-spacing: 0.2em; font-size: 9.5px; font-weight: 600; color: var(--muted); }
+
+  /* ---------------- V4.11: Seoul rain-night — minimal top route map · undercover alarm · near-miss combo ---------------- */
+  #v411Route { position: absolute; top: max(14px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 12px; padding: 8px 16px 8px 10px; pointer-events: none; z-index: 5;
+    background: linear-gradient(180deg, rgba(8,10,15,0.55) 0%, rgba(8,10,15,0.30) 100%); border: 1px solid var(--line-soft); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  body.seoul-mode #v411Route { display: flex; }
+  #v411RouteSvg { width: 92px; height: 52px; flex: none; overflow: visible; }
+  #v411RoutePath { fill: none; stroke: rgba(244,247,252,0.92); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(255,255,255,0.35)); }
+  #v411RouteDot { fill: #6ee787; stroke: rgba(10,14,20,0.85); stroke-width: 1.4; filter: drop-shadow(0 0 5px rgba(110,231,135,0.9)); }
+  .v411-rt-txt { display: flex; flex-direction: column; gap: 1px; line-height: 1.15; }
+  #v411RouteName { font-size: 19px; font-weight: 800; letter-spacing: 0.02em; color: #F7F8FA; text-shadow: 0 1px 8px rgba(0,0,0,0.8); }
+  #v411RouteSub { font-size: 10px; font-weight: 600; letter-spacing: 0.06em; color: rgba(241,239,234,0.82); font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgba(0,0,0,0.85); }
+  #v411RouteSeg { font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; color: var(--gold-hi); font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgba(0,0,0,0.85); }
+
+  #v411Alarm { position: absolute; left: 50%; top: 16%; transform: translate(-50%, -8px); display: none; flex-direction: column; align-items: center; gap: 3px; padding: 10px 26px 11px; z-index: 9; pointer-events: none;
+    background: linear-gradient(180deg, rgba(10,12,18,0.86), rgba(10,12,18,0.72)); border: 1px solid rgba(255,255,255,0.22); border-left: 4px solid #ff2a1a; border-right: 4px solid #2a5cff; box-shadow: 0 0 34px rgba(255,42,26,0.28), 0 0 34px rgba(42,92,255,0.24); }
+  #v411Alarm.on { display: flex; animation: v411AlarmFlash 0.42s steps(2, jump-none) infinite; }
+  #v411Alarm b { font-size: clamp(19px, 3.4vmin, 30px); font-weight: 800; letter-spacing: 0.10em; color: #fff; text-shadow: 0 0 18px rgba(255,60,40,0.85); white-space: nowrap; }
+  #v411Alarm span { font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; color: rgba(241,239,234,0.9); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #v411Alarm.compact { top: calc(max(16px, env(safe-area-inset-top)) + 244px); padding: 5px 12px; gap: 0; border-left-width: 3px; border-right-width: 3px; }
+  #v411Alarm.compact b { font-size: 11px; letter-spacing: 0.08em; text-shadow: none; }
+  #v411Alarm.compact span { font-size: 9.5px; }
+  @keyframes v411AlarmFlash { 0% { box-shadow: 0 0 30px rgba(255,42,26,0.55), 0 0 14px rgba(42,92,255,0.15); } 100% { box-shadow: 0 0 14px rgba(255,42,26,0.18), 0 0 34px rgba(42,92,255,0.55); } }
+
+  #v411Combo { position: absolute; left: 50%; top: 30%; transform: translate(-50%, 0); display: none; flex-direction: row; align-items: baseline; gap: 9px; padding: 6px 14px; z-index: 8; pointer-events: none;
+    background: rgba(10,12,16,0.62); border: 1px solid rgba(200,169,106,0.55); backdrop-filter: blur(10px); }
+  #v411Combo.on { display: flex; animation: v411ComboPop 0.32s cubic-bezier(.2,.9,.3,1.2); }
+  #v411Combo b { font-size: clamp(15px, 2.2vmin, 20px); font-weight: 800; letter-spacing: 0.08em; color: #F6F4EF; }
+  #v411Combo span { font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+  @keyframes v411ComboPop { from { transform: translate(-50%, 8px) scale(0.94); opacity: 0; } to { transform: translate(-50%, 0) scale(1); opacity: 1; } }
+  body.photo-mode #v411Route, body.photo-mode #v411Alarm, body.photo-mode #v411Combo { display: none !important; }
+  @media (max-width: 760px) {
+    #v411Route { left: max(12px, env(safe-area-inset-left)); right: auto; top: calc(max(12px, env(safe-area-inset-top)) + 182px); transform: none; padding: 5px 10px 5px 7px; gap: 8px; }
+    #v411RouteSvg { width: 52px; height: 34px; }
+    #v411RouteName { font-size: 13px; }
+    #v411RouteSub { font-size: 8.5px; }
+    #v411RouteSeg { font-size: 8.5px; }
+    #v411Alarm { top: 42%; padding: 8px 14px 9px; max-width: 94vw; }
+    #v411Alarm b { font-size: 17px; letter-spacing: 0.06em; }
+    #v411Alarm span { font-size: 9.5px; }
+    #v411Alarm.compact { top: calc(max(12px, env(safe-area-inset-top)) + 246px); right: max(10px, env(safe-area-inset-right)); left: auto; transform: none; max-width: 70vw; }
+  }
 
   /* ---------------- HUD frame ---------------- */
   #hud { position: absolute; inset: 0; pointer-events: none; }
@@ -1123,6 +1164,13 @@
   <canvas id="gl"></canvas>
 
   <div id="hud">
+    <!-- V4.11: 서울 야간 빗길 — 상단 미니멀 루트 맵 · 암행순찰차 경고 · 칼치기 콤보 -->
+    <div id="v411Route" aria-label="서울 순환도로 루트 맵">
+      <svg id="v411RouteSvg" viewBox="0 0 150 86" aria-hidden="true"><path id="v411RoutePath" d=""></path><circle id="v411RouteDot" cx="0" cy="0" r="4.2"></circle></svg>
+      <div class="v411-rt-txt"><b id="v411RouteName">서울 순환도로</b><span id="v411RouteSub">30.0 km · 서울 도심 한 바퀴</span><span id="v411RouteSeg">도심 고가 · 주행 0.0 km</span></div>
+    </div>
+    <div id="v411Alarm" role="status"><b>암행순찰차 발각!</b><span id="v411AlarmSub">과속 단속 · 벌금 30만 원</span></div>
+    <div id="v411Combo"><b id="v411ComboTxt">칼치기 ×1</b><span id="v411ComboReward">+5,000원</span></div>
     <!-- V4.1.1: dark translucent scrim behind the top-left cluster (bright alpine sky legibility) -->
     <div id="hudTlScrim"></div>
     <!-- manual driving cluster -->
@@ -2129,7 +2177,7 @@
         <button id="legalClose" class="legal-close" type="button" aria-label="닫기">×</button>
       </div>
       <div class="legal-body" id="legalBody"></div>
-      <div class="legal-foot" id="legalFoot">SNOW DRIFT 3D · V4.10.2</div>
+      <div class="legal-foot" id="legalFoot">SNOW DRIFT 3D · V4.11.0</div>
     </div>
   </div>
 

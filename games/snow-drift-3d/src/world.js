@@ -67,11 +67,13 @@ export function makeWorldMaterials(shared, assets) {
       shader.uniforms.tReflect = shared.tReflect;
       shader.uniforms.uReflMatrix = shared.uReflMatrix;
       shader.uniforms.uWet = shared.uWet;
+      shader.uniforms.uSeoul = shared.uSeoul || { value: 0 };
+      shader.uniforms.uTime = shared.uTime || { value: 0 };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
         .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uUseNormal; uniform float uNoise; uniform float uSss; uniform float uRefl; uniform float uWet;\nuniform vec3 uSunDir; uniform vec3 uFlatColor;\nuniform sampler2D tReflect; uniform mat4 uReflMatrix;`)
+        .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uUseNormal; uniform float uNoise; uniform float uSss; uniform float uRefl; uniform float uWet; uniform float uSeoul; uniform float uTime;\nuniform vec3 uSunDir; uniform vec3 uFlatColor;\nuniform sampler2D tReflect; uniform mat4 uReflMatrix;`)
         .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb = mix(uFlatColor, diffuseColor.rgb, uNoise);`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal = normalize(mix(normalize(vNormal), normal, uUseNormal));`)
         .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n{
@@ -90,25 +92,43 @@ export function makeWorldMaterials(shared, assets) {
     float w = sin(vWPos.x * 0.021 + sin(vWPos.z * 0.013) * 1.7) * 0.5 + 0.5;
     w = w * 0.75 + 0.25 * (sin(vWPos.z * 0.043 + vWPos.x * 0.019) * 0.5 + 0.5);
     // V3.1 balance: sparse puddles (~25-35 % cover) so the wet-asphalt grain stays visible between them
-    float wet = smoothstep(${(0.66 + wetLift).toFixed(2)} - 0.16 * uWet, ${(0.96 + wetLift).toFixed(2)} - 0.10 * uWet, w) * uRefl;
+    // V4.11: in the Seoul rain-night overlay the puddles spread out further (uSeoul) -> mirror-like wet highway
+    float wetA = ${(0.66 + wetLift).toFixed(2)} - 0.16 * uWet - 0.10 * uSeoul;
+    float wetB = ${(0.96 + wetLift).toFixed(2)} - 0.10 * uWet - 0.12 * uSeoul;
+    float wet = smoothstep(wetA, wetB, w) * uRefl;
+    wet = mix(wet, max(wet, 0.72), uSeoul);   // V4.11: whole carriageway soaked + mirror puddles on top
     vec4 rc = uReflMatrix * vec4(vWPos, 1.0);
     vec2 ruv = rc.xy / max(rc.w, 1e-4);
     // micro-ripple along the asphalt normal — puddles are glossy, not perfect mirrors
     vec2 rip = normalize(Nw.xz + vec2(1e-4)) * 0.0045 + vec2(Nw.x, Nw.z) * 0.006;
+    // V4.11: animated rain ripple (two drifting octaves) — only in the night rain overlay
+    rip += uSeoul * vec2(sin(vWPos.z * 0.55 + uTime * 2.6) + sin(vWPos.x * 0.9 - uTime * 3.4), cos(vWPos.x * 0.50 + uTime * 2.2) + cos(vWPos.z * 0.8 + uTime * 3.1)) * 0.0017;
     vec3 refl = texture2D(tReflect, ruv + rip + vec2(0.0, 0.006)).rgb
               + texture2D(tReflect, ruv).rgb * 1.2
               + texture2D(tReflect, ruv - rip + vec2(0.0, -0.006)).rgb;
     refl /= 3.2;
+    if (uSeoul > 0.001) {
+      // vertical streak blur: rough wet asphalt smears lamps/reflections along the view axis
+      vec3 st = texture2D(tReflect, ruv + vec2(0.0, 0.014)).rgb
+              + texture2D(tReflect, ruv + vec2(0.0, 0.030)).rgb * 0.72
+              + texture2D(tReflect, ruv - vec2(0.0, 0.014)).rgb * 0.55
+              + texture2D(tReflect, ruv - vec2(0.0, 0.030)).rgb * 0.32;
+      st /= 2.59;
+      refl = mix(refl, st, 0.58 * uSeoul);
+    }
     float fres = pow(1.0 - ndv, 4.0);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.66, wet * 0.8);
-    gl_FragColor.rgb += refl * (0.13 + 0.78 * fres) * wet * (0.5 + 0.5 * uWet) * ${reflK.toFixed(3)};
+    gl_FragColor.rgb *= mix(1.0, 0.76, uSeoul);   // V4.11: darker wet asphalt base so the reflections dominate at night
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * mix(0.66, 0.50, uSeoul), wet * 0.8);
+    gl_FragColor.rgb += refl * (0.13 + 0.78 * fres) * wet * (0.5 + 0.5 * uWet) * ${reflK.toFixed(3)} * (1.0 + 0.72 * uSeoul);
   }` : ''}
 }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${isRoad ? `{
   float w2 = sin(vWPos.x * 0.021 + sin(vWPos.z * 0.013) * 1.7) * 0.5 + 0.5;
   w2 = w2 * 0.75 + 0.25 * (sin(vWPos.z * 0.043 + vWPos.x * 0.019) * 0.5 + 0.5);
-  float wet2 = smoothstep(${(0.66 + wetLift).toFixed(2)} - 0.16 * uWet, ${(0.96 + wetLift).toFixed(2)} - 0.10 * uWet, w2) * uRefl;
-  roughnessFactor = mix(roughnessFactor, 0.11, wet2 * (0.55 + 0.45 * uWet));
+  float wet2 = smoothstep(${(0.66 + wetLift).toFixed(2)} - 0.16 * uWet - 0.10 * uSeoul, ${(0.96 + wetLift).toFixed(2)} - 0.10 * uWet - 0.12 * uSeoul, w2) * uRefl;
+  wet2 = mix(wet2, max(wet2, 0.68), uSeoul);
+  roughnessFactor = mix(roughnessFactor, mix(0.11, 0.07, uSeoul), wet2 * (0.55 + 0.45 * uWet));
+  roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.58, uSeoul * clamp(uWet, 0.0, 1.0)), 0.04, 1.0);
 }` : ''}`);
     };
     mat.customProgramCacheKey = () => (isRoad ? 'snowroad' + reflK.toFixed(2) + '_' + wetLift.toFixed(2) : 'snowterr');
@@ -125,16 +145,16 @@ export function makeWorldMaterials(shared, assets) {
     roughness: 0.88, metalness: 0.0, envMapIntensity: 0.45,
   }), { flat: [0.86, 0.88, 0.92] });
 
-  // wet asphalt (Poly Haven CC0 asphalt_04) — coast & city & tunnel road, and the rest-stop apron
+  // wet asphalt (V4.11: Poly Haven CC0 1k asphalt_02 + ARM — R AO / G roughness / B metal in one texture) — coast & city & tunnel road, and the rest-stop apron
   const roadAsphaltMat = inject(new THREE.MeshStandardMaterial({
-    map: assets.tex.asphalt, normalMap: assets.tex.asphaltN, normalScale: new THREE.Vector2(1.15, 1.15),
-    roughnessMap: assets.tex.asphaltRough, aoMap: assets.tex.asphaltAo, aoMapIntensity: 0.75,
-    color: 0x82878f, roughness: 1.0, metalness: 0.06, envMapIntensity: 0.56,
+    map: assets.tex.asphalt, normalMap: assets.tex.asphaltN, normalScale: new THREE.Vector2(1.0, 1.0),
+    roughnessMap: assets.tex.asphaltArm, metalnessMap: assets.tex.asphaltArm, aoMap: assets.tex.asphaltArm, aoMapIntensity: 0.80,
+    color: 0x9298a1, roughness: 1.0, metalness: 0.12, envMapIntensity: 0.56,
   }), { road: true, flat: [0.24, 0.25, 0.28], reflK: 0.80 });
 
   const apronMat = new THREE.MeshStandardMaterial({
     map: assets.tex.asphalt, normalMap: assets.tex.asphaltN, normalScale: new THREE.Vector2(0.5, 0.5),
-    color: 0x8c8c92, roughness: 0.62, metalness: 0.05, envMapIntensity: 0.6,
+    roughnessMap: assets.tex.asphaltArm, color: 0x8c8c92, roughness: 1.0, metalness: 0.08, envMapIntensity: 0.6,
   });
   // V3.2 city sidewalk: procedural paver-block texture (staggered blocks + grout), not raw concrete
   const sidewalkTex = makeSidewalkTexture();
@@ -142,8 +162,9 @@ export function makeWorldMaterials(shared, assets) {
     map: sidewalkTex, color: 0xeef1f5, roughness: 0.72, metalness: 0.04, envMapIntensity: 0.45,
   });
   const concreteMat = new THREE.MeshStandardMaterial({
-    map: assets.tex.tunnelConcrete, normalMap: assets.tex.tunnelConcreteN, normalScale: new THREE.Vector2(0.8, 0.8),
-    color: 0xb9bcc4, roughness: 0.86, metalness: 0.02, envMapIntensity: 0.35, side: THREE.DoubleSide,
+    map: assets.tex.concreteLayers, normalMap: assets.tex.concreteLayersN, normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: assets.tex.concreteLayersArm, aoMap: assets.tex.concreteLayersArm, aoMapIntensity: 0.7,
+    color: 0xb9bcc4, roughness: 1.0, metalness: 0.04, envMapIntensity: 0.35, side: THREE.DoubleSide,
   });
   const barrierMat = new THREE.MeshStandardMaterial({ color: 0xb4b2ac, roughness: 0.88, metalness: 0.02, side: THREE.DoubleSide });
   const rockMat = new THREE.MeshStandardMaterial({
@@ -218,7 +239,7 @@ export function makeWorldMaterials(shared, assets) {
   const grateMat = new THREE.MeshStandardMaterial({ map: grateTex, roughness: 0.6, metalness: 0.55, envMapIntensity: 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const curbMat = new THREE.MeshStandardMaterial({ map: assets.tex.tunnelConcrete, normalMap: assets.tex.tunnelConcreteN, normalScale: new THREE.Vector2(0.4, 0.4), color: 0xa9adb6, roughness: 0.8, metalness: 0.04, envMapIntensity: 0.3, side: THREE.DoubleSide });
   const aluMat = new THREE.MeshStandardMaterial({ color: 0x878d96, roughness: 0.34, metalness: 0.86, envMapIntensity: 1.0 });
-  const darkStoneMat = new THREE.MeshStandardMaterial({ map: assets.tex.tunnelConcrete, normalMap: assets.tex.tunnelConcreteN, normalScale: new THREE.Vector2(0.6, 0.6), color: 0x4e525a, roughness: 0.82, metalness: 0.06, envMapIntensity: 0.35 });
+  const darkStoneMat = new THREE.MeshStandardMaterial({ map: assets.tex.concreteLayers, normalMap: assets.tex.concreteLayersN, normalScale: new THREE.Vector2(0.6, 0.6), color: 0x565a64, roughness: 0.82, metalness: 0.06, envMapIntensity: 0.35 });
   const ledStripMat = new THREE.MeshStandardMaterial({ color: 0xffe6c0, emissive: 0xffd49a, emissiveIntensity: 2.4, roughness: 0.4, metalness: 0.0 });
   const poolC = document.createElement('canvas'); poolC.width = 128; poolC.height = 128; const plx = poolC.getContext('2d');
   const plg = plx.createRadialGradient(64, 64, 2, 64, 64, 62); plg.addColorStop(0, 'rgba(255,206,150,0.85)'); plg.addColorStop(0.35, 'rgba(255,180,120,0.32)'); plg.addColorStop(1, 'rgba(255,160,100,0)');
@@ -228,7 +249,7 @@ export function makeWorldMaterials(shared, assets) {
   const glassShowroomMat = new THREE.MeshStandardMaterial({ color: 0x6f8ba3, roughness: 0.06, metalness: 0.72, envMapIntensity: 1.25, transparent: true, opacity: 0.42, emissive: 0xffd9a0, emissiveIntensity: 0.10 });
   const treeFoliageMat = new THREE.MeshStandardMaterial({ color: 0x1f3229, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.18 });
   const treeTrunkMat = new THREE.MeshStandardMaterial({ map: assets.bark, color: 0x6f5e4c, roughness: 0.92, metalness: 0.0 });
-  const coastParapetMat = new THREE.MeshStandardMaterial({ map: assets.tex.tunnelConcrete, normalMap: assets.tex.tunnelConcreteN, normalScale: new THREE.Vector2(0.5, 0.5), color: 0xb8b4ac, roughness: 0.82, metalness: 0.03, envMapIntensity: 0.32, side: THREE.DoubleSide });
+  const coastParapetMat = new THREE.MeshStandardMaterial({ map: assets.tex.concreteLayers, normalMap: assets.tex.concreteLayersN, normalScale: new THREE.Vector2(0.5, 0.5), color: 0xb8b4ac, roughness: 0.82, metalness: 0.03, envMapIntensity: 0.32, side: THREE.DoubleSide });
   const neonTexts = [
     ['ATELIER', '#EADFC6', false], ['HOTEL', '#D9B877', true], ['ROASTERY', '#EADFC6', false], ['GALLERY', '#D9B877', true],
     ['LOUNGE', '#BFDDE3', false], ['BISTRO', '#EADFC6', false], ['STUDIO', '#D9B877', true], ['MOTORS', '#EADFC6', true],
@@ -2342,7 +2363,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   const world = {
     track, chunkLen, NCH, parkS0, parkS1, layout, zones: layout.zones,
     landmarks: layout.landmarks, fuelDefs: layout.fuel, L,
-    chunks: new Map(), swaps: [], signTexCache: {}, flags: { texture: true },
+    chunks: new Map(), swaps: [], signTexCache: {}, flags: { texture: true, seoul: false },
     glowTex: opts.glowTex || null, stats: { builds: 0, disposes: 0 },
     colliders: [], lampCount: 0, firMinParkDist: null, cityStats: null, tunnelStats: null, firAudit: [], palmAudit: [],
     trafficLights: [], tollGates: [], speedCameras: [], propertyReservations: opts.reservations || [],
@@ -2495,7 +2516,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
 
     // ---- road ribbon (2 m rows)
     {
-      const isSnow = b === 0 || (b === 1 && ci !== 18 && ci !== 19);   // V4.2.1: rest apron chunks 18–19 are asphalt
+      const isSnow = !world.flags.seoul && (b === 0 || (b === 1 && ci !== 18 && ci !== 19));   // V4.2.1: rest apron chunks 18–19 are asphalt · V4.11: Seoul rain preset forces wet asphalt everywhere
       const mat = isSnow ? mats.road : mats.roadAsphalt;
       const g = ribbonGeo(track, s0, s1, [-7.05, -5.3, -3.5, -1.75, 0, 1.75, 3.5, 5.3, 7.05],
         () => 0, (s, lat) => [lat / 14 + 0.5, s / 16], 2);

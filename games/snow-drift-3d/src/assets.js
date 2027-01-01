@@ -38,9 +38,12 @@ const PH_TEX = {
   tunnelConcrete: './assets/tex/tunnel_concrete_diff.jpg', tunnelConcreteN: './assets/tex/tunnel_concrete_nor_gl.jpg',
   shelterWood: './assets/tex/shelter_wood_diff.jpg', shelterWoodN: './assets/tex/shelter_wood_nor_gl.jpg',
   coastRock: './assets/tex/coast_rock_diff.jpg', coastRockN: './assets/tex/coast_rock_nor_gl.jpg',
-  asphalt: './assets/tex/asphalt_diff.jpg', asphaltN: './assets/tex/asphalt_nor_gl.jpg',
-  // V4.0 Poly Haven CC0 PBR set — roughness / AO for the road, suite interior PBR (wood, marble, plaster, cedar)
-  asphaltRough: './assets/tex/asphalt_rough.jpg', asphaltAo: './assets/tex/asphalt_ao.jpg',
+  // V4.11 CC0 1k PBR (Poly Haven asphalt_02) — ARM 팩(R=AO · G=Roughness · B=Metal)으로 텍스처 1장을 3역할에 쓴다
+  asphalt: './assets/gfx_v411/asphalt_02_diff.webp', asphaltN: './assets/gfx_v411/asphalt_02_nor_gl.webp', asphaltArm: './assets/gfx_v411/asphalt_02_arm.webp',
+  // V4.11 CC0 1k concrete (Poly Haven concrete_layers_02 → 터널·교각 벽 · concrete_wall_007 → 방음벽)
+  concreteLayers: './assets/gfx_v411/concrete_layers_02_diff.webp', concreteLayersN: './assets/gfx_v411/concrete_layers_02_nor_gl.webp', concreteLayersArm: './assets/gfx_v411/concrete_layers_02_arm.webp',
+  concreteWall: './assets/gfx_v411/concrete_wall_007_diff.webp', concreteWallN: './assets/gfx_v411/concrete_wall_007_nor_gl.webp', concreteWallArm: './assets/gfx_v411/concrete_wall_007_arm.webp',
+  // V4.0 Poly Haven CC0 PBR set — suite interior PBR (wood, marble, plaster, cedar)
   woodFloor: './assets/tex/wood_floor_diff.jpg', woodFloorN: './assets/tex/wood_floor_nor_gl.jpg', woodFloorR: './assets/tex/wood_floor_rough.jpg',
   marble: './assets/tex/marble_diff.jpg', marbleN: './assets/tex/marble_nor_gl.jpg', marbleR: './assets/tex/marble_rough.jpg',
   plaster: './assets/tex/plaster_diff.jpg', plasterN: './assets/tex/plaster_nor_gl.jpg', plasterR: './assets/tex/plaster_rough.jpg',
@@ -51,6 +54,8 @@ const PH_HDRI = {
   alpine: './assets/hdri/alpine_sunset.hdr',
   coast: './assets/hdri/coast_sunset.hdr',
   city: './assets/hdri/city_night.hdr',
+  // V4.11: Poly Haven CC0 1k "Shanghai Bund" night neon skyline + wet plaza — environment-map only for the Seoul rain-night preset
+  seoul: './assets/gfx_v411/shanghai_bund_1k.hdr',
 };
 
 // V3.3: 8 extra selectable player cars (vinish.dev Realistic Cars, CC BY 4.0) — NOT loaded at boot.
@@ -273,10 +278,10 @@ export async function loadAssets() {
   const texOut = {};
   for (const k of Object.keys(PH_TEX)) {
     const t = res['tex_' + k];
-    // albedo maps are sRGB; normal / roughness / AO maps stay linear data
-    if (!/(N|R|Rough|Ao)$/.test(k)) t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
-    if (k === 'asphaltAo') t.channel = 0;
+    // albedo maps are sRGB; normal / roughness / AO / ARM data maps stay linear (V4.11: Arm = Poly Haven ARM pack)
+    if (!/(N|R|Rough|Ao|Arm)$/.test(k)) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = /^asphalt/.test(k) ? 8 : 4;
+    if (k === 'asphaltAo' || /Arm$/.test(k)) t.channel = 0;
     texOut[k] = t;
   }
   const hdri = {};
