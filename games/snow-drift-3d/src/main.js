@@ -16516,6 +16516,7 @@ function v420DecalCanvas(st) {
     // diagonal glossy speckle streaks: a soft bright band rotated across the patch (glass reflecting the sky)
     const sk = st.streak; const rnd = v420DecalRng(sk.seed);
     for (let i = 0; i < sk.count; i++) {
+      // each streak sits at its own perpendicular offset `off` (centre band ±0.34 S apart) — 5 separate glossy bands
       const off = (i - (sk.count - 1) / 2) * (S * 0.17) + (rnd() - 0.5) * S * 0.05;
       const bw = S * sk.width * (0.55 + rnd() * 0.8);
       ctx.save(); ctx.translate(S / 2, S / 2); ctx.rotate(sk.slant);
@@ -16524,7 +16525,7 @@ function v420DecalCanvas(st) {
       lg.addColorStop(0, 'rgba(' + sr + ',' + sg + ',' + sb + ',0)');
       lg.addColorStop(0.5, 'rgba(' + sr + ',' + sg + ',' + sb + ',' + a.toFixed(3) + ')');
       lg.addColorStop(1, 'rgba(' + sr + ',' + sg + ',' + sb + ',0)');
-      ctx.fillStyle = lg; ctx.fillRect(-bw, -S * 0.75, bw * 2, S * 1.5 + off * 0); ctx.restore();
+      ctx.fillStyle = lg; ctx.fillRect(off - bw, -S * 1.1, bw * 2, S * 2.2); ctx.restore();
     }
     // fine bubble / scratch glints so the ice reads as glass rather than a flat blue oval
     for (let i = 0; i < 90; i++) {

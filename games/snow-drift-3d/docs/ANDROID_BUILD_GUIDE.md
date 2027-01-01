@@ -16,7 +16,7 @@
 | 아이콘·스플래시 | ✅ 골드 알파인 엠블럼으로 전 해상도 교체 (`mobile/tools/make_icons.py`) |
 | 에셋 분할 스트리밍 | ✅ `assets/asset_packs.json`(10팩) + `src/asset_loader.js` (웹 = 무변경 · 네이티브 = PAD/CDN 베이스 전환). **HD 페이로드 자체는 M1~M3** |
 | GitHub Actions 워크플로 | ✅ 원본 `mobile/ci/github-workflows-android-build.yml` (YAML 검증 완료) — `workflow_dispatch` + `snow-drift-3d` 경로 필터 push · 디버그 APK 상시 · 서명 AAB/APK는 Secrets 있을 때 · **⚠ 저장소 루트 `.github/workflows/android-build.yml` 등록은 1회 수동(§3-0)** |
-| **로컬 실측 빌드** | ✅ **디버그 APK 121,676,156 B (116.0 MB)** · `aapt2`: targetSdk 36 · `apksigner`: v2 서명 검증 · `zipalign`: OK · 내부 `assets/public/*` md5 = 소스와 일치 |
+| **로컬 실측 빌드** | ✅ **디버그 APK 121,676,218 B (116.0 MB)** · `aapt2`: targetSdk 36 · `apksigner`: v2 서명 검증 · `zipalign`: OK · 내부 `assets/public/*` md5 = 소스와 일치 |
 | **로컬 실측 릴리스** | ✅ 서명 키 없이 `bundleRelease` 성공 — **미서명 AAB 118,390,012 B (112.9 MB)** (`BundleConfig.pb` · `base/manifest/...` · `base/assets/public/index.html` 포함). 서명만 키스토어를 넣으면 된다 |
 | Play Console 등록 | ⬜ **수남님 몫** ($25 가입 → 앱 등록 → IARC → 데이터 보안 → AAB 업로드 → 비공개 테스트 12명×14일) |
 | 서명 업로드 키 | ⬜ 수남님이 한 번 생성 → GitHub Secrets 4개 (+ Play Console 업로드 키 등록) |
