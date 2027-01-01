@@ -1,0 +1,194 @@
+name: Android Build (SNOW DRIFT 3D)
+
+# SNOW DRIFT 3D V4.20 — Capacitor 8 native Android build (debug APK always · signed AAB + APK when keystore secrets exist).
+# 이 파일의 정본은 리포(브랜치 snow-drift-3d) 루트의 `.github/workflows/android-build.yml` 이다 — 이 사본은 소스 보관용.
+# · Manual trigger: Actions ▸ "Android Build (SNOW DRIFT 3D)" ▸ Run workflow (branch snow-drift-3d).
+#   (If the Run-workflow button is not listed because the default branch has no copy of this file, push a change
+#    under games/snow-drift-3d/mobile/** to snow-drift-3d — the path filter below runs it automatically.)
+# · Path filter: only pushes to snow-drift-3d that touch the native shell / asset loader / manifest run it, so the
+#   ordinary web-only pushes stay quiet and the GitHub Pages deploy is never affected.
+# · Signing: GitHub Secrets ANDROID_KEYSTORE_BASE64 (base64 of the upload .jks) · KEYSTORE_PASSWORD · KEY_ALIAS ·
+#   KEY_PASSWORD. Without them the release step stops with a clear warning and only the debug APK is produced.
+#   The debug APK is signed by Gradle's throwaway debug key — for sideload testing on a phone, not for Play.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "debug = debug APK only · release = AAB + APK (needs keystore secrets) · both"
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - debug
+          - release
+  push:
+    branches:
+      - snow-drift-3d
+    paths:
+      - "games/snow-drift-3d/mobile/**"
+      - "games/snow-drift-3d/src/asset_loader.js"
+      - "games/snow-drift-3d/src/config.js"
+      - "games/snow-drift-3d/assets/asset_packs.json"
+      - "games/snow-drift-3d/index.html"
+      - ".github/workflows/android-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GAME_DIR: games/snow-drift-3d
+  MOBILE_DIR: games/snow-drift-3d/mobile
+  ANDROID_API: "36"
+  BUILD_TOOLS: "36.0.0"
+
+jobs:
+  android:
+    name: Capacitor 8 · targetSdk 36
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node 24 (Capacitor CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: games/snow-drift-3d/mobile/package-lock.json
+
+      - name: JDK 21 (Capacitor 8 / AGP 8.13)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install platform 36 + build-tools 36.0.0
+        run: sdkmanager --install "platforms;android-${ANDROID_API}" "build-tools;${BUILD_TOOLS}" "platform-tools"
+
+      - name: Asset pack manifest is up to date (build_asset_packs.py --check)
+        run: python3 "${MOBILE_DIR}/tools/build_asset_packs.py" --check
+
+      - name: npm ci (Capacitor 8.7.2)
+        working-directory: ${{ env.MOBILE_DIR }}
+        run: npm ci --no-audit --no-fund
+
+      - name: Sync web build → mobile/www → android/app/src/main/assets/public
+        working-directory: ${{ env.MOBILE_DIR }}
+        run: |
+          python3 tools/sync_www.py
+          npx cap sync android
+          test -f android/app/src/main/assets/public/index.html
+          test -f android/app/src/main/assets/public/assets/asset_packs.json
+
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('games/snow-drift-3d/mobile/android/**/*.gradle', 'games/snow-drift-3d/mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+
+      - name: Build debug APK
+        working-directory: ${{ env.MOBILE_DIR }}/android
+        run: ./gradlew assembleDebug --no-daemon --console=plain
+
+      - name: Verify debug APK (aapt2 badging · apksigner · bundled web payload)
+        working-directory: ${{ env.MOBILE_DIR }}/android
+        run: |
+          set -euo pipefail
+          BT="${ANDROID_HOME}/build-tools/${BUILD_TOOLS}"
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          ls -la "$APK"
+          "$BT/aapt2" dump badging "$APK" | tee badging-debug.txt | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|application-label:)" || true
+          grep -q "package: name='com.snowdrift3d.app'" badging-debug.txt
+          grep -q "targetSdkVersion:'36'" badging-debug.txt
+          grep -q "uses-permission: name='android.permission.INTERNET'" badging-debug.txt
+          # single user permission only — fail if any other (location / storage / phone / ads) sneaks in.
+          # (AndroidX auto-adds the signature-level <applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION.)
+          EXTRA_PERMS=$(grep "^uses-permission:" badging-debug.txt | grep -v "android.permission.INTERNET" | grep -v "DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)
+          if [ -n "$EXTRA_PERMS" ]; then echo "UNEXPECTED PERMISSIONS: $EXTRA_PERMS"; exit 1; fi
+          "$BT/apksigner" verify --verbose --print-certs "$APK" | head -12
+          unzip -l "$APK" | grep -E "assets/public/(index\.html|src/main\.js|src/asset_loader\.js|assets/asset_packs\.json)$"
+          echo "debug-apk-bytes=$(stat -c%s "$APK")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: snowdrift3d-debug-apk
+          path: games/snow-drift-3d/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      # ---------------------------------------------------------------- release (only when a keystore is configured)
+      - name: Release requested?
+        id: rel
+        env:
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          BUILD_TYPE: ${{ github.event_name == 'workflow_dispatch' && inputs.build_type || 'debug' }}
+        run: |
+          if [ "${BUILD_TYPE}" = "debug" ]; then echo "release=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "${HAS_KEYSTORE}" != "true" ]; then
+            echo "::warning::Release skipped — GitHub Secrets ANDROID_KEYSTORE_BASE64 / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD are not configured. See games/snow-drift-3d/docs/ANDROID_BUILD_GUIDE.md §3-1."
+            echo "release=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+      - name: Decode upload keystore (Secrets → android/app/release.keystore)
+        if: steps.rel.outputs.release == 'true'
+        working-directory: ${{ env.MOBILE_DIR }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore && ls -la android/app/release.keystore
+
+      - name: Build release AAB + APK
+        if: steps.rel.outputs.release == 'true'
+        working-directory: ${{ env.MOBILE_DIR }}/android
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/games/snow-drift-3d/mobile/android/app/release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew bundleRelease assembleRelease --no-daemon --console=plain
+
+      - name: Verify release AAB + APK
+        if: steps.rel.outputs.release == 'true'
+        working-directory: ${{ env.MOBILE_DIR }}/android
+        run: |
+          set -euo pipefail
+          BT="${ANDROID_HOME}/build-tools/${BUILD_TOOLS}"
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          APK="app/build/outputs/apk/release/app-release.apk"
+          ls -la "$AAB" "$APK"
+          python3 - "$AAB" <<'PY'
+          import sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1]); names = z.namelist()
+          need = ['BundleConfig.pb', 'base/manifest/AndroidManifest.xml', 'base/assets/public/index.html', 'base/assets/public/assets/asset_packs.json']
+          missing = [n for n in need if n not in names]
+          print('aab entries', len(names), 'missing', missing)
+          sys.exit(1 if missing else 0)
+          PY
+          "$BT/apksigner" verify --print-certs "$APK" | head -6
+          "$BT/aapt2" dump badging "$APK" | grep -E "^(package|targetSdkVersion|uses-permission)"
+          echo "release-aab-bytes=$(stat -c%s "$AAB")" >> "$GITHUB_STEP_SUMMARY"
+          echo "release-apk-bytes=$(stat -c%s "$APK")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release AAB + APK
+        if: steps.rel.outputs.release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: snowdrift3d-release-aab-apk
+          path: |
+            games/snow-drift-3d/mobile/android/app/build/outputs/bundle/release/app-release.aab
+            games/snow-drift-3d/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30

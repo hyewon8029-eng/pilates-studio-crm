@@ -1,0 +1,21 @@
+# generated web payload + npm/gradle caches — never commit a copy of the web build
+node_modules/
+www/
+
+# Android / Gradle build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/local.properties
+android/captures/
+android/app/release.keystore
+android/app/*.jks
+android/app/*.keystore
+*.keystore
+*.jks
+keystore.properties
+
+# OS / editors
+.DS_Store
+Thumbs.db

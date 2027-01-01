@@ -735,3 +735,9 @@ Sketchfab 공개 모델(CC Attribution) — 출처·저작자·라이선스 표�
 - 시각 요소는 전부 절차 생성: `v419SurfaceDecals`·`v419SurfaceDecalsSnow`(THREE.CircleGeometry InstancedMesh ×2, 단색 반투명 타원), `v419TrafficLamps`(PlaneGeometry 0.62×0.62 InstancedMesh ×72, `src/textures.js`의 기존 `makeGlowTexture` 재사용), HUD `ABS` 램프·`SURF` 행(HTML/CSS).
 - `rgs_bus` 1인칭 숨김은 기존 GLB 내부 메시(재질 `material_90`·`material_91`·`5i58rw_8`)의 cockpit 전용 `visible` 토글일 뿐 에셋 자체는 변경하지 않았습니다(`src/car_meta.js` `COCKPIT_FIX.rgs_bus.cockpitHideMats`).
 - 검증/캡처 도구: `tools/capture_v419.py`.
+
+## §37 · V4.20 — 신규 외부 에셋 0건 (절차 텍스처 · 게임 엠블럼 재사용)
+- V4.20은 새 GLB·텍스처·오디오를 반입하지 않았습니다. 물웅덩이·슬러시·블랙아이스 데칼은 `src/surface_physics.js` `PATCH_DECAL_STYLES` 수치로 `CanvasTexture`를 런타임에 그립니다(외부 이미지 0).
+- Android 런처 아이콘·적응형 아이콘·스플래시(`mobile/android/app/src/main/res/`)는 이 게임의 기존 엠블럼 `emblems/emblem_1_gold_alpine.png`(V4.1.5 자체 제작)를 `mobile/tools/make_icons.py`로 리사이즈·합성한 파생물입니다.
+- 에셋 분할 매니페스트 `assets/asset_packs.json`은 선언 파일(HD 팩 페이로드는 M1~M3에서 별도 취득·기록 예정). `mobile/`의 Capacitor 8·AndroidX 라이브러리는 MIT/Apache-2.0.
+- 검증/캡처 도구: `tools/capture_v420.py` · 빌드: `mobile/tools/sync_www.py` · `build_asset_packs.py`.

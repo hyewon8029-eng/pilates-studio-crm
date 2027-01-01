@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/meshopt_decoder.module.js';
 import { RGBELoader } from '../vendor/RGBELoader.js';
+// V4.20: core ↔ HD pack seam (web = identity / native = Play Asset Delivery · CDN base). See src/asset_loader.js
+import { assetUrl } from './asset_loader.js';
 
 export const ASSET_FILES = {
   playerCar: './assets/player_car.glb',
@@ -163,7 +165,7 @@ export async function loadCarGltf(key) {
   const p = (async () => {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync(url);
+    const gltf = await loader.loadAsync(assetUrl(url));
     markGltfShared(gltf);
     carGltfLoads++;
     carGltfCache[key] = gltf;
@@ -264,8 +266,8 @@ export async function loadAssets() {
   const tex = new THREE.TextureLoader();
   const rgbe = new RGBELoader();
 
-  const L = (u) => gltf.loadAsync(u);
-  const T = (u) => tex.loadAsync(u);
+  const L = (u) => gltf.loadAsync(assetUrl(u));
+  const T = (u) => tex.loadAsync(assetUrl(u));
   const tasks = {
     playerCar: L(ASSET_FILES.playerCar),
     truck: L(ASSET_FILES.truck),
@@ -278,7 +280,7 @@ export async function loadAssets() {
   };
   for (const [k, u] of Object.entries(TRAFFIC_CARS)) tasks['car_' + k] = L(u);
   for (const [k, u] of Object.entries(PH_TEX)) tasks['tex_' + k] = T(u);
-  for (const [k, u] of Object.entries(PH_HDRI)) tasks['hdri_' + k] = rgbe.loadAsync(u);
+  for (const [k, u] of Object.entries(PH_HDRI)) tasks['hdri_' + k] = rgbe.loadAsync(assetUrl(u));
   for (const [k, [u]] of Object.entries(PH_PROPS)) tasks['ph_' + k] = L(u);
 
   const keys = Object.keys(tasks);
@@ -382,7 +384,7 @@ export async function loadNoncarGltf(key) {
   const p = (async () => {
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.loadAsync(url);
+    const gltf = await loader.loadAsync(assetUrl(url));
     markGltfShared(gltf);
     const grp = normalizeProp(gltf.scene, h);
     grp.name = 'noncar:' + key;

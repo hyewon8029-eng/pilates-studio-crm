@@ -9,6 +9,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
+// V4.20: core ↔ HD pack seam (web = identity / native = PAD · CDN base). See src/asset_loader.js
+import { assetUrl } from './asset_loader.js';
 
 export const HERO_S0 = 23800;
 export const HERO_S1 = 24800;
@@ -174,7 +176,7 @@ export function createHeroSeoul(ctx) {
   async function load() {
     if (loaded) return;
     const list = await Promise.all(MODELS.map(async (n) => {
-      try { const gltf = await loader.loadAsync(`./assets/hero_seoul/${n}.glb`); return [n, gltf]; }
+      try { const gltf = await loader.loadAsync(assetUrl(`./assets/hero_seoul/${n}.glb`)); return [n, gltf]; }
       catch (e) { console.warn('[hero] load fail', n, e && e.message); return [n, null]; }
     }));
     for (const [n, gltf] of list) if (gltf) bakeTemplate(n, gltf);
@@ -480,7 +482,7 @@ export function createHeroSeoul(ctx) {
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.5, metalness: 0.72, envMapIntensity: 0.8 });
     frameMat.name = 'hero_sign_frame';
     const loadAtlases = (paths) => Promise.all(paths.map((p) => new Promise((res) => {
-      const tex = new THREE.TextureLoader().load(p, () => res(tex), undefined, () => res(null));
+      const tex = new THREE.TextureLoader().load(assetUrl(p), () => res(tex), undefined, () => res(null));
       tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     })));
     // textures are async — build meshes immediately, assign maps when loaded

@@ -16,6 +16,8 @@
 // Spec JSON: { gender, skin, hairStyle, hairColor, topColor, bottomColor, topStyle } → localStorage `snowdrift3d.character.v1`
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
+// V4.20: core ↔ HD pack seam (web = identity / native = PAD · CDN base). See src/asset_loader.js
+import { assetUrl } from './asset_loader.js';
 
 export const CHAR_STORAGE_KEY = 'snowdrift3d.character.v1';
 const CC_DIR = './assets/character/cc/';
@@ -535,7 +537,7 @@ export async function loadPlayerCharacter(scene, opts = {}) {
     if (partCache[file]) return partCache[file];
     if (!pendingParts[file]) {
       assetsState.pending = Object.keys(pendingParts).concat([file]);
-      pendingParts[file] = loader.loadAsync(CC_DIR + file).then((gltf) => {
+      pendingParts[file] = loader.loadAsync(assetUrl(CC_DIR + file)).then((gltf) => {
         partCache[file] = { gltf, inst: null };
         delete pendingParts[file];
         if (!assetsState.loaded.includes(file)) assetsState.loaded.push(file);
@@ -830,7 +832,7 @@ export async function loadPlayerCharacter(scene, opts = {}) {
 
   // ── load: base → morph init (all zero!) → tints → rest snapshot → skeleton offsets → parts → ground → mixer ──
   assetsState.pending.push(BASE_FILE);
-  const gltf = await loader.loadAsync(CC_DIR + BASE_FILE);
+  const gltf = await loader.loadAsync(assetUrl(CC_DIR + BASE_FILE));
   assetsState.loaded.push(BASE_FILE); assetsState.pending = [];
   root = gltf.scene; root.name = 'ccArmature';
   const skinned = []; root.traverse((o) => { if (o.isSkinnedMesh) skinned.push(o); });

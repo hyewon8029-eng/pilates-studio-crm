@@ -5,6 +5,8 @@
 //    이 레이어는 변속 순간 게인을 살짝 눌러(컷) 실제 배기음 질감을 앞세운다.
 //  · EV(ev_whine)는 녹음 파일 없음(합성 인버터 톤 유지) — credits/ASSETS_LICENSE 에 정직 기록.
 import { ENGINE_FAMILIES, CAR_ENGINE_V415 } from './car_finish_v415.js';
+// V4.20: core ↔ HD pack seam — an installed exhaust_lossless pack overrides audio/exhaust/*.ogg with its lossless payload
+import { assetUrl } from './asset_loader.js';
 
 // V4.18: the recorded-exhaust layer is no longer gated to the 5 V4.15 sample cars — every car in
 // CAR_ENGINE_V415 (52/52) plays its engine-family recording. Only ev_whine has no file (EV inverter tone
@@ -44,7 +46,7 @@ export function preloadExhaustFamily(ctx, fid) {
   const rec = { promise: null, buffer: null, error: null, url: fam.file, bytes: 0, decoded: false };
   rec.promise = (async () => {
     try {
-      const res = await fetch(fam.file);
+      const res = await fetch(assetUrl(fam.file));
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const ab = await res.arrayBuffer(); rec.bytes = ab.byteLength;
       rec.buffer = await ctx.decodeAudioData(ab.slice(0));

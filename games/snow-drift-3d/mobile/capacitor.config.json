@@ -1,0 +1,19 @@
+{
+  "appId": "com.snowdrift3d.app",
+  "appName": "SNOW DRIFT 3D",
+  "webDir": "www",
+  "loggingBehavior": "production",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false,
+    "backgroundColor": "#0b0f16",
+    "useLegacyBridge": false,
+    "adjustMarginsForEdgeToEdge": "auto"
+  },
+  "server": {
+    "androidScheme": "https",
+    "hostname": "localhost",
+    "allowNavigation": []
+  }
+}

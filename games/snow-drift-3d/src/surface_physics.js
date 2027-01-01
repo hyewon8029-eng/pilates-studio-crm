@@ -154,6 +154,47 @@ export function scanPatches(road, sFrom, sTo) {
   return out;
 }
 
+// ---------------------------------------------------------------- V4.20 hazard decal styles (eye-review polish)
+// V4.19 drew every hazard patch on the road as a flat MeshBasicMaterial colour circle: the puddle decal read as a
+// hard-edged near-black oval (0.9 alpha, no falloff). V4.20 gives each hazard its own soft radial-alpha style —
+// the centre keeps the tint, the rim fades to exactly 0 alpha so the decal blends into the asphalt/snow.
+//   hydro → dark blue-slate water sheet with a cool sky-sheen (reflective wet asphalt)
+//   slush → dull grey-white snow mush with seeded granular speckles
+//   ice   → clear pale-blue glass with diagonal specular streaks (black-ice sheen)
+export const PATCH_DECAL_STYLES = {
+  hydro: {
+    id: 'hydro', mesh: 'v419SurfaceDecals', ko: '물웅덩이 (짙은 회청색 반사 수막)', tex: 'sd3d_puddle_radial_v420',
+    rgb: [20, 34, 50], centerAlpha: 0.58, edgeAlpha: 0.0, falloff: 0.58,
+    sheenRgb: [170, 204, 234], sheenAlpha: 0.15, glints: [[0.40, 0.31, 0.24, 0.13], [0.63, 0.68, 0.18, 0.08]],
+    opacity: 1.0, order: 40, sizeW: 0.55, sizeL: 1.25,
+  },
+  slush: {
+    id: 'slush', mesh: 'v419SurfaceDecalsSlush', ko: '슬러시 (탁한 회백색·입자감)', tex: 'sd3d_slush_radial_v420',
+    rgb: [168, 178, 188], centerAlpha: 0.66, edgeAlpha: 0.0, falloff: 0.56,
+    sheenRgb: [232, 238, 244], sheenAlpha: 0.08,
+    speckle: { lightRgb: [244, 248, 252], darkRgb: [92, 104, 118], count: 1700, streaks: 30, seed: 4127, alpha: 0.44 },
+    opacity: 1.0, order: 41, sizeW: 0.45, sizeL: 1.10,
+  },
+  ice: {
+    id: 'ice', mesh: 'v419SurfaceDecalsIce', ko: '블랙아이스 (투명 청빛 빙판 광택)', tex: 'sd3d_ice_radial_v420',
+    rgb: [118, 186, 250], centerAlpha: 0.46, edgeAlpha: 0.0, falloff: 0.50,
+    sheenRgb: [232, 246, 255], sheenAlpha: 0.34,
+    streak: { count: 5, seed: 9311, alpha: 0.46, width: 0.085, slant: -0.52 },
+    opacity: 0.95, order: 42, sizeW: 0.45, sizeL: 1.10,
+  },
+};
+export const PATCH_DECAL_IDS = Object.keys(PATCH_DECAL_STYLES);
+
+// Radial alpha profile at normalised radius r (0 centre … 1 rim). Plateau through the centre, smooth C1 fall to
+// exactly 0 at r = 1 (a coin toss of the old hard circle would give a constant alpha right up to the rim).
+export function decalAlphaAt(id, r) {
+  const st = PATCH_DECAL_STYLES[id]; if (!st) return 0;
+  const x = clamp(Number(r) || 0, 0, 1);
+  if (x >= 1) return st.edgeAlpha;
+  const k = smooth((1 - x) / st.falloff);
+  return r4(lerp(st.edgeAlpha, st.centerAlpha, k));
+}
+
 // ---------------------------------------------------------------- per-wheel field
 export function createSurfaceField(o = {}) {
   const f = {

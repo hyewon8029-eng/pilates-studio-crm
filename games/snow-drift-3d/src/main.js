@@ -11,6 +11,8 @@ import {
 } from './textures.js';
 import { GameAudio } from './audio.js';
 import { loadAssets, loadCarGltf, dropCarGltf, carGltfStats, loadNoncarGltf, cloneNoncar, noncarStats, NONCAR_KEYS } from './assets.js';
+// V4.20: asset pack loader — core ↔ HD packs (web = no-op identity · native = Play Asset Delivery / CDN base switch)
+import { initAssetLoader, assetLoaderState as v420AssetLoaderState, peekAssetUrl as v420PeekAssetUrl, pickPackFor as v420PickPack, simulateInstalledPacks as v420SimulatePacks, clearSimulatedPacks as v420ClearSimulatedPacks, refreshAssetLoader as v420RefreshAssetLoader, PACK_STORAGE_PREFIX as V420_PACK_STORAGE_PREFIX } from './asset_loader.js';
 import {
   NCH, BIOME_CHUNKS, BIOMES, BIOME_VIS, BIOME_SKY, GARAGE_SPEC, GARAGE_DEFAULT, GEAR_GAIN, DEST_FRAC,
   PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, EXHAUSTS, ENGINES, TIRES, AMBIENTS, findOpt,
@@ -284,6 +286,8 @@ function updateMuteUI() {
 }
 
 // ------------------------------------------------------------------ local assets
+// V4.20: read assets/asset_packs.json first (never throws; web = identity / native bridge = PAD · CDN path rewrite)
+await initAssetLoader();
 const assets = await loadAssets();
 $('tapBtn').textContent = '탭하여 출발';
 
@@ -16457,22 +16461,97 @@ const v411DebugApi = {
   preset: (on) => { setWeather(on ? 'seoul_rain' : (state.seoulPrevWeather || 'auto')); return state.weather; },
 };
 
-// ------------------------------------------------------------------ V4.19 surface hazard decals (puddles · slush · black ice)
-// Two InstancedMesh pools (puddles = dark glossy water · snow patches = bright slush / black-ice bands) draw the
-// deterministic V4.19 surface patches on the road so the driver can SEE the strip the per-wheel μ field samples.
+// ------------------------------------------------------------------ V4.19 surface hazard decals (V4.20 soft radial rewrite)
+// V4.19 pooled the hazard decals into two flat-colour InstancedMeshes (puddle = 0.9-alpha #05121e circle, snow patches =
+// one 0.42-alpha blue-grey circle). The V4.19 eye review flagged the puddle as a hard-edged near-black oval and the
+// slush / black-ice decals as indistinguishable. V4.20 paints a 256² CanvasTexture per hazard straight from
+// SF.PATCH_DECAL_STYLES so each decal has a radial alpha falloff (centre tint → 0 at the rim, SF.decalAlphaAt):
+//   · puddle    — dark blue-slate water sheet + cool sky-sheen band + two soft glints (reflective wet asphalt)
+//   · slush     — dull grey-white snow mush with 1,700 seeded light/dark speckles + 30 lengthwise drag streaks
+//   · black ice — clear pale-blue glass with 5 diagonal specular streaks + 90 bubble glints (glossy sheen, low alpha)
+// Three InstancedMesh pools (PATCH_DECAL_MAX each) draw the deterministic V4.19 surface patches on the road so the
+// driver can SEE the strip the per-wheel μ field samples.
 const PATCH_DECAL_MAX = 10;
 const v419DecalGeo = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2);
-function makePatchDecalMesh(name, color, opacity, order) {
-  const m = new THREE.InstancedMesh(v419DecalGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, toneMapped: false }), PATCH_DECAL_MAX);
-  m.name = name; m.frustumCulled = false; m.renderOrder = order; m.visible = false;
+function v420DecalRng(seed) { let a = seed >>> 0; return () => { a = (a * 1664525 + 1013904223) >>> 0; return a / 4294967296; }; }
+function v420DecalCanvas(st) {
+  const S = 256; const cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const ctx = cv.getContext('2d'); const [r, g, b] = st.rgb;
+  // 1) radial body: alpha sampled from the pure SF.decalAlphaAt() profile (plateau → smooth fall → 0 at the rim)
+  const grad = ctx.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  for (let i = 0; i <= 12; i++) { const t = i / 12; grad.addColorStop(t, 'rgba(' + r + ',' + g + ',' + b + ',' + SF.decalAlphaAt(st.id, t) + ')'); }
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, S, S);
+  // 2) everything else is composited source-atop → it can only paint inside the radial body (rim stays transparent)
+  ctx.globalCompositeOperation = 'source-atop';
+  const [sr, sg, sb] = st.sheenRgb || st.rgb;
+  if (st.id === 'hydro') {
+    // cool sky reflection on the upper half of the water sheet (wet asphalt mirrors the sky) + two soft glints
+    const sh = ctx.createLinearGradient(0, 0, 0, S * 0.62);
+    sh.addColorStop(0, 'rgba(' + sr + ',' + sg + ',' + sb + ',' + st.sheenAlpha + ')');
+    sh.addColorStop(0.55, 'rgba(' + sr + ',' + sg + ',' + sb + ',' + (st.sheenAlpha * 0.35).toFixed(3) + ')');
+    sh.addColorStop(1, 'rgba(' + sr + ',' + sg + ',' + sb + ',0)');
+    ctx.fillStyle = sh; ctx.fillRect(0, 0, S, S);
+    for (const [gx, gy, gr, ga] of st.glints) {
+      const gg = ctx.createRadialGradient(gx * S, gy * S, 0, gx * S, gy * S, gr * S);
+      gg.addColorStop(0, 'rgba(214,232,248,' + ga + ')'); gg.addColorStop(1, 'rgba(214,232,248,0)');
+      ctx.fillStyle = gg; ctx.fillRect(0, 0, S, S);
+    }
+  } else if (st.id === 'slush') {
+    const sp = st.speckle; const rnd = v420DecalRng(sp.seed);
+    // 30 lengthwise drag streaks (wheels smear the mush along the travel direction = texture V axis)
+    for (let i = 0; i < sp.streaks; i++) {
+      const x = rnd() * S, y = rnd() * S, rx = 1.2 + rnd() * 1.8, ry = 22 + rnd() * 46;
+      const light = rnd() < 0.45; const c = light ? sp.lightRgb : sp.darkRgb;
+      ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (sp.alpha * (0.30 + rnd() * 0.35)).toFixed(3) + ')';
+      ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    // 1,700 granular speckles (bright compacted crumbs + dark wet grit) — deterministic seeded random
+    for (let i = 0; i < sp.count; i++) {
+      const x = rnd() * S, y = rnd() * S, rx = 0.6 + rnd() * 1.8, ry = rx * (1.1 + rnd() * 1.4);
+      const light = rnd() < 0.58; const c = light ? sp.lightRgb : sp.darkRgb;
+      ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (sp.alpha * (0.35 + rnd() * 0.65)).toFixed(3) + ')';
+      ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (st.id === 'ice') {
+    // diagonal glossy speckle streaks: a soft bright band rotated across the patch (glass reflecting the sky)
+    const sk = st.streak; const rnd = v420DecalRng(sk.seed);
+    for (let i = 0; i < sk.count; i++) {
+      const off = (i - (sk.count - 1) / 2) * (S * 0.17) + (rnd() - 0.5) * S * 0.05;
+      const bw = S * sk.width * (0.55 + rnd() * 0.8);
+      ctx.save(); ctx.translate(S / 2, S / 2); ctx.rotate(sk.slant);
+      const lg = ctx.createLinearGradient(-bw, 0, bw, 0);
+      const a = sk.alpha * (0.55 + rnd() * 0.45);
+      lg.addColorStop(0, 'rgba(' + sr + ',' + sg + ',' + sb + ',0)');
+      lg.addColorStop(0.5, 'rgba(' + sr + ',' + sg + ',' + sb + ',' + a.toFixed(3) + ')');
+      lg.addColorStop(1, 'rgba(' + sr + ',' + sg + ',' + sb + ',0)');
+      ctx.fillStyle = lg; ctx.fillRect(-bw, -S * 0.75, bw * 2, S * 1.5 + off * 0); ctx.restore();
+    }
+    // fine bubble / scratch glints so the ice reads as glass rather than a flat blue oval
+    for (let i = 0; i < 90; i++) {
+      const x = rnd() * S, y = rnd() * S, rr = 0.5 + rnd() * 1.1;
+      ctx.fillStyle = 'rgba(236,248,255,' + (0.12 + rnd() * 0.22).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  return cv;
+}
+function makePatchDecalMesh(st) {
+  const tex = new THREE.CanvasTexture(v420DecalCanvas(st));
+  tex.name = st.tex; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: st.opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, toneMapped: false });
+  mat.name = st.tex + '_mat';
+  const m = new THREE.InstancedMesh(v419DecalGeo, mat, PATCH_DECAL_MAX);
+  m.name = st.mesh; m.frustumCulled = false; m.renderOrder = st.order; m.visible = false;
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
   for (let i = 0; i < PATCH_DECAL_MAX; i++) m.setMatrixAt(i, zero);
   m.instanceMatrix.needsUpdate = true;
   worldContent.add(m);
-  return m;
+  return { mesh: m, mat, tex, style: st, count: 0 };
 }
-const patchDecalMesh = makePatchDecalMesh('v419SurfaceDecals', 0x05121e, 0.9, 40);      // puddle (water sheet)
-const patchDecalMesh2 = makePatchDecalMesh('v419SurfaceDecalsSnow', 0x8fb6d8, 0.42, 41);  // slush / black-ice sheen on snow
+// v419SurfaceDecals = puddle (kept legacy name for the README/tests) · v419SurfaceDecalsSlush · v419SurfaceDecalsIce
+const v420PatchDecals = {};
+for (const id of SF.PATCH_DECAL_IDS) v420PatchDecals[id] = makePatchDecalMesh(SF.PATCH_DECAL_STYLES[id]);
 let v419PatchKey = '';
 const v419PatchDummy = new THREE.Object3D();
 function v419UpdatePatchDecals() {
@@ -16480,26 +16559,30 @@ function v419UpdatePatchDecals() {
   const key = road + '|' + Math.floor(state.s / 5) + '|' + (tk > 0.5 ? 't' : '');
   if (key === v419PatchKey) return;
   v419PatchKey = key;
-  if (tk > 0.5 || (road !== 'wet' && road !== 'snow')) { patchDecalMesh.visible = false; patchDecalMesh2.visible = false; return; }
-  const list = SF.scanPatches(road, state.s - 60, state.s + 260);
   const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-  let nA = 0, nB = 0;
+  if (tk > 0.5 || (road !== 'wet' && road !== 'snow')) {
+    for (const id of SF.PATCH_DECAL_IDS) { const d = v420PatchDecals[id]; d.mesh.visible = false; d.count = 0; }
+    return;
+  }
+  const list = SF.scanPatches(road, state.s - 60, state.s + 260);
+  for (const id of SF.PATCH_DECAL_IDS) v420PatchDecals[id].count = 0;
   for (const p of list) {
+    const d = v420PatchDecals[p.id]; if (!d) continue;
+    const idx = d.count; if (idx >= PATCH_DECAL_MAX) continue;
+    const st = d.style;
     const f = track.sample(p.center, frameT);
-    const isPuddle = p.id === 'hydro';
-    const mesh = isPuddle ? patchDecalMesh : patchDecalMesh2;
-    const idx = isPuddle ? nA : nB;
-    if (idx >= PATCH_DECAL_MAX) continue;
     v419PatchDummy.position.set(f.px + f.rx * p.latC, 0.12 + idx * 0.0008, f.pz + f.rz * p.latC);
     v419PatchDummy.rotation.set(0, f.yaw, 0);
-    v419PatchDummy.scale.set(p.halfW + 0.35, 1, p.halfLen + 1.0);
-    v419PatchDummy.updateMatrix(); mesh.setMatrixAt(idx, v419PatchDummy.matrix);
-    if (isPuddle) nA += 1; else nB += 1;
+    v419PatchDummy.scale.set(p.halfW + st.sizeW, 1, p.halfLen + st.sizeL);
+    v419PatchDummy.updateMatrix(); d.mesh.setMatrixAt(idx, v419PatchDummy.matrix);
+    d.count += 1;
   }
-  for (let i = nA; i < PATCH_DECAL_MAX; i++) patchDecalMesh.setMatrixAt(i, zero);
-  for (let i = nB; i < PATCH_DECAL_MAX; i++) patchDecalMesh2.setMatrixAt(i, zero);
-  patchDecalMesh.visible = nA > 0; patchDecalMesh2.visible = nB > 0;
-  patchDecalMesh.instanceMatrix.needsUpdate = true; patchDecalMesh2.instanceMatrix.needsUpdate = true;
+  for (const id of SF.PATCH_DECAL_IDS) {
+    const d = v420PatchDecals[id];
+    for (let i = d.count; i < PATCH_DECAL_MAX; i++) d.mesh.setMatrixAt(i, zero);
+    d.mesh.visible = d.count > 0;
+    d.mesh.instanceMatrix.needsUpdate = true;
+  }
 }
 
 // ------------------------------------------------------------------ V4.19 road AI runtime (offline traffic brain + lamps)
@@ -16749,6 +16832,20 @@ window.__game = {
     resetSurface: () => { SF.resetSurfaceField(surfField); return true; },
     constants: { SURFACES: SF.SURFACES, CORE_SURFACES: SF.CORE_SURFACES, RULES: SF.SURFACE_RULES, CHAIN_MU_MUL: SF.CHAIN_MU_MUL },
     envBase: (o) => SF.envBase(o || {}), patchAt: (s, lat, road) => SF.patchAt(s, lat, road), scanPatches: (road, a, b) => SF.scanPatches(road, a, b),
+    // V4.20 soft radial hazard decals — style constants, live instance counts + the real texture pixels (centre vs rim)
+    decals: () => {
+      const px = (d, u, v) => { const cv = d.tex.image; const q = cv.getContext('2d').getImageData(Math.round(u * (cv.width - 1)), Math.round(v * (cv.height - 1)), 1, 1).data; return [q[0], q[1], q[2], q[3]]; };
+      const out = { road: surfField.env ? surfField.env.road : null, ids: SF.PATCH_DECAL_IDS, key: v419PatchKey, meshes: {} };
+      for (const id of SF.PATCH_DECAL_IDS) {
+        const d = v420PatchDecals[id]; const st = d.style;
+        out.meshes[id] = { name: d.mesh.name, meshName: st.mesh, visible: d.mesh.visible, count: d.count, max: PATCH_DECAL_MAX, order: d.mesh.renderOrder,
+          tex: d.tex.name, texW: d.tex.image.width, texH: d.tex.image.height, opacity: d.mat.opacity, matColorHex: '#' + d.mat.color.getHexString(), hasMap: !!d.mat.map,
+          center: px(d, 0.5, 0.5), mid: px(d, 0.5, 0.22), nearRim: px(d, 0.5, 0.06), rim: px(d, 0.5, 0.003), corner: px(d, 0.02, 0.02),
+          alphaProfile: [0, 0.2, 0.4, 0.6, 0.75, 0.85, 0.92, 0.97, 1].map((r) => SF.decalAlphaAt(id, r)) };
+      }
+      return out;
+    },
+    decalAlphaAt: (id, r) => SF.decalAlphaAt(id, r), decalStyles: () => JSON.parse(JSON.stringify(SF.PATCH_DECAL_STYLES)),
     simulateBraking: (o) => SF.simulateBraking(o || {}),
     simulateLaunch: (o) => SF.simulateLaunch(o || {}),
     horn: () => v419Horn(),
@@ -16772,6 +16869,19 @@ window.__game = {
       const brakeChains = SF.simulateBraking({ surfaceId: 'ice', v0Kmh: 100, chains: true });
       const launch = []; for (const id of SF.CORE_SURFACES) for (const d of ['AWD', 'RWD']) launch.push(SF.simulateLaunch({ surfaceId: id, drive: d }));
       return { v0Kmh: 100, brake, brakeChains, launch };
+    },
+  },
+  // ---- V4.20: asset pack loader (core ↔ HD pack seam). state · peek url · prefix pick · simulated installs for QA
+  // (key v4200 — `v420` is the existing V4.2.0 fuel/tires/livery/wash/dyno API)
+  v4200: {
+    assetLoader: {
+      state: () => v420AssetLoaderState(),
+      url: (p) => v420PeekAssetUrl(p),
+      pick: (p) => { const rel = String(p || '').replace(/^\.?\/?/, '').replace(/^assets\//, ''); const pk = v420PickPack(rel); return pk ? pk.name : null; },
+      simulate: (names, baseFn) => v420SimulatePacks(names, baseFn),
+      clear: () => v420ClearSimulatedPacks(),
+      refresh: () => v420RefreshAssetLoader(),
+      storagePrefix: V420_PACK_STORAGE_PREFIX,
     },
   },
   engineVoiceFeed: (st, dt) => { if (!carVoice) return null; carVoice.update(st, dt); return carVoice.lastParams; },

@@ -1,0 +1,314 @@
+{
+ "schema": 1,
+ "game": "snow-drift-3d",
+ "appVersion": "4.20.0",
+ "packVersion": 1,
+ "generated": "2027-01-02",
+ "design": "tmp/v413_native_plan/ARCHITECTURE.md §4 (M1–M3 에서 HD 페이로드 실제 생성)",
+ "assetBase": "./assets/",
+ "native": {
+  "padLibrary": "com.google.android.play:asset-delivery:2.3.0",
+  "padPackPathTemplate": "/packs/{pack}/{path}",
+  "cdnBaseUrl": "",
+  "cdnPackPathTemplate": "/packs/{pack}@{version}/{path}",
+  "cdnFlagPrefix": "sd3d.pack.",
+  "fallback": "core",
+  "tierPolicy": {
+   "S": [
+    "city_seoul_hd",
+    "coast_alpine_hd",
+    "cars_hd_*",
+    "exhaust_lossless"
+   ],
+   "A": [
+    "city_seoul_hd",
+    "cars_hd_sport",
+    "cars_hd_sedan",
+    "cars_hd_suv"
+   ],
+   "B": []
+  }
+ },
+ "packs": [
+  {
+   "name": "core",
+   "order": 0,
+   "delivery": "install-time",
+   "version": "4.20.0",
+   "state": "ready",
+   "minTier": "B",
+   "fallback": true,
+   "title": "코어 (웹 경량판 1K)",
+   "ko": "코어 · 웹 경량판 그대로",
+   "bytes": 143702443,
+   "bytesLabel": "137.0MB",
+   "prefixes": [],
+   "items": [],
+   "contents": [
+    "index.html",
+    "src/*.js",
+    "vendor/*",
+    "emblems/*",
+    "assets/* (V4.20 1K 에셋 전체)"
+   ],
+   "desc": "설치 시 base(www/)에 포함. HD 팩이 하나도 없어도 게임 100% 동작 — 모든 HD 팩은 이 코어 경로의 1K 폴백을 가진다."
+  },
+  {
+   "name": "city_seoul_hd",
+   "order": 1,
+   "delivery": "on-demand",
+   "version": "1",
+   "state": "planned",
+   "minTier": "A",
+   "fallback": true,
+   "title": "서울·도심 HD",
+   "ko": "서울·도심 HD",
+   "bytes": 272629760,
+   "bytesLabel": "≈260MB",
+   "prefixes": [
+    "gfx_v411/",
+    "hdri/",
+    "hero_seoul/"
+   ],
+   "items": [],
+   "contents": [
+    "4K 아스팔트",
+    "도시 2K PBR 8세트",
+    "HDRI 2K 3종",
+    "한국형 커튼월 빌딩 12동",
+    "점포·간판·네온 사인",
+    "도심 프롭 10종",
+    "건물 실내 2K"
+   ],
+   "desc": "도심 진입 300m 전 미리받기 / 사용자가 수동 다운로드. 같은 상대경로의 2K·4K 파일로 코어 1K를 덮어쓴다."
+  },
+  {
+   "name": "coast_alpine_hd",
+   "order": 2,
+   "delivery": "on-demand",
+   "version": "1",
+   "state": "planned",
+   "minTier": "A",
+   "fallback": true,
+   "title": "해안·알파인 HD",
+   "ko": "해안·알파인 HD",
+   "bytes": 220200960,
+   "bytesLabel": "≈210MB",
+   "prefixes": [
+    "gfx_v412/",
+    "v417/"
+   ],
+   "items": [],
+   "contents": [
+    "4K 바위·절벽 4세트",
+    "4K 도로 1세트",
+    "2K 콘크리트 3세트",
+    "노을 HDRI 2K 2종",
+    "4K 식생 아틀라스 10장",
+    "야자·소나무 GLB + 프롭",
+    "건물 2K"
+   ],
+   "desc": "해안 / 알파인 진입 전 또는 수동 다운로드."
+  },
+  {
+   "name": "cars_hd_sport",
+   "order": 3,
+   "delivery": "fast-follow",
+   "version": "1",
+   "state": "planned",
+   "minTier": "A",
+   "fallback": true,
+   "title": "스포츠 HD (15종)",
+   "ko": "스포츠 HD (15종)",
+   "bytes": 122683392,
+   "bytesLabel": "≈117MB",
+   "prefixes": [],
+   "items": [
+    "player_car.glb",
+    "traffic/car_sport.glb",
+    "cars/rear_engine_sports_coupe.glb",
+    "cars/grand_tourer.glb",
+    "cars/muscle_coupe.glb",
+    "cars/mid_engine_supercar.glb",
+    "cars/k_race_future.glb",
+    "cars/k_race.glb",
+    "cars/k_sedan_sports.glb",
+    "cars/rgs_muscle.glb",
+    "cars/rgs_sports.glb",
+    "cars/ferrari_288_gto.glb",
+    "cars/lamborghini_centenario.glb",
+    "cars/db11_gt.glb",
+    "cars/sturm_m8.glb"
+   ],
+   "contents": [
+    "HD 외관 GLB 15종 (평균 6MB)",
+    "실내 2K 텍스처·메시"
+   ],
+   "desc": "해당 차급 차고 진입/시시승 시. 한 번 받으면 계속 사용. items = 코어 1K GLB와 같은 상대경로를 덮어쓰는 파일 목록."
+  },
+  {
+   "name": "cars_hd_sedan",
+   "order": 4,
+   "delivery": "on-demand",
+   "version": "1",
+   "state": "planned",
+   "minTier": "A",
+   "fallback": true,
+   "title": "세단 HD (9종)",
+   "ko": "세단 HD (9종)",
+   "bytes": 75497472,
+   "bytesLabel": "≈72MB",
+   "prefixes": [],
+   "items": [
+    "traffic/car_sedan.glb",
+    "cars/luxury_limousine.glb",
+    "cars/electric_fastback.glb",
+    "cars/k_sedan.glb",
+    "cars/k_taxi.glb",
+    "cars/k_police.glb",
+    "cars/rgs_limousine.glb",
+    "cars/rgs_sedan.glb",
+    "cars/sturm_m5.glb"
+   ],
+   "contents": [
+    "HD 외관 GLB 9종 (평균 6MB)",
+    "실내 2K 텍스처·메시"
+   ],
+   "desc": "해당 차급 차고 진입/시시승 시. 한 번 받으면 계속 사용. items = 코어 1K GLB와 같은 상대경로를 덮어쓰는 파일 목록."
+  },
+  {
+   "name": "cars_hd_suv",
+   "order": 5,
+   "delivery": "on-demand",
+   "version": "1",
+   "state": "planned",
+   "minTier": "A",
+   "fallback": true,
+   "title": "SUV·오프로드 HD (8종)",
+   "ko": "SUV·오프로드 HD (8종)",
+   "bytes": 75497472,
+   "bytesLabel": "≈72MB",
+   "prefixes": [],
+   "items": [
+    "traffic/car_suv.glb",
+    "cars/boxy_off_roader.glb",
+    "cars/k_suv_luxury.glb",
+    "cars/k_suv.glb",
+    "cars/rgs_monster_truck.glb",
+    "cars/rgs_pickup.glb",
+    "cars/rgs_suv.glb",
+    "cars/lyricsz_jeep.glb"
+   ],
+   "contents": [
+    "HD 외관 GLB 8종 (평균 6MB)",
+    "실내 2K 텍스처·메시"
+   ],
+   "desc": "해당 차급 차고 진입/시시승 시. 한 번 받으면 계속 사용. items = 코어 1K GLB와 같은 상대경로를 덮어쓰는 파일 목록."
+  },
+  {
+   "name": "cars_hd_classic",
+   "order": 6,
+   "delivery": "on-demand",
+   "version": "1",
+   "state": "planned",
+   "minTier": "A",
+   "fallback": true,
+   "title": "클래식·해치 HD (6종)",
+   "ko": "클래식·해치 HD (6종)",
+   "bytes": 47185920,
+   "bytesLabel": "≈45MB",
+   "prefixes": [],
+   "items": [
+    "traffic/car_hatch.glb",
+    "cars/retro_city_car.glb",
+    "cars/k_hatchback_sports.glb",
+    "cars/rgs_hatchback.glb",
+    "cars/redcar.glb",
+    "cars/kaze_miata.glb"
+   ],
+   "contents": [
+    "HD 외관 GLB 6종 (평균 6MB)",
+    "실내 2K 텍스처·메시"
+   ],
+   "desc": "해당 차급 차고 진입/시시승 시. 한 번 받으면 계속 사용. items = 코어 1K GLB와 같은 상대경로를 덮어쓰는 파일 목록."
+  },
+  {
+   "name": "cars_hd_special",
+   "order": 7,
+   "delivery": "on-demand",
+   "version": "1",
+   "state": "planned",
+   "minTier": "A",
+   "fallback": true,
+   "title": "상용·특수 HD (14종)",
+   "ko": "상용·특수 HD (14종)",
+   "bytes": 132120576,
+   "bytesLabel": "≈126MB",
+   "prefixes": [],
+   "items": [
+    "cars/k_ambulance.glb",
+    "cars/k_delivery.glb",
+    "cars/k_delivery_flat.glb",
+    "cars/k_firetruck.glb",
+    "cars/k_garbage_truck.glb",
+    "cars/k_tractor.glb",
+    "cars/k_truck.glb",
+    "cars/k_truck_flat.glb",
+    "cars/k_van.glb",
+    "cars/rgs_ambulance.glb",
+    "cars/rgs_bus.glb",
+    "cars/rgs_firetruck.glb",
+    "cars/rgs_truck.glb",
+    "cars/rgs_van.glb"
+   ],
+   "contents": [
+    "HD 외관 GLB 14종 (평균 6MB)",
+    "실내 2K 텍스처·메시"
+   ],
+   "desc": "해당 차급 차고 진입/시시승 시. 한 번 받으면 계속 사용. items = 코어 1K GLB와 같은 상대경로를 덮어쓰는 파일 목록."
+  },
+  {
+   "name": "cars_hd_common",
+   "order": 8,
+   "delivery": "on-demand",
+   "version": "1",
+   "state": "planned",
+   "minTier": "A",
+   "fallback": true,
+   "title": "공용 실내 PBR 아틀라스",
+   "ko": "공용 실내 PBR 아틀라스",
+   "bytes": 23068672,
+   "bytesLabel": "≈22MB",
+   "prefixes": [
+    "cars_hd_common/"
+   ],
+   "items": [],
+   "contents": [
+    "가죽/알칸타라/카본 아틀라스 8세트"
+   ],
+   "desc": "모든 차종이 공유하는 실내 PBR 아틀라스. cars_hd_* 팩과 함께 사용."
+  },
+  {
+   "name": "exhaust_lossless",
+   "order": 9,
+   "delivery": "on-demand",
+   "version": "1",
+   "state": "planned",
+   "minTier": "A",
+   "fallback": true,
+   "title": "무손실 배기음 (FLAC 24bit/48kHz)",
+   "ko": "무손실 배기음",
+   "bytes": 157286400,
+   "bytesLabel": "≈150MB",
+   "prefixes": [
+    "audio/exhaust/"
+   ],
+   "items": [],
+   "contents": [
+    "6개 배기 프로파일 FLAC 루프·레브·시동·감속",
+    "타이어·빗소리·문 폴리"
+   ],
+   "desc": "오디오 설정에서 무손실 배기음 켤 때. 같은 상대경로 audio/exhaust/*.ogg 를 무손실 버전으로 덮어쓴다."
+  }
+ ]
+}

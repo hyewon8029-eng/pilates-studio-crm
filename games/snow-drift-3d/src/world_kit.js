@@ -11,6 +11,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/meshopt_decoder.module.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
+// V4.20: core ↔ HD pack seam (web = identity / native = PAD · CDN base). See src/asset_loader.js
+import { assetUrl } from './asset_loader.js';
 
 export const V417_KIT_VERSION = '4.19.0';
 const CHUNK = 400, NCH = 75, L = 30000;
@@ -171,7 +173,7 @@ function loadTemplate(name) {
   const def = TPL_DEFS[name];
   if (!def) return Promise.resolve(null);
   TPL_STATUS[name] = 'loading';
-  TPL_PROMISES[name] = _loader.loadAsync(def.url).then((gltf) => {
+  TPL_PROMISES[name] = _loader.loadAsync(assetUrl(def.url)).then((gltf) => {
     bakeTemplate(name, gltf);
     TPL_STATUS[name] = 'ok';
     return TEMPLATES[name];
