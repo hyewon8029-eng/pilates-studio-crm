@@ -2219,7 +2219,20 @@ function buildLandmarksForChunk(group, track, ci, mats, world, texOn, assets) {
       const deckMesh = new THREE.Mesh(box, mats.wood || wall);
       deckMesh.position.set(-side * 2.4, 0, 0); deckMesh.scale.set(0.3, 0.2, len); deck.add(deckMesh);   // ramp start into the coast kerb
       group.add(deck);
-      add(accent, cx - side * (depth / 2 + 0.4), 1.6, -len / 2 + 2, 0.14, 1.6, 2.6);
+      // V4.10.1: pier sign board with the default city/brand canvas graphic (was a flat cyan box that read as an empty billboard)
+      {
+        const sx0 = cx - side * (depth / 2 + 0.4);
+        add(tmpMat({ color: 0x12161c, roughness: 0.62, metalness: 0.25 }), sx0, 1.55, -len / 2 + 2, 0.14, 1.8, 2.9);   // dark backing board
+        const sKey = 'landmark:pier-sign';
+        if (!world.signTexCache) world.signTexCache = {};
+        if (!world.signTexCache[sKey]) { world.signTexCache[sKey] = makeCivicSignTexture(['선착장', 'SNOW DRIFT 3D · SUNSET MARINA PIER'], 0xf6f9fd, accentC); SHARED_TEX.add(world.signTexCache[sKey]); }
+        const sMat = tmpMat({ map: world.signTexCache[sKey], roughness: 0.45, metalness: 0.1, emissive: 0xffffff, emissiveMap: world.signTexCache[sKey], emissiveIntensity: 0.55 });
+        const board = new THREE.Mesh(new THREE.PlaneGeometry(2.68, 1.6), sMat);
+        board.position.set(sx0 - side * 0.075, 1.55, -len / 2 + 2); board.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2; board.name = 'pierSign';
+        g.add(board); parts.push(board); ls.parts++;
+        add(accent, sx0, 2.52, -len / 2 + 2, 0.18, 0.12, 3.0);
+        add(tmpMat({ color: 0x1a1e25, roughness: 0.55, metalness: 0.4 }), sx0, 0.38, -len / 2 + 2, 0.2, 0.76, 0.2);
+      }
       world.addCollider(ci, { s: rec.s, lat: cx, halfS: len / 2 + 0.2, halfLat: depth / 2 + 0.2, kind: 'building' });
     } else if (kind === 'lighthouse') {
       // ---- lighthouse: octagonal base + pedestal + tapered tower (V4.3: tower runs down INTO the pedestal — no gap) + gallery + lantern

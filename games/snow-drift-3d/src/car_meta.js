@@ -249,6 +249,10 @@ export const CAR_META = {
     license: "CC BY 4.0", credit: "Lamborghini Centenario LP-770 Interior SDC by SDC PERFORMANCE™️ (@Lambo_SC04) — https://sketchfab.com/3d-models/lamborghini-centenario-lp-770-interior-sdc-d679af35b5694301a185c7454a700c73 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (+Z front, y=0, m), simplified & compressed with gltfpack (meshopt+WebP)",
     interior: true, atlas: false,
     len: 4.92, width: 2.24, height: 2.08, steerNode: "movsteer_1.0_7", eye: [-0.35, 1.42, 0.3], cockpitPitch: -0.06,
+    // V4.10.1 trademark debrand: LOGO / Steering_Wheel_Logo (bull emblem + LAMBORGHINI lettering on the dash display and the
+    // steering-wheel hub) and material_0 ("CENTENARIO" rear script badge) are hidden in every camera; Material.003 / Material.010
+    // tile the bull-emblem image on trim parts → their maps are stripped to a plain dark metal finish.
+    hideMats: ["LOGO", "Steering_Wheel_Logo", "material_0"], stripMapMats: ["Material.003", "Material.010"],
     mats: { paint: ["Carbon_R"], glass: ["Glass", "GLS_AR"], rim: ["CRBN_JANTE", "material"], tire: ["pneu.005"], head: ["LIGT_BLC", "DTL_FER"], tail: ["LIGT_RED"], amber: [], caliper: [] },
   },
 };
@@ -292,7 +296,12 @@ export const COCKPIT_FIX = {
   "rgs_monster_truck": { cockpitPitch: -0.06, cockpitFixNote: "roll cage at 1.52 m → pitch −0.06" },
   // eye was parked behind the seat headrests and inside the opaque body-colour windscreen (Carbon_R shell) → eye moved
   // into the open cabin between seat and dash; opaque shell meshes hidden in cockpit view only
-  "lamborghini_centenario": { cockpitEye: [-0.35, 1.28, -0.38], cockpitPitch: -0.06, cockpitHideNodes: ["mesh_62", "mesh_65"], cockpitFixNote: "eye behind headrests + opaque body-colour windscreen → eye z −0.38 y 1.28, body shell hidden in cockpit" },
+  // V4.10.1 re-measured on the live GLB: the old eye sat 1 cm behind the dashboard DISPLAY mesh (bull logo filled the screen)
+  // and mesh_62/mesh_65 were the carbon shell/roof (hiding them opened the whole cabin to the sky). New eye sits in the
+  // driver's seat behind the wheel; the opaque windshield/roof pane mesh_59 is hidden and the side glass material_31 is
+  // cleared to 0.12 in cockpit only (cockpitClearMats). The ambient point light is dropped 0.55 m so it no longer makes a
+  // red specular hotspot on the carbon roof.
+  "lamborghini_centenario": { cockpitEye: [-0.35, 1.47, 0.40], cockpitPitch: -0.05, cockpitHideNodes: ["mesh_59"], cockpitClearMats: ["material_31"], ambientDrop: 0.55, cockpitFixNote: "eye behind steering wheel z 0.40 y 1.47 (was on the dash display mesh_18 at z −0.38); roof/windshield pane mesh_59 hidden in cockpit, side glass material_31 cleared" },
 };
 // legacy / vinish builders (911 + traffic: & car: sources): forward centre ray hit the nav screen / dash trim 0.51–0.62 m
 // ahead at the old −0.10 rad pitch. dp raises the camera pitch (pitch = −0.10 + dp), dy raises the eye.

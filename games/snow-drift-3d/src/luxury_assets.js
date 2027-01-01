@@ -106,12 +106,12 @@ export const LIMITED_DEFS = Object.freeze([
     desc: 'V12 미드엔진 · 미드나이트 사파이어 한정 마감 · 골드 단조 휠 · 100대 한정.',
   }),
   Object.freeze({
-    id: 'lim_onyx', name: 'AEROX ONYX RS', en: 'AEROX ONYX RS', baseCarId: 'lamborghini_centenario', baseCarName: '람보르기니 센테나리오',
+    id: 'lim_onyx', name: 'AEROX ONYX RS', en: 'AEROX ONYX RS', baseCarId: 'lamborghini_centenario', baseCarName: 'VALENTE V-10 Fiamma',
     basePrice: 14800, paint: 0x0B0C10, caliper: 0xD9B877, rim: 0xD9B877, accent: '#D9B877',
     desc: '온픽스 블랙 + 골드 리무진 휠 · 카본 에어로 · 100대 한정.',
   }),
   Object.freeze({
-    id: 'lim_phoenix', name: 'KORSEN PHOENIX GT', en: 'KORSEN PHOENIX GT', baseCarId: 'ferrari_288_gto', baseCarName: '페라리 288 GTO',
+    id: 'lim_phoenix', name: 'KORSEN PHOENIX GT', en: 'KORSEN PHOENIX GT', baseCarId: 'ferrari_288_gto', baseCarName: 'MARVELLA M-8 Lampo',
     basePrice: 19800, paint: 0x8E1420, caliper: 0xE8C46A, rim: 0xE8C46A, accent: '#E8C46A',
     desc: '클래식 슈퍼카 레스토모드 · 피닉스 크림슨 + 골드 트림 · 100대 한정.',
   }),

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from './textures.js';
 import { CIVIC_SLOTS } from './world.js';
+import { mergeStaticMeshes } from './car.js';
 
 export const PROP_TEMPLATES = {
   studio:    { name: '원룸·오피스텔', en: 'STUDIO', w: 6.6, d: 5.4, h: 3.4, flatRoof: true,  base: 1000, room: { w: 5.8, d: 4.8, h: 2.75 } },
@@ -166,6 +167,24 @@ const G = {
   plane: new THREE.PlaneGeometry(1, 1),
 };
 let ASSETS = null;
+// V4.10.1 draw-call reduction: property house exteriors were ~29 meshes per road chunk (≈58 draw calls); every untextured
+// opaque material of the chunk collapses into a vertex-coloured matte / metal bucket (same triangles + colours).
+const PROP_BUCKET = {};
+function propBucket(kind) {
+  if (!PROP_BUCKET[kind]) {
+    PROP_BUCKET[kind] = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: kind === 'metal' ? 0.7 : 0.05, roughness: kind === 'metal' ? 0.4 : 0.82, envMapIntensity: 0.6, name: 'Prop' + kind });
+    PROP_BUCKET[kind].userData.shared = true;
+  }
+  return PROP_BUCKET[kind];
+}
+function mergePropExteriors(grp) {
+  return mergeStaticMeshes(grp, (o) => {
+    const m = o.material; if (!m) return null;
+    if (m.map || m.transparent || m.vertexColors || (m.emissive && m.emissive.getHex() !== 0)) return { key: 'm:' + m.uuid, mat: m, color: null };
+    const metal = (m.metalness || 0) >= 0.5;
+    return { key: metal ? 'metal' : 'matte', mat: propBucket(metal ? 'metal' : 'matte'), color: m.color.clone() };
+  });
+}
 const matCache = new Map();
 function mat(key, opts) {
   if (!matCache.has(key)) {
@@ -1100,6 +1119,7 @@ export function createProperties(scene, track, world, opts = {}) {
       ext.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
       grp.add(ext);
     }
+    mergePropExteriors(grp);   // V4.10.1: bake the chunk's house exteriors per shading bucket (draw calls ~58 → ~10)
     scene.add(grp); groups.set(ci, grp); stats.builds++;
   }
   // pre-build all chunks near the start (cheap: shared geos/mats)

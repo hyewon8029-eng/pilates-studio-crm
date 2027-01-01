@@ -130,7 +130,7 @@ export function summarizeCredits(carMeta, cars = null, extraCredits = SUPPLEMENT
 }
 
 // 행 모델 생성(48종): CAR_META + SUPPLEMENTAL_CREDITS + cars 목록의 합집합. CC BY 4.0(표기가 엄격한 라이선스) 먼저, 그 다음 id 순.
-export function buildCreditRows(carMeta, cars = null, extraCredits = SUPPLEMENTAL_CREDITS) {
+export function buildCreditRows(carMeta, cars = null, extraCredits = SUPPLEMENTAL_CREDITS, displayName = null) {
   const meta = carMeta || {};
   const extra = extraCredits || {};
   const nameById = new Map();
@@ -139,10 +139,15 @@ export function buildCreditRows(carMeta, cars = null, extraCredits = SUPPLEMENTA
     const m = meta[carId] || {};
     const credit = m.credit || extra[carId] || '';
     const parsed = parseCredit(credit);
+    const title = m.title || parsed.titleDisplay || carId;
+    // V4.10.1: collapsed row title = the game's virtual brand / prop label; the original title shows only in the
+    // expanded attribution detail (CC BY 4.0 still satisfied: title · author · source · license · changes in detail)
+    let virtualName = '';
+    if (typeof displayName === 'function') { try { virtualName = displayName(carId, parsed) || ''; } catch (e) { virtualName = ''; } }
     return {
       carId,
-      name: nameById.get(carId) || m.title || parsed.titleDisplay || carId,
-      title: m.title || parsed.titleDisplay || carId,
+      name: virtualName || nameById.get(carId) || title,
+      title,
       provider: m.provider || (extra[carId] ? 'supplemental' : ''),
       license: m.license || parsed.license,
       parsed,
@@ -208,6 +213,7 @@ const CREDITS_CSS = `
 .sd-credits-detail dd { margin: 0; color: rgba(241, 239, 234, 0.88); overflow-wrap: anywhere; }
 .sd-credits-detail a { color: var(--gold-hi, #E3C98E); text-decoration: none; border-bottom: 1px solid rgba(200, 169, 106, 0.45); }
 .sd-credits-mods { color: rgba(241, 239, 234, 0.66); }
+.sd-credits-attribution { font-size: 10px; line-height: 1.55; color: rgba(241, 239, 234, 0.6); }
 .sd-credits-copy { grid-column: 1 / -1; justify-self: start; margin-top: 4px; height: 28px; padding: 0 12px; background: rgba(255, 255, 255, 0.03);
   border: 1px solid var(--line, rgba(255, 255, 255, 0.12)); color: var(--ink, #F1EFEA); font-family: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0.14em; cursor: pointer; }
 .sd-credits-copy:hover, .sd-credits-copy:focus-visible { border-color: var(--gold, #C8A96A); color: var(--gold-hi, #E3C98E); outline: none; }
@@ -263,7 +269,7 @@ export function createCreditsModal(options = {}) {
   let carMeta = options.carMeta;
   let cars = options.cars || null;
   let extraCredits = options.extraCredits === undefined ? SUPPLEMENTAL_CREDITS : (options.extraCredits || {});
-  let rows = buildCreditRows(carMeta, cars, extraCredits);
+  let rows = buildCreditRows(carMeta, cars, extraCredits, options.displayName);
   let summary = summarizeCredits(carMeta, cars, extraCredits);
   let filter = 'all';
   let opened = false;
@@ -370,9 +376,10 @@ export function createCreditsModal(options = {}) {
       btn.appendChild(badge);
       const main = el(doc, 'span', 'sd-credits-row-main');
       main.appendChild(el(doc, 'b', null, row.name));
+      // collapsed row: author only (the original model title stays inside the expanded attribution detail)
       const sub = row.parsed.author
-        ? `${row.title}${row.parsed.authorHandle ? ' · ' + row.parsed.authorHandle : ' · ' + row.parsed.author}`
-        : row.title;
+        ? `${row.parsed.author}${row.parsed.authorHandle ? ' · ' + row.parsed.authorHandle : ''}`
+        : row.parsed.license;
       main.appendChild(el(doc, 'span', null, sub));
       btn.appendChild(main);
       btn.appendChild(el(doc, 'span', 'sd-credits-chev', '▾'));
@@ -399,6 +406,8 @@ export function createCreditsModal(options = {}) {
         detail.appendChild(el(doc, 'dt', null, '수정 사항'));
         detail.appendChild(el(doc, 'dd', 'sd-credits-mods', row.parsed.modifications));
       }
+      detail.appendChild(el(doc, 'dt', null, 'attribution'));
+      detail.appendChild(el(doc, 'dd', 'sd-credits-attribution', row.parsed.raw));
       const copyBtn = el(doc, 'button', 'sd-credits-copy', '크레딧 원문 복사');
       copyBtn.type = 'button';
       copyBtn.addEventListener('click', (ev) => { ev.stopPropagation(); copyCredit(row, copyBtn); });
@@ -516,7 +525,7 @@ export function createCreditsModal(options = {}) {
     refresh(nextMeta, nextCars) {
       if (nextMeta) carMeta = nextMeta;
       if (nextCars) cars = nextCars;
-      rows = buildCreditRows(carMeta, cars, extraCredits);
+      rows = buildCreditRows(carMeta, cars, extraCredits, options.displayName);
       summary = summarizeCredits(carMeta, cars, extraCredits);
       controller.rows = rows;
       buildRows();

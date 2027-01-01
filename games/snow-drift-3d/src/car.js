@@ -557,15 +557,12 @@ export function makePlayerCar(gltf, assets) {
   body.add(ambientLight);
   const ambientStrips = [];
   for (const sx of [-0.55, 0.55]) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff2438 });
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.016, 0.86), mat);
+    // V4.10.1: dimmed LED fibre strip (was a full-brightness #ff2438 MeshBasicMaterial bar that read as a solid red stripe);
+    // the old solid-red footwell boxes at the screen bottom were removed entirely (they stayed visible with the HUD hidden)
+    const mat = new THREE.MeshBasicMaterial({ color: 0x4d0b11 });
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.014, 0.86), mat);
     strip.position.set(sx, 0.675, 0.06);
     body.add(strip); ambientStrips.push(mat);
-    // footwell glow strips
-    const mat2 = new THREE.MeshBasicMaterial({ color: 0xff2438 });
-    const s2 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.014, 0.02), mat2);
-    s2.position.set(sx * 0.7, 0.5, -0.29);
-    body.add(s2); ambientStrips.push(mat2);
   }
 
   // ---- custom licence plate (own plane, original GLB plate mesh hidden)
@@ -657,7 +654,8 @@ export function makePlayerCar(gltf, assets) {
     ambient(v) {
       const o = findOpt(AMBIENTS, v);
       ambientLight.color.setHex(o.hex);
-      for (const m of ambientStrips) m.color.setHex(o.hex);
+      // V4.10.1: strips stay a faint cabin glow (×0.28, like the full-interior cars' 0.32) instead of neon bars
+      for (const m of ambientStrips) m.color.setHex(o.hex).multiplyScalar(0.28);
       clusterAccent = '#' + o.hex.toString(16).padStart(6, '0');
     },
   };
@@ -756,7 +754,8 @@ export function makePlayerCar(gltf, assets) {
       mirrorPos: new THREE.Vector3(0, 1.27, 1.52), mirrorLook: new THREE.Vector3(0, 0.72, 26) },
     halfExtents: { collideS: 2.15, collideLat: 0.92, trafficS: 2.25, trafficLat: 1.95 },
     brakeLightMax: 14,
-    spec: { id: '911', name: '911 Carrera GTS', len: CAR_LENGTH, width: 1.85, is911: true },
+    cabinAmbDim: 0.26,   // V4.10.1: in 1p cockpit the red cabin point light is dimmed ×0.26 so the interior no longer washes pink/red
+    spec: { id: '911', name: 'KORSEN K-9 Sturm', len: CAR_LENGTH, width: 1.85, is911: true },
     stats: {
       tris: Math.round(tris), meshes: swapList.length, glb: true, wheelRadius, debrandedTris: strippedTris,
       emblems: emblemMeshes.length, tailLampBars: tailParts.length, steeringWheelMeshes: swMeshes.length,
@@ -1472,6 +1471,24 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
     o.material = m;
     swapList.push({ mesh: o, pbr: m, lam: null });
   });
+  // V4.10.1 trademark debrand (exterior + 1p): permanently hide logo/badge meshes listed by material name and wipe the
+  // base-colour map of materials that tile a trademark image (e.g. Centenario bull-logo texture on wheel/trim parts).
+  if (!meta.atlas && Array.isArray(meta.hideMats) && meta.hideMats.length) {
+    for (const sw of swapList) {
+      if (sw.pbr && meta.hideMats.indexOf(sw.pbr.name) !== -1) { sw.mesh.visible = false; sw.mesh.userData.noRay = true; }
+    }
+  }
+  if (!meta.atlas && Array.isArray(meta.stripMapMats) && meta.stripMapMats.length) {
+    for (const sw of swapList) {
+      const nm = (sw.pbr && sw.pbr.name) || '';
+      if (meta.stripMapMats.indexOf(nm) === -1) continue;
+      const m = sw.pbr;
+      if (m.map) m.map = null;
+      if (m.color) m.color.setHex(0x23262b);
+      m.metalness = 0.35; m.roughness = 0.42;
+      m.needsUpdate = true;
+    }
+  }
   // V4.1.4: per-car material fixes for the Sketchfab set -------------------------------------------
   //  · darkMats: named materials that must read as dark cabin trim (e.g. Vairogs' pale-pink steering wheel 'white')
   //  · cabinMatte: matte-dark finish for every mesh inside the modelled cabin subtree (Senna's glossy wheel/hub)
@@ -1883,7 +1900,7 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
     else { if (mirrorGlass.material !== mirrorStaticMat) mirrorGlass.material = mirrorStaticMat; mirrorMode = 'gradient'; }
   }
   const ambientLight = new THREE.PointLight(0xff2438, 0.18, 1.5, 2.0);
-  ambientLight.position.set(eyeBase.x, eyeBase.y - 0.02, eyeBase.z + 0.26); body.add(ambientLight);
+  ambientLight.position.set(eyeBase.x, eyeBase.y - 0.02 - (meta.ambientDrop || 0), eyeBase.z + 0.26); body.add(ambientLight);
   const ambientStrips = [];
   for (const sx of [-1, 1]) {
     const mat = new THREE.MeshBasicMaterial({ color: 0x5a1218 });
@@ -2058,6 +2075,98 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
 }
 
 // ====================================================================== TRAFFIC
+// V4.10.1 draw-call reduction: traffic cars were ~90 separate meshes each (≈116 draw calls per visible car with the shadow
+// pass) because the vinish GLBs ship one material per part. Each proto variant is now baked per SHADING BUCKET:
+//   · identical materials (paint / glass / textured) are merged per material (one draw each),
+//   · every untextured opaque material collapses into a metal / matte bucket with the material colour baked as vertex colour,
+//   · emissive LEDs collapse into one unlit vertex-coloured mesh.
+// Same triangles, same look from the road, ~19 meshes per car instead of ~58 (+ shadows halved).
+export function mergeStaticMeshes(root, classify) {
+  if (!root) return { merged: 0, removed: 0 };
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const buckets = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh || o.isSkinnedMesh || Array.isArray(o.material) || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    if (!o.visible || !o.material || (o.geometry.morphAttributes && Object.keys(o.geometry.morphAttributes).length)) return;
+    if (o.geometry.drawRange && o.geometry.drawRange.count !== Infinity) return;
+    const c = classify ? classify(o) : { key: o.material.uuid, mat: o.material, color: null };
+    if (!c) return;
+    // V4.10.1: bucket key includes the vertex attribute signature so merged geometries always share one layout
+    const sig = Object.keys(o.geometry.attributes).sort().join(',') + '|' + (o.geometry.index ? 'i' : 'n');
+    const key = c.key + '|' + sig;
+    let b = buckets.get(key);
+    if (!b) { b = { mat: c.mat, color: c.color || null, items: [], cast: false, receive: false }; buckets.set(key, b); }
+    b.items.push(o); b.cast = b.cast || !!o.castShadow; b.receive = b.receive || !!o.receiveShadow;
+  });
+  const additions = [], removed = [];
+  const m4 = new THREE.Matrix4();
+  for (const b of buckets.values()) {
+    if (b.items.length < 2) continue;
+    const geos = [];
+    let attrNames = null, ok = true, totalV = 0, totalI = 0;
+    for (const o of b.items) {
+      const g = o.geometry.clone();
+      m4.multiplyMatrices(inv, o.matrixWorld); g.applyMatrix4(m4);
+      if (b.color) {
+        const n = g.attributes.position.count;
+        const col = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { col[i * 3] = b.color.r; col[i * 3 + 1] = b.color.g; col[i * 3 + 2] = b.color.b; }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      }
+      const names = Object.keys(g.attributes).sort();
+      if (!attrNames) attrNames = names;
+      else if (names.join(',') !== attrNames.join(',')) { ok = false; break; }
+      geos.push(g); totalV += g.attributes.position.count; totalI += g.index ? g.index.count : g.attributes.position.count;
+    }
+    if (!ok || !geos.length) continue;
+    const out = new THREE.BufferGeometry();
+    for (const name of attrNames) {
+      const a0 = geos[0].attributes[name];
+      const arr = new a0.array.constructor(totalV * a0.itemSize);
+      let off = 0; let good = true;
+      for (const g of geos) {
+        const a = g.attributes[name];
+        if (!a || a.itemSize !== a0.itemSize || a.count !== g.attributes.position.count) { good = false; break; }
+        // glTF loader attributes can be interleaved (shared ArrayBuffer views) → element-wise copy fallback
+        if (!a.isInterleavedBufferAttribute && a.array && a.array.length === a.count * a0.itemSize) arr.set(a.array, off);
+        else {
+          const is = a0.itemSize;
+          for (let i = 0; i < a.count; i++) {
+            const base = off + i * is;
+            arr[base] = a.getX(i);
+            if (is > 1) arr[base + 1] = a.getY(i);
+            if (is > 2) arr[base + 2] = a.getZ(i);
+            if (is > 3) arr[base + 3] = a.getW(i);
+          }
+        }
+        off += a.count * a0.itemSize;
+      }
+      if (!good) { ok = false; break; }
+      out.setAttribute(name, new THREE.BufferAttribute(arr, a0.itemSize, !!a0.normalized));
+    }
+    if (!ok) continue;
+    const idx = new (totalV > 65535 ? Uint32Array : Uint16Array)(totalI);
+    let io = 0, vo = 0;
+    for (const g of geos) {
+      const n = g.attributes.position.count;
+      if (g.index) { const ia = g.index.array; for (let k = 0; k < ia.length; k++) idx[io++] = ia[k] + vo; }
+      else { for (let k = 0; k < n; k++) idx[io++] = k + vo; }
+      vo += n;
+    }
+    out.setIndex(new THREE.BufferAttribute(idx, 1));
+    out.computeBoundingBox(); out.computeBoundingSphere();
+    const mesh = new THREE.Mesh(out, b.mat);
+    mesh.name = 'merged_' + (b.mat.name || 'mat'); mesh.castShadow = b.cast; mesh.receiveShadow = b.receive;
+    additions.push(mesh); for (const o of b.items) removed.push(o);
+    for (const g of geos) g.dispose();
+  }
+  for (const o of removed) if (o.parent) o.parent.remove(o);
+  for (const m of additions) root.add(m);
+  root.updateMatrixWorld(true);
+  return { merged: additions.length, removed: removed.length };
+}
+
 function dressVehicleGLB(gltf, { targetLen, tints, paintMats, variants }) {
   const src = gltf.scene;
   src.updateMatrixWorld(true);
@@ -2074,12 +2183,15 @@ function dressVehicleGLB(gltf, { targetLen, tints, paintMats, variants }) {
     inner.position.y = -box.min.y * s;
     const clone = src.clone(true);
     const tint = tints[v % tints.length];
+    const vCache = new Map();   // V4.10.1: share one cloned material per source material (mergeable + fewer programs)
     clone.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = true; o.receiveShadow = false;
-      o.material = o.material.clone();
-      if (paintMats.includes(o.material.name)) o.material.color.setHex(tint);
+      let m = vCache.get(o.material.uuid);
+      if (!m) { m = o.material.clone(); vCache.set(o.material.uuid, m); if (paintMats.includes(m.name)) m.color.setHex(tint); }
+      o.material = m;
     });
+    mergeStaticMeshes(clone);
     inner.add(clone);
     g.add(inner);
     g.userData.len = longAxis * s;
@@ -2109,6 +2221,7 @@ function dressReal(gltf, { targetLen, paints }) {
   const size = box.getSize(new THREE.Vector3());
   const s = targetLen / size.z;
   const out = [];
+  const ALLOY_COL = new THREE.Color(0x565b61);
   for (const hex of paints) {
     const g = new THREE.Group();
     const inner = new THREE.Group();
@@ -2116,11 +2229,17 @@ function dressReal(gltf, { targetLen, paints }) {
     inner.scale.setScalar(s);
     inner.position.y = -box.min.y * s;
     const clone = src.clone(true);
-    clone.traverse((o) => {
-      if (!o.isMesh) return;
-      if (/Steering_Wheel/i.test(o.name)) { o.visible = false; return; }
-      o.castShadow = true; o.receiveShadow = false;
-      const m = o.material.clone();
+    const matCache = new Map();   // cloned source materials (paint · glass · textured parts)
+    // V4.10.1 shading buckets for the untextured opaque parts (material colour baked as vertex colour)
+    const BU = {
+      metal: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.85, roughness: 0.36, envMapIntensity: 1.25, name: 'TrafficMetal' }),
+      matte: new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.05, roughness: 0.78, envMapIntensity: 0.6, name: 'TrafficMatte' }),
+      led: new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, toneMapped: false, name: 'TrafficLED' }),
+    };
+    const clonedMat = (om) => {
+      let m = matCache.get(om.uuid);
+      if (m) return m;
+      m = om.clone(); matCache.set(om.uuid, m);
       const nm = m.name || '';
       if (/^Paint/i.test(nm)) {
         m.color.setHex(hex); m.metalness = 0.62; m.roughness = 0.28;
@@ -2128,13 +2247,45 @@ function dressReal(gltf, { targetLen, paints }) {
         m.envMapIntensity = 1.25;
       } else if (nm === 'Glass') {
         m.color.setHex(0x070b10); m.opacity = 0.72; m.transparent = true; m.roughness = 0.05; m.metalness = 0.55; m.envMapIntensity = 1.6;
-      } else if (nm === 'Alloy') {
-        m.color.setHex(0x565b61); m.metalness = 0.9; m.roughness = 0.32;
       } else if (/^(Tyre|Tread_Car|Sidewall)$/.test(nm)) {
         m.color.multiplyScalar(0.55);
       }
-      o.material = m;
+      return m;
+    };
+    clone.traverse((o) => {
+      if (!o.isMesh) return;
+      if (/Steering_Wheel/i.test(o.name)) { o.visible = false; return; }
+      o.receiveShadow = false;
+      const nm = o.material.name || '';
+      // V4.10.1 shadow pass pruning: only the body / wheels / trim parts cast (merged glass, LEDs and small cabin parts do not)
+      o.castShadow = /^Paint/i.test(nm) || /^(Plastic|Tyre|Tread_Car|Sidewall|Trim|Dark|Under|Gap|Arch|Alloy|Chrome|Steel|Disc|Disc_Hat|Cap|Exhaust|Cast|Spring|Damper|Chassis)$/.test(nm);
+      const interiorTex = /^(Skin|Seat|Seat_Insert|Wood|Trim|Plate|Screens|Mesh_Square)$/.test(nm);
+      if (interiorTex) o.userData._flatColor = o.material.color ? o.material.color.clone() : new THREE.Color(0x333333);
+      if (!/^Paint/i.test(nm) && (!o.material.map || interiorTex) && nm !== 'Glass' && nm !== 'Lens' && nm !== 'Lens_Red') {
+        // untextured opaque part → keep its source material for the classifier (bucket + colour), not a per-mesh clone
+        o.userData._srcMat = o.material;
+        o.material = o.material;
+        return;
+      }
+      o.material = clonedMat(o.material);
     });
+    const classify = (o) => {
+      const om = o.userData._srcMat || o.material;
+      const nm = om.name || '';
+      if (/^Paint/i.test(nm)) return { key: 'paint:' + o.material.uuid, mat: o.material, color: null };
+      if (nm === 'Glass' || nm === 'Lens' || nm === 'Lens_Red') {
+        if (!o.userData._cloned) { /* cloned in the traverse above */ }
+        return { key: 'glass:' + o.material.uuid, mat: o.material, color: null };
+      }
+      if (o.userData._flatColor && om.emissive && om.emissive.getHex() !== 0) return { key: 'led', mat: BU.led, color: om.emissive.clone().multiplyScalar(Math.min(2.5, om.emissiveIntensity || 1)) };
+      if (o.userData._flatColor) return { key: (om.metalness || 0) >= 0.5 ? 'metal' : 'matte', mat: (om.metalness || 0) >= 0.5 ? BU.metal : BU.matte, color: o.userData._flatColor };
+      if (o.material.map) return { key: 'tex:' + o.material.uuid, mat: o.material, color: null };
+      if (om.emissive && om.emissive.getHex() !== 0) return { key: 'led', mat: BU.led, color: om.color.clone() };
+      const col = nm === 'Alloy' ? ALLOY_COL : om.color.clone();
+      if ((om.metalness || 0) >= 0.5) return { key: 'metal', mat: BU.metal, color: col };
+      return { key: 'matte', mat: BU.matte, color: col };
+    };
+    mergeStaticMeshes(clone, classify);
     inner.add(clone);
     g.add(inner);
     g.userData.len = targetLen;

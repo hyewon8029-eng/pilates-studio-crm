@@ -82,7 +82,7 @@ export const PACKS = [
   },
   {
     id: 'supercar_pack', sku: 'snowdrift3d.pack.supercar', icon: '', name: '슈퍼카 팩', tag: 'PREMIUM',
-    desc: '911 Carrera GTS + 미드엔진 슈퍼카 + 그랜드 투어러', price: '₩ 19,000', benefits: ['911 Carrera GTS 해금', '미드엔진 슈퍼카 해금', '그랜드 투어러 해금'],
+    desc: 'KORSEN K-9 Sturm + 미드엔진 슈퍼카 + 그랜드 투어러', price: '₩ 19,000', benefits: ['KORSEN K-9 Sturm 해금', '미드엔진 슈퍼카 해금', '그랜드 투어러 해금'],
   },
 ];
 

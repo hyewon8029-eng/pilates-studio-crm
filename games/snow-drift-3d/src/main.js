@@ -13,7 +13,7 @@ import { loadAssets, loadCarGltf, dropCarGltf, carGltfStats, loadNoncarGltf, clo
 import {
   NCH, BIOME_CHUNKS, BIOMES, BIOME_VIS, BIOME_SKY, GARAGE_SPEC, GARAGE_DEFAULT, GEAR_GAIN, DEST_FRAC,
   PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, EXHAUSTS, ENGINES, TIRES, AMBIENTS, findOpt,
-  CARS, CAR_CATS, findCar, TIME_MODES, TIME_VIS, WEATHER_MODES, WEATHER_VIS, RADIO_CHANNELS,
+  CARS, CAR_CATS, findCar, TIME_MODES, TIME_VIS, WEATHER_MODES, WEATHER_VIS, RADIO_CHANNELS, GAME_VERSION, GAME_VERSION_LABEL,
 } from './config.js';
 import {
   SAVE_KEY, BILLING_PENDING_MESSAGE, createBilling, loadSave, persistSave, defaultSave, migrateSave,
@@ -80,7 +80,10 @@ import { createOwnershipSystem, placeV49, V49_RULES, ISLAND_DEF, ISLAND_MOODS, I
 import { createUndergroundSystem, placeV410, buildSmuggleRoutes, V410_RULES, ITEM_DEFS, ITEM_IDS, itemDef, SPOT_DEFS, SPOT_IDS, spotDef, CHOP_DEFS, CHOP_IDS, chopDef, SMUGGLE_ROUTE_IDS, INJE_PASS_S, STAGE3_PARTS, STAGE3_IDS, stage3Def, STAGE3_SLOT_NAMES, DISGUISE_PAINTS, disguisePaintDef, fakePlateFor, VAULT_GATES, VAULT_GEO, beamYAt, BOUNTY_HONEST_LABEL, BOUNTY_TARGETS, BOUNTY_IDS, bountyDef } from './underground_v410.js';
 
 const params = new URLSearchParams(location.search);
-const AUTORUN = params.get('autorun') === '1';
+// V4.10.1: developer flag — the test-mode button, cheat API and ?autorun are only available on localhost or with ?dev=1.
+// Production (the public GitHub Pages URL without ?dev=1) hides the test-mode row and refuses the cheat methods.
+const DEV = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname) || params.get('dev') === '1';
+const AUTORUN = DEV && params.get('autorun') === '1';
 const CAM_OVERRIDE = params.get('cam');
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -173,9 +176,86 @@ function setMenuOpen(on) {
 }
 elMenuBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(!elMenuTray.classList.contains('open')); });
 elMenuTray.addEventListener('pointerdown', (e) => e.stopPropagation());
+// V4.10.1: virtual labels for the 16 Poly Haven CC0 non-car props in the credits list (original titles stay in the expanded attribution)
+const CREDITS_PROP_NAMES = {
+  noncar_street_lamp: '가로등 · 스트리트 램프', noncar_fire_hydrant: '소화전', noncar_trash_can: '쓰레기통', noncar_park_bench: '공원 벤치',
+  noncar_planter_box: '플랜터 박스', noncar_sofa: '소파', noncar_lounge_chair: '라운지 체어', noncar_coffee_table: '커피 테이블',
+  noncar_pendant_lamp: '펜던트 램프', noncar_industrial_pendant: '인더스트리얼 펜던트', noncar_potted_plant_large: '화분 (대형)',
+  noncar_fir_sapling: '전나무 묘목', noncar_boulder: '바위', noncar_rock_face: '암벽', noncar_cliff: '절벽', noncar_tyre_stack: '타이어 스택',
+};
 // V4.1.5: in-app CC BY 4.0 / CC0 1.0 license & credits modal (credits_view.js injects its own CSS, zero innerHTML)
-const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: 'SNOW DRIFT 3D · V4.4' });
+const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: GAME_VERSION_LABEL,
+  // V4.10.1: collapsed row titles show the game's own virtual brand / prop labels; the original CC BY titles live only
+  // inside the expanded attribution detail (copied by "크레딧 원문 복사")
+  displayName: (id) => {
+    if (/^noncar_/.test(String(id))) return CREDITS_PROP_NAMES[id] || '비차량 소품';
+    try { return getBrandInfo(id).fullName; } catch (e) { return ''; }
+  } });
 if (elCreditsBtn) elCreditsBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); creditsModal.open(); audio.click(520); });
+// V4.10.1: 개인정보처리방침 · 이용약관 모달 (로컬 저장 · 오프라인 게임 안내 초안 — docs/PRIVACY_POLICY.md 와 같은 내용)
+const elLegalModal = $('legalModal'), elLegalTitle = $('legalTitle'), elLegalBody = $('legalBody'), elLegalFoot = $('legalFoot'), elLegalClose = $('legalClose');
+const elPrivacyBtn = $('privacyBtn'), elTermsBtn = $('termsBtn');
+const LEGAL_DOCS = {
+  privacy: {
+    eyebrow: 'SNOW DRIFT 3D · PRIVACY POLICY',
+    title: '개인정보처리방침',
+    blocks: [
+      ['h3', '한 줄 요약'],
+      ['p', 'SNOW DRIFT 3D 는 계정·로그인·서버 전송 없이 기기 안에서만 동작하는 오프라인 게임입니다. 게임 자체는 개인정보를 수집하지 않습니다.'],
+      ['h3', '1. 기기에 저장되는 정보'],
+      ['p', '게임 진행 데이터(보유 차량·튜닝·재화·부동산·설정·최고 기록)는 사용자 브라우저의 localStorage(키 snowdrift3d.save.v1 · snowdrift3d.garage · snowdrift3d.character.v1 등)에만 저장되며, 외부 서버로 전송되지 않습니다.'],
+      ['p', '이 데이터는 기기 밖으로 나가지 않으며, 브라우저의 사이트 데이터 삭제 또는 스마트폰 기능의 백업 코드 내보내기/가져오기로 언제든 지우거나 옮길 수 있습니다.'],
+      ['h3', '2. 수집하지 않는 정보'],
+      ['p', '이름 · 전화번호 · 이메일 · 주소 · 위치 · 연락처 · 사진 · 마이크 · 기기 식별자 등 개인을 식별하는 정보를 요구하거나 수집하지 않습니다.'],
+      ['h3', '3. 호스팅'],
+      ['p', '웹 버전은 GitHub Pages 에서 배포됩니다. 페이지를 불러오는 동안 호스팅 제공자(GitHub)가 접속 로그(IP 주소·브라우저 정보 등)를 자체 정책에 따라 처리할 수 있으며, 이는 게임이 수집하는 정보가 아닙니다.'],
+      ['h3', '4. 광고 · 분석 도구'],
+      ['p', '현재 빌드에는 광고 SDK · 분석 도구 · 추적 쿠키가 포함되어 있지 않습니다. 향후 광고나 인앱 결제를 도입할 때에는 이 방침을 먼저 개정하고 앱 안에서 고지합니다.'],
+      ['h3', '5. 아동 · 연령'],
+      ['p', '게임 자체는 어떤 개인정보도 수집하지 않습니다. 앱 스토어 등급(IARC) 신고 결과를 스토어 페이지에 표시합니다.'],
+      ['h3', '6. 방침 변경 · 문의'],
+      ['p', '방침이 바뀌면 이 화면과 저장소의 docs/PRIVACY_POLICY.md 를 함께 개정합니다. 문의처는 배포 전 스토어 등록 정보에 대표 연락처를 기재합니다.'],
+      ['p', '시행일: 2027-01-01 (초안 · 배포 전 대표 연락처 기재 후 확정)'],
+    ],
+  },
+  terms: {
+    eyebrow: 'SNOW DRIFT 3D · TERMS OF USE',
+    title: '이용약관',
+    blocks: [
+      ['h3', '1. 게임'],
+      ['p', 'SNOW DRIFT 3D 는 30 km 가상 순환로를 달리는 오프라인 싱글 플레이 캐주얼 드라이브 게임입니다. 계정·서버 접속 없이 기기에서 바로 플레이합니다.'],
+      ['h3', '2. 게임 내 재화와 자산'],
+      ['p', '코인 · 다이아 · 차량 · 튜닝 · 부동산 등 모든 게임 내 재화와 자산은 게임 안에서만 쓰는 가상의 값이며, 현금으로 교환하거나 환불할 수 없습니다. 현재 빌드에는 실제 유료 결제가 연결되어 있지 않습니다.'],
+      ['h3', '3. 가상의 내용'],
+      ['p', '게임에 등장하는 브랜드 · 차량 · 인물 · 지명 · 사건은 모두 창작된 가상의 내용이며 실제 제조사 · 상표 · 인물과 무관합니다. 암시장 · 밀수 · 금고 잠입 등은 안전한 가상 픽션이며 실제 행위를 권장하지 않습니다.'],
+      ['h3', '4. 라이선스'],
+      ['p', '3D 차량 · 비차량 에셋은 원작자가 CC BY 4.0 또는 CC0 1.0 으로 공개한 모델을 사용하며, 메뉴의 라이선스 · 크레딧 화면에서 원 제목 · 작가 · 출처 · 라이선스 · 수정 사항을 표기합니다.'],
+      ['h3', '5. 책임의 한계'],
+      ['p', '게임은 있는 그대로 제공됩니다. 기기 고장 · 저장 데이터 손실 등으로 생긴 문제에 대해 개발자는 책임을 지지 않으며, 중요한 진행 데이터는 스마트폰 기능의 백업 코드로 보관해 주세요.'],
+      ['h3', '6. 약관 변경'],
+      ['p', '약관이 바뀌면 게임 안에서 고지합니다. 시행일: 2027-01-01 (초안)'],
+    ],
+  },
+};
+function legalClear() { if (elLegalBody) while (elLegalBody.firstChild) elLegalBody.removeChild(elLegalBody.firstChild); }
+function openLegal(kind) {
+  const doc = LEGAL_DOCS[kind] || LEGAL_DOCS.privacy;
+  if (!elLegalModal) return;
+  if (elLegalTitle) elLegalTitle.textContent = doc.title;
+  if (elLegalFoot) elLegalFoot.textContent = GAME_VERSION_LABEL;
+  legalClear();
+  if (elLegalBody) {
+    for (const [tag, text] of doc.blocks) { const n = document.createElement(tag); n.textContent = text; elLegalBody.appendChild(n); }
+  }
+  elLegalModal.classList.add('open'); elLegalModal.setAttribute('aria-hidden', 'false');
+  try { elLegalClose && elLegalClose.focus(); } catch (e) { /* */ }
+}
+function closeLegal() { if (!elLegalModal) return; elLegalModal.classList.remove('open'); elLegalModal.setAttribute('aria-hidden', 'true'); }
+if (elPrivacyBtn) elPrivacyBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); openLegal('privacy'); audio.click(520); });
+if (elTermsBtn) elTermsBtn.addEventListener('click', (e) => { e.stopPropagation(); setMenuOpen(false); openLegal('terms'); audio.click(520); });
+if (elLegalClose) elLegalClose.addEventListener('click', () => closeLegal());
+if (elLegalModal) elLegalModal.addEventListener('click', (e) => { if (e.target === elLegalModal) closeLegal(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && elLegalModal && elLegalModal.classList.contains('open')) closeLegal(); });
 const STAR_PATH = 'M12 3.4l2.55 5.4 5.9.75-4.35 4.15 1.1 5.9L12 16.75 6.8 19.6l1.1-5.9L3.55 9.55l5.9-.75z';
 function setWantedStars(n) { if (elWantedStars) elWantedStars.innerHTML = [0, 1, 2].map((i) => `<svg class="${i < n ? 'lit' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`).join(''); }
 function updateMuteUI() {
@@ -205,6 +285,9 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// V4.10.1: the shadow map is rendered once per frame (before the reflection pass) instead of once per renderer.render() call
+// (reflection + mirror + main previously each re-rendered the same shadow map). needsUpdate is set at the top of renderFrame.
+renderer.shadowMap.autoUpdate = false;
 renderer.toneMapping = THREE.NoToneMapping;
 canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); }, false);
 
@@ -408,7 +491,10 @@ for (const k of Object.keys(FREE_DEFAULT)) {
 }
 function saveGarage() { if (testMode) return; try { localStorage.setItem('snowdrift3d.garage', JSON.stringify(garage)); } catch (e) { /* */ } }
 // boot: re-enter the test overlay if the separate flag is still set (save.v1 itself was never touched)
-if (readTestModePref()) { testMode = true; testSnapshot = { save: JSON.parse(JSON.stringify(save)), garage: { ...garage } }; applyTestOverlay(); }
+// V4.10.1: a persisted test-mode preference is only honoured in DEV — the public build clears it so the cheat overlay
+// can never boot on the production URL
+if (DEV && readTestModePref()) { testMode = true; testSnapshot = { save: JSON.parse(JSON.stringify(save)), garage: { ...garage } }; applyTestOverlay(); }
+else if (!DEV && readTestModePref()) writeTestModePref(false);
 
 // ------------------------------------------------------------------ hero car (V3.3: 13 selectable cars)
 // 911 = bespoke rig (makePlayerCar). The other 12 are vinish.dev CC BY 4.0 realistic cars built with the
@@ -2589,7 +2675,12 @@ function applyCarLighting(k) {
   state.ambientK = k > 0.5 ? 2.6 : 1.1;
   // V4.4 아메리카노(야간 시야) buff: cabin ambient ×1.35 and headlights forced on even in daylight
   if (v44 && v44.rest && v44.rest.buffActive('americano')) { state.ambientK *= 1.35; if (k > 0.12) state.headlightsOn = true; }
-  if (car.ambientLight) car.ambientLight.intensity = state.ambientK * (car.ambientScale !== undefined ? car.ambientScale : 1);
+  if (car.ambientLight) {
+    // V4.10.1: 1p cockpit dims the cabin ambient point light (911 rig: ×0.26) — the red LED no longer washes the whole interior;
+    // outside (chase / cinematic) the V3.6 1.1 → 2.6 contract is untouched.
+    const cabDim = (state.cameraMode === 'cockpit' && car.cabinAmbDim != null) ? car.cabinAmbDim : 1;
+    car.ambientLight.intensity = state.ambientK * (car.ambientScale !== undefined ? car.ambientScale : 1) * cabDim;
+  }
 }
 // V3.6 auto time-of-day cycle — with 시간대 '자동' the biome look slowly drifts 낮 → 노을 → 밤 → 새벽 and back.
 // p < 0.55 is the untouched biome default (identity → V3.x regression screens unchanged).
@@ -2861,7 +2952,8 @@ function renderReflection() {
   camera.getWorldPosition(_cp);
   camera.getWorldDirection(_cd);
   _cu.set(0, 1, 0).applyQuaternion(camera.quaternion);
-  reflectCam.fov = camera.fov; reflectCam.aspect = camera.aspect; reflectCam.near = camera.near; reflectCam.far = camera.far;
+  reflectCam.fov = camera.fov; reflectCam.aspect = camera.aspect; reflectCam.near = camera.near;
+  reflectCam.far = Math.min(camera.far, 320);   // V4.10.1: planar road reflection ignores geometry beyond 520 m (distant chunks were drawn a second time for nothing)
   reflectCam.updateProjectionMatrix();
   reflectCam.position.set(_cp.x, -_cp.y, _cp.z);
   reflectCam.up.set(_cu.x, -_cu.y, _cu.z);
@@ -2934,6 +3026,7 @@ function renderFrame() {
     mats.aviationMat.color.setRGB(0.95 * k, 0.13 * k, 0.07 * k);
   }
   updateContactShadow();
+  renderer.shadowMap.needsUpdate = true;
   renderReflection();
   renderMirror();
   post.render(scene, camera);
@@ -3370,6 +3463,7 @@ function refreshTestModeUI() {
 }
 function setTestMode(on) {
   on = !!on;
+  if (!DEV) return false;   // V4.10.1: developer test mode is disabled on the public build
   if (on === testMode) return testMode;
   if (on) {
     testSnapshot = { save: JSON.parse(JSON.stringify(save)), garage: { ...garage } };
@@ -5862,7 +5956,7 @@ function v420DynoMeasure(carId) {
   const spec = findCar(id);
   const eq = equippedTuning(id);
   return {
-    carId: id, carName: spec ? spec.name : id, fuelId, fuelCode: (fuelId === 'ev_kwh' ? 'EV' : FUEL.getFuelType(fuelId).code),
+    carId: id, carName: getBrandInfo(id).fullName || (spec ? spec.name : id), fuelId, fuelCode: (fuelId === 'ev_kwh' ? 'EV' : FUEL.getFuelType(fuelId).code),
     octanePowerMul: comb.powerMul, knock: comb.knock, effective: { ...eff }, equipped: eq,
     tuned, stock,
   };
@@ -11966,8 +12060,8 @@ function v48BoardNear() {
 }
 function v48PromptLabel(hit) {
   if (!hit) return '';
-  if (hit.kind === 'marina') return v48.ownsVehicle('yacht') ? 'E — 요트 승선 / 데크 투어' : `E — 선셋 마리나 · 요트 ${fmtNum(YACHT_DEF.price)}코인`;
-  return v48.ownsVehicle('heli') ? 'E — 헬리콥터 탑승' : `E — 헬리패드 · 헬기 ${fmtNum(HELI_DEF.price)}코인`;
+  if (hit.kind === 'marina') return v48.ownsVehicle('yacht') ? '요트 승선 / 데크 투어' : `선셋 마리나 · 요트 ${fmtNum(YACHT_DEF.price)}코인`;
+  return v48.ownsVehicle('heli') ? '헬리콥터 탑승' : `헬리패드 · 헬기 ${fmtNum(HELI_DEF.price)}코인`;
 }
 function v48PromptInteract() {
   const hit = v48BoardNear();
@@ -13402,8 +13496,8 @@ function v49VehiclePromptTick() {
   if (v49State.island.active) return;
   if (v49State.prompt && v49State.prompt.kind === 'island_road') return;
   const owned = v49.save.island.owned;
-  if (v49DockNear()) { v49SetPrompt('island_dock', owned ? 'E — 프라이빗 아일랜드 상륙 (전용 선착장)' : `E — 프라이빗 아일랜드 ${fmtNum(ISLAND_DEF.price)}코인 · 패널에서 인수`); return; }
-  if (v49PadNear()) { v49SetPrompt('island_pad', owned ? 'E — 프라이빗 아일랜드 별장 입장 (헬리패드 착륙)' : `E — 프라이빗 아일랜드 ${fmtNum(ISLAND_DEF.price)}코인 · 패널에서 인수`); return; }
+  if (v49DockNear()) { v49SetPrompt('island_dock', owned ? '프라이빗 아일랜드 상륙 (전용 선착장)' : `프라이빗 아일랜드 ${fmtNum(ISLAND_DEF.price)}코인 · 패널에서 인수`); return; }
+  if (v49PadNear()) { v49SetPrompt('island_pad', owned ? '프라이빗 아일랜드 별장 입장 (헬리패드 착륙)' : `프라이빗 아일랜드 ${fmtNum(ISLAND_DEF.price)}코인 · 패널에서 인수`); return; }
   if (v49State.prompt && (v49State.prompt.kind === 'island_dock' || v49State.prompt.kind === 'island_pad')) v49SetPrompt(null);
 }
 function v49PromptInteract() {
@@ -14430,6 +14524,7 @@ function v410BuildImpound(spot) {
     g.add(pivot); pivots.push(pivot); cones.push(cone);
   });
   try { world.addCollider(spot.ci, { s: spot.s, lat: spot.lat - r * (spot.depth / 2 - 2.6), halfS: 3.1, halfLat: 1.9, kind: 'building', id: 'impound_office' }); } catch (e) { /* */ }
+  g.traverse((o) => { if (o.isMesh) o.castShadow = false; });   // V4.10.1: off-road impound lot does not cast into the shadow pass (was 36 shadow draws from the main road)
   g.userData = { pivots, cones, tilt, coneTan: 3.0 / 7.5, lights, r, padW, padL, fx };
   return g;
 }
@@ -16441,6 +16536,23 @@ window.__game = {
   // ---- V4.10 hooks: underground & black market — hidden dock market · smuggling · hideout · chop shop · Stage 3 · vault · impound · bounty
   v410: v410DebugApi,
 };
+
+// ------------------------------------------------------------------ V4.10.1 production guard
+// Test mode, ?autorun and the cheat methods are a developer surface only (localhost / 127.0.0.1 / ?dev=1). On the public
+// build the menu row is removed from the DOM and the cheat hooks are undefined — normal play never exposes them.
+if (!DEV) {
+  if (elTestModeBtn) {
+    const row = elTestModeBtn.closest ? elTestModeBtn.closest('.mrow') : elTestModeBtn.parentNode;
+    const target = row || elTestModeBtn;
+    if (target && target.parentNode) target.parentNode.removeChild(target);
+  }
+  for (const k of ['testMode', 'debugGrantAll', 'gainCoins', 'gainDiamonds', 'resetSave']) {
+    try { Object.defineProperty(window.__game, k, { value: undefined, configurable: false, writable: false, enumerable: false }); } catch (e) { /* */ }
+  }
+  window.__game.dev = false;
+} else {
+  window.__game.dev = true;
+}
 
 if (AUTORUN) startGame();
 loop();
