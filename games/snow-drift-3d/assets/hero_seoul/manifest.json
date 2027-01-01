@@ -1,0 +1,412 @@
+{
+ "korean_shop": {
+  "file": "korean_shop.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/korean_shop/korean-shop_free.glb",
+  "tris": 4676,
+  "srcTris": 4676,
+  "meshes": 1,
+  "materials": 1,
+  "images": 1,
+  "bytes": 320192
+ },
+ "asian_shop_1": {
+  "file": "asian_shop_1.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/asian_shop_1/source/hongkong.glb",
+  "tris": 4316,
+  "srcTris": 4316,
+  "meshes": 1,
+  "materials": 2,
+  "images": 3,
+  "bytes": 409696
+ },
+ "asian_shop_2": {
+  "file": "asian_shop_2.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/asian_shop_2/source/hongkong.glb",
+  "tris": 4356,
+  "srcTris": 4356,
+  "meshes": 1,
+  "materials": 3,
+  "images": 3,
+  "bytes": 378896
+ },
+ "asian_shop_4": {
+  "file": "asian_shop_4.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/asian_shop_4/source/hongkong.glb",
+  "tris": 4531,
+  "srcTris": 4531,
+  "meshes": 1,
+  "materials": 2,
+  "images": 2,
+  "bytes": 802064
+ },
+ "asian_shop_6": {
+  "file": "asian_shop_6.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/asian_shop_6/asian_shop_6.glb",
+  "tris": 3310,
+  "srcTris": 3310,
+  "meshes": 4,
+  "materials": 4,
+  "images": 2,
+  "bytes": 334096
+ },
+ "asian_shop_11": {
+  "file": "asian_shop_11.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/asian_shop_11/asian_shop_11.glb",
+  "tris": 3987,
+  "srcTris": 3987,
+  "meshes": 5,
+  "materials": 5,
+  "images": 2,
+  "bytes": 365012
+ },
+ "samhui_restaurant": {
+  "file": "samhui_restaurant.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/samhui_restaurant/samhui_restaurant.glb",
+  "tris": 11873,
+  "srcTris": 19407,
+  "meshes": 12,
+  "materials": 4,
+  "images": 12,
+  "bytes": 921496
+ },
+ "random_street": {
+  "file": "random_street.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/random_street/random_street.glb",
+  "tris": 4644,
+  "srcTris": 4644,
+  "meshes": 2,
+  "materials": 2,
+  "images": 4,
+  "bytes": 706008
+ },
+ "modern_residential": {
+  "file": "modern_residential.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/modern_residential_building/source/Sketchfab_2026_10_29_22_03_49.glb",
+  "tris": 22268,
+  "srcTris": 35456,
+  "meshes": 317,
+  "materials": 14,
+  "images": 8,
+  "bytes": 1102288
+ },
+ "skyscraper": {
+  "file": "skyscraper.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/skyscraper_659d9c8c/skyscraper.glb",
+  "tris": 18116,
+  "srcTris": 33546,
+  "meshes": 8,
+  "materials": 8,
+  "images": 11,
+  "bytes": 908860
+ },
+ "subway_entrance": {
+  "file": "subway_entrance.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/subway_entrance/subway_entrance.glb",
+  "tris": 6232,
+  "srcTris": 6232,
+  "meshes": 32,
+  "materials": 2,
+  "images": 8,
+  "bytes": 734560
+ },
+ "no_parking_sign": {
+  "file": "no_parking_sign.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/korean_no_parking_sign/korean_no_parking_sign.glb",
+  "tris": 2180,
+  "srcTris": 5790,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 117448
+ },
+ "fire_hose_cabinet": {
+  "file": "fire_hose_cabinet.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/fire_hose_cabinet/fire_hose_cabinet.glb",
+  "tris": 2626,
+  "srcTris": 3948,
+  "meshes": 10,
+  "materials": 2,
+  "images": 4,
+  "bytes": 147052
+ },
+ "tunnel_sos": {
+  "file": "tunnel_sos.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/tunnel_sos_signal_light/tunnel_sos_signal_light.glb",
+  "tris": 22546,
+  "srcTris": 118192,
+  "meshes": 21,
+  "materials": 4,
+  "images": 7,
+  "bytes": 545500
+ },
+ "office_building": {
+  "file": "office_building.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/office_building_environment/office_building_environment.glb",
+  "tris": 52482,
+  "srcTris": 152620,
+  "meshes": 663,
+  "materials": 20,
+  "images": 12,
+  "bytes": 2538560
+ },
+ "road_sign_speed60": {
+  "file": "road_sign_speed60.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/road_signs_915e0a6b/road_signs_915e0a6b.glb",
+  "tris": 2430,
+  "srcTris": 6161,
+  "meshes": 6,
+  "materials": 4,
+  "images": 2,
+  "bytes": 93892
+ },
+ "road_sign_cross": {
+  "file": "road_sign_cross.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/road_signs_915e0a6b/road_signs_915e0a6b.glb",
+  "tris": 2517,
+  "srcTris": 11702,
+  "meshes": 6,
+  "materials": 4,
+  "images": 2,
+  "bytes": 88504
+ },
+ "road_sign_stop": {
+  "file": "road_sign_stop.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/road_signs_915e0a6b/road_signs_915e0a6b.glb",
+  "tris": 2508,
+  "srcTris": 5380,
+  "meshes": 6,
+  "materials": 4,
+  "images": 2,
+  "bytes": 93048
+ },
+ "road_sign_yield": {
+  "file": "road_sign_yield.glb",
+  "source": "tmp/seoul_hero_1km/models/sketchfab/road_signs_915e0a6b/road_signs_915e0a6b.glb",
+  "tris": 2528,
+  "srcTris": 7044,
+  "meshes": 6,
+  "materials": 4,
+  "images": 2,
+  "bytes": 90912
+ },
+ "street_lamp_01": {
+  "file": "street_lamp_01.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/street_lamp_01__1k.glb",
+  "tris": 3276,
+  "srcTris": 30610,
+  "meshes": 1,
+  "materials": 3,
+  "images": 4,
+  "bytes": 128468
+ },
+ "street_lamp_02": {
+  "file": "street_lamp_02.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/street_lamp_02__1k.glb",
+  "tris": 2241,
+  "srcTris": 20338,
+  "meshes": 1,
+  "materials": 3,
+  "images": 4,
+  "bytes": 113200
+ },
+ "exterior_aircon": {
+  "file": "exterior_aircon.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/exterior_aircon_unit__1k.glb",
+  "tris": 2738,
+  "srcTris": 9493,
+  "meshes": 1,
+  "materials": 2,
+  "images": 6,
+  "bytes": 230252
+ },
+ "utility_box_02": {
+  "file": "utility_box_02.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/utility_box_02__1k.glb",
+  "tris": 3071,
+  "srcTris": 6268,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 142384
+ },
+ "utility_box_01": {
+  "file": "utility_box_01.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/utility_box_01__1k.glb",
+  "tris": 2254,
+  "srcTris": 4404,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 119296
+ },
+ "road_barrier": {
+  "file": "road_barrier.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/concrete_road_barrier__1k.glb",
+  "tris": 7238,
+  "srcTris": 60928,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 247140
+ },
+ "road_barrier_02": {
+  "file": "road_barrier_02.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/concrete_road_barrier_02__1k.glb",
+  "tris": 5278,
+  "srcTris": 23822,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 226356
+ },
+ "manhole_cover": {
+  "file": "manhole_cover.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/water_manhole_cover__1k.glb",
+  "tris": 1682,
+  "srcTris": 6301,
+  "meshes": 2,
+  "materials": 1,
+  "images": 3,
+  "bytes": 127336
+ },
+ "security_camera_01": {
+  "file": "security_camera_01.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/security_camera_01__1k.glb",
+  "tris": 2641,
+  "srcTris": 13571,
+  "meshes": 1,
+  "materials": 2,
+  "images": 4,
+  "bytes": 125828
+ },
+ "metal_trash_can": {
+  "file": "metal_trash_can.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/metal_trash_can__1k.glb",
+  "tris": 2612,
+  "srcTris": 6428,
+  "meshes": 4,
+  "materials": 1,
+  "images": 3,
+  "bytes": 145868
+ },
+ "payphone": {
+  "file": "payphone.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/korean_public_payphone_01__1k.glb",
+  "tris": 7947,
+  "srcTris": 48132,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 238652
+ },
+ "old_tyre": {
+  "file": "old_tyre.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/old_tyre__1k.glb",
+  "tris": 1670,
+  "srcTris": 2880,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 123524
+ },
+ "trashbag": {
+  "file": "trashbag.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/trashbag__1k.glb",
+  "tris": 2078,
+  "srcTris": 4482,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 130960
+ },
+ "plastic_crate": {
+  "file": "plastic_crate.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/plastic_crate_02__1k.glb",
+  "tris": 1630,
+  "srcTris": 5840,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 103512
+ },
+ "wet_floor_sign": {
+  "file": "wet_floor_sign.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/WetFloorSign_01__1k.glb",
+  "tris": 228,
+  "srcTris": 228,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 27328
+ },
+ "covered_car": {
+  "file": "covered_car.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/covered_car__1k.glb",
+  "tris": 3063,
+  "srcTris": 12592,
+  "meshes": 5,
+  "materials": 2,
+  "images": 3,
+  "bytes": 138868
+ },
+ "outdoor_table_set": {
+  "file": "outdoor_table_set.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/outdoor_table_chair_set_01__1k.glb",
+  "tris": 4537,
+  "srcTris": 9828,
+  "meshes": 3,
+  "materials": 2,
+  "images": 6,
+  "bytes": 206464
+ },
+ "security_light": {
+  "file": "security_light.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/security_light__1k.glb",
+  "tris": 2085,
+  "srcTris": 4668,
+  "meshes": 2,
+  "materials": 3,
+  "images": 4,
+  "bytes": 176616
+ },
+ "power_box_01": {
+  "file": "power_box_01.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/power_box_01__1k.glb",
+  "tris": 2192,
+  "srcTris": 21272,
+  "meshes": 2,
+  "materials": 1,
+  "images": 3,
+  "bytes": 108340
+ },
+ "airduct_duct": {
+  "file": "airduct_duct.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/modular_airduct_circular_01__1k.glb",
+  "tris": 512,
+  "srcTris": 512,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 59548
+ },
+ "airduct_fan": {
+  "file": "airduct_fan.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/modular_airduct_circular_01__1k.glb",
+  "tris": 1516,
+  "srcTris": 3340,
+  "meshes": 1,
+  "materials": 1,
+  "images": 3,
+  "bytes": 80660
+ },
+ "electric_cables": {
+  "file": "electric_cables.glb",
+  "source": "tmp/seoul_hero_1km/models/glb_webp/modular_electric_cables__1k.glb",
+  "tris": 1568,
+  "srcTris": 1568,
+  "meshes": 2,
+  "materials": 1,
+  "images": 3,
+  "bytes": 145916
+ }
+}

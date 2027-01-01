@@ -610,3 +610,60 @@ V4.2.0 본체 통합: 거리(5) · 실내(6) · 서킷/자연(4) · 직업(1). �
 - **거리 컬링**: 지하 시설(`v410*`)·카밋·LED 전광판(`v49Bb*`) 그룹 `world.farCull`(시설 400 m·카밋/전광판 900 m) · 상주 역할 NPC 70 m · 부동산 프롭 청크 ±1.
 - **이월(미통합)**: `ambientCG` CC0 1.0(`Asphalt025C`, `Facade009/011/021A~025C`, `Leather026/034C`, `Fabric004`) 2K/4K WebP와 `muted.io` "Free Sample Pack: Performance Cars"(CC0, 68샘플 96 kHz/24-bit WAV)는 V4.13 1차 후보로 조사만 했고 이번 빌드에는 넣지 않았습니다(사용자 2027-01-01 14:19 범위 조정 — 다음 서울 1km 실사 3D GLB 쇼케이스에서 도입 시 본 문서 §31에 출처·해시를 기록합니다). 두 출처 모두 CC0 1.0(표기 의무 없음 · ambientCG `docs.ambientcg.com/license`, muted.io 샘플 팩 페이지 표기)임을 조사 시점에 확인했습니다.
 
+
+
+---
+
+## 31. V4.14 서울 빗길 1km 히어로 3D 에셋 (`assets/hero_seoul/`, GLB 40종 · 13.84 MB · 240,183 tri)
+
+**사용 원칙**: Sketchfab 모델은 **CC BY 4.0 실사용분만** 표기하고 `Generated with AI` 표기가 있던 `a4ab70d7`(Modern Blue Glass Skyscraper) 및 AI 텍스처·실존 로고(`Standard Chartered` 등)가 있던 `2f603ad8`(Asian Shop Pack)은 **완전 제외**. 만든이 표기가 수작업인 모델과 Poly Haven CC0 만 사용. 모든 GLB는 `tools/build_hero_seoul_pack.py` 로 **텍스처 WebP 재인코딩(≤1024/512) · 버텍스 클러스터 감면 · 지면/불필요 노드 제거 · 미터 정규화** 후 반입(원본 형상·UV·노멀 유지, `manifest.json` 에 파일별 tris·bytes·원본 기록).
+
+### 31-A. Sketchfab — CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — 16종
+| 모델 | 작성자 | 원본 | 반입 파일 |
+|---|---|---|---|
+| Game-Ready Modern residential building | Amirchyk (@amirchyk) | sketchfab.com/3d-models/...-0e1e6c6b1f1d4c5f9922aba7548d9e58 | `modern_residential.glb` (보도·가구 노드 제거, 35.4k→21k tri) |
+| Asian Shop 1 / 2 / 4 | @abhayexe | sketchfab.com/3d-models/asian-shop-1-0e5f7674… · asian-shop-2-395300bd… · asian-shop-4-faf3e64f… | `asian_shop_1.glb` · `asian_shop_2.glb` · `asian_shop_4.glb` |
+| Asian Shop #6 / #11 | @carlcapu9 | sketchfab.com/3d-models/asian-shop-6-c33a259c… · asian-shop-11-59ab89e8… | `asian_shop_6.glb` · `asian_shop_11.glb` |
+| Korean-Shop (FREE) | dmitryFAB (@DomitorifaB) | sketchfab.com/3d-models/korean-shop-free-4f4e6f79… | `korean_shop.glb` |
+| Samhui Restaurant | Gwangju Arts & Culture Humanities Story Platform (@gwangju_inmunstory) | sketchfab.com/3d-models/samhui-restaurant-d15ee05e… | `samhui_restaurant.glb` (19.4k→12k tri) |
+| Random Street | 3DLeon (@ShadowRepulser) | sketchfab.com/3d-models/random-street-8c449fba… | `random_street.glb` |
+| SKYSCRAPER | Mitya Petrov (@mitya-petrov) | sketchfab.com/3d-models/skyscraper-659d9c8c… | `skyscraper.glb` (33.5k→18k tri · X/Z ×2.35 광폭 보정 · 차가운 커튼월 톤) |
+| Subway Entrance [Street Assets Vol. 01] | Alt (@whisper.alt) | sketchfab.com/3d-models/subway-entrance-street-assets-vol-01-35c02eee… | `subway_entrance.glb` (Ground 노드 제거) |
+| Korean No Parking Sign (한국 주차금지 표지판) | @jjj0605 | sketchfab.com/3d-models/korean-no-parking-sign-d04fccf3… | `no_parking_sign.glb` (5.8k→2.2k tri) |
+| South Korean Road Signs (39 road signs and more) | Yanis (@notbadworks) | sketchfab.com/3d-models/south-korean-road-signs-39-road-signs-and-more-915e0a6b… | `road_sign_speed60.glb` · `road_sign_cross.glb` · `road_sign_stop.glb` · `road_sign_yield.glb` (4종 추출·2.6k tri 감면) |
+| Fire Hose Cabinet | @RED2000 | sketchfab.com/3d-models/fire-hose-cabinet-befe1881… | `fire_hose_cabinet.glb` (2.6k tri 감면) |
+| Tunnel SOS Signal Light | Nguyen Kha (@taplinhvip111) | sketchfab.com/3d-models/tunnel-sos-signal-light-c2ae552d… | `tunnel_sos.glb` (118k→22.5k tri) |
+
+### 31-B. Poly Haven — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — 21종
+| 모델 (asset) | 작성자 | 반입 파일 |
+|---|---|---|
+| street_lamp_01 / street_lamp_02 | Josh Dean | `street_lamp_01.glb` (3.2k) · `street_lamp_02.glb` (2.2k) |
+| exterior_aircon_unit | Monsta3D | `exterior_aircon.glb` (2.6k) |
+| utility_box_02 / utility_box_01 | James Ray Cock | `utility_box_02.glb` (3k) · `utility_box_01.glb` (2.2k) |
+| concrete_road_barrier / _02 | Amal Kumar | `road_barrier.glb` · `road_barrier_02.glb` |
+| water_manhole_cover | Raunox | `manhole_cover.glb` (1.6k) |
+| security_camera_01 | Alexander Otterbeck, Yann Kervran | `security_camera_01.glb` (2.6k) |
+| metal_trash_can | GurJas Studios | `metal_trash_can.glb` (2.6k) |
+| korean_public_payphone_01 | UM JOORIN | `payphone.glb` (48k→8k tri) |
+| old_tyre | MP | `old_tyre.glb` (1.6k) |
+| trashbag | Benny Weimer | `trashbag.glb` (2k) |
+| plastic_crate_02 | Fabi_G | `plastic_crate.glb` (1.6k) |
+| WetFloorSign_01 | Fran Calvente | `wet_floor_sign.glb` |
+| covered_car | MP | `covered_car.glb` (3.2k) |
+| outdoor_table_chair_set_01 | James Ray Cock | `outdoor_table_set.glb` (4.5k) |
+| security_light | Maximilian Schuster | `security_light.glb` (2k) |
+| power_box_01 | Rico Cilliers, Yann Kervran | `power_box_01.glb` (2.2k) |
+| modular_airduct_circular_01 | Riley Queen | `airduct_duct.glb` (triple 512 tri) · `airduct_fan.glb` (1.5k) |
+| modular_electric_cables | Kuutti Siitonen | `electric_cables.glb` (2 bridge pieces, 1.6k) |
+
+### 31-C. 한글 네온 간판 아틀라스 (런타임 텍스처 아님 · 사전 굽기)
+- `assets/hero_seoul/tex/sign_atlas_h.webp` (2048×2048, 4×8 셀 512×256, 29문구) · `sign_atlas_v.webp` (1024×1024, 4셀 256×1024) — `tools/make_hero_sign_atlas.py` 로 생성. **가상 상호/지명만** 사용(실존 상표·로고 없음).
+- 글꼴: `Noto Sans CJK KR` (SIL Open Font License 1.1 — 시스템 글꼴을 간판 텍스트 래스터화에만 사용, 폰트 파일은 배포물에 포함하지 않음).
+
+### 31-D. 제외 목록 (정직 표기)
+- `a4ab70d7` Modern Blue Glass Skyscraper — Sketchfab `Generated with AI` 표기 → **미사용·미포함**.
+- `2f603ad8` Asian Shop Pack — AI 표기 텍스처·실존 로고(Standard Chartered 등) 포함 → **미사용·미포함**.
+- `2056ff9f`·`ebd6d175` — 품질/중복 사유로 미반입.
+- `52e0cf82`(Office Building Environment)·`0e1e6c6b` 원본 외 추가 키트(`modular_urban_apartments_facade` 등)는 이번 버전 미사용(차기 후보).
+- 런타임 절차 생성물(외부 라이선스 없음): 빗방울 리플 링 텍스처·스프레이 퍼프 텍스처·접촉 그림자 AO 데칼·터널 LED·제트팬 가드링·피난구유도등 패널('비상구 ▶' Canvas2D)·히어로 하늘 셰이더·나트륨 가로등 지오메트리.
+- 벤더: `vendor/postprocessing/*`·`vendor/shaders/*` 는 three.js r170 examples (MIT License, three.js authors) 원본 그대로.

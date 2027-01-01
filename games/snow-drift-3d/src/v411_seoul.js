@@ -417,9 +417,28 @@ export function createSeoulNight(ctx) {
   }
 
   // ---- segment builder
+  // V4.14: 서울 빗길 1km 히어로 구간(23,800~24,800)은 기존 리본 방음벽·상자 가로등·타원 빛 풀을 그리지 않는다
+  // (src/hero_seoul.js 의 실제 GLB 점포·3D 가로등·한글 네온이 이 구간을 대체한다).
+  const HERO_RANGE = [23800, 24800];
+  // V4.14: 터널 입구(12,000) 부근은 히어로 터널 키트(LED·제트팬)와 기존 터널 조명이 담당 — 기존 나트륨 풀/가로등 오버레이 제외
+  const TUNNEL_CLEAR = [11830, 12420];
   function allowedIntervals(gs0, gs1) {
     const out = [];
-    for (const [a, b] of SEOUL_RANGES) { const s0 = Math.max(gs0, a), s1 = Math.min(gs1, b); if (s1 - s0 > 6) out.push([s0, s1]); }
+    for (const [a, b] of SEOUL_RANGES) {
+      let s0 = Math.max(gs0, a), s1 = Math.min(gs1, b);
+      if (s1 - s0 <= 6) continue;
+      const pieces = [[s0, s1]];
+      for (const [ha, hb] of [HERO_RANGE, TUNNEL_CLEAR]) {
+        const next = [];
+        for (const [p0, p1] of pieces) {
+          if (p1 <= ha || p0 >= hb) { next.push([p0, p1]); continue; }
+          if (p0 < ha) next.push([p0, ha]);
+          if (p1 > hb) next.push([hb, p1]);
+        }
+        pieces.length = 0; pieces.push(...next);
+      }
+      for (const [p0, p1] of pieces) if (p1 - p0 > 6) out.push([p0, p1]);
+    }
     return out;
   }
   function buildSegment(segIdx) {

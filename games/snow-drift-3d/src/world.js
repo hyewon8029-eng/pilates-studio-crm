@@ -1378,6 +1378,10 @@ function buildCoast(group, track, s0, s1, mats, world, rnd, texOn, seaMats) {
 function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) {
   const cs = world.cityStats || (world.cityStats = { buildings: 0, podiums: 0, roofs: 0, aviation: 0, signs: 0, vertSigns: 0, streetLamps: 0 });
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+  // V4.14: 서울 빗길 1km 히어로 구간([23800,24800])에서는 기존 상자 타워·평면 네온·상자 가로등을 생성하지 않는다
+  // (실제 GLB 점포·건물·3D 간판·컷오프 가로등은 src/hero_seoul.js 가 배치한다).
+  const heroR = world.heroRange || null;
+  const heroIn = (sv, len) => !!heroR && (sv + len * 0.5 > heroR[0] && sv - len * 0.5 < heroR[1]);
   // sidewalks + curb
   for (const side of [-1, 1]) {
     const lats = side > 0 ? [7.2, 8.0, 13.2] : [-13.2, -8.0, -7.2];
@@ -1522,6 +1526,7 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
       const h = 15 + Math.pow(rnd(), 1.55) * 68;
       const front = 15.2 + rnd() * 6.5;
       const sc = Math.min(s1 - 11, s + len / 2);
+      if (heroIn(sc, len + 3)) { if (sc < heroR[0]) s += len + 6; else s = heroR[1] + 6; continue; }
       // skip over a reserved civic slot (job building) on this side
       const ov = resList.find((c) => c.side === side && Math.abs(sc - c.s) < (len / 2 + c.len / 2 + 6));
       if (ov) { s = Math.max(s + 4, ov.s + ov.len / 2 + 7); continue; }
@@ -1532,6 +1537,7 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
     // far skyline towers
     for (let k = 0; k < 2; k++) {
       const sFar = s0 + (k + 0.5 + (rnd() - 0.5) * 0.4) * (s1 - s0) / 2;
+      if (heroIn(sFar, 50)) continue;
       placeBuilding(sFar, side, 62 + rnd() * 40, 20 + rnd() * 16, 18 + rnd() * 14, 52 + rnd() * 78, Math.floor(rnd() * 4), true);
     }
   }
@@ -1575,6 +1581,7 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
     const poles = [], heads = [];
     const f = {};
     for (let s = s0 + 8; s < s1; s += 26) {
+      if (heroIn(s, 0)) continue;
       track.sample(s, f);
       for (const side of [-1, 1]) {
         const lat = side * 8.0;
@@ -1632,6 +1639,7 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
       const s = s0 + (k + 0.5) * (s1 - s0) / 2 + 40;
       track.sample(s, f);
       if (s > s1 - 4) continue;
+      if (heroIn(s, 0)) continue;
       const side = k === 0 ? -1 : 1;
       const lamp = makeStreetLamp(track, s, side * 9.7, 0.15, f.yaw + 0.6, mats, assets, world, -1, false);
       group.add(lamp); cs.streetLamps++;

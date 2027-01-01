@@ -58,6 +58,48 @@ export const NONCAR_CREDITS = {
   noncar_tyre_stack: '"Old Tyre" by MP — https://polyhaven.com/a/old_tyre — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: 4-high stacked derivative (meshopt + WebP 1024)',
 };
 
+// ------------------------------------------------------------------ V4.14 서울 빗길 1km 히어로 에셋 (assets/hero_seoul/*.glb)
+// Sketchfab CC BY 4.0 16종 — 실제 사용분만. AI 생성 표기 모델(a4ab70d7)과 AI 텍스처·실존 로고 포함 팩(2f603ad8)은 제외.
+// 전부 WebP 재인코딩·감면·정면/바닥 정규화 후 사용.
+export const HERO_SEOUL_CREDITS = {
+  hero_sf_residential: '"Game-Ready Modern residential building" by Amirchyk (@amirchyk) — https://sketchfab.com/3d-models/game-ready-modern-residential-building-0e1e6c6b1f1d4c5f9922aba7548d9e58 — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: sidewalk/furniture nodes removed, textures resized+WebP, metre-normalised',
+  hero_sf_shop1: '"Asian Shop 1" by @abhayexe — https://sketchfab.com/3d-models/asian-shop-1-0e5f7674f7b048ca83f8a61d2857a621 — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: textures WebP, metre-normalised',
+  hero_sf_shop2: '"Asian Shop 2" by @abhayexe — https://sketchfab.com/3d-models/asian-shop-2-395300bda3f44570b270ed59aa319bd3 — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: textures WebP, metre-normalised',
+  hero_sf_shop4: '"Asian Shop 4" by @abhayexe — https://sketchfab.com/3d-models/asian-shop-4-faf3e64f0c1e4d53bf2e513c2113542e — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: textures WebP, metre-normalised',
+  hero_sf_shop6: '"Asian Shop #6" by @carlcapu9 — https://sketchfab.com/3d-models/asian-shop-6-c33a259c256847f185fbb67580966678 — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: textures WebP, metre-normalised',
+  hero_sf_shop11: '"Asian Shop #11" by @carlcapu9 — https://sketchfab.com/3d-models/asian-shop-11-59ab89e8a6784f20a8f561f8804439d5 — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: textures WebP, metre-normalised',
+  hero_sf_koreanshop: '"Korean-Shop (FREE)" by dmitryFAB (@DomitorifaB) — https://sketchfab.com/3d-models/korean-shop-free-4f4e6f79c1644c83a794c99b893d2609 — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: textures WebP, metre-normalised',
+  hero_sf_samhui: '"Samhui Restaurant" by Gwangju Arts & Culture Humanities Story Platform (@gwangju_inmunstory) — https://sketchfab.com/3d-models/samhui-restaurant-d15ee05e77ed42d7bf474097d149f779 — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: textures WebP, metre-normalised',
+  hero_sf_randomstreet: '"Random Street" by 3DLeon (@ShadowRepulser) — https://sketchfab.com/3d-models/random-street-8c449fbacb754d8eab25f5dc855fa173 — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: textures WebP, metre-normalised',
+  hero_sf_skyscraper: '"SKYSCRAPER" by Mitya Petrov (@mitya-petrov) — https://sketchfab.com/3d-models/skyscraper-659d9c8cb53f48e5a779d75ba039e8fb — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: textures WebP, scaled to ~180 m skyline height',
+  hero_sf_subway: '"Subway Entrance  [Street Assets Vol. 01]" by Alt (@whisper.alt) — https://sketchfab.com/3d-models/subway-entrance-street-assets-vol-01-35c02eee93ea4a2f80af8acb84351d8c — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: ground mesh removed, textures WebP',
+  hero_sf_noparking: '"Korean No Parking Sign (한국 주차금지 표지판)" by @jjj0605 — https://sketchfab.com/3d-models/korean-no-parking-sign-d04fccf3cfc844eeb0569030adf2ce2c — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: textures WebP, rescaled to 0.95 m',
+  hero_sf_roadsigns: '"South Korean Road Signs (39 road signs and more)" by Yanis (@notbadworks) — https://sketchfab.com/3d-models/south-korean-road-signs-39-road-signs-and-more-915e0a6b370d40a092bdd72d5e0b449e — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: 4 signs extracted (speed 60 · crosswalk · stop · yield), textures WebP',
+  hero_sf_firehose: '"Fire Hose Cabinet" by @RED2000 — https://sketchfab.com/3d-models/fire-hose-cabinet-befe18817b094900ad2290654f655cb8 — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: textures WebP, rescaled to 1.32 m',
+  hero_sf_tunnelsos: '"Tunnel SOS Signal Light" by Nguyen Kha (@taplinhvip111) — https://sketchfab.com/3d-models/tunnel-sos-signal-light-c2ae552df70b4380847c63061748556c — licensed under CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) — modified: simplified (118k→22k tri), textures WebP',
+  hero_ph_01: '"Street Lamp 01" by Josh Dean — https://polyhaven.com/a/street_lamp_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: simplified, WebP',
+  hero_ph_02: '"Street Lamp 02" by Josh Dean — https://polyhaven.com/a/street_lamp_02 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: simplified, WebP',
+  hero_ph_03: '"Exterior Aircon Unit" by Monsta3D — https://polyhaven.com/a/exterior_aircon_unit — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: simplified, WebP',
+  hero_ph_04: '"Utility Box 02" by James Ray Cock — https://polyhaven.com/a/utility_box_02 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: WebP',
+  hero_ph_05: '"Utility Box 01" by James Ray Cock — https://polyhaven.com/a/utility_box_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: WebP',
+  hero_ph_06: '"Concrete Road Barrier" by Amal Kumar — https://polyhaven.com/a/concrete_road_barrier — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: simplified, WebP',
+  hero_ph_07: '"Concrete Road Barrier 02" by Amal Kumar — https://polyhaven.com/a/concrete_road_barrier_02 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: simplified, WebP',
+  hero_ph_08: '"Water Manhole Cover" by Raunox — https://polyhaven.com/a/water_manhole_cover — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: WebP',
+  hero_ph_09: '"Security Camera 01" by Alexander Otterbeck, Yann Kervran — https://polyhaven.com/a/security_camera_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: WebP',
+  hero_ph_10: '"Metal Trash Can" by GurJas Studios — https://polyhaven.com/a/metal_trash_can — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: simplified, WebP',
+  hero_ph_11: '"Korean Public Payphone 01" by UM JOORIN — https://polyhaven.com/a/korean_public_payphone_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: simplified (48k→15k tri), WebP',
+  hero_ph_12: '"Old Tyre" by MP — https://polyhaven.com/a/old_tyre — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: WebP',
+  hero_ph_13: '"Trashbag" by Benny Weimer — https://polyhaven.com/a/trashbag — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: WebP',
+  hero_ph_14: '"Plastic Crate 02" by Fabi_G — https://polyhaven.com/a/plastic_crate_02 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: WebP',
+  hero_ph_15: '"Wet Floor Sign 01" by Fran Calvente — https://polyhaven.com/a/WetFloorSign_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: WebP',
+  hero_ph_16: '"Covered Car" by MP — https://polyhaven.com/a/covered_car — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: simplified, WebP',
+  hero_ph_17: '"Outdoor Table Chair Set 01" by James Ray Cock — https://polyhaven.com/a/outdoor_table_chair_set_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: WebP',
+  hero_ph_18: '"Security Light" by Maximilian Schuster — https://polyhaven.com/a/security_light — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: WebP',
+  hero_ph_19: '"Power Box 01" by Rico Cilliers, Yann Kervran — https://polyhaven.com/a/power_box_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: simplified, WebP',
+  hero_ph_20: '"Modular Airduct Circular 01" by Riley Queen — https://polyhaven.com/a/modular_airduct_circular_01 — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: 3 pieces extracted (jet-fan housing), simplified, WebP',
+  hero_ph_22: '"Modular Electric Cables" by Kuutti Siitonen — https://polyhaven.com/a/modular_electric_cables — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: 2 bridge pieces extracted, simplified, WebP',
+};
+
 // ------------------------------------------------------------------ credit string parser
 // 지원 형식:
 //   CC0  : "\"Ambulance\" by tevy.dev (https://tevy.dev/models/ambulance), CC0 1.0"

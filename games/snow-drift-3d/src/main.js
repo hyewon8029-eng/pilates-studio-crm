@@ -37,7 +37,7 @@ import {
   describePart as describeTuningPart, describeMultiplier as describeMultiplierTuning, validateLoadout, getAllParts as getAllTuningParts, TUNING_SLOT_NAMES, TUNING_GROUPS, GROUP_INFO,
 } from './tuning_profiles.js';
 import { getBrandInfo, createEmblemNode } from './brand_map.js';
-import { createCreditsModal, NONCAR_CREDITS, SUPPLEMENTAL_CREDITS } from './credits_view.js';
+import { createCreditsModal, NONCAR_CREDITS, SUPPLEMENTAL_CREDITS, HERO_SEOUL_CREDITS } from './credits_view.js';
 // V4.2.0: octane fuel & tyres · livery editor · car wash & dyno · Inje mountain circuit · non-car CC0 props
 import * as FUEL from './fuel_tires.js';
 import * as LIV from './livery_editor.js';
@@ -81,6 +81,8 @@ import { createOwnershipSystem, placeV49, V49_RULES, ISLAND_DEF, ISLAND_MOODS, I
 import { createUndergroundSystem, placeV410, buildSmuggleRoutes, V410_RULES, ITEM_DEFS, ITEM_IDS, itemDef, SPOT_DEFS, SPOT_IDS, spotDef, CHOP_DEFS, CHOP_IDS, chopDef, SMUGGLE_ROUTE_IDS, INJE_PASS_S, STAGE3_PARTS, STAGE3_IDS, stage3Def, STAGE3_SLOT_NAMES, DISGUISE_PAINTS, disguisePaintDef, fakePlateFor, VAULT_GATES, VAULT_GEO, beamYAt, BOUNTY_HONEST_LABEL, BOUNTY_TARGETS, BOUNTY_IDS, bountyDef } from './underground_v410.js';
 // V4.11: Seoul rain-night elevated expressway (내부순환로풍) — sound barriers · sodium lamps · wet-road streaks · undercover patrol · route map
 import { createSeoulNight, SEOUL_NIGHT, V411_RULES, seoulSegmentName, isSeoulRange, SEOUL_ZONE_START, SEOUL_RANGES } from './v411_seoul.js';
+import { createHeroSeoul, HERO_S0, HERO_S1 } from './hero_seoul.js';   // V4.14: 서울 빗길 1km 히어로 3D 쇼케이스
+import { createHeroPost } from './hero_seoul_post.js';                    // V4.14: EffectComposer Bloom + ACES + Grade
 
 const params = new URLSearchParams(location.search);
 // V4.10.1: developer flag — the test-mode button, cheat API and ?autorun are only available on localhost or with ?dev=1.
@@ -187,7 +189,7 @@ const CREDITS_PROP_NAMES = {
   noncar_fir_sapling: '전나무 묘목', noncar_boulder: '바위', noncar_rock_face: '암벽', noncar_cliff: '절벽', noncar_tyre_stack: '타이어 스택',
 };
 // V4.1.5: in-app CC BY 4.0 / CC0 1.0 license & credits modal (credits_view.js injects its own CSS, zero innerHTML)
-const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS }, version: GAME_VERSION_LABEL,
+const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS, ...HERO_SEOUL_CREDITS }, version: GAME_VERSION_LABEL,
   // V4.10.1: collapsed row titles show the game's own virtual brand / prop labels; the original CC BY titles live only
   // inside the expanded attribution detail (copied by "크레딧 원문 복사")
   displayName: (id) => {
@@ -466,6 +468,7 @@ const tunnelLights = [0, 1].map(() => {
 });
 
 const post = createPost(renderer);
+const heroPost = createHeroPost(renderer);   // V4.14: 서울 빗길 1km 전용 포스트프로세싱(컴포저) — 서울 프리셋 + L6_post 일 때만 사용
 
 // V3.1 rear-view mirror camera (renders the actual road behind + following traffic into a low-res target)
 const mirrorRT = new THREE.WebGLRenderTarget(320, 96, { depthBuffer: true, stencilBuffer: false });
@@ -1326,6 +1329,11 @@ const state = {
   passenger: { mode: null, targetId: null, targetName: null, lookYaw: 0, lookPitch: 0, incoming: [], onboard: [], requests: 0, boardings: 0, since: 0 },
   droneOn: false,
 };
+
+// V4.14: 서울 빗길 1km(23,800~24,800) + 터널 입구 히어로 3D 모듈 — worldContent 아래에 배치되어 플로팅 오리진을 따른다.
+world.heroRange = [HERO_S0, HERO_S1];   // world.js buildCity 가 이 구간의 상자 타워·평면 네온·상자 가로등을 생성하지 않는다
+camera.layers.enable(2);                 // 히어로 프롭(반사 패스 제외 레이어 2)
+const heroSeoul = createHeroSeoul({ scene, camera, renderer, worldContent, worldRoot, track: mainTrack, state, assets, mats, skyDome });
 
 // V4.1.2: per-job unique mechanic system (created at the bottom once every module helper exists)
 let jobUI = null, jobMech = null;
@@ -2563,6 +2571,8 @@ function step(dt) {
   v410Step(dt);
   // V4.11: 서울 야간 빗길 — 스트리밍 방음벽·나트륨 가로등 · 젖은 노면 스트릭 · 암행순찰차 · 루트 맵
   v411Step(dt);
+  // V4.14: 서울 빗길 1km 히어로 3D — 스카이·조명 리그·스프레이/리플 링 갱신
+  heroStep(dt);
   audio.update({
     rpm: state.rpm, speedNorm: Math.min(1, Math.abs(state.speed) / 90), throttle: state.mode === 'playing' ? state.throttle : 0,
     nitro: state.nitroActive ? 1 : 0, slip: state.slip, braking: state.braking ? 1 : 0,
@@ -3119,6 +3129,7 @@ function resize() {
   camera.aspect = vw / vh;
   camera.updateProjectionMatrix();
   post.setSize(vw, vh, dpr);
+  heroPost.setSize(vw, vh, dpr);
   const scale = (vh * dpr) / (2 * Math.tan((camera.fov * Math.PI / 180) / 2));
   spray.mat.uniforms.uPointScale.value = scale;
   sparks.mat.uniforms.uPointScale.value = scale;
@@ -3152,7 +3163,13 @@ function renderFrame() {
   renderer.shadowMap.needsUpdate = true;
   renderReflection();
   renderMirror();
-  post.render(scene, camera);
+  // V4.14: 서울 빗길 프리셋 + L6_post 이면 EffectComposer(UnrealBloom→ACES→Grade) 로 렌더, 아니면 기존 post.js 1패스
+  if (heroSeoul && heroSeoul.active && heroSeoul.postEnabled && qualityName !== 'LOW') {
+    heroPost.render(scene, camera, state.time, { night: 1, warm: heroSeoul.layers.L4_warm ? 1 : 0, grade: FX.grade !== false, bloom: FX.grade !== false, exposureScale: heroSeoul.exposureScale, bloomScale: heroSeoul.bloomScale });
+  } else {
+    renderer.toneMapping = THREE.NoToneMapping;
+    post.render(scene, camera);
+  }
   frameCount++;
   updateHud();
   if (frameCount % 4 === 0) { drawMinimap(); drawRadar(); }
@@ -16313,6 +16330,10 @@ function v411Step(dt) {
   if (!v411 || altWorld()) return;
   v411.update(dt);
 }
+function heroStep(dt) {
+  if (!heroSeoul || altWorld()) return;
+  heroSeoul.update(dt);
+}
 const v411DebugApi = {
   state: () => v411.debug.state(), placeUndercover: (o) => v411.debug.placeUndercover(o), forceTrigger: (r, k) => v411.debug.forceTrigger(r, k),
   reset: () => v411.reset(), constants: { ...V411_RULES }, night: { ...SEOUL_NIGHT, skyTint: SEOUL_NIGHT.skyTint.slice() }, ranges: SEOUL_RANGES.map((r) => r.slice()), zoneStart: SEOUL_ZONE_START,
@@ -16328,6 +16349,8 @@ applyQuality('HIGH');
 resize();
 if (garage.car && garage.car !== '911') await selectCar(garage.car, { initial: true, silent: true });
 resetGame();
+// V4.14: 서울 빗길 1km 히어로 GLB 45종 사전 로드 (21MB) — 실패해도 기존 연출로 계속
+if (heroSeoul) { try { await heroSeoul.load(); } catch (e) { console.error('hero load', e); } }
 applyAll(true);
 updateFxChip();
 // V4.6: restore the saved salon dye + equipped outfit on the freshly loaded CC0 character, and re-apply real Korea time/weather if the toggle was ON
@@ -16378,6 +16401,7 @@ window.__game = {
   state, garage, FX, FX_KEYS, applyFX, applyAll, toggleAll, startGame, step, renderFrame,
   QUALITY, applyQuality, getQuality: () => qualityName, assets, audio,
   camera, renderer, scene, track, world, post, shared, sun, hemi, skyMat, skyDome, envMaps, mats, mirrorRT, mirrorCam,
+  hero: heroSeoul, heroPost,
   get car() { return car; },
   selectCar, setTimeOfDay, setWeather, setRadio, setRadioVolume, carPhysics, CARS, CAR_CATS, findCar, TIME_VIS, WEATHER_VIS, RADIO_CHANNELS, CAR_META, PAINTS, TINTS,
   loadedGlb, carVisits: () => ({ ...carVisits }), getCarBuilds: () => carBuilds, carCache: carCacheState,
@@ -16704,6 +16728,14 @@ window.__game = {
   v410: v410DebugApi,
   // ---- V4.11 hooks: Seoul rain-night elevated expressway · wet-road streaks · undercover patrol · route map
   v411: v411DebugApi,
+};
+// ---- V4.14 hooks: 서울 빗길 1km 히어로 레이어 토글(before/after) · 통계
+window.__hero = {
+  setLayer: (name, on) => heroSeoul.setLayer(name, on),
+  getLayer: (name) => heroSeoul.layers[name],
+  layers: () => ({ ...heroSeoul.layers }),
+  stats: () => ({ ...heroSeoul.stats(), post: heroPost.stats, render: { calls: renderer.info.render.calls, tris: renderer.info.render.triangles } }),
+  hero: heroSeoul, post: heroPost,
 };
 
 // ------------------------------------------------------------------ V4.10.1 production guard
