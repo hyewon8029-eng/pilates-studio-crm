@@ -143,7 +143,7 @@ export const DEST_FRAC = [0.113, 0.300, 0.453, 0.660, 0.893];
 // physics: multipliers on the garage engine/tire setup — top (top speed), accel (acceleration),
 // steer (lateral response), grip (max lateral speed), roll (body roll & pitch lean).
 // V4.10.1: single version constant (document <title>, credits footer, diagnostics all read this)
-export const GAME_VERSION = '4.15.0';
+export const GAME_VERSION = '4.16.0';
 export const GAME_VERSION_LABEL = 'SNOW DRIFT 3D · V' + GAME_VERSION;
 export const CAR_CATS = [
   { id: 'all', name: '전체' },
@@ -197,25 +197,25 @@ export const CARS = [
   { id: 'k_truck',          name: '카고 박스 트럭',   sub: 'SKETCHFAB · INTERNATIONAL DURASTAR BOX TRUCK (CC BY 4.0)', cat: 'special', source: 'car:k_truck', len: 8.00, width: 2.27, physics: P('truck') },
   { id: 'k_truck_flat',     name: '빈티지 플랫베드',  sub: 'SKETCHFAB · 1938 VAIROGS V8 FLATBED (CC BY 4.0)', cat: 'special', source: 'car:k_truck_flat', len: 5.50, width: 2.11, physics: P('truck', { top: 0.78, accel: 0.66 }) },
   { id: 'k_van',            name: '시티 밴',          sub: 'TEVY · KEI VAN',             cat: 'special', source: 'car:k_van',             len: 3.39, width: 1.78, physics: P('van') },
-  { id: 'k_taxi',           name: '노란 택시',        sub: 'TEVY · YELLOW TAXI CAB',            cat: 'sedan', source: 'car:k_taxi',            len: 5.05, width: 2.13, physics: P('sedan') },
+  { id: 'k_taxi',           name: '노란 택시',        sub: 'SKETCHFAB · FORD CROWN VICTORIA NY TAXI (CC BY 4.0)',            cat: 'sedan', source: 'car:k_taxi',            len: 5.05, width: 2.03, physics: P('sedan') },
   { id: 'k_police',         name: 'IRONCREST IC-8 Warden', sub: 'SKETCHFAB · 2016 FORD MUSTANG POLICE BARRICADE (CC BY 4.0)', cat: 'sedan', source: 'car:k_police', len: 4.78, width: 1.93, physics: P('sedan', { top: 0.99, accel: 1.02 }) },
   // ---- rgsdev Free Low Poly Vehicles Pack (CC0, Raphael Gonçalves / OGA) — FBX→GLB converted, 13 distinct bodies
   { id: 'rgs_ambulance',    name: '구급차 (GAZelle)', sub: 'SKETCHFAB · 2024 GAZELLE NEXT AMBULANCE (CC BY 4.0)', cat: 'special', source: 'car:rgs_ambulance', len: 5.80, width: 2.31, physics: P('emergency') },
-  { id: 'rgs_bus',          name: '시티 버스',        sub: 'TEVY · LOW-FLOOR CITY BUS',             cat: 'special', source: 'car:rgs_bus',          len: 12.40, width: 2.89, physics: P('bus') },
+  { id: 'rgs_bus',          name: '시티 버스',        sub: 'SKETCHFAB · CITY BUS FULL INTERIOR (CC BY 4.0)',             cat: 'special', source: 'car:rgs_bus',          len: 12.40, width: 2.06, physics: P('bus') },
   { id: 'rgs_firetruck',    name: '에어리얼 소방차',  sub: 'SKETCHFAB · FIREENGINE AERIAL LADDER (CC BY 4.0)',       cat: 'special', source: 'car:rgs_firetruck',    len: 11.00, width: 2.37, physics: P('emergency', { top: 0.80, accel: 0.70 }) },
   { id: 'rgs_hatchback',    name: '컴팩트 해치백',    sub: 'SKETCHFAB · HONDA CIVIC TYPE-R (CC BY 4.0)',       cat: 'classic', source: 'car:rgs_hatchback',   len: 4.56, width: 2.03, physics: P('classic', { steer: 1.12 }) },
   { id: 'rgs_limousine',    name: '플래그십 세단',  sub: 'SKETCHFAB · ROLLS ROYCE GHOST (CC BY 4.0)',       cat: 'sedan', source: 'car:rgs_limousine',     len: 5.55, width: 2.24, physics: P('sedan', { top: 0.86, accel: 0.76, steer: 0.72, roll: 1.35 }) },
   { id: 'rgs_monster_truck', name: '몬스터 트럭 빅풋', sub: 'SKETCHFAB · BOOTLEG BIGFOOT MONSTER TRUCK (CC BY 4.0)', cat: 'suv', source: 'car:rgs_monster_truck', len: 5.60, width: 3.66, physics: P('suv', { top: 0.82, accel: 0.78, roll: 1.70 }) },
   { id: 'rgs_muscle',       name: '머슬 쿠페',        sub: 'SKETCHFAB · FORD MUSTANG SHELBY GT500 (CC BY 4.0)',          cat: 'sport', source: 'car:rgs_muscle',        len: 4.82, width: 2.08, physics: P('sport', { accel: 1.12, steer: 0.86, roll: 1.10 }) },
   { id: 'rgs_pickup',       name: '픽업트럭',         sub: 'TEVY · CREW-CAB PICKUP',          cat: 'suv',   source: 'car:rgs_pickup',        len: 5.30, width: 2.21, physics: P('suv') },
-  { id: 'rgs_sedan',        name: '클래식 세단',      sub: 'TEVY · CITY TAXI',           cat: 'sedan', source: 'car:rgs_sedan',         len: 4.70, width: 1.75, physics: P('sedan') },
+  { id: 'rgs_sedan',        name: '클래식 세단',      sub: 'SKETCHFAB · VOLKSWAGEN PASSAT B5 (CC BY 4.0)',           cat: 'sedan', source: 'car:rgs_sedan',         len: 4.70, width: 1.95, physics: P('sedan') },
   { id: 'rgs_sports',       name: '스포츠 쿠페 90',   sub: 'SKETCHFAB · MAZDA RX-7 (CC BY 4.0)',          cat: 'sport', source: 'car:rgs_sports',        len: 4.30, width: 2.03, physics: P('sport') },
-  { id: 'rgs_suv',          name: '패밀리 SUV',       sub: 'TEVY · FAMILY MINIVAN',             cat: 'suv',   source: 'car:rgs_suv',           len: 5.14, width: 2.25, physics: P('suv') },
+  { id: 'rgs_suv',          name: '패밀리 SUV',       sub: 'SKETCHFAB · 2022 TOYOTA SIENNA XLE (CC BY 4.0)',             cat: 'suv',   source: 'car:rgs_suv',           len: 5.14, width: 2.29, physics: P('suv') },
   { id: 'rgs_truck',        name: '대형 카고 트럭',   sub: 'TEVY · SEMI TRUCK AND TRAILER',           cat: 'special', source: 'car:rgs_truck',       len: 20.03, width: 3.27, physics: P('truck') },
-  { id: 'rgs_van',          name: '카고 밴',          sub: 'TEVY · CYBER CARGO VAN',             cat: 'special', source: 'car:rgs_van',           len: 5.81, width: 2.59, physics: P('van') },
+  { id: 'rgs_van',          name: '카고 밴',          sub: 'SKETCHFAB · 2005 MERCEDES SPRINTER (CC BY 4.0)',             cat: 'special', source: 'car:rgs_van',           len: 5.90, width: 2.06, physics: P('van') },
   // ---- single CC0 models (OpenGameArt)
-  { id: 'redcar',           name: '레드 컴팩트',      sub: 'TEVY · FIVE-DOOR HATCHBACK',       cat: 'classic', source: 'car:redcar',          len: 4.10, width: 2.03, physics: P('classic', { top: 0.9, accel: 0.92, steer: 1.06 }) },
-  { id: 'lyricsz_jeep',     name: '블루 지프 4x4',    sub: 'TEVY · OFF-ROAD 4X4',      cat: 'suv',   source: 'car:lyricsz_jeep',      len: 4.57, width: 2.16, physics: P('suv') },
+  { id: 'redcar',           name: '레드 컴팩트',      sub: 'SKETCHFAB · TOYOTA GR COROLLA 2023 (CC BY 4.0)',       cat: 'classic', source: 'car:redcar',          len: 4.38, width: 2.06, physics: P('classic', { top: 0.9, accel: 0.92, steer: 1.06 }) },
+  { id: 'lyricsz_jeep',     name: '블루 지프 4x4',    sub: 'SKETCHFAB · LAND ROVER DEFENDER 110 (CC BY 4.0)',      cat: 'suv',   source: 'car:lyricsz_jeep',      len: 4.60, width: 2.29, physics: P('suv') },
   // ---- V4.1.4 Sketchfab CC BY 4.0 extras (clean provenance only — the 8 provenance-warning models are excluded)
   { id: 'ferrari_288_gto',  name: 'MARVELLA M-8 Lampo', sub: 'SKETCHFAB · FERRARI 288 GTO CLASSIC SUPER CAR (CC BY 4.0)', cat: 'sport', source: 'car:ferrari_288_gto', len: 4.29, width: 1.92, physics: P('sport', { top: 1.02, accel: 1.14, steer: 1.05, grip: 1.04, roll: 0.90 }) },
   { id: 'lamborghini_centenario', name: 'VALENTE V-10 Fiamma', sub: 'SKETCHFAB · LAMBORGHINI CENTENARIO LP-770 (CC BY 4.0)', cat: 'sport', source: 'car:lamborghini_centenario', len: 4.92, width: 2.24, physics: P('sport', { top: 1.07, accel: 1.28, steer: 1.12, grip: 1.07, roll: 0.86 }) },

@@ -84,11 +84,11 @@ export const CAR_META = {
     mats: { paint: ["paint_body", "rim_paint_body"], glass: ["glass"], rim: ["rim_paint_body", "rim_paint", "rim_machined"], tire: ["tire"], head: ["light_front_body"], tail: ["lamp_red_body", "light_rear_body"], amber: ["lamp_amber_body"], caliper: ["caliper"] },
   },
   "k_taxi": {
-    provider: "tevy.dev", tag: "TEVY", title: "YELLOW TAXI CAB",
-    license: "CC0 1.0 Universal", credit: "\"Yellow Taxi Cab\" by tevy.dev (https://tevy.dev/models/yellow-taxi), CC0 1.0",
-    interior: true, atlas: false,
-    len: 5.05, width: 2.13, height: 1.66,
-    mats: { paint: ["paint_body", "rim_paint_body", "paint"], glass: ["glass"], rim: ["rim_paint_body", "rim_paint", "rim_machined"], tire: ["tire"], head: ["light_front_body"], tail: ["lamp_red_body", "light_rear_body"], amber: [], caliper: ["caliper"] },
+    provider: "sketchfab", tag: "SKETCHFAB", title: "Ford Crown Victoria New York Taxi Yellow Cab",
+    license: "CC BY 4.0", credit: "\"Ford Crown Victoria New York Taxi Yellow Cab\" by niev — https://sketchfab.com/3d-models/ford-crown-victoria-new-york-taxi-yellow-cab-46fe8a3fd613484f8fee73a18840dcf6 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (front -Z, ground y=0, metres), static meshes merged per material, wheel groups separated, debranded to virtual brand marks, compressed with gltfpack (meshopt+WebP); Ford oval & NYC TAXI livery repainted to IRONCREST IC-4 Citycab, decimated 50%",
+    interior: true, atlas: false, flip: true, noVirtualMirror: true, eye: [-0.365, 1.08, 0.0], cockpitPitch: -0.05, cabinDomeI: 0.55, cabinDashI: 0.2,
+    len: 5.05, width: 2.03, height: 1.50,
+    mats: { paint: ["08_-_Default"], glass: ["glass", "d_glass", "o_glass"], rim: ["chrome"], tire: ["black_m"], head: [], tail: [], amber: [], caliper: [] },
   },
   "k_police": {
     provider: "sketchfab", tag: "SKETCHFAB", title: "2016 | FORD MUSTANG POLICE BARRICADE",
@@ -99,18 +99,18 @@ export const CAR_META = {
     mats: { paint: ["body2_ok.1", "body2_ok.2"], glass: ["glass"], rim: [], tire: [], head: [], tail: [], amber: [], caliper: [] },
   },
   "rgs_bus": {
-    provider: "tevy.dev", tag: "TEVY", title: "LOW-FLOOR CITY BUS",
-    license: "CC0 1.0 Universal", credit: "\"Low-Floor City Bus\" by tevy.dev (https://tevy.dev/models/city-bus), CC0 1.0",
-    interior: true, atlas: false,
-    len: 12.40, width: 2.89, height: 3.10,
-    mats: { paint: ["paint_body", "roof_paint_body"], glass: ["glass"], rim: ["rim_paint", "rim_machined"], tire: ["tire"], head: ["light_front_body"], tail: ["lamp_red_body", "light_rear_body"], amber: ["lamp_amber_body"], caliper: ["caliper"] },
+    provider: "sketchfab", tag: "SKETCHFAB", title: "A long City Bus (FULL INTERIOR)",
+    license: "CC BY 4.0", credit: "\"A long City Bus (FULL INTERIOR)\" by mixmamo.studio — https://sketchfab.com/3d-models/a-long-city-bus-full-interior-43d21ebcf51f45da9da0ccb0e6aad19a — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (front -Z, ground y=0, metres), static meshes merged per material, wheel groups separated, debranded to virtual brand marks, compressed with gltfpack (meshopt+WebP); decimated 50%",
+    interior: true, atlas: false, flip: true, noVirtualMirror: true, eye: [-0.45, 2.25, -4.40], cockpitPitch: -0.04, cabinDomeI: 0.7, cabinDashI: 0.22,
+    len: 12.40, width: 2.06, height: 2.33,
+    mats: { paint: [], glass: ["Vehicle_Exterior_mm_window", "Translucent_Glass_Gray5"], rim: [], tire: [], head: [], tail: [], amber: [], caliper: [] },
   },
   "redcar": {
-    provider: "tevy.dev", tag: "TEVY", title: "FIVE-DOOR HATCHBACK",
-    license: "CC0 1.0 Universal", credit: "\"Five-Door Hatchback\" by tevy.dev (https://tevy.dev/models/hatchback), CC0 1.0",
-    interior: true, atlas: false,
-    len: 4.10, width: 2.03, height: 1.47,
-    mats: { paint: ["paint_body", "paint"], glass: ["glass"], rim: ["rim_paint", "rim_machined"], tire: ["tire"], head: ["light_front_body"], tail: ["lamp_red_body", "light_rear_body", "light_rear"], amber: [], caliper: ["caliper"] },
+    provider: "sketchfab", tag: "SKETCHFAB", title: "2023 Toyota GR Corolla",
+    license: "CC BY 4.0", credit: "\"2023 Toyota GR Corolla\" by srineshchethiya — https://sketchfab.com/3d-models/2023-toyota-gr-corolla-204283fa663d4ccea7f3bdfd1ba6680e — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (front -Z, ground y=0, metres), static meshes merged per material, wheel groups separated, debranded to virtual brand marks, compressed with gltfpack (meshopt+WebP); decimated 70%",
+    interior: true, atlas: false, flip: true, noVirtualMirror: true, eye: [-0.34, 1.02, -0.05], cockpitPitch: -0.05, cabinDomeI: 0.6, cabinDashI: 0.2,
+    len: 4.38, width: 2.06, height: 1.49,
+    mats: { paint: ["paint"], glass: ["glass", "window_black", "glass_2"], rim: ["rim_detail"], tire: ["tyre"], head: ["lights"], tail: ["tail"], amber: ["glass_amber"], caliper: ["calliper"] },
   },
   "rgs_muscle": {
     provider: "sketchfab", tag: "SKETCHFAB", title: "FORD MUSTANG SHELBY GT500",
@@ -128,11 +128,11 @@ export const CAR_META = {
     mats: { paint: ["paint_body.001", "paint_body", "paint"], glass: ["glass"], rim: ["rim_paint", "rim_machined"], tire: ["tire"], head: ["light_front_body"], tail: ["lamp_red", "light_rear"], amber: [], caliper: ["caliper"] },
   },
   "rgs_sedan": {
-    provider: "tevy.dev", tag: "TEVY", title: "CITY TAXI",
-    license: "CC0 1.0 Universal", credit: "\"City Taxi\" by tevy.dev (https://tevy.dev/models/city-taxi), CC0 1.0",
-    interior: true, atlas: false,
-    len: 4.70, width: 1.75, height: 1.52,
-    mats: { paint: ["paint_body", "paint"], glass: ["glass"], rim: ["plate_rim_body", "rim_paint", "rim_machined"], tire: ["tire"], head: ["light_front_body"], tail: ["lamp_red_body", "light_rear_body"], amber: ["lamp_amber_body"], caliper: ["caliper"] },
+    provider: "sketchfab", tag: "SKETCHFAB", title: "Volkswagen Passat B5",
+    license: "CC BY 4.0", credit: "\"Volkswagen Passat B5\" by romanian_guy_0069 — https://sketchfab.com/3d-models/volkswagen-passat-b5-4c3c05da2a3e46539cf324e756cc5e32 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (front -Z, ground y=0, metres), static meshes merged per material, wheel groups separated, debranded to virtual brand marks, compressed with gltfpack (meshopt+WebP); steering-hub VW emblem mesh removed",
+    interior: true, atlas: false, flip: true, noVirtualMirror: true, steerNode: "Steering_Wheel", eye: [-0.35, 1.25, 0.0], cockpitPitch: -0.05, cabinDomeI: 0.55, cabinDashI: 0.18,
+    len: 4.70, width: 1.95, height: 1.73,
+    mats: { paint: ["primary", "primary.001"], glass: ["window"], rim: ["chrome.001", "chrome.002", "chrome.003"], tire: ["body2", "body2.001", "body2.002", "body2.003"], head: ["front"], tail: ["brake", "left", "right"], amber: ["left.001", "right.001"], caliper: ["MaterialColors"] },
   },
   "rgs_sports": {
     provider: "sketchfab", tag: "SKETCHFAB", title: "MAZDA RX-7",
@@ -151,25 +151,25 @@ export const CAR_META = {
     mats: { paint: ["semi-truck_body0"], glass: ["glass"], rim: ["rim"], tire: ["tyre"], head: ["lamp"], tail: [], amber: [], caliper: ["caliper"] },
   },
   "rgs_van": {
-    provider: "tevy.dev", tag: "TEVY", title: "CYBER CARGO VAN",
-    license: "CC0 1.0 Universal", credit: "\"Cyber Cargo Van\" by tevy.dev (https://tevy.dev/models/cargo-hauler-van), CC0 1.0",
-    interior: false, atlas: false,
-    len: 5.81, width: 2.59, height: 3.08,
-    mats: { paint: ["cargo-hauler-van_body0"], glass: ["glass.001"], rim: ["rim"], tire: ["tyre"], head: [], tail: [], amber: [], caliper: ["caliper"] },
+    provider: "sketchfab", tag: "SKETCHFAB", title: "2005 Mercedes-Benz Sprinter",
+    license: "CC BY 4.0", credit: "\"2005 Mercedes-Benz Sprinter\" by Res1n — https://sketchfab.com/3d-models/2005-mercedes-benz-sprinter-573b461cf5cf43daaf33928a6c1b370d — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (front -Z, ground y=0, metres), static meshes merged per material, wheel groups separated, debranded to virtual brand marks, compressed with gltfpack (meshopt+WebP); decimated 45%",
+    interior: true, atlas: false, flip: true, noVirtualMirror: true, eye: [-0.42, 1.72, -1.10], cockpitPitch: -0.05, cabinDomeI: 0.6, cabinDashI: 0.2,
+    len: 5.90, width: 2.06, height: 2.44,
+    mats: { paint: ["carpaint"], glass: ["clearglass", "windowglass", "Material__1", "Material__2", "Material__3", "Material__4"], rim: ["chrome"], tire: ["tire"], head: [], tail: ["redglass"], amber: ["orangeglass"], caliper: ["blue"] },
   },
   "lyricsz_jeep": {
-    provider: "tevy.dev", tag: "TEVY", title: "OFF-ROAD 4X4",
-    license: "CC0 1.0 Universal", credit: "\"Off-Road 4x4\" by tevy.dev (https://tevy.dev/models/offroad-4x4), CC0 1.0",
-    interior: true, atlas: false,
-    len: 4.57, width: 2.16, height: 2.52,
-    mats: { paint: ["offroad-4x4_body0"], glass: ["glass"], rim: ["rim"], tire: ["tyre"], head: ["lamp"], tail: [], amber: [], caliper: ["caliper"] },
+    provider: "sketchfab", tag: "SKETCHFAB", title: "Land Rover Defender 110",
+    license: "CC BY 4.0", credit: "\"Land Rover Defender 110\" by meeww — https://sketchfab.com/3d-models/land-rover-defender-110-5773ec04488b46148816b5f7a9f3f44f — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (front -Z, ground y=0, metres), static meshes merged per material, wheel groups separated, debranded to virtual brand marks, compressed with gltfpack (meshopt+WebP); roof luggage tarp (Object_669) removed",
+    interior: true, atlas: false, flip: true, noVirtualMirror: true, eye: [-0.20, 1.50, 0.05], cockpitPitch: -0.15, cabinDomeI: 0.65, cabinDashI: 0.2,
+    len: 4.60, width: 2.29, height: 2.33,
+    mats: { paint: [], glass: ["glass", "Material.006"], rim: ["chrome"], tire: ["rubber"], head: [], tail: [], amber: [], caliper: [] },
   },
   "rgs_suv": {
-    provider: "tevy.dev", tag: "TEVY", title: "FAMILY MINIVAN",
-    license: "CC0 1.0 Universal", credit: "\"Family Minivan\" by tevy.dev (https://tevy.dev/models/family-minivan), CC0 1.0",
-    interior: true, atlas: false,
-    len: 5.14, width: 2.25, height: 1.74,
-    mats: { paint: ["paint_body", "paint"], glass: ["glass", "glass_privacy"], rim: ["rim_paint", "rim_machined"], tire: ["tire"], head: ["lens_clear", "light_front"], tail: ["lamp_red_body", "lens_red", "light_rear"], amber: ["lamp_amber"], caliper: ["caliper"] },
+    provider: "sketchfab", tag: "SKETCHFAB", title: "2022 Toyota Sienna XLE AWD",
+    license: "CC BY 4.0", credit: "\"2022 Toyota Sienna XLE AWD\" by FUNNY797 — https://sketchfab.com/3d-models/2022-toyota-sienna-xle-awd-02203105b05c49ab8fbcd4f1740c288b — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (front -Z, ground y=0, metres), static meshes merged per material, wheel groups separated, debranded to virtual brand marks, compressed with gltfpack (meshopt+WebP); plate repainted",
+    interior: true, atlas: false, flip: true, noVirtualMirror: true, eye: [-0.38, 1.24, 0.0], cockpitPitch: -0.05, cabinDomeI: 0.55, cabinDashI: 0.18,
+    len: 5.14, width: 2.29, height: 1.77,
+    mats: { paint: [], glass: ["material_49", "material_50", "material_51"], rim: [], tire: [], head: [], tail: [], amber: [], caliper: [] },
   },
   "k_delivery_flat": {
     provider: "sketchfab", tag: "SKETCHFAB", title: "FORD RANGER NEXT-GEN 2023 SPORT",
@@ -315,14 +315,14 @@ export const COCKPIT_FIX = {
   "rgs_limousine": { cockpitHideMats: ["int_blocking_shad"], cockpitPitch: -0.07, cockpitFixNote: "int_blocking_shad dash shell 0.53 m → hidden in cockpit, pitch −0.07" },
   // steering-wheel rim 0.69 m on the centre ray → eye raised 4 cm
   "ferrari_288_gto": { cockpitEye: [-0.32, 0.94, 0.25], cockpitFixNote: "steering-wheel rim 0.69 m → eye +4 cm" },
-  // open-top 4x4: windshield-frame body panel 0.37 m at −8° → eye raised 4 cm
-  "lyricsz_jeep": { cockpitEye: [-0.44, 1.52, 0.15], cockpitFixNote: "body panel 0.37 m at −8° → eye +4 cm" },
+  // V4.16: real 3D Defender 110 interior → eye measured inside the RHD/LHD driver seat (was a shared-rig fix)
+  "lyricsz_jeep": { cockpitEye: [-0.20, 1.50, 0.05], cockpitPitch: -0.15, cockpitFixNote: "V4.16: Defender 110 real interior, eye measured from the verified 1p probe" },
   // headrest right in front of the eye (seat back) → eye raised 2 cm, pitch −0.05
   "k_sedan_sports": { cockpitEye: [-0.36, 1.1, 0.06], cockpitPitch: -0.05, cockpitFixNote: "headrest 0.53 m → eye +2 cm, pitch −0.05" },
   // model bonnet edge 1.36–1.56 m at −6.6° → level camera (pitch 0)
   "rgs_hatchback": { cockpitPitch: 0.0, cockpitFixNote: "bonnet edge at 1.45 m → pitch 0" },
-  // painted (opaque) windscreen glass 1.64 m → level camera clears it (pitch −0.03)
-  "rgs_suv": { cockpitPitch: -0.03, cockpitFixNote: "opaque paint_body screen at 1.64 m → pitch −0.03" },
+  // V4.16: real 3D Sienna interior unlocked → the old shared-rig pitch fix no longer applies
+  "rgs_suv": { cockpitPitch: -0.05, cockpitFixNote: "V4.16: Sienna XLE real interior, verified 1p probe eye/pitch" },
   // bonnet 1.69–1.84 m at −3.4° → pitch +0.02, eye +2 cm
   // V4.15: real 3D interior unlocked → eye measured inside the model's own driver seat (was a shared-rig fix)
   "k_suv_luxury": { cockpitEye: [-0.4, 1.25, -0.35], cockpitPitch: 0.02, cockpitFixNote: "V4.15: model has no cabin geometry (hollow shell) → keeps the V4.15 luxury_suv cabin; original shared-rig eye fix kept" },

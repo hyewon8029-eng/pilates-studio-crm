@@ -683,3 +683,18 @@ Sketchfab 공개 모델(CC Attribution) — 출처·저작자·라이선스 표�
 - `k_suv_luxury`(Range Rover Sport 2018 by diw3d) 는 실내 형상이 없어(운전석 영역 버텍스 0) V4.15 콕핏 유지.
 - 배기음: muted.io "Free Sample Pack: Performance Cars" CC0 프리뷰 실녹음 가공 루프(`assets/audio/exhaust/*.ogg`, §V4.15 기존 그대로) 를 신규 4종 엔진 계열(V12·v8_sc·i4_na)에 매핑.
 - 도구: `tools/capture_v415.py` (V4.15 인게임 캡처/눈높이 프로브), 빌드 스크립트는 작업 저장소 `tmp/v415_build/`.
+
+## §33 · V4.16 — 실사 3D 실내 차량 7종 교체 반입 (Sketchfab CC BY 4.0) + DB11/M8 화면 텍스처 방향 수정
+
+| 게임 ID | 원제목 | 저작자 | 출처 (Sketchfab) | 라이선스 | 변경 내역 |
+|---|---|---|---|---|---|
+| `rgs_sedan` | Volkswagen Passat B5 | romanian_guy_0069 | https://sketchfab.com/3d-models/volkswagen-passat-b5-4c3c05da2a3e46539cf324e756cc5e32 | CC BY 4.0 | 정규화(front −Z·지면 y=0·m), 정적 메시 재질 병합, 바퀴 4륜/스티어링 그룹 분리, 스티어링 허브 VW 엠블럼 메시 제거, gltfpack(meshopt+WebP) · 1.71MB · 155k tris |
+| `rgs_suv` | 2022 Toyota Sienna XLE AWD | FUNNY797 | https://sketchfab.com/3d-models/2022-toyota-sienna-xle-awd-02203105b05c49ab8fbcd4f1740c288b | CC BY 4.0 | 정규화·병합·바퀴 그룹 분리, 번호판('San Andreas') → V-X5 Familie 재도색, CarPlay 앱 아이콘 'TOYOTA' → VALKEN, gltfpack · 3.45MB |
+| `k_taxi` | Ford Crown Victoria New York Taxi Yellow Cab | niev | https://sketchfab.com/3d-models/ford-crown-victoria-new-york-taxi-yellow-cab-46fe8a3fd613484f8fee73a18840dcf6 | CC BY 4.0 | 정규화·병합·바퀴 그룹 분리(6 prim×4), Ford 오벌 → IRONCREST 엠블럼, 'NYC TAXI'/요금 스티커/메달리온 행 → IC-4 Citycab, gltfpack -si 0.5 · 3.17MB · 610k tris |
+| `lyricsz_jeep` | Land Rover Defender 110 | meeww | https://sketchfab.com/3d-models/land-rover-defender-110-5773ec04488b46148816b5f7a9f3f44f | CC BY 4.0 | 정규화·병합·바퀴 그룹 분리, 루프 짐 타프 `Object_669` 제거, gltfpack · 4.60MB · 651k tris |
+| `rgs_van` | 2005 Mercedes-Benz Sprinter | Res1n | https://sketchfab.com/3d-models/2005-mercedes-benz-sprinter-573b461cf5cf43daaf33928a6c1b370d | CC BY 4.0 | 정규화·병합·바퀴 그룹 분리(무텍스처 소재), gltfpack -si 0.45 · 2.61MB · 517k tris |
+| `rgs_bus` | A long City Bus (FULL INTERIOR) | mixmamo.studio | https://sketchfab.com/3d-models/a-long-city-bus-full-interior-43d21ebcf51f45da9da0ccb0e6aad19a | CC BY 4.0 | 정규화·병합, gltfpack -si 0.5 · 4.28MB · 437k tris (바퀴 그룹 미분리 — 한계 참고) |
+| `redcar` | 2023 Toyota GR Corolla | srineshchethiya | https://sketchfab.com/3d-models/2023-toyota-gr-corolla-204283fa663d4ccea7f3bdfd1ba6680e | CC BY 4.0 | 정규화·병합·바퀴 그룹 분리, gltfpack -si 0.7 · 2.22MB · 337k tris |
+
+- V4.15 반입 `db11_gt` · `sturm_m8` 의 화면/계기/실내 텍스처는 원본 아틀라스가 수직 반전(v=0 아래) 저장이라 1p 디스플레이가 상하 반전되던 것을 V4.16에서 바로잡음(디스플레이 좌표에서 정방향으로 다시 그려 저장). DB11 내비 'VALKEN / DB-V12 GT', M8 iDrive 'STURM / S8 COUPÉ', M8 계기 'S8 / STURM AWD', 뱃지/라이트/실내 아틀라스 모두 정방향 확인.
+- 보류/제외(권리·모델 사유): `k_hatchback_sports`(Puma Rally1 — 작가 댓글 EA WRC 2023), `k_race`(Audi F1 FOM 표기), `k_suv`(Kozak-2 — 핸들·계기 없음), `rgs_hatchback`(Civic — 껍데기), `k_delivery_flat`(Silverado — vk.com 파생 출처), `k_orban` 없음. `base_911_player_car`(Porsche 911 GT3 RS)는 검증 통과·스테이징(`tmp/v416_fleet/models/2023_porsche_911_gt3_rs`)만 하고 이번 빌드에 넣지 않음: 스타터 911은 `makePlayerCar` 전용 리그(절차적 GT3 윙·엔진커버·리어그릴·엠블럼)라 교체 시 별도 이전 작업이 필요하고, 포르쉐 크레스트/레터링/리버리 데칼(i0·i20·i22·i25) 전면 데브랜드가 남아 있음.

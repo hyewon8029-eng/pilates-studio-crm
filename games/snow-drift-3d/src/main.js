@@ -1,7 +1,7 @@
 // SNOW DRIFT 3D V3 — open-world streamed drive with 5 biomes, auto-drive + manual PDK,
 // exit/enter on-foot mode, 4 cameras, cockpit, 13-category garage tuning, FX pipeline & HUD.
 import * as THREE from 'three';
-import { formatKRW, formatKRWShort } from './currency.js';
+import { formatKRW, formatKRWShort, formatWalletKRW } from './currency.js';
 import { buildTrack, makeWorldMaterials, buildWorld } from './world.js';
 import { makePlayerCar, makeVinishPlayerCar, makeRealisticPlayerCar, makeTrafficFactory } from './car.js';
 import { CAR_META } from './car_meta.js';
@@ -1727,6 +1727,10 @@ elCamBtn.addEventListener('click', (e) => { e.stopPropagation(); cycleCamera(); 
 
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let camInit = false;
+// V4.16: TRUE only on frames where updateCamera() actually placed the camera at the cockpit eye (mode === 'cockpit', no
+// exterior CAM_OVERRIDE, not drone/passenger/chase/cinematic/hood). Camera-attached 1p meshes (wiper blades, V4.4 cabin
+// fibre rig) MUST key off this — state.cameraMode alone left the wipers hovering in external / close-up / override views.
+let cockpitCamActive = false;
 function carWorldPos(f, lat, out) { out.set(f.px + f.rx * lat, 0.015, f.pz + f.rz * lat); return out; }
 function desiredCamera(f, outPos, outLook) {
   const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
@@ -1771,6 +1775,7 @@ function teleportToS(s) {
 }
 
 function updateCamera(dt, f) {
+  cockpitCamActive = false;
   const portrait = camera.aspect < 0.82;
   let fovT = 58;
   // V4.1.4: aspect-aware cockpit FOV — 82° on wide screens, up to 88° on narrow/portrait screens so the sides
@@ -1793,6 +1798,7 @@ function updateCamera(dt, f) {
   if (Math.abs(camera.near - near) > 1e-4) { camera.near = near; camera.updateProjectionMatrix(); }
 
   if (mode === 'cockpit' || mode === 'hood') {
+    cockpitCamActive = mode === 'cockpit';
     const rig = car.cameraRig;
     const local = (mode === 'cockpit' ? rig.cockpit : rig.hood).clone();
     // pitch kick & shake
@@ -3580,9 +3586,9 @@ window.addEventListener('contextmenu', (e) => e.preventDefault());
 // V3.5 — wallet · shop (cars / tuning / packs) · jobs (12) · NPC crew · photo mode · wipers · hazard
 // ==================================================================================================
 function refreshWalletUI() {
-  if (elCoinTxt) elCoinTxt.textContent = formatKRW(save.coins);
+  if (elCoinTxt) elCoinTxt.textContent = formatWalletKRW(save.coins);
   if (elGemTxt) elGemTxt.textContent = String(save.diamonds);
-  if (elShopWallet) elShopWallet.textContent = `${formatKRW(save.coins)} · 젬 ${save.diamonds}`;
+  if (elShopWallet) elShopWallet.textContent = `${formatWalletKRW(save.coins)} · 젬 ${save.diamonds}`;
   if (elStampTxt) elStampTxt.textContent = `${STAMP_IDS.filter((id) => save.stamps[id]).length}/5`;
 }
 function gainCoins(n, kind = 'bonus') {
@@ -4691,7 +4697,10 @@ const wiper = (() => {
 })();
 function updateWiper(dt) {
   const raining = state.rainAmt > 0.05 || state.snowAmt > 0.4;
-  const active = state.mode === 'playing' && state.appMode === 'drive' && state.cameraMode === 'cockpit' && raining && !state.photo.on;
+  // V4.16: wipers are camera-attached (view space) → show ONLY while the camera really sits at the cockpit eye. Chase /
+  // hood / cinematic / passenger / drone / exterior CAM_OVERRIDE / showroom / photo views always hide them.
+  const inCockpit = cockpitCamActive && !state.droneOn && !(v45 && v45.showroom && v45.showroom.active);
+  const active = state.mode === 'playing' && state.appMode === 'drive' && state.cameraMode === 'cockpit' && inCockpit && raining && !state.photo.on;
   wiper.active = active;
   if (wiper.group.visible !== active) wiper.group.visible = active;
   if (!active) { wiper.t = 0; wiper.sweep = 0; wiper.angle = WIPER_REST; for (const p of wiper.pivots) p.rotation.z = WIPER_REST; return; }
@@ -5041,7 +5050,7 @@ function closeProperties() { if (elPropPanel) elPropPanel.classList.remove('open
 function buildPropertiesBody() {
   if (!elPropBody) return;
   elPropBody.innerHTML = '';
-  if (elPropWallet) elPropWallet.textContent = `${formatKRW(save.coins)} · ${save.ownedProperties.length}/${props.list.length}`;
+  if (elPropWallet) elPropWallet.textContent = `${formatWalletKRW(save.coins)} · ${save.ownedProperties.length}/${props.list.length}`;
   elPropTabs.querySelectorAll('.p-tab').forEach((b) => b.classList.toggle('on', b.dataset.f === propFilter));
   let list = props.list.slice();
   if (propFilter === 'sale') list = list.filter((p) => !save.ownedProperties.includes(p.id));
@@ -5567,12 +5576,12 @@ function closePhone() { state.phone.open = false; if (elPhonePanel) elPhonePanel
 function renderPhone(view) {
   if (view) state.phone.view = view;
   if (!elPhoneBody) return;
-  elPhoneClock.textContent = `${autoTimeLabel(state.autoTimePhase)} · ${formatKRW(save.coins)}`;
+  elPhoneClock.textContent = `${autoTimeLabel(state.autoTimePhase)} · ${formatWalletKRW(save.coins)}`;
   elPhoneBody.innerHTML = '';
   const v = state.phone.view;
   if (v === 'home') {
     const note = document.createElement('div'); note.className = 'phone-note';
-    note.textContent = `${formatKRW(save.coins)} · 젬 ${save.diamonds} · ${Math.round(state.health)}% · ${Math.round(state.fuel)}% · ${save.ownedProperties.length}채 ·  ${state.wanted}`;
+    note.textContent = `${formatWalletKRW(save.coins)} · 젬 ${save.diamonds} · ${Math.round(state.health)}% · ${Math.round(state.fuel)}% · ${save.ownedProperties.length}채 ·  ${state.wanted}`;
     elPhoneBody.appendChild(note);
   } else if (v === 'travel') {
     const note = document.createElement('div'); note.className = 'phone-note'; note.textContent = '빠른 이동 — 내 집 · 직업 건물 7동';
@@ -7826,7 +7835,7 @@ function v44CabinSync(dt, en) {
   // V4.15: cars with their own modelled 3D interior (CAR_META[id].interior) never show the V4.4 violet LED fibre rig —
   // its camera-space dash line / door lines / woofer ring floated over real dashboards and read as cheap overlay junk.
   const realInt = !!(CAR_META[state.carId] && CAR_META[state.carId].interior) || !!(car && car.v415 && car.v415.cabin);
-  const show = state.cameraMode === 'cockpit' && state.appMode === 'drive' && state.mode === 'playing' && !state.photo.on && !realInt;
+  const show = cockpitCamActive && state.cameraMode === 'cockpit' && state.appMode === 'drive' && state.mode === 'playing' && !state.photo.on && !realInt;
   if (v44Cabin.group.visible !== show) v44Cabin.group.visible = show;
   v44Cabin.runtime.visible = show;
   const rs = v44Rhythm.state();
@@ -8462,7 +8471,7 @@ function v44RenderMarketPanel() {
   const st = v44Market.state(); const c = st.counts;
   v44MarketMenu();
   // --- wallet & honest status
-  { const sec = v44Sec('MARKET — 거래 현황', `${formatKRW(save.coins)}`);
+  { const sec = v44Sec('MARKET — 거래 현황', `${formatWalletKRW(save.coins)}`);
     const kv = v44El('div', 'v4-kv');
     v44Kv(kv, '내 매물', `${c.local}건 (로컬)`); v44Kv(kv, '테스트 매물', `${c.test}건 — 기본 0건, 테스트 모드의 [테스트 매물 1건 생성] 버튼으로만 생성 (저장 안 됨)`, c.test ? 'warn' : '');
     v44Kv(kv, '온라인 매물', `${c.online}건${st.onlineActive ? '' : ' — 오프라인 (공개 서버 미배포)'}`);
@@ -10354,7 +10363,7 @@ function v46UpdateWashHud() {
   if (elV46WashName) elV46WashName.textContent = `SELF WASH · ${prog ? (prog.finished ? '세차 완료' : prog.stageName) : '셀프 세차 베이'}`;
   const glossNow = prog ? prog.gloss : CW.computeGloss(v420EnsureWash());
   if (elV46WashInfo) elV46WashInfo.textContent = `${Math.round((prog ? prog.overall : 0) * 100)}% · 광택 ${Math.round(glossNow)}%`;
-  if (elV46WashInfo2) elV46WashInfo2.textContent = `오염 먼지 ${vis.dust.toFixed(0)}% · 흙탕 ${vis.mud.toFixed(0)}% · 거품 ${prog ? Math.round(prog.foam) : 0}% · 물 ${prog && washSession ? washSession.waterLeft.toFixed(0) : (save.washTank ? save.washTank.waterL : 240)} L · 거품통 ${prog && washSession ? washSession.foamLeft.toFixed(1) : (save.washTank ? save.washTank.foamL : 18)} L · ${formatKRW(save.coins)}`;
+  if (elV46WashInfo2) elV46WashInfo2.textContent = `오염 먼지 ${vis.dust.toFixed(0)}% · 흙탕 ${vis.mud.toFixed(0)}% · 거품 ${prog ? Math.round(prog.foam) : 0}% · 물 ${prog && washSession ? washSession.waterLeft.toFixed(0) : (save.washTank ? save.washTank.waterL : 240)} L · 거품통 ${prog && washSession ? washSession.foamLeft.toFixed(1) : (save.washTank ? save.washTank.foamL : 18)} L · ${formatWalletKRW(save.coins)}`;
   if (elV46WashRefill) elV46WashRefill.disabled = !v46State.bayActive;
 }
 function v46WashFx(dt) {
@@ -10776,7 +10785,7 @@ function v46RenderSalonPanel() {
     v44Kv(kv, '현재 머리', `${L46.SALON_STYLES[cur.styleIdx].name} (${L46.SALON_STYLES[cur.styleIdx].id}) · ${cur.dyeId ? L46.dyeById(cur.dyeId).name : '염색 없음'}`);
     v44Kv(kv, '미리보기', `${L46.SALON_STYLES[p.styleIdx].name} · ${p.dyeId ? L46.dyeById(p.dyeId).name : '염색 없음'}`, 'ok');
     v44Kv(kv, '성별', cur.gender === 'f' ? '여성 (롱 · 포니테일)' : '남성 (숏 컷 · 슬릭 숏)');
-    v44Kv(kv, '결제 예정', `${formatKRW(q.total)} (스타일 ${formatKRW(q.styleCost)} + 염색 ${formatKRW(q.dyeCost)}) · 보유 ${formatKRW(save.coins)}`, q.total > save.coins ? 'warn' : '');
+    v44Kv(kv, '결제 예정', `${formatKRW(q.total)} (스타일 ${formatKRW(q.styleCost)} + 염색 ${formatKRW(q.dyeCost)}) · 보유 ${formatWalletKRW(save.coins)}`, q.total > save.coins ? 'warn' : '');
     sec.appendChild(kv);
     const row = v46El('div', 'v4-row');
     row.appendChild(v45Btn(`시술 확정 · 결제 (${formatKRW(q.total)})`, 'v4-btn', () => { v46SalonConfirm(); }, 'v46SalonConfirm'));
@@ -10901,7 +10910,7 @@ function v46RenderFashionPanel() {
     v44Kv(kv, '매장', `${store.name} · ${store.en} — ${venue === 'boutique' ? '명품 부티크 (고가)' : '보세 · 스트리트 캐주얼 (저가)'}`);
     v44Kv(kv, '장착', `상의 ${w.equipped.top ? L46.wardrobeById(w.equipped.top).name : '기본'} · 하의 ${w.equipped.bottom ? L46.wardrobeById(w.equipped.bottom).name : '기본'} · 슈즈 ${w.equipped.shoes ? L46.wardrobeById(w.equipped.shoes).name : '기본'}`);
     v44Kv(kv, '미리보기', v46State.fashion.tryId ? L46.wardrobeById(v46State.fashion.tryId).name : '없음 — [피팅]을 누르면 즉시 3D 착용', v46State.fashion.tryId ? 'ok' : '');
-    v44Kv(kv, '지갑', `${formatKRW(save.coins)} · 보유 의류 ${w.owned.length}/${L46.WARDROBE.length}`);
+    v44Kv(kv, '지갑', `${formatWalletKRW(save.coins)} · 보유 의류 ${w.owned.length}/${L46.WARDROBE.length}`);
     sec.appendChild(kv);
     const row = v46El('div', 'v4-row');
     const other = venue === 'boutique' ? 'street' : 'boutique';
@@ -11268,7 +11277,7 @@ function v47RenderPlatePanel() {
   const online = snap.onlineActive;
   if (elV47PlateNote) { elV47PlateNote.textContent = online ? '온라인 경매' : '로컬 경매'; elV47PlateNote.dataset.state = online ? 'ok' : 'off'; }
   // summary
-  { const sec = v44Sec('번호판 경매장', `보유 ${snap.owned.length}장 · 장착 ${snap.equippedDef ? snap.equippedDef.text : PLATE_RULES.DEFAULT_TEXT} · 지갑 ${formatKRW(save.coins)}`);
+  { const sec = v44Sec('번호판 경매장', `보유 ${snap.owned.length}장 · 장착 ${snap.equippedDef ? snap.equippedDef.text : PLATE_RULES.DEFAULT_TEXT} · 지갑 ${formatWalletKRW(save.coins)}`);
     const kv = v46El('div', 'v4-kv');
     v44Kv(kv, '모드', online ? '온라인 경매 — 같은 방 실제 플레이어와 입찰 · 즉시구매' : '로컬 경매 — 오프라인 (가짜 입찰자 없음) · 경매장 4종 입찰/즉시구매 + 커스텀 발급', online ? 'ok' : '');
     v44Kv(kv, '장착 중', snap.equippedDef ? `${snap.equippedDef.text} · ${snap.equippedDef.name} (${v47PlateRarityName(snap.equippedDef.rarity)})` : `기본 · ${PLATE_RULES.DEFAULT_TEXT}`, snap.equippedDef ? 'ok' : '');
@@ -12761,7 +12770,7 @@ function v48RenderAssetPanel() {
   const m = snap.membership;
   if (elV48AssetNote) { elV48AssetNote.textContent = online ? '온라인' : '로컬 자산'; elV48AssetNote.dataset.state = online ? 'ok' : 'off'; }
   // 1) portfolio summary
-  { const sec = v44Sec('하이엔드 포트폴리오', `총자산 ${formatKRW(m.total)} · ${m.tierName} 멤버십 · 지갑 ${formatKRW(save.coins)}`);
+  { const sec = v44Sec('하이엔드 포트폴리오', `총자산 ${formatKRW(m.total)} · ${m.tierName} 멤버십 · 지갑 ${formatWalletKRW(save.coins)}`);
     const kv = v46El('div', 'v4-kv');
     v44Kv(kv, '총자산', `${formatKRW(m.total)} → ${m.tierName} (${m.tierKo}) · ${m.next ? `다음 ${m.nextName} 까지 ${formatKRW(m.toNext)}` : '최상위 BLACK 등급'}`, 'ok');
     v44Kv(kv, '구성', `현금 ${formatKRW(m.breakdown.cash)} · 차량 ${formatKRW(m.breakdown.cars)} · 부동산 ${formatKRW(m.breakdown.properties)} · 상업 ${formatKRW(m.breakdown.commercial)} · 한정판 ${formatKRW(m.breakdown.limited)} · 요트 ${formatKRW(m.breakdown.yacht)} · 헬기 ${formatKRW(m.breakdown.heli)}`);

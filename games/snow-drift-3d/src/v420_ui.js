@@ -9,7 +9,7 @@
 import * as FUEL from './fuel_tires.js';
 import * as LIV from './livery_editor.js';
 import * as CW from './carwash_dyno.js';
-import { formatKRW } from './currency.js';
+import { formatKRW, formatWalletKRW } from './currency.js';
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -142,7 +142,7 @@ export function createV420UI(ctx) {
     s2.appendChild(mx);
     fuelBody.appendChild(s2);
 
-    if (fuelWallet) fuelWallet.textContent = `잔액 ${formatKRW(save.coins)}`;
+    if (fuelWallet) fuelWallet.textContent = `잔액 ${formatWalletKRW(save.coins)}`;
     ctx.updateMenuVals();
   }
 
@@ -276,7 +276,7 @@ export function createV420UI(ctx) {
     const res = el('div', 'v4-sub', ''); res.id = 'washResult'; st.washText.result = res;
     s1.appendChild(res);
     bayBody.appendChild(s1);
-    if (bayWallet) bayWallet.textContent = `잔액 ${formatKRW(save.coins)}`;
+    if (bayWallet) bayWallet.textContent = `잔액 ${formatWalletKRW(save.coins)}`;
     tickWash();
   }
 
@@ -339,7 +339,7 @@ export function createV420UI(ctx) {
     row.appendChild(run);
     s1.appendChild(row);
     bayBody.appendChild(s1);
-    if (bayWallet) bayWallet.textContent = `잔액 ${formatKRW(save.coins)}`;
+    if (bayWallet) bayWallet.textContent = `잔액 ${formatWalletKRW(save.coins)}`;
     ctx.updateMenuVals();
   }
 

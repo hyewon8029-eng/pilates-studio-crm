@@ -1,3 +1,13 @@
+# SNOW DRIFT 3D — V4.16.0 (2027-01-01)
+
+**V4.16 — V4.15 눈 검수 결함 3건 수정 + 실사 3D 실내 GLB 7종 교체 반입**
+- 결함① 카메라 부착 1p 와이퍼가 3인칭/외관/드론/근접 오버라이드 컷에서 공중에 뜨던 문제: `updateCamera()`가 실제로 콕핏 눈높이에 카메라를 놓은 프레임에만 참이 되는 `cockpitCamActive`를 도입해 와이퍼·V4.4 실내 LED 리그를 그 값에만 묶음. 추격·보닛·시네마·조수석·드론·`?cam=closeup`·쇼룸·포토에서 `visible=false` 실측.
+- 결함② DB11·M8 내비가 반전/역상으로 보이던 문제: 두 모델의 Sketchfab 아틀라스는 세로 반전(v=0 아래) 저장이라 V4.15의 수평 미러 보정이 잘못된 가정이었음. 디스플레이 좌표에서 정방향으로 다시 그려 `db11_gt.glb`·`sturm_m8.glb` 텍스처(내비·계기·뱃지·라이트·실내 아틀라스)를 재작성 → 인게임 1280×800 확대 크롭에서 'VALKEN / DB-V12 GT', 'STURM / S8 COUPÉ' 정독 확인.
+- 결함③ 지갑 HUD `1,800만 133원`: `formatKRW(n, {trimWon:true})`/`formatWalletKRW` 추가 — 10만 원 이상 잔액은 만원 미만 잔돈을 떼고(`1,800만 원`), 10만 원 미만은 정확 표기 유지. 지갑/상점/폰/연료·세차 패널에 적용, 정확 `formatKRW`는 기록·순위표용 원형 유지.
+- 반입 7종(CC BY 4.0, Sketchfab, 가상 브랜드 데브랜드): `rgs_sedan`(VW Passat B5 → APEXON A-70 Klasik) · `rgs_suv`(Toyota Sienna XLE → VALKEN V-X5 Familie) · `k_taxi`(Ford Crown Victoria NY Taxi → IRONCREST IC-4 Citycab) · `lyricsz_jeep`(Land Rover Defender 110 → IRONCREST IC-4 Trailhand) · `rgs_van`(Mercedes Sprinter → APEXON AE-V Cargo) · `rgs_bus`(City Bus FULL INTERIOR → VANGUARD VG-B12 Cityline) · `redcar`(Toyota GR Corolla → APEXON A-1 Compact). 전부 `interior:true` + 실측 `seatEye`/`cockpitPitch`, 바퀴 4륜 그룹(패사트·시에나·택시·디펜더·스프린터·GR 코롤라), `gltfpack`(meshopt+WebP) 경량화(합계 약 22MB/7대), `CAR_META` 크레딧·`ASSETS_LICENSE §33`.
+- 미완/한계: `base_911_player_car`(Porsche 911 GT3 RS) 스테이징만(스타터 911 전용 리그 + 포르쉐 데칼 전면 재작성 필요) · `rgs_bus` 바퀴 그룹 미분리 · 시에나 스티어링 허브 엠블럼/패사트 프론트 VW 뱃지 등 일부 실차 상표 잔존 · `rgs_bus` 1p 눈높이는 천장/대시가 크게 보이는 한계 · 대용량 3종은 gltfpack `-si` 감면(택시 50%·밴 45%·버스 50%·GR코롤라 70%) · `tools/functest.py` 전수는 미실행(타이틀 문자열만 V4.16.0 갱신, 지갑 HUD 변경에 맞춰 V3.5 earning 체크 1건 수정).
+- 스크린샷: `shots/v416_ext_no_wipers.png` · `v416_db11_m8_screens_fixed.png` · `v416_top3_real_int.png` · `v416_taxi_van_bus_int.png` · `v416_mobile_shop.png` · `tools/capture_v416_fleet.py` 추가.
+
 # SNOW DRIFT 3D — V4.15.0 (진짜 3D 실내 3대 해금 + 신규 CC BY 4.0 고퀄 3D 실내 차량 4종 반입 — VALKEN DB-V12 GT · STURM S8 Coupé · STURM S5 Sedan · KAZE MX-90 Roadster)
 
 > **V4.15.0 (2027-01-01)** — V4.14.0(`ce3e1ce`) 직후: 사용자 확정대로 **숨은 풀 3D 실내 3대 해금 + 신규 4종 즉시 반입(로고 데브랜드 포함)**. `snow-drift-3d` 브랜치 전용, `main`·`jb-weather` 무변경.

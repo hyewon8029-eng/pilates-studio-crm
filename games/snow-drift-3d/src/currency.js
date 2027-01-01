@@ -15,6 +15,10 @@
 // Compact (`short`) badge/button form — no " 원":
 //   350,000 → "35만" · 15,000,000 → "1,500만" · 220,000,000 → "2.2억" · 2,500,000,000 → "25억"
 //
+// V4.16 wallet HUD form (`formatWalletKRW` / `{ trimWon: true }`): balances of 100,000원 and above drop the sub-만원
+// pocket change (1,800만 133원 → "1,800만 원") so the HUD pill stays readable; below 100,000원 the exact amount is kept.
+// The exact formatKRW (with 잔돈) stays the default for ledgers, leaderboards and receipts.
+//
 // Non-finite / garbage input (NaN, Infinity, null, undefined, '') is always defended → "0원" / "0".
 
 export const LEGACY_COIN_SCALE = 10000;   // V4.10.2 one-time save migration: 1 old coin → 10,000 원
@@ -35,6 +39,7 @@ function comma(n) {
 /** Full Korean-won label: 0원 · 4,000원 · 35만 원 · 1,500만 원 · 2억 2,000만 원 · 25억 원 */
 export function formatKRW(n, opts) {
   const short = !!(opts && opts.short);
+  const trimWon = !!(opts && opts.trimWon);
   let v = safeAmount(n);
   const neg = v < 0;
   v = Math.abs(v);
@@ -53,7 +58,7 @@ export function formatKRW(n, opts) {
     const parts = [];
     if (eok > 0) parts.push(comma(eok) + '억');
     if (man > 0) parts.push(comma(man) + '만');
-    if (won > 0) parts.push(comma(won) + '원');
+    if (won > 0 && !trimWon) parts.push(comma(won) + '원');
     if (parts.length && !parts[parts.length - 1].endsWith('원')) parts.push('원');
     body = parts.join(' ');
   }
@@ -78,6 +83,11 @@ function shortBody(v) {
 /** Compact badge/button label without " 원": 35만 · 1,500만 · 2.2억 · 25억 */
 export function formatKRWShort(n) {
   return formatKRW(n, { short: true });
+}
+
+/** V4.16 wallet-balance HUD form: 1,800만 원 (sub-만원 pocket change trimmed; under 100,000원 kept exact). */
+export function formatWalletKRW(n) {
+  return formatKRW(n, { trimWon: true });
 }
 
 /** Aliases used across older modules / tests. */
