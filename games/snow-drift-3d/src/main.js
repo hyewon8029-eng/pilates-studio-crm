@@ -16537,7 +16537,13 @@ function v420DecalCanvas(st) {
   return cv;
 }
 function makePatchDecalMesh(st) {
-  const tex = new THREE.CanvasTexture(v420DecalCanvas(st));
+  const cv = v420DecalCanvas(st);
+  // ONE readback per canvas at build time (getImageData) → QA samples of the real pixels (centre vs rim) without
+  // re-reading the canvas later (repeated readbacks make Chromium log a Canvas2D warning).
+  const _img = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; const _W = cv.width;
+  const _at = (u, v) => { const i = (Math.round(v * (_W - 1)) * _W + Math.round(u * (_W - 1))) * 4; return [_img[i], _img[i + 1], _img[i + 2], _img[i + 3]]; };
+  const samples = { center: _at(0.5, 0.5), mid: _at(0.5, 0.22), nearRim: _at(0.5, 0.06), rim: _at(0.5, 0.003), corner: _at(0.02, 0.02) };
+  const tex = new THREE.CanvasTexture(cv);
   tex.name = st.tex; tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: st.opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, toneMapped: false });
   mat.name = st.tex + '_mat';
@@ -16547,7 +16553,7 @@ function makePatchDecalMesh(st) {
   for (let i = 0; i < PATCH_DECAL_MAX; i++) m.setMatrixAt(i, zero);
   m.instanceMatrix.needsUpdate = true;
   worldContent.add(m);
-  return { mesh: m, mat, tex, style: st, count: 0 };
+  return { mesh: m, mat, tex, style: st, count: 0, samples };
 }
 // v419SurfaceDecals = puddle (kept legacy name for the README/tests) · v419SurfaceDecalsSlush · v419SurfaceDecalsIce
 const v420PatchDecals = {};
@@ -16834,13 +16840,12 @@ window.__game = {
     envBase: (o) => SF.envBase(o || {}), patchAt: (s, lat, road) => SF.patchAt(s, lat, road), scanPatches: (road, a, b) => SF.scanPatches(road, a, b),
     // V4.20 soft radial hazard decals — style constants, live instance counts + the real texture pixels (centre vs rim)
     decals: () => {
-      const px = (d, u, v) => { const cv = d.tex.image; const q = cv.getContext('2d').getImageData(Math.round(u * (cv.width - 1)), Math.round(v * (cv.height - 1)), 1, 1).data; return [q[0], q[1], q[2], q[3]]; };
       const out = { road: surfField.env ? surfField.env.road : null, ids: SF.PATCH_DECAL_IDS, key: v419PatchKey, meshes: {} };
       for (const id of SF.PATCH_DECAL_IDS) {
-        const d = v420PatchDecals[id]; const st = d.style;
+        const d = v420PatchDecals[id]; const st = d.style; const sp = d.samples;
         out.meshes[id] = { name: d.mesh.name, meshName: st.mesh, visible: d.mesh.visible, count: d.count, max: PATCH_DECAL_MAX, order: d.mesh.renderOrder,
           tex: d.tex.name, texW: d.tex.image.width, texH: d.tex.image.height, opacity: d.mat.opacity, matColorHex: '#' + d.mat.color.getHexString(), hasMap: !!d.mat.map,
-          center: px(d, 0.5, 0.5), mid: px(d, 0.5, 0.22), nearRim: px(d, 0.5, 0.06), rim: px(d, 0.5, 0.003), corner: px(d, 0.02, 0.02),
+          center: sp.center.slice(), mid: sp.mid.slice(), nearRim: sp.nearRim.slice(), rim: sp.rim.slice(), corner: sp.corner.slice(),
           alphaProfile: [0, 0.2, 0.4, 0.6, 0.75, 0.85, 0.92, 0.97, 1].map((r) => SF.decalAlphaAt(id, r)) };
       }
       return out;
