@@ -118,6 +118,124 @@ export function buildNpcCrew(scene, track, world) {
       });
     }
   }
+  // ---- 2-b) V4.19 crosswalk safety pedestrians (separate list so the sidewalk NPC guarantee |lat| ≥ 8.5 stays intact).
+  //           They wait at the kerb, cross when the road is clear, and freeze → dash back to the nearest kerb
+  //           when a car (player or traffic) approaches the zebra crossing fast.
+  const crossers = [];
+  const crossStats = { count: 0, crossed: 0, dodges: 0, waits: 0 };
+  const crossLog = [];
+  const pushCrossLog = (kind, data) => { crossLog.push({ t: +(ctxTimeNow || 0), kind, ...data }); if (crossLog.length > 120) crossLog.shift(); };
+  let ctxTimeNow = 0;
+  const crossMat = (c) => mat(c);
+  function makeCrosser(cx) {
+    const g = new THREE.Group(); g.name = 'v419cross_' + crossers.length;
+    const legL = new THREE.Mesh(GEO.leg, mat(0x1d232c)); legL.position.set(-0.09, 0.54, 0); g.add(legL);
+    const legR = new THREE.Mesh(GEO.leg, mat(0x1d232c)); legR.position.set(0.09, 0.54, 0); g.add(legR);
+    const torso = new THREE.Mesh(GEO.body, crossMat(cx.body)); torso.position.set(0, 0.86, 0); torso.scale.set(1.1, 1, 0.74); g.add(torso);
+    const armL = new THREE.Mesh(GEO.arm, crossMat(cx.body)); armL.position.set(-0.235, 1.08, 0); g.add(armL);
+    const armR = new THREE.Mesh(GEO.arm, crossMat(cx.body)); armR.position.set(0.235, 1.08, 0); g.add(armR);
+    const head = new THREE.Mesh(GEO.head, skin); head.position.set(0, 1.30, 0); g.add(head);
+    const hat = new THREE.Mesh(GEO.hat, crossMat(cx.hat)); hat.position.set(0, 1.405, 0); g.add(hat);
+    g.visible = false; scene.add(g);
+    const c = {
+      id: crossers.length, s: cx.s, lat: cx.side * 9.9, kerb: cx.side, target: -cx.side, state: 'wait', waitT: 0, phase: crossers.length * 0.9,
+      speed: 1.35, freezeT: 0, heading: -cx.side, group: g, parts: { legL, legR, armL, armR, torso }, dodges: 0, crossings: 0, lastDodge: null, visible: false,
+    };
+    crossers.push(c);
+    return c;
+  }
+  {
+    const chunkLenC = world.chunkLen || 400;
+    let n = 0;
+    for (let ci = 59; ci <= 74; ci++) {
+      const s0 = ci * chunkLenC;
+      for (let k = 0; k < 3; k++) {
+        const sc = s0 + 58 + k * 128;
+        if (sc >= s0 + chunkLenC - 18) continue;
+        if ((ci * 3 + k) % 2 !== 1) continue;   // one crosser on every other zebra crossing
+        const side = (ci + k) % 2 === 0 ? 1 : -1;
+        const idxC = (ci + n) % CITIZEN_BODY.length; n += 1;
+        makeCrosser({ s: sc, side, body: CITIZEN_BODY[idxC], hat: CITIZEN_HAT[idxC] });
+      }
+    }
+  }
+  crossStats.count = crossers.length;
+  function crossDanger(c, ctx) {
+    // returns the nearest approaching vehicle distance (m) or Infinity
+    let near = Infinity;
+    const carsAt = (ss, v, lat) => {
+      // vehicle moving along +s: dangerous when it is approaching the crossing (behind or on it) and fast
+      const ds = wrapDelta(c.s, ss);          // + = crossing ahead of the vehicle
+      const reach = 9 + Math.max(0, v) * 1.25;
+      if (ds > -4.5 && ds < reach && Math.abs(lat) < 7.5) near = Math.min(near, Math.max(0, ds));
+    };
+    if (ctx.playing && ctx.appMode === 'drive') carsAt(ctx.carS, Math.abs(ctx.carSpeed || 0), ctx.carLat != null ? ctx.carLat : 0);
+    const tr = ctx.traffic;
+    if (tr) for (const t of tr) if (t.active) carsAt(t.s, Math.abs(t.v || 0), t.lat);
+    return near;
+  }
+  function updateCrossers(dt, ctx) {
+    for (const c of crossers) {
+      const dsF = wrapDelta(c.s, ctx.focusS);
+      const vis = Math.abs(dsF) < 165;
+      if (c.group.visible !== vis) c.group.visible = vis;
+      if (c.visible !== vis) c.visible = vis;
+      if (!vis) continue;
+      const danger = crossDanger(c, ctx);
+      let moving = false;
+      if (c.state === 'wait') {
+        c.waitT += dt;
+        // step out only after the kerb is clear for a moment
+        if (danger === Infinity && c.waitT > 1.1) { c.state = 'cross'; c.waitT = 0; c.freezeT = 0; pushCrossLog('crossStart', { id: c.id, s: Math.round(c.s), lat: +c.lat.toFixed(1) }); }
+        if (danger !== Infinity) c.waitT = Math.min(c.waitT, 0.6);
+      } else if (c.state === 'cross') {
+        // on the carriageway: a fast-approaching car → freeze briefly, then dash back to the nearest kerb
+        if (danger !== Infinity && Math.abs(c.lat) < 8.6) {
+          if (c.freezeT <= 0) {
+            c.state = 'freeze'; c.freezeT = 0.22; c.dodges += 1; crossStats.dodges += 1;
+            c.lastDodge = { t: +(ctx.time || 0), danger: +danger.toFixed(1), lat: +c.lat.toFixed(1), s: Math.round(c.s) };
+            pushCrossLog('freeze', { id: c.id, danger: +danger.toFixed(1), lat: +c.lat.toFixed(1) });
+          }
+        } else {
+          const dir = c.target - c.lat;
+          const step = c.speed * dt;
+          if (Math.abs(dir) <= step) {
+            c.lat = c.target * 9.9; c.state = 'wait'; c.waitT = 0; c.kerb = -c.kerb; c.target = -c.target; c.crossings += 1; crossStats.crossed += 1;
+            pushCrossLog('crossed', { id: c.id, s: Math.round(c.s), lat: +c.lat.toFixed(1) });
+          } else { c.lat += Math.sign(dir) * step; c.phase += dt * 5.6; moving = true; }
+        }
+      } else if (c.state === 'freeze') {
+        c.freezeT -= dt;
+        if (c.freezeT <= 0) { c.state = 'retreat'; pushCrossLog('retreat', { id: c.id, lat: +c.lat.toFixed(1), to: Math.sign(c.lat) || 1 }); }
+      } else if (c.state === 'retreat') {
+        // dash back to the nearest kerb (never linger on the crossing)
+        const to = (Math.sign(c.lat) || 1) * 9.9;
+        const dir = to - c.lat;
+        const step = 3.3 * dt;
+        if (Math.abs(dir) <= step) { c.lat = to; c.state = 'wait'; c.waitT = 0; c.kerb = Math.sign(to) || 1; c.target = -c.kerb; c.phase += 0; }
+        else { c.lat += Math.sign(dir) * step; c.phase += dt * 8.6; moving = true; }
+      }
+      // walking only while on the crossing (|lat| < 9.9): rotate to face the crossing direction
+      const dirLat = (c.state === 'retreat') ? Math.sign(c.lat || 1) : Math.sign(c.target);
+      const swing = moving ? Math.sin(c.phase) : 0;
+      c.parts.legL.rotation.x = swing * 0.6; c.parts.legR.rotation.x = -swing * 0.6;
+      c.parts.armL.rotation.x = -swing * 0.45; c.parts.armR.rotation.x = swing * 0.45;
+      const f = track.sample(c.s, _f);
+      const y = world.groundY(c.s, c.lat);
+      c.group.position.set(f.px + f.rx * c.lat, y + (moving ? Math.abs(Math.sin(c.phase)) * 0.03 : 0), f.pz + f.rz * c.lat);
+      c.group.rotation.y = f.yaw + (dirLat > 0 ? Math.PI / 2 : -Math.PI / 2);
+    }
+  }
+  function crossState() {
+    return { stats: { ...crossStats, waiting: crossers.filter((c) => c.state === 'wait').length, crossing: crossers.filter((c) => c.state === 'cross' || c.state === 'freeze' || c.state === 'retreat').length }, logLen: crossLog.length,
+      crossers: crossers.map((c) => ({ id: c.id, s: Math.round(c.s), lat: +c.lat.toFixed(2), state: c.state, visible: c.visible, dodges: c.dodges, crossings: c.crossings, lastDodge: c.lastDodge })) };
+  }
+  function crossForce(id, lat) {
+    const c = crossers[id]; if (!c) return null;
+    if (lat != null) { c.lat = lat; c.state = Math.abs(lat) < 8.8 ? 'cross' : 'wait'; c.waitT = 0; c.freezeT = 0; c.target = lat > 0 ? -1 : 1; }
+    return { id: c.id, s: Math.round(c.s), lat: c.lat, state: c.state };
+  }
+
   // ---- 3) strollers on the rest-stop deck
   const ps = world.parkS0 || 0;
   makeNpc({ role: 'commuter', s: ps + 118, s0: ps + 113, s1: ps + 124, dir: 1, speed: 1.15, lat: 23.6, walk: true });
@@ -129,17 +247,25 @@ export function buildNpcCrew(scene, track, world) {
 
   // ctx: { time, appMode, playing, carS, carLat, focusS }
   function update(dt, ctx) {
+    ctxTimeNow = ctx.time || 0;
     for (const n of list) {
       const dsF = wrapDelta(n.s, ctx.focusS);
       // V4.13: walking citizens keep the 165 m horizon; standing role NPCs (interaction is ~4 m) only appear within 70 m
       const vis = Math.abs(dsF) < (n.walk ? 165 : 70);
       if (n.group.visible !== vis) n.group.visible = vis;
       if (!vis) continue;
-      // car avoidance: stop walking and step back toward the buildings when the car is close
+      // car avoidance: stop walking and step back toward the buildings when the car is close.
+      // V4.19: predicted approach — the faster the car, the earlier the pedestrian reacts (look-ahead ∝ speed); a very
+      // close fast car also makes the step-back faster (dodge reflex).
       const dsCar = wrapDelta(n.s, ctx.carS);
-      const nearCar = ctx.playing && ctx.appMode === 'drive' && Math.abs(dsCar) < 15 && Math.abs(n.lat - ctx.carLat) < 9.5;
+      const carV = Math.abs(ctx.carSpeed || 0);
+      const approaching = carV > 0.5 && ((ctx.carSpeed >= 0 && dsCar > -2) || (ctx.carSpeed < 0 && dsCar < 2));
+      const look = Math.max(15, 15 + (approaching ? Math.max(0, carV - 4) * 1.45 : 0));
+      const lateralClose = Math.abs(n.lat - ctx.carLat) < 9.5;
+      const nearCar = ctx.playing && ctx.appMode === 'drive' && Math.abs(dsCar) < look && lateralClose;
+      const urgent = nearCar && approaching && Math.abs(dsCar) < Math.max(5, carV * 1.1);
       const target = nearCar ? 1 : 0;
-      n.avoid += (target - n.avoid) * Math.min(1, dt * 5);
+      n.avoid += (target - n.avoid) * Math.min(1, dt * (urgent ? 10 : 5));
       if (n.avoid < 0.02) n.avoid = nearCar ? n.avoid : 0;
       let moving = false;
       if (n.walk) {
@@ -166,6 +292,8 @@ export function buildNpcCrew(scene, track, world) {
       else n.group.rotation.y = f.yaw + (n.outSign > 0 ? -Math.PI / 2 : Math.PI / 2);
       n.parts.torso.scale.y = 1 + Math.sin(ctx.time * 2.1 + n.index) * 0.015;
     }
+    // V4.19: crosswalk pedestrians (separate list)
+    updateCrossers(dt, ctx);
   }
 
   // nearest NPC to a point on foot (walk coordinates s / lat)
@@ -181,5 +309,5 @@ export function buildNpcCrew(scene, track, world) {
   function snapshot() {
     return list.map((n) => ({ id: n.id, role: n.role, name: n.name, s: Math.round(n.s), lat: +n.lat.toFixed(2), baseLat: +n.baseLat.toFixed(2), walk: n.walk, moving: n.moving, visible: n.group.visible, y: +n.y.toFixed(2) }));
   }
-  return { list, update, nearestWalker, snapshot, roles: NPC_ROLES };
+  return { list, update, nearestWalker, snapshot, roles: NPC_ROLES, crossers, crossState, crossLog: () => crossLog.slice(), crossForce };
 }

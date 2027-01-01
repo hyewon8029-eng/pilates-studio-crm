@@ -729,3 +729,9 @@ Sketchfab 공개 모델(CC Attribution) — 출처·저작자·라이선스 표�
 ## §35 · V4.18 — 신규 외부 에셋 0건 · 실녹음 배기음 적용 범위 확대
 - V4.18은 새 외부 에셋을 반입하지 않았습니다(기존 `assets/hero_seoul` GLB 재사용, `skyscraper.glb`는 비히어로 키트에서만 미사용).
 - `muted.io "Free Sample Pack: Performance Cars"`(CC0 1.0) 공개 프리뷰 실녹음 파생 루프 `assets/audio/exhaust/*.ogg` 12종(V4.15 §32 기존 파일, 해시·가공 그대로)을 V4.18부터 **전 52종 중 50종**에 매핑(12 엔진 계열). EV 2종(`ev`, `rgs_van`)은 실녹음 파일 없이 합성 인버터 톤(ev_whine)만 사용합니다.
+
+## §36 · V4.19 — 신규 외부 에셋 0건 (절차 생성 전용)
+- V4.19는 새 GLB·텍스처·오디오를 반입하지 않았습니다. 노면 물리(`src/surface_physics.js`)와 도로 AI(`src/road_ai.js`)는 순수 코드입니다.
+- 시각 요소는 전부 절차 생성: `v419SurfaceDecals`·`v419SurfaceDecalsSnow`(THREE.CircleGeometry InstancedMesh ×2, 단색 반투명 타원), `v419TrafficLamps`(PlaneGeometry 0.62×0.62 InstancedMesh ×72, `src/textures.js`의 기존 `makeGlowTexture` 재사용), HUD `ABS` 램프·`SURF` 행(HTML/CSS).
+- `rgs_bus` 1인칭 숨김은 기존 GLB 내부 메시(재질 `material_90`·`material_91`·`5i58rw_8`)의 cockpit 전용 `visible` 토글일 뿐 에셋 자체는 변경하지 않았습니다(`src/car_meta.js` `COCKPIT_FIX.rgs_bus.cockpitHideMats`).
+- 검증/캡처 도구: `tools/capture_v419.py`.

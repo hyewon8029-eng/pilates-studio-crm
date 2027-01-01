@@ -63,6 +63,10 @@ import { createAudioRhythm, RHYTHM_TRACKS, RHYTHM_MOODS, moodHex } from './audio
 import { createRestStop, REST_STOPS as V44_REST_STOPS, PHOTO_SPOTS as V44_PHOTO_SPOTS, FOOD_MENU as V44_FOOD_MENU, foodById as v44FoodById, spotById as v44SpotById, stopById as v44StopById, buildPhotoDataUrl as v44BuildPhotoDataUrl, REST_STOP_DEFAULTS as V44_REST_DEFAULTS } from './rest_stop.js';
 // V4.5: season/road physics & chains · showroom · winding ghost · crew · car camping + interior props
 import * as SP from './season_physics.js';
+// V4.19: four-season per-wheel surface & braking physics (dry/wet/puddle/snow/slush/ice · ABS · AWD split)
+import * as SF from './surface_physics.js';
+// V4.19: 0원 오프라인 한국 도로 주행·상황 AI (끼어들기 · 양보 · 연쇄 급정거 · 비상등)
+import { createRoadAI, ROAD_AI } from './road_ai.js';
 import { createShowroom, SHOWROOM_SLOTS, SHOWROOM_LIGHTS, SHOWROOM_FLOORS, SHOWROOM_CAMERAS, SHOWROOM_ROOM, LIFT as SR_LIFT, lightById as srLightById, floorById as srFloorById, cameraById as srCameraById } from './showroom.js';
 import { buildWindingTrack, WINDING_COURSE_ID, WINDING_NAME, WINDING_EN, WINDING_HALF_WIDTH, WINDING_GRID_S, WINDING_START_S, WINDING_LENGTH, GHOST_STORAGE_KEY, GHOST_DEFAULTS, createGhostBook, createGhostRecorder, createGhostPlayer, formatLap } from './winding_ghost.js';
 import { createCrewSystem, CREW_STORAGE_KEY, CREW_LIMITS, CREW_ACCENTS, CREW_AJIT, formatTag as crewFormatTag, accentById as crewAccentById } from './crew_system.js';
@@ -100,6 +104,8 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const $ = (id) => document.getElementById(id);
 const canvas = $('gl');
 const elSpd = $('spd'), elGearBadge = $('gearBadge'), elRpmFill = $('rpmFill');
+// V4.19: surface readout (SURF stat) + amber ABS lamp
+const elSurfName = $('surfName'), elAbsLamp = $('absLamp');
 const elBiomeName = $('biomeName'), elDist = $('dist');
 const elNitroFill = $('nitroFill'), elNitroBar = $('nitroBar');
 const elFxMain = $('fxMain'), elFxMainTxt = $('fxMainTxt'), elFxPanel = $('fxPanel'), elFxChevron = $('fxChevron');
@@ -755,6 +761,7 @@ function selectCar(id, opts = {}) {
 
 // ------------------------------------------------------------------ traffic
 const trafficPool = [];
+let roadAI = null;   // V4.19 road AI runtime (assigned at the bottom, before boot)
 {
   // V4.11: pool 10 → 18 vehicles (same 5 traffic GLBs cycled) so the Seoul rain-night preset can run a dense expressway
   const kinds = ['sedan', 'suv', 'hatch', 'sedan', 'suv', 'sport', 'hatch', 'sedan', 'suv', 'truck', 'sedan', 'sport', 'suv', 'hatch', 'sedan', 'suv', 'hatch', 'truck'];
@@ -791,6 +798,7 @@ function spawnTraffic(aheadMin = 300, aheadMax = 700, forceLat = null) {
   t.v = t.kind === 'truck' ? 19 + boost + Math.random() * 4 : 24 + boost + Math.random() * 7;
   t.mesh.visible = true;
   t.prevDs = wrapDelta(t.s, state.s);
+  if (roadAI) { try { roadAI.onSpawn(t); } catch (e) { /* */ } }
   return t;
 }
 function resetTraffic() {
@@ -1312,6 +1320,7 @@ const state = {
   hitCd: 0, lap: 0,
   shiftsUp: 0, shiftsDown: 0, lastShift: null, flamesEmitted: 0, shiftCd: 0,
   prevThrottle: 0, gearMaxSeen: 1,
+  hornT: -99,   // V4.19: last horn press (KeyI) — traffic yields to the right
   signalL: false, signalR: false, blinkPhase: 0, autoBlink: 0, autoBlinkT: 0, lastCollide: null,
   lightK: 0.2, trailBiome: -1,
   carId: '911', carSpec: CARS[0],
@@ -1372,6 +1381,17 @@ let dragLookId = null, lookLastX = 0, lookLastY = 0;
 
 // ------------------------------------------------------------------ V4.2.2 2D bicycle model (handling physics)
 const vd = v422CreateState();               // bicycle state (θ heading offset · r yaw rate · v lateral velocity · δ steer · roll/pitch)
+// V4.19: per-wheel surface field (front/rear axle × left/right μ, ABS pulse, asymmetric yaw/pull)
+const surfField = SF.createSurfaceField({ axleF: SF.SURFACE_RULES.AXLE_F, axleR: SF.SURFACE_RULES.AXLE_R, halfTrack: SF.SURFACE_RULES.HALF_TRACK });
+let surfWheelspinT = 0;
+function surfDriveType() { try { const e = CW.getCarEngine(state.carId); return (e && e.drive) || 'RWD'; } catch (e) { return 'RWD'; } }
+function surfStepNow(dt) {
+  return SF.stepSurface(surfField, dt, {
+    s: state.s, lat: state.lat, speed: state.speed, kmh: Math.abs(state.speed) * 3.6,
+    roadId: v45RoadId(), weather: state.weather, season: v45SeasonId(), tunnelK: state.tunnel || 0, chains: v45ChainsOn(),
+    patches: !altWorld(), drive: surfDriveType(), braking: false, demand: 0, capacity: 1, throttle: 0, engineAccel: 0,
+  });
+}
 let v422CurParams = null;                   // params for the current frame (car class · tuning · tyres · surface)
 let v422LastParams = null;                  // last params handed to the step (for inspection / tests)
 let v422UPrev = 0;                          // state.speed before the longitudinal update (→ a_long for weight transfer)
@@ -1777,6 +1797,7 @@ function snapCamera() {
 function teleportToS(s) {
   state.s = ((s % L) + L) % L; state.lat = 0; state.latVel = 0; v422ResetState(vd); state.prevS = state.s;
   if (!altWorld()) { world.update(state.s, true); props.update(state.s); const tf = track.sample(state.s, {}); w30Recenter(tf.px, tf.pz); }
+  surfField.initialised = false;   // V4.19: snap the per-wheel grip field to the new spot (no phantom blend across the map)
   clearSkids(); snapCamera();
 }
 
@@ -2335,13 +2356,16 @@ function step(dt) {
   // V4.2.0: octane combustion (knock / high-octane map) + tyre compound × surface grip (fuel_tires.js)
   const comb = v420Combustion();
   const gr = v45GripMod(v44GripMod(v420GripNow()));   // V4.5: season/road friction · hydroplaning · snow chains on top of the V4.4 ramen buff
+  // V4.19: per-wheel surface field for this frame (continuous μ transition · patches · tunnel dry · ABS/traction state)
+  const sf = surfStepNow(dt);
+  const surfLatMul = sf.gripLatMul;   // modulation only (1.00 on the base surface → V4.5/tyre lateral calibration untouched)
   const legacyTire = findOpt(TIRES, garage.tires);
   // V3.3 car class scaling: top speed, acceleration, lateral grip/max lateral speed
   const eng = { ...engBase, top: engBase.top * ph.top * v45TopMul(), accel: engBase.accel * ph.accel * comb.powerMul };   // V4.5: chains cost a little top speed on dry asphalt
-  const tire = { ...legacyTire, latMax: legacyTire.latMax * gr.grip * ph.grip, grip: gr.grip };
+  const tire = { ...legacyTire, latMax: legacyTire.latMax * gr.grip * surfLatMul * ph.grip, grip: gr.grip * surfLatMul };
   const top = eng.top;
   // V4.2.2: 2D bicycle-model parameters for this frame (car class geometry · tuning weight · tyre×surface grip · garage drift tyre)
-  v422CurParams = v422Real() ? v422BuildParams({ spec: state.carSpec, ph, gripRebased: gr.grip, weightMul: currentTuningStats().effective.weight, legacyDrift: legacyTire.drift, assist: state.v422Assist }) : null;
+  v422CurParams = v422Real() ? v422BuildParams({ spec: state.carSpec, ph, gripRebased: gr.grip * surfLatMul, weightMul: currentTuningStats().effective.weight, legacyDrift: legacyTire.drift, assist: state.v422Assist }) : null;
   if (v422CurParams) v422LastParams = v422CurParams;
   v420LastPhysics = { surface: gr.surface, surfName: gr.surfName, grip: +gr.grip.toFixed(4), latMax: +tire.latMax.toFixed(3), powerMul: comb.powerMul, accelMul: +ph.accel.toFixed(4), fuelId: v420EnsureFuelTank().fuelId, knock: !!comb.knock, tireId: gr.tset.tireId, compoundGrip: gr.gi.grip, surfGrip: gr.surfGrip, mode: inje.active ? 'inje' : (v45 && v45.winding.active ? 'winding' : 'main'), model: v422Real() ? 'real' : 'arcade', mu: v422CurParams ? +v422CurParams.mu.toFixed(3) : null, mass: v422CurParams ? Math.round(v422CurParams.mass) : null, wheelbase: v422CurParams ? +v422CurParams.wheelbase.toFixed(3) : null };
 
@@ -2352,6 +2376,7 @@ function step(dt) {
     if (!altWorld()) w30Recenter(f.px + f.rx * state.lat, f.pz + f.rz * state.lat);
     updateBiome(dt);
     updateEngineVoice(dt);
+    if (!altWorld()) v419UpdatePatchDecals();
     return;
   }
 
@@ -2378,6 +2403,7 @@ function step(dt) {
 
   // ---------------- longitudinal
   v422UPrev = state.speed;        // V4.2.2: before the engine/brake update → a_long drives the weight transfer
+  let sfBrakeDone = false;        // V4.19: true when the brake/ABS law already ran for this frame
   state.nitroActive = nitroIn;
   if (nitroIn) state.nitro = Math.max(0, state.nitro - 0.22 * dt); else state.nitro = Math.min(1, state.nitro + 0.03 * dt);
   if (state.shiftCut > 0) throttle = 0;
@@ -2396,10 +2422,15 @@ function step(dt) {
     if (state.shiftCut <= 0) {
       if (dv > 0) {
         const sn = clamp(state.speed / top, 0, 1.1);
-        const acc = 7.6 * eng.accel * (1.15 - 0.72 * Math.pow(sn, 1.4));
+        const acc = SF.tractionAccel(surfField, 7.6 * eng.accel * (1.15 - 0.72 * Math.pow(sn, 1.4)), 1);
         state.speed = Math.min(speedTarget, state.speed + Math.min(dv, acc * dt));
       } else {
-        state.speed = Math.max(speedTarget, state.speed - Math.min(30, 3 + Math.abs(dv) * 2.4) * ph.brake * dt);
+        const snA = clamp(state.speed / top, 0, 1.2);
+        const demA = Math.min(30, 3 + Math.abs(dv) * 2.4) * ph.brake;
+        const capA = (30 + snA * 10) * ph.brake;
+        const decA = SF.brakeForce(surfField, { braking: true, demand: demA, capacity: capA, kmh: Math.abs(state.speed) * 3.6, dt });
+        sfBrakeDone = true;
+        state.speed = Math.max(speedTarget, state.speed - decA * dt);
       }
     }
     state.throttle = (throttle > 0 && state.shiftCut <= 0) ? 1 : 0;
@@ -2411,9 +2442,13 @@ function step(dt) {
       // V4.2.2 handbrake: rear axle locks — speed bleeds off and the rear lateral capacity drops to hbRear
       state.speed = Math.max(0, state.speed - (8.5 + sn * 4.0) * ph.brake * dt);
     } else if (brake) {
-      state.speed = Math.max(0, state.speed - (30 + sn * 10) * ph.brake * dt);
+      // V4.19: full brake demand → ABS/grip law: delivered decel = grip ceiling × ABS pulse (∝ μ; dry = V4.18 feel)
+      const baseB = (30 + sn * 10) * ph.brake;
+      const decB = SF.brakeForce(surfField, { braking: true, demand: baseB, capacity: baseB, kmh: Math.abs(state.speed) * 3.6, dt });
+      sfBrakeDone = true;
+      state.speed = Math.max(0, state.speed - decB * dt);
     } else if (throttle > 0) {
-      const acc = 8.8 * eng.accel * (1.18 - 0.78 * Math.pow(sn, 1.4)) * (nitroIn ? 1.45 * v410NitroMul() : 1.0);
+      const acc = SF.tractionAccel(surfField, 8.8 * eng.accel * (1.18 - 0.78 * Math.pow(sn, 1.4)) * (nitroIn ? 1.45 * v410NitroMul() : 1.0), throttle);
       state.speed += acc * dt;
     } else {
       // V4.2.2: in the real model the coast drag is physical (aero + rolling) so lift-off never mimics a 2 g brake dive
@@ -2423,6 +2458,9 @@ function step(dt) {
     state.speed = Math.min(state.speed, top * (nitroIn ? 1.14 : 1.0));
     state.throttle = throttle; state.braking = brake || (handbrake && state.speed > 0.1);
   }
+
+  // V4.19: no brake/ABS request this frame → release the ABS pulse (lamp off)
+  if (!sfBrakeDone) SF.brakeForce(surfField, { braking: false, demand: 0, capacity: 1, kmh: Math.abs(state.speed) * 3.6, dt });
 
   // backfire on throttle lift at high rpm (track exhaust)
   if (garage.exhaust === 'track' && state.prevThrottle > 0.5 && state.throttle === 0 && state.rpm > 0.55 && state.gear === 'D') { emitFlames(0.11); playPopSound(1.0); }
@@ -2463,6 +2501,20 @@ function step(dt) {
     state.latVel = -side * Math.abs(state.latVel) * 0.3;
     // V4.2.2: scraping the barrier straightens the heading & kills yaw rate (the car aligns with the wall)
     if (v422Real()) { vd.theta *= 0.72; vd.r *= -0.25; }
+  }
+  // V4.19 surface asymmetry: one-side puddle/slush → pull toward the gripped side, yaw torque & rear fishtail; aqua drag
+  {
+    const sfa = surfField.out;
+    const fis = sfa.fishtail ? sfa.fishtail * Math.sin(state.time * 5.3 + 0.4) : 0;
+    if (v422Real() && v422CurParams) {
+      vd.v += (sfa.pullLat * 0.55) * dt;                       // body lateral force toward the gripped side
+      vd.r += (sfa.yawTorque * 2.2 + fis * 0.35) * dt;         // yaw moment (+ = right) / low-μ rear wobble
+    } else {
+      state.latVel += (sfa.pullLat + fis) * dt;
+      state.latVel += sfa.yawTorque * Math.min(30, Math.abs(state.speed)) * 0.30 * dt;
+    }
+    if (sfa.drag) state.speed *= Math.max(0, 1 - sfa.drag * dt);
+    if (sfa.vib) state.shake = Math.max(state.shake, sfa.vib);
   }
   state.steerVis += (steerIn - state.steerVis) * Math.min(1, dt * 8.5);
 
@@ -2541,9 +2593,14 @@ function step(dt) {
     ? Math.min(1.4 * Math.max(0.7, tire.drift), Math.max(slipBase, Math.abs(vd.alphaR) / 0.20 * Math.min(1.3, tire.drift), Math.abs(vd.alphaF) / 0.26, handbrake ? 0.75 : 0))
     : slipBase;
   state.nitroActive = nitroIn;
+  // V4.19: wheelspin on a low-μ launch (traction ceiling reached) shows up in the slip value / tyre smoke / audio
+  if (surfField.out.tractionLimited) {
+    state.slip = Math.max(state.slip, 0.35 + 0.45 * (surfField.out.tractionSlip || 0));
+    surfWheelspinT += dt;
+  } else surfWheelspinT = Math.max(0, surfWheelspinT - dt * 2);
 
   // ---------------- traffic
-  if (!altWorld()) stepTraffic(dt, true);
+  if (!altWorld()) { v419UpdatePatchDecals(); stepTraffic(dt, true); }
 
   // ---------------- car visual & world
   updateCarVisual(dt, f);
@@ -2685,6 +2742,8 @@ function updateCarVisual(dt, f) {
 }
 
 function stepTraffic(dt, collide) {
+  // V4.19: offline traffic brain first (IDM following · chain braking · signals/lane change · yield · hazards)
+  if (roadAI) { try { roadAI.update(dt, { collide, includePlayer: collide && state.mode === 'playing' && state.appMode === 'drive' }); } catch (e) { /* */ } }
   for (const t of trafficPool) {
     if (!t.active) { continue; }
     t.s += t.v * dt;
@@ -2718,6 +2777,8 @@ function stepTraffic(dt, collide) {
     const target = state.weather === 'seoul_rain' ? TRAFFIC_TARGET_SEOUL : TRAFFIC_TARGET;
     if (activeCount < target && Math.random() < (state.weather === 'seoul_rain' ? 0.30 : 0.12)) spawnTraffic(state.weather === 'seoul_rain' ? 180 : 420, state.weather === 'seoul_rain' ? 620 : 760);
   }
+  // V4.19: brake lamps · amber blinkers / hazard lights (InstancedMesh, 1 draw call)
+  if (roadAI) { try { roadAI.renderLamps(); } catch (e) { /* */ } }
 }
 
 function spawnSparks(x, y, z, n = 26, hot = 1) {
@@ -3300,6 +3361,21 @@ function updateHud() {
   elSpd.textContent = Math.round(Math.abs(state.speed) * 3.6);
   elGearBadge.textContent = state.gear === 'D' ? state.gearIdx : state.gear;
   elRpmFill.style.width = (Math.min(1, state.rpm) * 100).toFixed(0) + '%';
+  // V4.19: surface readout + amber ABS pulse lamp
+  {
+    const sfh = surfField.out;
+    if (elSurfName) {
+      elSurfName.textContent = sfh.surfaceShort || '마름';
+      elSurfName.classList.toggle('warn', sfh.surfaceId !== 'dry' && sfh.surfaceId !== 'tunnel');
+      elSurfName.classList.toggle('hydro', !!sfh.hydroplaning);
+      elSurfName.title = `${sfh.surfaceKo} · μ ${sfh.muBrake != null ? sfh.muBrake.toFixed(2) : '1.00'}`;
+    }
+    if (elAbsLamp) {
+      elAbsLamp.classList.toggle('on', !!sfh.absActive);
+      elAbsLamp.style.opacity = sfh.absActive ? (0.35 + 0.65 * (sfh.absLamp || 0)).toFixed(2) : '0';
+      elAbsLamp.classList.toggle('pulse', sfh.absActive && (sfh.absLamp || 0) > 0.5);
+    }
+  }
   const b = BIOMES[state.biome] || BIOMES[0];
   elBiomeName.textContent = b.short;
   elDist.textContent = fmtDist(state.dist);
@@ -3389,6 +3465,7 @@ window.addEventListener('keydown', (e) => {
   // V3.5 hotkeys: O photo mode · H hazard lights · J interact (NPC on foot / building while driving) · Esc close
   if (c === 'KeyO') togglePhoto();
   if (c === 'KeyH') toggleHazard();
+  if (c === 'KeyI') v419Horn();   // V4.19: horn — nearby traffic signals right and yields
   if (c === 'KeyQ') { if (state.cameraMode === 'drone') v43DroneKeys.up = true; else if (jobMech) jobMech.keyDown(); }
   if (c === 'KeyJ') { if (!state.photo.on) { if (state.appMode === 'interior') { if (state.interiorAct) runInteriorAction(); else if (state.interior.kind !== 'building' && state.interior.owned) restAtHome(); }
     else if (state.appMode === 'walk') { if (nearNpc) interactNpc(nearNpc); else if (nearBldg) enterBuilding(nearBldg); else if (nearDoor) enterProperty(nearDoor); } else interactBuilding(); } }
@@ -4541,7 +4618,7 @@ elNearbyBtn.addEventListener('click', (e) => { e.stopPropagation(); interactBuil
 const npcCrew = buildNpcCrew(worldContent, track, world);
 let nearNpc = null;
 function npcCtx() {
-  return { time: state.time, appMode: state.appMode, playing: state.mode === 'playing', carS: state.s, carLat: state.lat, focusS: state.appMode === 'walk' ? state.walk.s : state.s };
+  return { time: state.time, appMode: state.appMode, playing: state.mode === 'playing', carS: state.s, carLat: state.lat, carSpeed: state.speed, traffic: trafficPool, focusS: state.appMode === 'walk' ? state.walk.s : state.s };
 }
 function interactNpc(n) {
   if (!n) return false;
@@ -16380,6 +16457,64 @@ const v411DebugApi = {
   preset: (on) => { setWeather(on ? 'seoul_rain' : (state.seoulPrevWeather || 'auto')); return state.weather; },
 };
 
+// ------------------------------------------------------------------ V4.19 surface hazard decals (puddles · slush · black ice)
+// Two InstancedMesh pools (puddles = dark glossy water · snow patches = bright slush / black-ice bands) draw the
+// deterministic V4.19 surface patches on the road so the driver can SEE the strip the per-wheel μ field samples.
+const PATCH_DECAL_MAX = 10;
+const v419DecalGeo = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2);
+function makePatchDecalMesh(name, color, opacity, order) {
+  const m = new THREE.InstancedMesh(v419DecalGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, toneMapped: false }), PATCH_DECAL_MAX);
+  m.name = name; m.frustumCulled = false; m.renderOrder = order; m.visible = false;
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let i = 0; i < PATCH_DECAL_MAX; i++) m.setMatrixAt(i, zero);
+  m.instanceMatrix.needsUpdate = true;
+  worldContent.add(m);
+  return m;
+}
+const patchDecalMesh = makePatchDecalMesh('v419SurfaceDecals', 0x05121e, 0.9, 40);      // puddle (water sheet)
+const patchDecalMesh2 = makePatchDecalMesh('v419SurfaceDecalsSnow', 0x8fb6d8, 0.42, 41);  // slush / black-ice sheen on snow
+let v419PatchKey = '';
+const v419PatchDummy = new THREE.Object3D();
+function v419UpdatePatchDecals() {
+  const env = surfField.env; const road = env ? env.road : 'dry'; const tk = state.tunnel || 0;
+  const key = road + '|' + Math.floor(state.s / 5) + '|' + (tk > 0.5 ? 't' : '');
+  if (key === v419PatchKey) return;
+  v419PatchKey = key;
+  if (tk > 0.5 || (road !== 'wet' && road !== 'snow')) { patchDecalMesh.visible = false; patchDecalMesh2.visible = false; return; }
+  const list = SF.scanPatches(road, state.s - 60, state.s + 260);
+  const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  let nA = 0, nB = 0;
+  for (const p of list) {
+    const f = track.sample(p.center, frameT);
+    const isPuddle = p.id === 'hydro';
+    const mesh = isPuddle ? patchDecalMesh : patchDecalMesh2;
+    const idx = isPuddle ? nA : nB;
+    if (idx >= PATCH_DECAL_MAX) continue;
+    v419PatchDummy.position.set(f.px + f.rx * p.latC, 0.12 + idx * 0.0008, f.pz + f.rz * p.latC);
+    v419PatchDummy.rotation.set(0, f.yaw, 0);
+    v419PatchDummy.scale.set(p.halfW + 0.35, 1, p.halfLen + 1.0);
+    v419PatchDummy.updateMatrix(); mesh.setMatrixAt(idx, v419PatchDummy.matrix);
+    if (isPuddle) nA += 1; else nB += 1;
+  }
+  for (let i = nA; i < PATCH_DECAL_MAX; i++) patchDecalMesh.setMatrixAt(i, zero);
+  for (let i = nB; i < PATCH_DECAL_MAX; i++) patchDecalMesh2.setMatrixAt(i, zero);
+  patchDecalMesh.visible = nA > 0; patchDecalMesh2.visible = nB > 0;
+  patchDecalMesh.instanceMatrix.needsUpdate = true; patchDecalMesh2.instanceMatrix.needsUpdate = true;
+}
+
+// ------------------------------------------------------------------ V4.19 road AI runtime (offline traffic brain + lamps)
+roadAI = createRoadAI({
+  trafficPool, state, track: mainTrack, worldContent,
+  getL: () => L, wrapDelta, lanes: LANES,
+  getPlayerHalfLen: () => (car && car.halfExtents ? car.halfExtents.trafficLat : 1.0),
+});
+function v419Horn() {
+  if (state.mode !== 'playing' || state.appMode !== 'drive') return false;
+  state.hornT = state.time;
+  try { audio.click(520); audio.click(392); } catch (e) { /* */ }
+  return true;
+}
+
 // ------------------------------------------------------------------ boot
 buildEnvUI();
 updateMuteUI();
@@ -16607,6 +16742,37 @@ window.__game = {
   v415: {
     audio: () => ({ sample: carSample && carSample.stats ? carSample.stats() : null, cache: exhaustSampleStats(), family: state.carId ? (sampleFamilyFor(state.carId) ? sampleFamilyFor(state.carId).id : null) : null }),
     cabin: () => (car && car.v415 ? { ext: car.v415.ext, cabin: car.v415.cabin, lit: car.v415.cabinRef ? car.v415.cabinRef.cluster.litIndicators() : null, data: car.v415.cabinRef ? car.v415.cabinRef.cluster.state.data : null, infotainment: !!car.v415.cabinRef } : null),
+  },
+  // ---- V4.19: four-season surface & braking physics (per-wheel μ · ABS · AWD split) + verification tables
+  v419: {
+    surface: () => JSON.parse(JSON.stringify(surfField.out)),
+    resetSurface: () => { SF.resetSurfaceField(surfField); return true; },
+    constants: { SURFACES: SF.SURFACES, CORE_SURFACES: SF.CORE_SURFACES, RULES: SF.SURFACE_RULES, CHAIN_MU_MUL: SF.CHAIN_MU_MUL },
+    envBase: (o) => SF.envBase(o || {}), patchAt: (s, lat, road) => SF.patchAt(s, lat, road), scanPatches: (road, a, b) => SF.scanPatches(road, a, b),
+    simulateBraking: (o) => SF.simulateBraking(o || {}),
+    simulateLaunch: (o) => SF.simulateLaunch(o || {}),
+    horn: () => v419Horn(),
+    crossers: () => npcCrew.crossState(), crossLog: () => npcCrew.crossLog(), crossForce: (id, lat) => npcCrew.crossForce(id, lat),
+    roadAI: {
+      state: () => roadAI.state(), log: () => roadAI.log(), stats: () => roadAI.stats(), reset: () => roadAI.reset(), constants: ROAD_AI,
+      car: (i) => roadAI.carState(i), forceSignal: (i, targetLat, why) => roadAI.forceSignal(i, targetLat, why),
+      // debug helpers: place one pool car deterministically (s relative to the player unless abs:true)
+      place(i, o = {}) {
+        const t = trafficPool[i]; if (!t) return null;
+        if (!t.active) { t.active = true; t.mesh.visible = true; }
+        t.s = (((o.abs ? o.s : state.s + (o.ds != null ? o.ds : 20)) % L) + L) % L;
+        t.lat = o.lat != null ? o.lat : 0; t.v = o.v != null ? o.v : 24; t.hitT = 0; t.prevDs = wrapDelta(t.s, state.s);
+        roadAI.onSpawn(t); if (o.v0 != null) t.ai.v0 = o.v0; else if (o.v0 === undefined && o.v != null) t.ai.v0 = Math.max(18, o.v);
+        if (o.mode) t.ai.mode = o.mode;
+        return roadAI.carState(i);
+      },
+    },
+    verify: () => {
+      const brake = []; for (const id of SF.CORE_SURFACES) brake.push(SF.simulateBraking({ surfaceId: id, v0Kmh: 100 }));
+      const brakeChains = SF.simulateBraking({ surfaceId: 'ice', v0Kmh: 100, chains: true });
+      const launch = []; for (const id of SF.CORE_SURFACES) for (const d of ['AWD', 'RWD']) launch.push(SF.simulateLaunch({ surfaceId: id, drive: d }));
+      return { v0Kmh: 100, brake, brakeChains, launch };
+    },
   },
   engineVoiceFeed: (st, dt) => { if (!carVoice) return null; carVoice.update(st, dt); return carVoice.lastParams; },
   synthParams: (carId, st) => getEngineSynthParams(carId, st),

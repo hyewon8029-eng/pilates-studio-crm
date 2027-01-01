@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.18.0</title>
+<title>SNOW DRIFT 3D — V4.19.0</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -1376,6 +1376,35 @@
     .garage-foot { padding: 11px 16px calc(14px + env(safe-area-inset-bottom)); }
   }
 
+  /* ============================================================================
+     V4.19 — SURFACE · ABS HUD + bright-day / portrait legibility polish
+     · 좌상단 AREA/ODO/SURF/HULL/FUEL: 밝은 설경·낮 하늘에서도 읽히도록 얇은 반투명 백드롭 + 미세 다크 드롭섀도우
+     · SURF 상태 표시(마름/젖음/수막/눈길/슬러시/빙판/터널) + 황색 ABS 점멸 램프
+     · V4.18 미니멀 점유율(~8–15%) 유지: 큰 박스 없이 스크림만 미세하게 보강
+     ============================================================================ */
+  #hudTlScrim { width: min(258px, 36vw); height: 140px; border-radius: 6px;
+    background: linear-gradient(180deg, rgba(5, 7, 11, 0.50) 0%, rgba(5, 7, 11, 0.34) 52%, rgba(5, 7, 11, 0.14) 80%, rgba(5, 7, 11, 0) 100%);
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 80%, transparent 100%); mask-image: linear-gradient(90deg, #000 0%, #000 80%, transparent 100%); }
+  body.auto-mode #hudTlScrim { width: min(300px, 40vw); height: 236px; }
+  .hud-tl .stat .k, body .stat .k { color: rgba(246, 244, 240, 0.94); font-weight: 700; text-shadow: 0 0 1px rgba(0, 0, 0, 1), 0 1px 2px rgba(0, 0, 0, 0.98), 0 1px 6px rgba(0, 0, 0, 0.82); }
+  .hud-tl .stat .v, body .stat .v { color: #FFFFFF; font-weight: 700; text-shadow: 0 0 1px rgba(0, 0, 0, 1), 0 1px 2px rgba(0, 0, 0, 1), 0 1px 8px rgba(0, 0, 0, 0.88); }
+  .hud-tl .stat .v.warn { color: #FFD391; }
+  .hud-tl .stat .v.hydro { color: #86DAFF; text-shadow: 0 0 1px rgba(0, 0, 0, 1), 0 1px 2px rgba(0, 0, 0, 1), 0 0 9px rgba(40, 140, 220, 0.65); }
+  .hud-tl .unit { color: rgba(246, 244, 240, 0.86); text-shadow: 0 0 1px rgba(0, 0, 0, 1), 0 1px 2px rgba(0, 0, 0, 0.98), 0 0 8px rgba(0, 0, 0, 0.7); }
+  .hud-tl .vb-ic { color: rgba(246, 244, 240, 0.92); font-weight: 700; text-shadow: 0 0 1px rgba(0, 0, 0, 1), 0 1px 2px rgba(0, 0, 0, 0.98), 0 0 6px rgba(0, 0, 0, 0.82); }
+  .hud-tl .vb-bar { height: 2px; background: rgba(255, 255, 255, 0.36); }
+  .hud-tl .vb-bar i { top: -0.5px; height: 3px; }
+  .abs-lamp { display: inline-flex; align-items: center; justify-content: center; height: 14px; padding: 0 4px; margin-left: 1px; font-family: var(--sans); font-size: 7.5px; font-weight: 800; letter-spacing: 0.12em; line-height: 1;
+    color: #FFC24A; border: 1px solid rgba(255, 194, 74, 0.72); border-radius: 2px; background: rgba(42, 27, 4, 0.42); opacity: 0; text-shadow: 0 0 6px rgba(255, 170, 30, 0.9); pointer-events: none; }
+  .abs-lamp.on { color: #FFDD7E; border-color: rgba(255, 216, 110, 0.96); box-shadow: 0 0 10px rgba(255, 170, 30, 0.5); }
+  .abs-lamp.pulse { background: rgba(120, 76, 8, 0.62); }
+  @media (max-width: 760px) {
+    #hudTlScrim { width: 206px; height: 114px; background: linear-gradient(180deg, rgba(5, 7, 11, 0.58) 0%, rgba(5, 7, 11, 0.38) 58%, rgba(5, 7, 11, 0) 100%); }
+    .abs-lamp { height: 13px; padding: 0 3px; font-size: 7px; }
+  }
+  /* portrait phones (390×844): the V4.18 layout hides the big scrim to stay under the ~15 % HUD budget, so legibility is carried
+     by the opaque-white surface text + stronger multi-layer dark shadows on the small labels (see the .stat/.vb-ic rules above). */
+
 </style>
 </head>
 <body>
@@ -1396,10 +1425,11 @@
     <div class="hud-tl" id="driveHud">
       <div class="speedbox">
         <div class="speed-row"><span id="spd">0</span><span class="unit">km/h</span></div>
-        <div class="gear-row"><span class="gear-badge" id="gearBadge">P</span><div class="rpm-bar"><i id="rpmFill"></i></div></div>
+        <div class="gear-row"><span class="gear-badge" id="gearBadge">P</span><div class="rpm-bar"><i id="rpmFill"></i></div><span class="abs-lamp" id="absLamp" aria-label="ABS">ABS</span></div>
         <div class="sub-row">
           <div class="stat"><span class="k">AREA</span><span class="v" id="biomeName">알파인</span></div>
           <div class="stat"><span class="k">ODO</span><span class="v" id="dist">0 m</span></div>
+          <div class="stat"><span class="k">SURF</span><span class="v" id="surfName">마름</span></div>
         </div>
         <div class="veh-row">
           <div class="vb"><span class="vb-ic" title="차량 체력">HULL</span><div class="vb-bar"><i id="healthFill"></i></div></div>
@@ -2396,7 +2426,7 @@
         <button id="legalClose" class="legal-close" type="button" aria-label="닫기">×</button>
       </div>
       <div class="legal-body" id="legalBody"></div>
-      <div class="legal-foot" id="legalFoot">SNOW DRIFT 3D · V4.18.0</div>
+      <div class="legal-foot" id="legalFoot">SNOW DRIFT 3D · V4.19.0</div>
     </div>
   </div>
 

@@ -12,7 +12,7 @@ import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/meshopt_decoder.module.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
-export const V417_KIT_VERSION = '4.18.0';
+export const V417_KIT_VERSION = '4.19.0';
 const CHUNK = 400, NCH = 75, L = 30000;
 const ACTIVE_RADIUS = 2;
 

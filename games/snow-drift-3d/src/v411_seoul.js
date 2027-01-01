@@ -342,8 +342,21 @@ export function createSeoulNight(ctx) {
     active: false, mesh: null, mode: 'cruise', s: 0, lat: 0, v: 26, prevDs: null,
     leds: null, sprites: null, light: null, speedT: 0, alertT: 0, cooldown: 0, reason: '',
     triggers: 0, lastTrigger: null, flashes: 0, spawns: 0,
+    // V4.19 smart intercept state machine: warn → overtake → block ↔ pincer (then release on wanted 0)
+    phase: 'cruise', phaseT: 0, targetV: 0, blockDist: null, overtakes: 0, blocks: 0, pincers: 0, phaseLog: [], lastPhase: null,
     stats: { triggers: 0, speedTriggers: 0, nearMissTriggers: 0, escapes: 0 },
   };
+  function ucPhaseLog(p) {
+    uc.phaseLog.push({ t: +state.time.toFixed(2), phase: p, ds: Math.round(((uc.s - state.s) % L() + L() * 1.5) % L() - L() * 0.5), lat: +uc.lat.toFixed(2), v: +uc.v.toFixed(1), wanted: state.wanted || 0 });
+    if (uc.phaseLog.length > 60) uc.phaseLog.shift();
+    uc.lastPhase = p;
+  }
+  function ucSetPhase(p) {
+    if (uc.phase === p) return;
+    uc.phase = p; uc.phaseT = 0;
+    if (p === 'overtake') uc.overtakes += 1; else if (p === 'block') uc.blocks += 1; else if (p === 'pincer') uc.pincers += 1;
+    ucPhaseLog(p);
+  }
   const stats = { nearMisses: 0, bestCombo: 0, combo: 0, lastMissT: -99, rewards: 0, streakPeak: 0, segBuilds: 0, lastReward: null, lastNearMiss: null };
   function buildUndercover() {
     const g = createTraffic('sedan', 6);
@@ -380,13 +393,14 @@ export function createSeoulNight(ctx) {
     const lane = lanes[Math.floor(Math.random() * lanes.length)] ?? 0;
     uc.s = (((state.s + minAhead + Math.random() * (maxAhead - minAhead)) % LL) + LL) % LL;
     uc.lat = lane; uc.v = 25 + Math.random() * 4;
-    uc.mode = 'cruise'; uc.speedT = 0; uc.alertT = 0; uc.prevDs = null; uc.spawns++;
+    uc.mode = 'cruise'; uc.speedT = 0; uc.alertT = 0; uc.prevDs = null; uc.spawns++; uc.phase = 'cruise'; uc.phaseT = 0; uc.targetV = 0; uc.blockDist = null;
     if (uc.mesh) uc.mesh.visible = true;
     uc.active = true;
   }
   function ucTrigger(reason, kind) {
     if (uc.mode !== 'cruise' || uc.cooldown > 0) return false;
     uc.mode = 'alert'; uc.alertT = 0; uc.reason = reason; uc.triggers++; uc.stats.triggers++;
+    uc.phase = 'cruise'; uc.phaseT = 0; uc.overtakes = 0; uc.blocks = 0; uc.pincers = 0; uc.blockDist = null; uc.targetV = 0; uc.phaseLog.length = 0; ucSetPhase('warn');
     if (kind === 'speed') uc.stats.speedTriggers++; else if (kind === 'nearmiss') uc.stats.nearMissTriggers++;
     uc.lastTrigger = { reason, kind: kind || 'speed', t: +state.time.toFixed(2), s: Math.round(state.s), kmh: Math.round(Math.abs(state.speed) * 3.6) };
     const fine = ctx.getFine ? ctx.getFine(1) : 0;
@@ -603,7 +617,7 @@ export function createSeoulNight(ctx) {
     } else {
       clearSegments(); updateTunnelGlow(-9999);
       if (tunnelGlow) { overlayRoot.remove(tunnelGlow); tunnelGlow.geometry.dispose(); tunnelGlow = null; tunnelGlowKey = -1; }
-      uc.active = false; uc.mode = 'cruise'; uc.alertT = 0; uc.cooldown = 0; uc.speedT = 0; uc.prevDs = null;
+      uc.active = false; uc.mode = 'cruise'; uc.alertT = 0; uc.cooldown = 0; uc.speedT = 0; uc.prevDs = null; uc.phase = 'cruise'; uc.phaseT = 0; uc.targetV = 0; uc.blockDist = null;
       setUcVisible(false); ucSetLeds(false, 0);
       for (const l of sodiumLights) l.intensity = 0;
       hideAlarm(); hideCombo();
@@ -677,16 +691,48 @@ export function createSeoulNight(ctx) {
         else uc.speedT = Math.max(0, uc.speedT - dt * 2.0);
         if (uc.speedT >= V411_RULES.UNDERCOVER_SPEED_SEC) { uc.speedT = 0; ucTrigger(`과속 ${Math.round(kmh)} km/h`, 'speed'); }
       } else {
-        // 발각 → 추격: 플레이어 뒤를 붙는다
-        uc.alertT += dt;
-        const targetV = Math.max(28, Math.min(54, Math.abs(state.speed) + 6));
-        uc.v += (targetV - uc.v) * Math.min(1, dt * 1.1);
+        // 발각 → V4.19 스마트 차단 기동: warn → overtake (앞지르기) → block (앞지르기 차단) ↔ pincer (측면 압박)
+        uc.alertT += dt; uc.phaseT += dt;
+        const pv = Math.abs(state.speed);
+        const clampLat = (v) => Math.max(-5.2, Math.min(5.2, v));
+        const gapErrTo = (targetS) => ((targetS - uc.s) % LL + LL * 1.5) % LL - LL * 0.5;   // + = move ahead
+        let targetV = 30;
+        if (uc.phase === 'warn') {
+          targetV = Math.max(24, pv);
+          if (uc.phaseT >= 0.9) ucSetPhase(ds > 6 ? 'block' : 'overtake');
+        } else if (uc.phase === 'overtake') {
+          // 옆 차선으로 빠져나가 가속 → 플레이어를 앞지르고 앞으로 끼어든다
+          const passSide = state.lat <= 0 ? 1 : -1;
+          const passLat = clampLat(state.lat + passSide * 3.6);
+          if (ds < 2.0) uc.lat += (passLat - uc.lat) * Math.min(1, dt * 1.9);
+          else uc.lat += (state.lat - uc.lat) * Math.min(1, dt * 2.2);
+          targetV = ds < 11 ? Math.min(62, pv + 11) : Math.max(24, pv - 1.5);
+          if ((ds >= 11 && Math.abs(uc.lat - state.lat) < 1.0) || uc.phaseT > 12) ucSetPhase('block');
+        } else if (uc.phase === 'block') {
+          // 플레이어 바로 앞에서 속도를 맞추고 10~14 m 차간을 유지 — 플레이어가 옆으로 빠지면 측면 압박
+          const gapA = gapErrTo(state.s + 11.5);
+          targetV = Math.max(0, Math.min(62, pv + gapA * 0.95));
+          uc.lat += (state.lat - uc.lat) * Math.min(1, dt * 2.6);
+          uc.blockDist = ds;
+          if (Math.abs(state.lat - uc.lat) > 1.2 && ds < 22) ucSetPhase('pincer');
+          else if (ds < -50) ucSetPhase('overtake');
+        } else if (uc.phase === 'pincer') {
+          // 플레이어 옆에 나란히 붙어 차선 가장자리로 압박
+          const side = Math.sign(uc.lat - state.lat) || (state.lat <= 0 ? 1 : -1);
+          const gapA = gapErrTo(state.s + 1.5);
+          targetV = Math.max(0, Math.min(62, pv + gapA * 1.2));
+          const pressLat = clampLat(state.lat + side * 2.35);
+          uc.lat += (pressLat - uc.lat) * Math.min(1, dt * 2.4);
+          if (uc.phaseT > 4.2 || ds > 8) ucSetPhase('block');
+        }
+        uc.targetV = targetV;
+        uc.v += (targetV - uc.v) * Math.min(1, dt * (uc.phase === 'overtake' ? 1.5 : 2.0));
+        uc.v = Math.max(0, uc.v);
         uc.s = (((uc.s + uc.v * dt) % LL) + LL) % LL;
-        uc.lat += (state.lat - uc.lat) * Math.min(1, dt * 1.3);
-        uc.lat = Math.max(-5.0, Math.min(5.0, uc.lat));
-        if (ds > 220) uc.v += 6 * dt;
+        uc.lat = clampLat(uc.lat);
         if (state.wanted === 0 && uc.alertT > 1.2) {
           uc.mode = 'cruise'; uc.cooldown = V411_RULES.COOLDOWN_SEC; uc.stats.escapes++; uc.reason = '';
+          uc.phase = 'cruise'; uc.phaseT = 0; uc.targetV = 0; uc.blockDist = null; ucPhaseLog('release');
         }
       }
       // 근접 칼치기 감지 (플레이어가 암행순찰차 옆을 스칠 때)
@@ -719,8 +765,9 @@ export function createSeoulNight(ctx) {
         } else {
           hud.alarm.classList.add('on', 'compact', 'chase');
           const fine = ctx.getFine ? ctx.getFine(state.wanted || 1) : 0;
-          const sig = 'c|' + state.wanted + '|' + fine;
-          if (hud.alarmSub && sig !== hud.alarmSig) { hud.alarmSig = sig; hud.alarmSub.textContent = `추격 중 · 수배 ${state.wanted}성 · 벌금 ${ctx.formatKRW(fine)}`; }
+          const phLabel = uc.phase === 'block' ? '차단 기동' : uc.phase === 'pincer' ? '측면 압박' : uc.phase === 'overtake' ? '앞지르기 추격' : '추격 중';
+          const sig = 'c|' + state.wanted + '|' + fine + '|' + phLabel;
+          if (hud.alarmSub && sig !== hud.alarmSig) { hud.alarmSig = sig; hud.alarmSub.textContent = `${phLabel} · 수배 ${state.wanted}성 · 벌금 ${ctx.formatKRW(fine)}`; }
         }
       } else if (hud.alarm.classList.contains('on')) hideAlarm();
     }
@@ -835,7 +882,7 @@ export function createSeoulNight(ctx) {
 
   function reset() {
     stats.nearMisses = 0; stats.bestCombo = 0; stats.combo = 0; stats.lastMissT = -99; stats.rewards = 0; stats.lastReward = null; stats.lastNearMiss = null;
-    uc.active = false; uc.mode = 'cruise'; uc.cooldown = 0; uc.speedT = 0; uc.alertT = 0; uc.triggers = 0; uc.lastTrigger = null; uc.prevDs = null;
+    uc.active = false; uc.mode = 'cruise'; uc.cooldown = 0; uc.speedT = 0; uc.alertT = 0; uc.triggers = 0; uc.lastTrigger = null; uc.prevDs = null; uc.phase = 'cruise'; uc.phaseT = 0; uc.targetV = 0; uc.blockDist = null; uc.overtakes = 0; uc.blocks = 0; uc.pincers = 0; uc.phaseLog.length = 0;
     uc.stats = { triggers: 0, speedTriggers: 0, nearMissTriggers: 0, escapes: 0 };
     setUcVisible(false); ucSetLeds(false, 0); hideAlarm(); hideCombo();
     streakCount = 0; streaks.count = 0;
@@ -855,7 +902,7 @@ export function createSeoulNight(ctx) {
           cc0: { wall: !!ccWall, wallN: !!ccWallN, wallArm: !!ccWallArm, asphaltArm: !!(ctx.tex && ctx.tex.asphaltArm) }, nearLat: +nearLatNow().toFixed(2),
           led: uc.leds ? { on: uc.mode !== 'cruise', red: uc.leds.redM.color.toArray().map((x) => +x.toFixed(2)), blue: uc.leds.blueM.color.toArray().map((x) => +x.toFixed(2)), rearOpacity: +uc.sprites.sRearL.material.opacity.toFixed(2), lightKind: uc.light.intensity > 0.05 } : null,
           tunnelGlow: !!tunnelGlow,
-          undercover: { active: uc.active, mode: uc.mode, s: Math.round(uc.s), lat: +uc.lat.toFixed(2), v: +uc.v.toFixed(1), ds: Math.round(((uc.s - state.s) % L() + L() * 1.5) % L() - L() * 0.5), visible: !!(uc.mesh && uc.mesh.visible), ledsOn: uc.mode !== 'cruise', flashes: uc.flashes, reason: uc.reason, cooldown: +uc.cooldown.toFixed(1), triggers: uc.triggers, stats: { ...uc.stats }, lastTrigger: uc.lastTrigger },
+          undercover: { active: uc.active, mode: uc.mode, phase: uc.phase, phaseT: +uc.phaseT.toFixed(2), targetV: +uc.targetV.toFixed(1), blockDist: uc.blockDist != null ? Math.round(uc.blockDist) : null, overtakes: uc.overtakes, blocks: uc.blocks, pincers: uc.pincers, phaseLog: uc.phaseLog.map((e) => ({ ...e })), s: Math.round(uc.s), lat: +uc.lat.toFixed(2), v: +uc.v.toFixed(1), ds: Math.round(((uc.s - state.s) % L() + L() * 1.5) % L() - L() * 0.5), visible: !!(uc.mesh && uc.mesh.visible), ledsOn: uc.mode !== 'cruise', flashes: uc.flashes, reason: uc.reason, cooldown: +uc.cooldown.toFixed(1), triggers: uc.triggers, stats: { ...uc.stats }, lastTrigger: uc.lastTrigger },
           nearMiss: { count: stats.nearMisses, combo: stats.combo, bestCombo: stats.bestCombo, rewards: stats.rewards, lastReward: stats.lastReward, last: stats.lastNearMiss },
           route: { visible: document.body.classList.contains('seoul-mode'), rect: rect('v411Route'), name: route.name ? route.name.textContent : '', sub: route.sub ? route.sub.textContent : '', seg: route.seg ? route.seg.textContent : '', pathLen: route.path ? route.path.getAttribute('d').length : 0, dot: route.dot ? [route.dot.getAttribute('cx'), route.dot.getAttribute('cy')] : null },
           alarm: { on: !!(hud.alarm && hud.alarm.classList.contains('on')), compact: !!(hud.alarm && hud.alarm.classList.contains('compact')), text: hud.alarm ? hud.alarm.textContent : '', rect: rect('v411Alarm') },
