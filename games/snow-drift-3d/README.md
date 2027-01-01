@@ -1,3 +1,21 @@
+# SNOW DRIFT 3D — V4.21.0 (2027-01-02)
+
+**V4.21 — 「대한민국 1:1 실제 재현」 첫 주행 프로토타입: 서울 잠실 3×3 km 실제 OSM·DEM 1:1 주행 월드 (`worldMode 'geo_kr'`, 기준 `1c8e0a9` → `snow-drift-3d` 브랜치만 푸시, `main`·`jb-weather` 무변경)**
+
+- **① 실제 데이터 런타임 팩 (`assets/geo_kr/jamsil/`, 356.5 KB · `tools/build_geo_kr_pack.py`)**: `tmp/v421_seoul_1to1/` 실측(OSM Overpass 2027-01-02 04:57 KST · AWS Terrain Tiles z15)을 EPSG:5179 경량 런타임 팩으로 패킹 — `meta.json` 4.7K · `roads.json` 74.0K(drivable **906 feature · 136.4 km** · 교량 40 · 터널 25) · `buildings.json` 141.2K(**1,668동**) · `water.json` 9.6K(한강 2 + 석촌호수(구멍 2) + 연못·성내천 = 12폴리곤 + 하천 5선) · `points.json` 3.2K(신호 9·횡단 194) · `dem.bin` 131.1K(5179 정렬 256×256 int16 cm · 수면 평탄화 · 3×3 이항 평활 ×2) · `route.json` 5.9K. 모든 로드는 `asset_loader.assetUrl()` 경유(웹 로드 합계 **0.36 MB** ≤ 0.6 MB).
+- **② 좌표계 (`src/geo_coords.js`)**: EPSG:5179(KGD2002 / Unified CS · GRS80 · lat0 38°·lon0 127.5°·k0 0.9996·FE 1,000,000·FN 2,000,000) WGS84⇄5179 — pyproj 3.8 기준 15점 자체검증 **정변환 최악 1.01 mm · 역변환 최악 3.62 mm**(서울 박스 0.01/0.02 mm), 자오선 수렴 γ(서울 −0.25°)·`tileIndex`·`float32Ulp` 포함. GPU 정점은 로컬 m(원점 = 박스 중심, |v| ≤ 1,510 m → float32 ULP **0.12 mm**; 5179 절대좌표 ULP 6.3 cm 의 1/500).
+- **③ 1:1 월드 빌더 (`src/geo_kr_world.js`)**:
+  - **지형** 256×256 메시(66,049 정점) + 도로 주변 8→30 m 완경사 그레이딩(노이즈 DEM 2–3 m 융기가 도로를 덮지 않게)
+  - **도로** drivable 906선 → 리본 병합 4버킷(간선 고속 trunk · 간선 일방 · 간선 양방 · 이면도로, 캔버스 차선 텍스처) + 교량 난간 1버킷 = **5 드로우콜**; `br=1` 교량은 앵커(수면 +5.5 m 또는 DEM) 사이 선형 데크, 램프·링크 폭 최소 6.5 m·주행 way 7.0 m 보정(OSM lanes 부재)
+  - **건물** 1,668동 압출 → 외벽 1 + 지붕 1 = **2 드로우콜**(창문 타일 텍스처 + emissiveMap → 시간대별 창문 점등) + **롯데월드타워(OSM h=555 m) 전용 유리 타워**(몸체·발광 크라운·첨탑 = 3 드로우콜)
+  - **수계** 12폴리곤(구멍 포함) 삼각화 1 드로우콜 (물결 노멀 셰이더 · 폴리곤별 수면 고도 — 한강 8.89 · 석촌호수 13.09 m)
+  - 합계 **정점 138,323 · 삼각형 180,008 · 빌드 124–187 ms(1회) · 데이터 로드 ~0.6 s(356 KB)**
+- **④ 주행 (`buildGeoRouteTrack` — 기존 `track` 계약 그대로)**: 잠실대교 남단 → 송파대로 고가 램프 → 인터체인지 램프 → 올림픽대로 동행 → 동측 회차 → 올림픽대로 서행 → 잠실대교 진입 램프 → 잠실대교 북상 → 북단 회차로 → 잠실대교 남하 **6,355.2 m 폐루프(34 way · 구간 도로명 송파대로/올림픽대로/자양로)** — 경로 147 정점의 실제 OSM 중심선 최대 이탈 **0.07 m**(평균 0.021 m). OSM 분절 갭 2곳(25.0 m · 13.7 m)은 합성 연결 way 로 보강. 고도 14.39–30.81 m · 잠실대교 데크 14.39 m(한강 수면 8.89 → 여유 **5.5 m**) · 최대 경사 22.5 %(s 3,680 — 램프 접속부 25 m DEM 단차, 한계로 명시).
+- **⑤ 모드 전환·HUD**: `≡` → **서울 잠실 1:1 실제 지도** 원클릭 입장/퇴장(`__game.geo.{enter,exit,state,aerial,latLimits}`), 진입 시 loop30 월드 은닉 · `track` 교체 · floating origin 정지(로컬 절대좌표) · 도심 바이옴 · 낮(맑음) 기본(시간대를 바꾸면 창문 발광·물 반사 연동). 미니맵 = **실제 잠실 윤곽**(한강 · 석촌호수 · 도로망 · 주행 루프 · 지명 5개), HUD AREA = 현재 도로명(`자양로 · 교량`), 하단 상시 출처 표기(© OpenStreetMap contributors ODbL 1.0 · AWS Terrain Tiles · 2027-01-02 스냅샷), 크레딧 모달에 지도·DEM 카드 추가.
+- **⑥ 검증 (`tools/capture_v421_geo.py` — smoke·hero·drive·aerial·night·mobile·verify)**: chase 프레임 **99 드로우콜**(예산 600 여유 83 %) · 항공 프레임 90 · 정지→3초 **90.6 km/h** 실제 주행 · lat 한계 ±6.55 m(현재 도로 폭) · 퇴장 후 loop30 복귀(L 30,000 · biome city · 청크 10개 빌드 · 489콜 · NaN 0 · 코인 0) · 재진입 1–5 ms(캐시) · 전 캡처 **errors 0 · warnings 0 · NaN 0 · 코인 0**, 모바일 390×844 **overlaps 0 · clipped 0** · `mobile/tools/build_asset_packs.py --check` 통과(core 137.5 MB · geo_kr/jamsil 반영).
+- **⑦ 스크린샷**: `shots/v421_jamsil_bridge_hero.png`(잠실대교 남하 — 한강·롯데월드타워 555 m·스카이라인) · `shots/v421_olympic_highway_drive.png`(올림픽대로 4차로 주행 — 잠실 아파트 스카이라인·미니맵·HUD) · `shots/v421_jamsil_aerial_overview.png`(3×3 km 항공 뷰 — 한강·잠실대교·석촌호수·타워·올림픽공원) · `shots/v421_mobile_jamsil.png`(390×844) · 추가 `shots/v421_jamsil_night_windows_extra.png`(야간 창문 발광).
+- **한계(정직)**: ① 주행은 6,355 m 루프 위 RouteTrack(중심선 + 도로 반폭 corridor) — 나머지 drivable 도로는 렌더만 되고 자유 주행 불가 ② 트래픽·NPC·미션·정비 시설은 loop30 전용(지오 모드에서 숨김) ③ 터널(tn 25선)은 지형 절개·포털 없이 지표면 도로로 표시 ④ 건물 71 %의 높이는 OSM 기본값 ⑤ DEM은 ~30 m SRTM 보간본(램프 접속부 최대 22.5 % 경사) ⑥ ODbL·DEM 출처는 게임 내 표기, Play 출시 전 법률 확인 필요 ⑦ R2 타일 스트리밍·서울 전역 타일은 다음 단계.
+
 # SNOW DRIFT 3D — V4.20.0 (2027-01-02)
 
 **V4.20 — V4.19 눈 검수 물웅덩이·슬러시·블랙아이스 데칼 폴리시 + Capacitor 8 네이티브 Android 프로젝트(실측 APK 빌드) + 에셋 분할 스트리밍 어댑터 (기준 커밋 `f246bcf` → `snow-drift-3d` 브랜치만)**

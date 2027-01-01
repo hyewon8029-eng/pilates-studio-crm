@@ -1,0 +1,264 @@
+{
+ "schema": 1,
+ "game": "snow-drift-3d",
+ "version": "4.21.0",
+ "name": "서울 잠실 1:1 실제 지도",
+ "nameEn": "Seoul Jamsil 1:1 (OSM)",
+ "snapshot": "2027-01-02 04:57 KST",
+ "attribution": {
+  "osm": "© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)",
+  "dem": "AWS Open Data Terrain Tiles · Mapzen/Tilezen Terrarium z15 (https://registry.opendata.aws/terrain-tiles/)",
+  "licenseNote": "Produced Work — 지도 데이터 © OpenStreetMap contributors (ODbL 1.0). DEM 출처 표기."
+ },
+ "crs": "EPSG:5179 (KGD2002 / Unified CS) master → local metres (Origin subtracted, float32-safe)",
+ "origin5179": {
+  "x": 963681.2622,
+  "y": 1946880.1243
+ },
+ "box5179": {
+  "x0": 962172.488,
+  "y0": 1945375.82,
+  "x1": 965190.036,
+  "y1": 1948384.428,
+  "halfX": 1508.774,
+  "halfY": 1504.304,
+  "width": 3017.55,
+  "height": 3008.61
+ },
+ "wgs84box": {
+  "south": 37.507,
+  "west": 127.072,
+  "north": 37.534,
+  "east": 127.106
+ },
+ "dem": {
+  "file": "dem.bin",
+  "type": "int16le",
+  "scale": 0.01,
+  "nx": 256,
+  "nz": 256,
+  "x0": -1508.774,
+  "z0": -1504.304,
+  "dx": 11.7873,
+  "dz": 11.7524,
+  "min": 6.67,
+  "max": 76.12,
+  "mean": 17.86,
+  "waterFlattened": true,
+  "srcGrid": [
+   800,
+   800
+  ],
+  "note": "Terrarium z15 (~30 m SRTM interpolated) resampled onto EPSG:5179 grid; water surfaces flattened per polygon"
+ },
+ "waterLevel": {
+  "hanRiver": 8.89,
+  "polygons": {
+   "w222074695": 11.04,
+   "w472433059": 17.79,
+   "w472445697": 18.8,
+   "w472445703": 18.78,
+   "w1216011534": 14.6,
+   "w1282769570": 9.0,
+   "w1417443454": 21.42,
+   "w1417443459": 18.72,
+   "w1417443462": 18.24,
+   "r152336_0": 8.75,
+   "r3769500_0": 8.89,
+   "r9856886_0": 13.09
+  }
+ },
+ "widthNote": "OSM lanes/width 태그 부재 → class 기본 폭, 링크·램프는 최소 6.5 m, 주행 경로 way 는 최소 7.0 m 로 보정",
+ "counts": {
+  "roadsDrivable": 906,
+  "routeConnectors": 2,
+  "roadsAll": 1755,
+  "roadsBridges": 40,
+  "roadsTunnels": 25,
+  "roadLenKm": 136.43,
+  "buildings": 1668,
+  "waterPolygons": 12,
+  "waterLines": 5,
+  "points": 203
+ },
+ "roadClassesDrivable": {
+  "tertiary": 55,
+  "secondary": 36,
+  "residential": 304,
+  "trunk": 26,
+  "trunk_link": 63,
+  "living_street": 2,
+  "primary_link": 15,
+  "primary": 76,
+  "service": 277,
+  "unclassified": 5,
+  "secondary_link": 11,
+  "busway": 31,
+  "tertiary_link": 5
+ },
+ "tallest": [
+  {
+   "n": "Lotte World Tower",
+   "h": 555.0,
+   "x": 1203.5,
+   "z": 888.3,
+   "id": "w914963586"
+  },
+  {
+   "n": "",
+   "h": 149.0,
+   "x": 421.8,
+   "z": 1006.3,
+   "id": "w1417693978"
+  },
+  {
+   "n": "",
+   "h": 149.0,
+   "x": 445.6,
+   "z": 1094.7,
+   "id": "w1417693980"
+  },
+  {
+   "n": "잠실롯데캐슬골드",
+   "h": 148.0,
+   "x": 1023.2,
+   "z": 685.2,
+   "id": "w1417968061"
+  },
+  {
+   "n": "향군타워 B동",
+   "h": 130.0,
+   "x": 1011.7,
+   "z": 473.4,
+   "id": "w470079852"
+  },
+  {
+   "n": "향군타워 A동",
+   "h": 130.0,
+   "x": 1080.7,
+   "z": 440.0,
+   "id": "w470079853"
+  },
+  {
+   "n": "소피텔 앰배서더",
+   "h": 130.0,
+   "x": 1496.6,
+   "z": 732.1,
+   "id": "w503503952"
+  },
+  {
+   "n": "잠실푸르지오월드마크",
+   "h": 130.0,
+   "x": 1281.8,
+   "z": 334.8,
+   "id": "w596587259"
+  },
+  {
+   "n": "롯데호텔월드",
+   "h": 129.0,
+   "x": 953.1,
+   "z": 1013.5,
+   "id": "w606461831"
+  },
+  {
+   "n": "잠실더샵스타리버",
+   "h": 128.0,
+   "x": 1369.9,
+   "z": 305.7,
+   "id": "w596587264"
+  },
+  {
+   "n": "잠실더샵스타파크",
+   "h": 128.0,
+   "x": 1178.7,
+   "z": 421.1,
+   "id": "w596587275"
+  },
+  {
+   "n": "타워730",
+   "h": 120.0,
+   "x": 889.9,
+   "z": 529.7,
+   "id": "w521481565"
+  }
+ ],
+ "landmarks": {
+  "lotte_tower": {
+   "n": "Lotte World Tower",
+   "h": 555.0,
+   "x": 1203.5,
+   "z": 888.3,
+   "id": "w914963586"
+  },
+  "jamsil_bridge_nb_start": [
+   88.4,
+   -678.1
+  ],
+  "jamsil_bridge_nb_mid": [
+   -56.4,
+   -921.2
+  ],
+  "jamsil_bridge_nb_end": [
+   -117.6,
+   -1015.6
+  ],
+  "seokchon_lake": [
+   1103.3,
+   1251.3
+  ],
+  "han_river_label": [
+   -218.7,
+   -444.6
+  ],
+  "jamsil_station": [
+   995.4,
+   803.2
+  ],
+  "olympic_daero_label": [
+   131.5,
+   300.3
+  ],
+  "route_start": [
+   78.3,
+   -671.2
+  ]
+ },
+ "route": {
+  "length": 6355.2,
+  "ways": 34,
+  "names": [
+   "송파대로",
+   "올림픽대로",
+   "자양로"
+  ]
+ },
+ "files": {
+  "roads.json": {
+   "bytes": 74023,
+   "md5": "c436b91b4e9856dc213304da005f40b8"
+  },
+  "buildings.json": {
+   "bytes": 141181,
+   "md5": "954f1b679acc4a37b1f71ad052bb71cc"
+  },
+  "water.json": {
+   "bytes": 9649,
+   "md5": "39541f4a7ab5c1e1bfa851e121a21dc3"
+  },
+  "points.json": {
+   "bytes": 3231,
+   "md5": "1317dc5047d93e407efebf5699b83045"
+  },
+  "dem.bin": {
+   "bytes": 131072,
+   "md5": "1447c8f5a0d3279c971e0e85329f241b"
+  },
+  "route.json": {
+   "bytes": 5875,
+   "md5": "74e1446e8ef1e707d1f23e934690ae82"
+  },
+  "meta.json": {
+   "bytes": 0
+  }
+ }
+}

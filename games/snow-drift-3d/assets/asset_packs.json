@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "game": "snow-drift-3d",
- "appVersion": "4.20.0",
+ "appVersion": "4.21.0",
  "packVersion": 1,
  "generated": "2027-01-02",
  "design": "tmp/v413_native_plan/ARCHITECTURE.md §4 (M1–M3 에서 HD 페이로드 실제 생성)",
@@ -34,14 +34,14 @@
    "name": "core",
    "order": 0,
    "delivery": "install-time",
-   "version": "4.20.0",
+   "version": "4.21.0",
    "state": "ready",
    "minTier": "B",
    "fallback": true,
    "title": "코어 (웹 경량판 1K)",
    "ko": "코어 · 웹 경량판 그대로",
-   "bytes": 143702443,
-   "bytesLabel": "137.0MB",
+   "bytes": 144142287,
+   "bytesLabel": "137.5MB",
    "prefixes": [],
    "items": [],
    "contents": [
@@ -49,7 +49,8 @@
     "src/*.js",
     "vendor/*",
     "emblems/*",
-    "assets/* (V4.20 1K 에셋 전체)"
+    "assets/* (V4.21 1K 에셋 전체)",
+    "assets/geo_kr/jamsil/* (V4.21 서울 잠실 1:1 실제 지도 — OSM ODbL · DEM z15 · 0.36MB 경량 런타임 팩)"
    ],
    "desc": "설치 시 base(www/)에 포함. HD 팩이 하나도 없어도 게임 100% 동작 — 모든 HD 팩은 이 코어 경로의 1K 폴백을 가진다."
   },

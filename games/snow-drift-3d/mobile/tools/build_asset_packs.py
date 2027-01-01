@@ -98,7 +98,7 @@ def build():
         {'name': 'core', 'order': 0, 'delivery': 'install-time', 'version': ver, 'state': 'ready', 'minTier': 'B', 'fallback': True,
          'title': '코어 (웹 경량판 1K)', 'ko': '코어 · 웹 경량판 그대로', 'bytes': core, 'bytesLabel': '%.1fMB' % (core / MB),
          'prefixes': [], 'items': [],
-         'contents': ['index.html', 'src/*.js', 'vendor/*', 'emblems/*', 'assets/* (V4.20 1K 에셋 전체)'],
+         'contents': ['index.html', 'src/*.js', 'vendor/*', 'emblems/*', 'assets/* (V4.21 1K 에셋 전체)', 'assets/geo_kr/jamsil/* (V4.21 서울 잠실 1:1 실제 지도 — OSM ODbL · DEM z15 · 0.36MB 경량 런타임 팩)'],
          'desc': '설치 시 base(www/)에 포함. HD 팩이 하나도 없어도 게임 100% 동작 — 모든 HD 팩은 이 코어 경로의 1K 폴백을 가진다.'},
         {'name': 'city_seoul_hd', 'order': 1, 'delivery': 'on-demand', 'version': '1', 'state': 'planned', 'minTier': 'A', 'fallback': True,
          'title': '서울·도심 HD', 'ko': '서울·도심 HD', 'bytes': 260 * MB, 'bytesLabel': '≈260MB',

@@ -12,7 +12,7 @@ import {
 import { GameAudio } from './audio.js';
 import { loadAssets, loadCarGltf, dropCarGltf, carGltfStats, loadNoncarGltf, cloneNoncar, noncarStats, NONCAR_KEYS } from './assets.js';
 // V4.20: asset pack loader — core ↔ HD packs (web = no-op identity · native = Play Asset Delivery / CDN base switch)
-import { initAssetLoader, assetLoaderState as v420AssetLoaderState, peekAssetUrl as v420PeekAssetUrl, pickPackFor as v420PickPack, simulateInstalledPacks as v420SimulatePacks, clearSimulatedPacks as v420ClearSimulatedPacks, refreshAssetLoader as v420RefreshAssetLoader, PACK_STORAGE_PREFIX as V420_PACK_STORAGE_PREFIX } from './asset_loader.js';
+import { assetUrl, initAssetLoader, assetLoaderState as v420AssetLoaderState, peekAssetUrl as v420PeekAssetUrl, pickPackFor as v420PickPack, simulateInstalledPacks as v420SimulatePacks, clearSimulatedPacks as v420ClearSimulatedPacks, refreshAssetLoader as v420RefreshAssetLoader, PACK_STORAGE_PREFIX as V420_PACK_STORAGE_PREFIX } from './asset_loader.js';
 import {
   NCH, BIOME_CHUNKS, BIOMES, BIOME_VIS, BIOME_SKY, GARAGE_SPEC, GARAGE_DEFAULT, GEAR_GAIN, DEST_FRAC,
   PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, EXHAUSTS, ENGINES, TIRES, AMBIENTS, findOpt,
@@ -90,6 +90,7 @@ import { createUndergroundSystem, placeV410, buildSmuggleRoutes, V410_RULES, ITE
 import { createSeoulNight, SEOUL_NIGHT, V411_RULES, seoulSegmentName, isSeoulRange, SEOUL_ZONE_START, SEOUL_RANGES } from './v411_seoul.js';
 import { createHeroSeoul, HERO_S0, HERO_S1 } from './hero_seoul.js';   // V4.14: 서울 빗길 1km 히어로 3D 쇼케이스
 import { createWorldKit } from './world_kit.js';   // V4.17: 나머지 29 km 전 권역 실사 GLB 월드 키트
+import { loadGeoKrData, createGeoKrWorld, buildGeoMinimapBase } from './geo_kr_world.js';   // V4.21: 서울 잠실 1:1 실제 지도 (OSM·DEM·EPSG:5179)
 import { createHeroPost } from './hero_seoul_post.js';                    // V4.14: EffectComposer Bloom + ACES + Grade
 
 const params = new URLSearchParams(location.search);
@@ -1764,7 +1765,7 @@ let cockpitCamActive = false;
 function carWorldPos(f, lat, out) { out.set(f.px + f.rx * lat, 0.015, f.pz + f.rz * lat); return out; }
 function desiredCamera(f, outPos, outLook) {
   const cx = f.px + f.rx * state.lat, cz = f.pz + f.rz * state.lat;
-  const ty = inje.active ? (f.y || 0) : 0;    // V4.2.0: ride the Inje elevation (90.42 m)
+  const ty = (inje.active || geoKr.active) ? (f.y || 0) : 0;    // V4.2.0: ride the Inje elevation (90.42 m) · V4.21: 잠실 DEM/교량 데크 고도
   if (CAM_OVERRIDE === 'closeup') {
     outPos.set(cx - f.tx * 4.75 - f.rx * 2.85, ty + 1.16, cz - f.tz * 4.75 - f.rz * 2.85);
     outLook.set(cx - f.tx * 0.30 - f.rx * 0.05, ty + 0.52, cz - f.tz * 0.30 - f.rz * 0.05);
@@ -1864,7 +1865,7 @@ function updateCamera(dt, f) {
     const h = 1.25 + Math.sin(t * 0.17 + 0.7) * 0.7 + Math.sin(t * 0.41) * 0.12;
     const yaw = f.yaw;
     const ox = Math.sin(ang) * radius, oz = Math.cos(ang) * radius;
-    const tyC = inje.active ? (f.y || 0) : 0;
+    const tyC = (inje.active || geoKr.active) ? (f.y || 0) : 0;
     tmpV.set(cx + ox * Math.cos(yaw) + oz * Math.sin(yaw), tyC + h, cz - ox * Math.sin(yaw) + oz * Math.cos(yaw));
     tmpV2.set(cx, tyC + 0.62, cz);
     const k = camInit ? 1 - Math.exp(-dt * 1.8) : 1;
@@ -2491,7 +2492,7 @@ function step(dt) {
     vd.theta = 0; vd.r = 0; vd.v = 0; vd.steer = 0; vd.ay = 0; vd.aLong = 0; vd.roll = 0; vd.rollVel = 0; vd.pitch = 0; vd.pitchVel = 0; vd.rollTarget = 0; vd.pitchTarget = 0;
     vd.latVel = state.latVel; vd.derivedLat = state.latVel; vd.steerDeg = 0; vd.yawRateDeg = 0; vd.driftDeg = Math.atan2(state.latVel, Math.max(4, Math.abs(state.speed))) * 180 / Math.PI;
   }
-  const lim = inje.active ? { min: -11.5, max: 11.5 } : ((v45 && v45.winding.active) ? { min: -v45.winding.track.latLimit, max: v45.winding.track.latLimit } : world.latLimits(state.s));
+  const lim = inje.active ? { min: -11.5, max: 11.5 } : (geoKr.active ? geoLatLimits(state.s) : ((v45 && v45.winding.active) ? { min: -v45.winding.track.latLimit, max: v45.winding.track.latLimit } : world.latLimits(state.s)));
   if (state.lat < lim.min || state.lat > lim.max) {
     const side = state.lat < lim.min ? -1 : 1;
     state.lat = side < 0 ? lim.min : lim.max;
@@ -2612,6 +2613,7 @@ function step(dt) {
   updateCamera(dt, f);
   if (!altWorld()) w30Recenter(f.px + f.rx * state.lat, f.pz + f.rz * state.lat);
   updateBiome(dt);
+  if (geoKr.active && geoKr.world) { geoKr.world.setTimeMood(state.timeOfDay === 'auto' ? 'day' : state.timeOfDay); geoKr.world.update(dt); }
   if (!altWorld()) world.update(state.s);
   // V3.5: stamps, job mission, coin earning, building prompts, NPCs, wiper
   checkStamps();
@@ -2880,7 +2882,7 @@ function autoCycleVis(p) {
 }
 function autoTimeLabel(p) { p = ((p % 1) + 1) % 1; return p < 0.55 ? '낮' : p < 0.78 ? '노을' : p < 0.95 ? '밤' : '새벽'; }
 function updateBiome(dt) {
-  const bs = altWorld() ? 0 : state.s;      // V4.2.0/V4.5: both circuits use the alpine look (biome 0)
+  const bs = geoKr.active ? 23600 : altWorld() ? 0 : state.s;      // V4.2.0/V4.5: both circuits use the alpine look (biome 0) · V4.21: geo_kr = city biome look (s 23,600)
   const { a, b, t } = world.smoothstepBlend(bs);
   const va = BIOME_VIS[a], vb = BIOME_VIS[b];
   const T = TIME_VIS[state.timeOfDay] || null;   // V3.3 time-of-day override (null = auto → biome default)
@@ -3276,6 +3278,12 @@ const mmCtx = elMinimap.getContext('2d');
 let mmBase = null, mmMap = null;
 function buildMinimapBase() {
   const W = elMinimap.width, H = elMinimap.height;
+  // V4.21: geo_kr — 실제 잠실 윤곽(한강·석촌호수·도로망·주행 루프·지명) 미니맵
+  if (geoKr.active && geoKr.world && geoKr.data) {
+    mmBase = document.createElement('canvas'); mmBase.width = W; mmBase.height = H;
+    mmMap = buildGeoMinimapBase(mmBase.getContext('2d'), W, H, geoKr.data, geoKr.world.track);
+    return;
+  }
   let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
   const pts = [];
   for (let s = 0; s < L; s += 25) {
@@ -3332,12 +3340,20 @@ function drawMinimap() {
   c.clearRect(0, 0, W, H);
   c.drawImage(mmBase, 0, 0);
   const { sc, ox, oz } = mmMap;
-  // destination marker
+  // destination marker (V4.21: geo_kr 에선 루프 출발점 표시로 대체)
+  if (geoKr.active) {
+    const sx0 = 0; const sf = track.sample(sx0, {});
+    const sxp = sf.px * sc + ox, szp = sf.pz * sc + oz;
+    c.strokeStyle = 'rgba(200,169,106,0.95)'; c.lineWidth = 1.4;
+    c.beginPath(); c.arc(sxp, szp, 5.0, 0, 6.283); c.stroke();
+    c.fillStyle = '#C8A96A'; c.beginPath(); c.arc(sxp, szp, 2.0, 0, 6.283); c.fill();
+  } else {
   const ds = destS(); const df = track.sample(ds, {});
   const dx = df.px * sc + ox, dz = df.pz * sc + oz;
   c.strokeStyle = 'rgba(200,169,106,0.9)'; c.lineWidth = 1.4;
   c.beginPath(); c.arc(dx, dz, 7.5, 0, 6.283); c.stroke();
   c.fillStyle = '#C8A96A'; c.beginPath(); c.arc(dx, dz, 2.6, 0, 6.283); c.fill();
+  }
   // traffic dots
   c.fillStyle = 'rgba(241,239,234,0.5)';
   for (const t of trafficPool) if (t.active) {
@@ -3381,7 +3397,7 @@ function updateHud() {
     }
   }
   const b = BIOMES[state.biome] || BIOMES[0];
-  elBiomeName.textContent = b.short;
+  elBiomeName.textContent = (geoKr.active && geoKr.world) ? (geoKr.world.track.roadNameAt(state.s) + ' · ' + (geoKr.world.track.segAt(state.s).br ? '교량' : '도로')) : b.short;
   elDist.textContent = fmtDist(state.dist);
   elNitroFill.style.width = (state.nitro * 100).toFixed(1) + '%';
   elNitroBar.classList.toggle('active', state.nitroActive);
@@ -5870,6 +5886,8 @@ let v420DynoLast = null;
 const noncarPlaced = { street: [], interior: [], circuit: [], errors: [] };
 let v420StreetStarted = false;
 const inje = { active: false, building: false, circuit: null, adapter: null, hidden: [], propsGroup: null, saved: null, countdown: null, lap: null, drift: null, msg: '', msgT: 0, map: null };
+// V4.21: 서울 잠실 1:1 실제 지도 모드 (worldMode 'geo_kr') — loop30·인제·와인딩과 독립, 진입 시 월드 은닉
+const geoKr = { active: false, loading: false, data: null, world: null, hidden: [], saved: null, spawnS: 4, enteredAt: 0, lastError: '' };
 const elInjeHud = $('injeHud'), ihLap = $('ihLap'), ihBest = $('ihBest'), ihLaps = $('ihLaps'), ihZone = $('ihZone'), ihZoneRow = $('ihZoneRow'),
   ihCombo = $('ihCombo'), ihBar = $('ihBar'), ihScore = $('ihScore'), ihClip = $('ihClip'), ihMsg = $('ihMsg'), elInjeCount = $('injeCount');
 const elFuelMenuVal = $('fuelMenuVal'), elLiveryMenuVal = $('liveryMenuVal'), elBayMenuVal = $('bayMenuVal'), elInjeMenuVal = $('injeMenuVal');
@@ -5921,7 +5939,7 @@ function v420Combustion() {
   return FUEL.computeCombustion(tank.fuelId, state.carId, { accelMul: v420TuningAccel() });   // tuning accel only — the car-class accel is not engine boost
 }
 function v420SurfaceNow() {
-  if (inje.active) return 'asphalt';
+  if (inje.active || geoKr.active) return 'asphalt';
   if (v45 && v45.winding.active) return v45RoadSurface();   // V4.5: the winding course surface follows the chosen road state
   return FUEL.detectSurface({ biome: state.biome, snowAmt: state.snowAmt, rainAmt: state.rainAmt, wetVal: state.wetVal, tunnel: state.tunnel > 0.5, offRoad: false });
 }
@@ -6400,6 +6418,140 @@ function v420ExitInje() {
   toast('메인 월드로 복귀', 1.6);
   return true;
 }
+
+// ------------------------------------------------------------------ V4.21 서울 잠실 1:1 실제 지도 (geo_kr)
+const elGeoBtn = $('geoBtn'), elGeoMenuVal = $('geoMenuVal'), elGeoAttrib = $('geoAttrib');
+function geoLatLimits(s) {
+  const seg = track.segAt ? track.segAt(s) : null;
+  const hw = seg ? Math.max(2.8, Math.min(10.6, (seg.w || 7) / 2 - 0.45)) : 6.0;
+  return { min: -hw, max: hw };
+}
+async function v421EnsureGeoWorld() {
+  if (geoKr.world) return geoKr.world;
+  const data = geoKr.data || await loadGeoKrData((p) => assetUrl(p));
+  geoKr.data = data;
+  const w = createGeoKrWorld({ data, root: worldRoot, sharedTime, quality: qualityName });
+  w.group.visible = false;
+  geoKr.world = w;
+  return w;
+}
+async function v421EnterGeo(opts = {}) {
+  if (geoKr.active || geoKr.loading) return false;
+  if (inje.active) v420ExitInje();
+  if (v45 && v45.winding && v45.winding.active) v45ExitWinding();
+  geoKr.loading = true; geoKr.lastError = '';
+  try {
+    toast('서울 잠실 1:1 실제 지도 불러오는 중…', 1.6);
+    const w = await v421EnsureGeoWorld();
+    geoKr.saved = {
+      s: state.s, lat: state.lat, biome: state.biome, destIdx: state.destIdx, weather: state.weather, timeOfDay: state.timeOfDay,
+      speed: state.speed, latVel: state.latVel, camFar: camera.far,
+      origin: { ox: w30Origin.ox, oz: w30Origin.oz, recenters: w30Origin.recenters, maxRenderDist: w30Origin.maxRenderDist },
+    };
+    if (state.auto) setAuto(false);
+    if (state.photo.on) togglePhoto(false);
+    if (state.appMode === 'interior') exitInterior();
+    if (state.appMode === 'walk') { state.appMode = 'drive'; state.walk.moveSpeed = 0; state.walk.moveYaw = null; if (playerChar) { playerChar.group.visible = false; playerChar.setMode('idle'); } refreshModeUI(); }
+    if (jobCtx.active) endJob(false);
+    closePhone(); closeProperties(); closeShop(); closeJobs(); closeStamps();
+    // hide every main-world object under worldRoot (same pattern as the Inje circuit) but keep the geo world
+    geoKr.hidden = [];
+    {
+      const keep = new Set([car.group, skyDome, sun, hemi, sunHaze, camera, snowfall.pts, rainfall.pts, skidMesh, w.group]);
+      for (const o of worldRoot.children) {
+        if (keep.has(o)) continue;
+        if (o.isLight) continue;
+        if (o.visible) { geoKr.hidden.push(o); o.visible = false; }
+      }
+    }
+    w.group.visible = true;
+    w30Origin.ox = 0; w30Origin.oz = 0; w30Origin.applyRoot(worldRoot);
+    state.w30 = { ox: 0, oz: 0, recenters: w30Origin.recenters };
+    track = w.track; L = w.track.L; mmBase = null; mmMap = null;
+    const sp = ((geoKr.spawnS % L) + L) % L;
+    state.s = sp; state.lat = opts.lat != null ? opts.lat : -1.6; state.latVel = 0; state.speed = 0; state.prevS = state.s;
+    state.biome = 4; state.tunnel = 0; state.gear = 'D'; state.gearIdx = 1; state.rpm = 0.12; state.dist = 0; state.slip = 0;
+    clearSkids(); clearTrails(); resetTraffic(); clearPolice();
+    if (fsd && fsd.ribbon) fsd.ribbon.visible = false;
+    geoKr.active = true;
+    if (state.weather !== 'clear') setWeather('clear');
+    setTimeOfDay(opts.time || 'day');
+    w.setTimeMood(state.timeOfDay);
+    camera.far = 6500; camera.updateProjectionMatrix();
+    document.body.classList.add('geo-mode');
+    if (elGeoMenuVal) elGeoMenuVal.textContent = '퇴장';
+    if (elGeoAttrib) elGeoAttrib.classList.add('on');
+    snapCamera();
+    v420UpdateMenuVals();
+    geoKr.enteredAt = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    toast(`서울 잠실 1:1 실제 지도 — 잠실대교 · 한강 · 롯데월드타워 (${(L / 1000).toFixed(2)} km 순환 · 도로 ${w.stats.roads} · 건물 ${w.stats.buildings + 1}동)`, 2.8);
+    return true;
+  } catch (e) {
+    geoKr.lastError = String(e && e.message || e);
+    console.warn('geo_kr enter failed', e);
+    toast('잠실 지도 로드 실패 — ' + geoKr.lastError, 2.6);
+    return false;
+  } finally { geoKr.loading = false; }
+}
+function v421ExitGeo() {
+  if (!geoKr.active) return false;
+  geoKr.active = false;
+  if (geoKr.world) geoKr.world.group.visible = false;
+  for (const o of geoKr.hidden) o.visible = true; geoKr.hidden = [];
+  if (fsd && fsd.ribbon) fsd.ribbon.visible = true;
+  track = mainTrack; L = mainTrack.L; mmBase = null; mmMap = null;
+  if (geoKr.saved) {
+    state.s = geoKr.saved.s; state.lat = geoKr.saved.lat; state.speed = 0; state.latVel = 0; state.prevS = state.s; state.biome = geoKr.saved.biome; setDestIdx(geoKr.saved.destIdx);
+    if (geoKr.saved.origin) { w30Origin.ox = geoKr.saved.origin.ox; w30Origin.oz = geoKr.saved.origin.oz; w30Origin.recenters = geoKr.saved.origin.recenters; w30Origin.maxRenderDist = geoKr.saved.origin.maxRenderDist; }
+    camera.far = geoKr.saved.camFar || 3200; camera.updateProjectionMatrix();
+    setWeather(geoKr.saved.weather || 'auto');
+    setTimeOfDay(geoKr.saved.timeOfDay || 'auto');
+  } else { w30Origin.ox = 0; w30Origin.oz = 0; }
+  w30Origin.applyRoot(worldRoot);
+  state.w30 = { ox: w30Origin.ox, oz: w30Origin.oz, recenters: w30Origin.recenters };
+  state.gear = 'P'; state.speed = 0; state.latVel = 0;
+  document.body.classList.remove('geo-mode');
+  if (elGeoMenuVal) elGeoMenuVal.textContent = '입장';
+  if (elGeoAttrib) elGeoAttrib.classList.remove('on');
+  world.update(state.s, true); props.update(state.s); resetTraffic();
+  snapCamera(); v420UpdateMenuVals();
+  toast('메인 월드로 복귀', 1.6);
+  return true;
+}
+function v421GeoState() {
+  const w = geoKr.world, d = geoKr.data;
+  const base = { active: geoKr.active, loading: geoKr.loading, loaded: !!w, error: geoKr.lastError || null };
+  if (!w) return base;
+  const t = w.track; const f = t.sample(state.s, {});
+  const seg = t.segAt(state.s);
+  const st = w.stats;
+  return Object.assign(base, {
+    version: '4.21.0', name: '서울 잠실 1:1 실제 지도',
+    L: +t.L.toFixed(2), s: +state.s.toFixed(1), lat: +state.lat.toFixed(2), road: t.roadNameAt(state.s),
+    seg: seg ? { osm: seg.osm, name: seg.name, cls: seg.cls, br: seg.br, w: seg.w, s0: seg.s0, s1: seg.s1 } : null,
+    pos: { x: +f.px.toFixed(2), z: +f.pz.toFixed(2), y: +f.y.toFixed(2), grade: +(f.grade || 0).toFixed(4) },
+    stats: { drawGroups: st.drawGroups, verts: st.verts, tris: st.tris, roads: st.roads, buildings: st.buildings, waterPolys: st.waterPolys,
+      buildMs: st.buildMs, dataLoadMs: st.dataLoadMs, tower: st.tower ? { x: st.tower.x, z: st.tower.z, height: st.tower.height, topY: st.tower.topY } : null },
+    data: d ? { bytes: d.bytes, counts: d.meta.counts, route: d.meta.route, attribution: d.meta.attribution, box5179: d.meta.box5179, dem: { nx: d.meta.dem.nx, nz: d.meta.dem.nz, dx: d.meta.dem.dx, dz: d.meta.dem.dz } } : null,
+    minimap: mmMap ? { sc: +mmMap.sc.toFixed(4), ox: +mmMap.ox.toFixed(1), oz: +mmMap.oz.toFixed(1), geo: !!geoKr.active } : null,
+    render: { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles },
+    hudRoad: elBiomeName ? elBiomeName.textContent : '',
+    timeOfDay: state.timeOfDay, weather: state.weather, biome: state.biome,
+  });
+}
+// V4.21: 항공 오버뷰 카메라 (검증 스크린샷 전용) — geo 좌표(로컬 m) 기준 높이·거리·방위
+function v421GeoAerial(opt = {}) {
+  if (!geoKr.active || !geoKr.world) return null;
+  const height = opt.height || 2100, dist = opt.dist || 2300, yawDeg = opt.yaw || 20, pitchDeg = opt.pitch || 42;
+  const cx = opt.x != null ? opt.x : (opt.cx != null ? opt.cx : 0), cz = opt.z != null ? opt.z : (opt.cz != null ? opt.cz : 120);
+  const yaw = yawDeg * Math.PI / 180, pitch = pitchDeg * Math.PI / 180;
+  const hx = Math.sin(yaw) * Math.cos(pitch), hz = Math.cos(yaw) * Math.cos(pitch);
+  camera.position.set(cx + hx * dist - w30Origin.ox, Math.sin(pitch) * dist, cz + hz * dist - w30Origin.oz);
+  camLookAt(cx - w30Origin.ox, 0, cz - w30Origin.oz);
+  camera.fov = opt.fov || 46; camera.updateProjectionMatrix();
+  return { pos: camera.position.toArray().map((v) => +v.toFixed(1)), fov: camera.fov };
+}
+
 function v420PlaceCircuitProps() {
   if (!inje.propsGroup) { inje.propsGroup = new THREE.Group(); inje.propsGroup.name = 'noncarCircuitProps'; worldRoot.add(inje.propsGroup); }
   const pg = inje.propsGroup;
@@ -6640,6 +6792,11 @@ elBayBtn.addEventListener('click', (e) => { e.stopPropagation(); ui420.openBay('
 elInjeBtn.addEventListener('click', (e) => {
   e.stopPropagation(); setMenuOpen(false); audio.click(520);
   if (inje.active) { v420ExitInje(); } else { v420EnterInje(); }
+});
+// V4.21: 서울 잠실 1:1 실제 지도 원클릭 전환
+if (elGeoBtn) elGeoBtn.addEventListener('click', (e) => {
+  e.stopPropagation(); setMenuOpen(false); audio.click(520);
+  if (geoKr.active) v421ExitGeo(); else v421EnterGeo();
 });
 // boot: fuel tank, tyre set, wash state, saved livery for the mounted car
 v420OnCarChange();
@@ -8838,7 +8995,7 @@ const v45Panels = { season: false, showroom: false, winding: false, crew: false,
 const v45Rt = { hudT: 0, campT: 0, crewT: 0, lastDist: 0, lastCrewFlush: 0, windHudT: 0 };
 
 // ---- 1) season / road physics · snow chains ---------------------------------------------------------------
-function altWorld() { return inje.active || !!(v45 && v45.winding && v45.winding.active); }
+function altWorld() { return inje.active || geoKr.active || !!(v45 && v45.winding && v45.winding.active); }
 function v45SeasonId() { return SP.SEASON_IDS.includes(save.v45 && save.v45.season) ? save.v45.season : 'auto'; }
 function v45RoadId() { const r = save.v45 && save.v45.road; return SP.ROAD_IDS.includes(r) ? r : 'auto'; }
 function v45AutoPhys() { return SP.autoPhysics(state.carSpec && state.carSpec.tireId ? state.carSpec.tireId : 'snow'); }
@@ -16664,6 +16821,8 @@ jobMech = createJobMechanics({
 
 // ------------------------------------------------------------------ debug / capture API
 window.__game = {
+  redrawHud() { drawMinimap(); drawRadar(); },
+  geo: { enter: (o) => v421EnterGeo(o), exit: () => v421ExitGeo(), active: () => geoKr.active, state: () => v421GeoState(), aerial: (o) => v421GeoAerial(o), latLimits: (s) => geoLatLimits(s), world: () => geoKr.world, data: () => geoKr.data, grade: (x, z) => (geoKr.world && geoKr.world.debugGrade ? geoKr.world.debugGrade(x, z) : null) },
   state, garage, FX, FX_KEYS, applyFX, applyAll, toggleAll, startGame, step, renderFrame,
   QUALITY, applyQuality, getQuality: () => qualityName, assets, audio,
   camera, renderer, scene, track, world, post, shared, sun, hemi, skyMat, skyDome, envMaps, mats, mirrorRT, mirrorCam,

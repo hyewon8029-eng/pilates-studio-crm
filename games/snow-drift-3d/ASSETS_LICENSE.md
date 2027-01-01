@@ -741,3 +741,10 @@ Sketchfab 공개 모델(CC Attribution) — 출처·저작자·라이선스 표�
 - Android 런처 아이콘·적응형 아이콘·스플래시(`mobile/android/app/src/main/res/`)는 이 게임의 기존 엠블럼 `emblems/emblem_1_gold_alpine.png`(V4.1.5 자체 제작)를 `mobile/tools/make_icons.py`로 리사이즈·합성한 파생물입니다.
 - 에셋 분할 매니페스트 `assets/asset_packs.json`은 선언 파일(HD 팩 페이로드는 M1~M3에서 별도 취득·기록 예정). `mobile/`의 Capacitor 8·AndroidX 라이브러리는 MIT/Apache-2.0.
 - 검증/캡처 도구: `tools/capture_v420.py` · 빌드: `mobile/tools/sync_www.py` · `build_asset_packs.py`.
+
+## §38 · V4.21 — 서울 잠실 1:1 실제 지도 데이터 (OpenStreetMap ODbL 1.0 · AWS Terrain Tiles DEM)
+- **도로·건물·수계·포인트 (`assets/geo_kr/jamsil/{roads,buildings,water,points}.json`)**: OpenStreetMap — Overpass API 조회 2027-01-02 04:57 KST 스냅샷(3×3 km 박스 S 37.507° W 127.072° N 37.534° E 127.106°). **© OpenStreetMap contributors, ODbL 1.0** (https://www.openstreetmap.org/copyright). 게임 내 표기: 하단 상시 표기(`#geoAttrib`) · 크레딧 모달 «지도 데이터 · DEM» 카드 · `meta.json.attribution`. 타일 데이터베이스(파생 DB)를 배포하지 않는 Produced Work 형태로 게임에 포함하며, 파생 DB 배포 시 ODbL 동일 라이선스 제공 의무가 생길 수 있음(법률 자문 아님 — 출시 전 최종 확인 필요).
+- **고도 DEM (`assets/geo_kr/jamsil/dem.bin`)**: AWS Open Data Terrain Tiles — Mapzen/Tilezen Terrarium z15 16타일(27950–27953 × 12693–12696)에서 스티치·이상치 206px 클리닝 후 EPSG:5179 정렬 256×256 int16(cm)으로 리샘플. 출처 표기: AWS Open Data Terrain Tiles / Mapzen·Tilezen (https://registry.opendata.aws/terrain-tiles/). 원천은 ~30 m SRTM 보간본.
+- **좌표 파라미터**: EPSG:5179 (KGD2002 / Unified CS) — epsg.io/5179.json. 검증 기준 pyproj 3.8.0(MIT) `geo_coords_test_vectors.json` 15점(서울 0.01 mm · 전국 최악 4.0 mm)을 `src/geo_coords.js` `geoCoordSelfTest()`로 재현(실측 정변환 최악 1.01 mm · 역변환 3.62 mm).
+- **런타임 생성물(외부 파일 0)**: 창문 외벽 아틀라스 · 지붕 · 도로 차선(4종) · 타워 유리 텍스처는 모두 `src/geo_kr_world.js` `CanvasTexture` 절차 생성.
+- 검증/캡처: `tools/capture_v421_geo.py` · 팩 빌드: `tools/build_geo_kr_pack.py` (둘 다 게임 런타임 비포함 도구).

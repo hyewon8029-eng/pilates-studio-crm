@@ -384,6 +384,15 @@ export function createCreditsModal(options = {}) {
   card0.appendChild(p0);
   notice.appendChild(card0);
 
+  const cardMap = el(doc, 'div', 'sd-credits-card');
+  cardMap.appendChild(el(doc, 'b', null, '지도 데이터 · DEM — 서울 잠실 1:1 실제 지도 (V4.21)'));
+  const pMap = el(doc, 'p', null, '서울 잠실 3×3 km 실제 지도 모드의 도로·건물·수계·랜드마크 데이터는 © OpenStreetMap contributors (ODbL 1.0, 2027-01-02 스냅샷) 를, 고도(DEM)는 AWS Open Data Terrain Tiles (Mapzen/Tilezen Terrarium z15) 를 사용합니다. 좌표계는 EPSG:5179(KGD2002 / Unified CS) 기준 1:1 실측입니다. ');
+  pMap.appendChild(link(doc, 'https://www.openstreetmap.org/copyright', 'OpenStreetMap 저작권 (ODbL)'));
+  pMap.appendChild(el(doc, 'span', null, ' · '));
+  pMap.appendChild(link(doc, 'https://registry.opendata.aws/terrain-tiles/', 'Terrain Tiles (AWS Open Data)'));
+  cardMap.appendChild(pMap);
+  notice.appendChild(cardMap);
+
   const cardBrand = el(doc, 'div', 'sd-credits-card');
   cardBrand.appendChild(el(doc, 'b', null, '가상 브랜드 고지'));
   cardBrand.appendChild(el(doc, 'p', null,
