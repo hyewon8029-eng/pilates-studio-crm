@@ -1,5 +1,5 @@
 // SNOW DRIFT 3D — V4.1.5 STAGING MODULE (standalone ES module, zero dependencies)
-// brand_map.js — GTA식 독자 가상 브랜드 8종 + 기하학 SVG 엠블럼 + 48종 차종 매핑 (상표권 안전)
+// brand_map.js — GTA식 독자 가상 브랜드 10종 + 기하학 SVG 엠블럼 + 52종 차종 매핑 (상표권 안전)
 //
 //   원칙: 실제 브랜드의 로고 도형·동물·색 배합·폰트·모델명을 모방하지 않는다.
 //         차종의 "국가·차급·디자인 감성"만 유지하고 브랜드명·모델명·엠블럼은 전부 독자 창작.
@@ -112,6 +112,36 @@ const SVG_VANGUARD = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 1
   <path d="M44 98 L60 90 L76 98" fill="none" stroke="#9aa3ad" stroke-opacity="0.85" stroke-width="3" stroke-linejoin="miter"/>
 </svg>`;
 
+
+// V4.15: STURM (독일 스포츠 세단·쿠페) — graphite disc, silver ring, copper twin-blade S (독자 기하 문양)
+const SVG_STURM = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="STURM emblem">
+  <title>STURM</title>
+  <defs>
+    <linearGradient id="sd-sturm-plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1e222a"/><stop offset="1" stop-color="#0a0c10"/></linearGradient>
+    <linearGradient id="sd-sturm-ink" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f1f3f6"/><stop offset="0.55" stop-color="#c6cbd3"/><stop offset="1" stop-color="#7d848e"/></linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="50" fill="url(#sd-sturm-plate)" stroke="url(#sd-sturm-ink)" stroke-width="2.6"/>
+  <circle cx="60" cy="60" r="40" fill="none" stroke="#8a9099" stroke-opacity="0.45" stroke-width="1.2"/>
+  <path d="M34 40 L52 33 L76 52 L48 63 Z" fill="#E8833A"/>
+  <path d="M44 55 L70 46 L86 62 L60 74 Z" fill="#D5DAE2" fill-opacity="0.92"/>
+  <path d="M46 76 L66 70 L84 84 L62 93 Z" fill="#E8833A"/>
+  <path d="M60 20 V30 M60 90 V100" stroke="#E8833A" stroke-width="2.2" stroke-linecap="square"/>
+</svg>`;
+
+// V4.15: KAZE (일본 로드스터·컴팩트) — dark disc, cyan wind-wave arcs (독자 기하 문양)
+const SVG_KAZE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" aria-label="KAZE emblem">
+  <title>KAZE</title>
+  <defs>
+    <linearGradient id="sd-kaze-plate" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111826"/><stop offset="1" stop-color="#060a12"/></linearGradient>
+    <linearGradient id="sd-kaze-ink" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#bfe9ff"/><stop offset="0.55" stop-color="#6FD0FF"/><stop offset="1" stop-color="#2b7fb8"/></linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="50" fill="url(#sd-kaze-plate)" stroke="url(#sd-kaze-ink)" stroke-width="2.6"/>
+  <path d="M26 46 Q60 26 94 46" fill="none" stroke="#6FD0FF" stroke-width="6" stroke-linecap="round"/>
+  <path d="M28 62 Q60 44 92 62" fill="none" stroke="#e2e8f2" stroke-width="5" stroke-linecap="round"/>
+  <path d="M26 78 Q60 60 94 78" fill="none" stroke="#6FD0FF" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="60" cy="90" r="3" fill="#bfe9ff"/>
+</svg>`;
+
 // ------------------------------------------------------------------ brand registry
 export const BRANDS = {
   KORSEN: {
@@ -162,6 +192,19 @@ export const BRANDS = {
     segment: '상용 트럭 · 버스 · 긴급 · 특수', segmentEn: 'COMMERCIAL, EMERGENCY & SPECIAL VEHICLES',
     tagline: '출근길을 지키는 중장비', taglineEn: 'Heavy duty, zero excuses.',
   },
+  // V4.15 신규 가상 브랜드 2종 (신규 4종 CC BY 4.0 차량용 — 실차 상표·로고와 무관한 독자 창작)
+  STURM: {
+    name: 'STURM', nameKo: '스투름', emblemId: 'sturm', svgEmblem: SVG_STURM,
+    country: 'Germany', countryKo: '독일', hq: 'Eisenfeld', founded: 1972, accent: '#E8833A',
+    segment: '스포츠 세단 · 쿠페', segmentEn: 'SPORT SEDANS & COUPÉS',
+    tagline: '비틀리는 순간, 압도한다', taglineEn: 'Storm the apex.',
+  },
+  KAZE: {
+    name: 'KAZE', nameKo: '카제', emblemId: 'kaze', svgEmblem: SVG_KAZE,
+    country: 'Japan', countryKo: '일본', hq: 'Hamanaka', founded: 1961, accent: '#6FD0FF',
+    segment: '로드스터 · 컴팩트', segmentEn: 'ROADSTERS & COMPACTS',
+    tagline: '바람처럼 가볍게', taglineEn: 'Light as the wind.',
+  },
 };
 
 export const BRAND_NAMES = Object.keys(BRANDS);
@@ -204,6 +247,11 @@ const CAR_MODEL_TABLE = {
   'suv': ['VALKEN', 'V-X7 Gipfel'],
   'limo': ['VALKEN', 'V-12 Palast'],
   'k_suv_luxury': ['VALKEN', 'V-X5 Dom'],
+  // V4.15 신규 4종 (CC BY 4.0 풀 3D 실내 차량)
+  'db11_gt': ['VALKEN', 'DB-V12 GT'],
+  'sturm_m8': ['STURM', 'S8 Coupé'],
+  'sturm_m5': ['STURM', 'S5 Sedan'],
+  'kaze_miata': ['KAZE', 'MX-90 Roadster'],
   'rgs_limousine': ['VALKEN', 'V-12 Palast L'],
   'rgs_suv': ['VALKEN', 'V-X5 Familie'],
 

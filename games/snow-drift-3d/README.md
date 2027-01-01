@@ -1,3 +1,15 @@
+# SNOW DRIFT 3D — V4.15.0 (진짜 3D 실내 3대 해금 + 신규 CC BY 4.0 고퀄 3D 실내 차량 4종 반입 — VALKEN DB-V12 GT · STURM S8 Coupé · STURM S5 Sedan · KAZE MX-90 Roadster)
+
+> **V4.15.0 (2027-01-01)** — V4.14.0(`ce3e1ce`) 직후: 사용자 확정대로 **숨은 풀 3D 실내 3대 해금 + 신규 4종 즉시 반입(로고 데브랜드 포함)**. `snow-drift-3d` 브랜치 전용, `main`·`jb-weather` 무변경.
+> - **숨은 실내 해금**: `k_police`(IRONCREST IC-8 Warden) · `rgs_sports`(KORSEN K-7 Alpsee) = `interior:true` + 실측 `eye`/`cockpitPitch` (공용 리그·가짜 콕핏 제거, 원본 GLB 실내 그대로; rgs_sports 의 구 `cockpitHideMats Pure_Black` 제거). `k_suv_luxury`(VALKEN V-X5 Dom)는 GLB 실측 결과 **운전석 영역 버텍스 0개(외관용 빈 껍데기 실내)** 라 실내 해금이 성립하지 않아 V4.14 승인 `luxury_suv` 콕핏을 유지(정직 기록).
+> - **신규 4종(52종 체제)**: `db11_gt` VALKEN DB-V12 GT(아스톤 마틴 DB11, V12) · `sturm_m8` STURM S8 Coupé(BMW M8 F92 Comp., V8) · `sturm_m5` STURM S5 Sedan(BMW M5 F90, V8) · `kaze_miata` KAZE MX-90 Roadster(1990 마쓰다 미아타 NA 오픈톱, I4). 전부 **실제 GLB 안의 입체 3D 실내**(`interior:true`, 실측 eye, 스티어링 피벗/휠 피벗) + `CC BY 4.0` 출처 크레딧(CAR_META → 크레딧 모달 자동 등록).
+> - **경량화**: gltfpack 1.3 (`-cc -kn -km -ke -tw -tl 2048 -tl normal 512 -tq 80 -vpf`) → 신규 4종 합 13.9 MB (원본 61 MB → −77%). 정적 메시 재질별 병합(드로우콜: db11 79 · m8 87 · m5 156 · miata 93 prims). **gltfpack 1.3 두 버그 우회**: ① 1×1 텍스처가 78B 초록 WebP 로 치환 → 16×16 업스케일(M5 차내 초록 발광 원인), ② 노드 회전이 있는 스티어링 휠 메시의 int16 위치 양자화 깨짐(DB11·M8) → `-vpf`(float positions).
+> - **데브랜드**: Aston Martin/DB11·BMW/M8/M5/M·Mazda/BBS/Bowers&Wilkins/M 스트라이프/번호판 → 가상 브랜드 **VALKEN · STURM · KAZE**(독자 SVG 엠블럼·시트 재도색, `brand_map.js` 10종 브랜드/52종 매핑). 화면·계기판·캘리퍼·타이어·휠캡 텍스처까지 치환, DB11 본넷 레터링 메시는 `hideMats`.
+> - **사운드**: 신규 4종을 `V415_APPLIED_IDS` 에 등록 → muted.io CC0 실녹음 배기음 계열(V12·v8_sc·v8_sc·i4_na)+12 계열 합성 베이스+차종 튜닝(`CAR_ENGINE_V415`/`CAR_ENGINE_TWEAK_V415`).
+> - **1인칭 폴리시**: 실제 3D 실내 차량의 1p 전용 **중성 돔/대시 보조광**(`cabinDome`/`cabinDash`, 시간대 k 비례, 과노출 방지·차종별 `cabinDomeI/cabinDashI`) + **V4.4 보라 LED/우퍼 링 리그(v44Cabin)를 3D 실내·V4.15 콕핏 차량에서 완전히 숨김** + 계기판·스크린 텍스트 방향 실측 보정.
+> - **경제**: `COIN_PRICES` 원화 스케일 — KAZE MX-90 2,600만 원 · STURM S5 1억 3,500만 원 · STURM S8 1억 9,000만 원 · VALKEN DB-V12 4억 5,000만 원. 상점 카드 52장.
+> - **검증**: 인게임 7종 1p 콘솔 errors 0 · NaN 0 · 코인 0 · 모바일 390×844 상점 clipped 0/new4 4장 노출(원화 가격) · 5장 스크린샷 `shots/v415_db11_int_ingame · v415_m8_m5_miata_int · v415_hidden3_unlocked_int · v415_new4_ext_seoul · v415_mobile_shop_new4`.
+
 # SNOW DRIFT 3D — V4.14.0 (서울 빗길 1km 영화급 3D 쇼케이스 — 실사 GLB 점포 거리·한글 네온·나트륨 2200K·물보라·UnrealBloom/ACES 포스트 + 터널 입구 3D 키트)
 
 > **V4.14.0 (2027-01-01)** — V4.13.1(`3ce7a2f`) 직후 `"진짜 최선을 다해 또 내가 수정해달라고 하지 않게"`: 서울 야간 빗길 **s 23,800~24,800 1km 구간을 실제 3D GLB 한국 점포 거리로 완전 리메이크**하고, **터널 입구(s 12,000)에 제트팬·비상구·소화전·SOS·LED 3D 키트**를 넣은 V4.14 히어로 쇼케이스. `snow-drift-3d` 브랜치 전용, `main`·`jb-weather` 무변경.

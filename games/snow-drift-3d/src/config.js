@@ -106,7 +106,7 @@ export const AMBIENTS = [
 ];
 
 export const GARAGE_SPEC = [
-  { key: 'car', label: '차종 선택', sub: 'VEHICLE — 46 CARS', list: null, get: () => null },
+  { key: 'car', label: '차종 선택', sub: 'VEHICLE — 52 CARS', list: null, get: () => null },
   { key: 'paint', label: '차체 도색', sub: 'BODY PAINT', list: PAINTS, get: (v) => v.hex },
   { key: 'caliper', label: '브레이크 캘리퍼', sub: 'CALIPER', list: CALIPERS, get: (v) => v.hex },
   { key: 'wheel', label: '휠 컬러', sub: 'WHEEL', list: WHEELS, get: (v) => v.hex },
@@ -143,7 +143,7 @@ export const DEST_FRAC = [0.113, 0.300, 0.453, 0.660, 0.893];
 // physics: multipliers on the garage engine/tire setup — top (top speed), accel (acceleration),
 // steer (lateral response), grip (max lateral speed), roll (body roll & pitch lean).
 // V4.10.1: single version constant (document <title>, credits footer, diagnostics all read this)
-export const GAME_VERSION = '4.14.0';
+export const GAME_VERSION = '4.15.0';
 export const GAME_VERSION_LABEL = 'SNOW DRIFT 3D · V' + GAME_VERSION;
 export const CAR_CATS = [
   { id: 'all', name: '전체' },
@@ -219,6 +219,11 @@ export const CARS = [
   // ---- V4.1.4 Sketchfab CC BY 4.0 extras (clean provenance only — the 8 provenance-warning models are excluded)
   { id: 'ferrari_288_gto',  name: 'MARVELLA M-8 Lampo', sub: 'SKETCHFAB · FERRARI 288 GTO CLASSIC SUPER CAR (CC BY 4.0)', cat: 'sport', source: 'car:ferrari_288_gto', len: 4.29, width: 1.92, physics: P('sport', { top: 1.02, accel: 1.14, steer: 1.05, grip: 1.04, roll: 0.90 }) },
   { id: 'lamborghini_centenario', name: 'VALENTE V-10 Fiamma', sub: 'SKETCHFAB · LAMBORGHINI CENTENARIO LP-770 (CC BY 4.0)', cat: 'sport', source: 'car:lamborghini_centenario', len: 4.92, width: 2.24, physics: P('sport', { top: 1.07, accel: 1.28, steer: 1.12, grip: 1.07, roll: 0.86 }) },
+  // ---- V4.15: 4 new CC BY 4.0 full-3D-interior cars (Sketchfab, debranded → virtual brands) — 52 cars total
+  { id: 'db11_gt',     name: 'VALKEN DB-V12 GT',    sub: 'SKETCHFAB · 2017 ASTON MARTIN DB11 (CC BY 4.0)',        cat: 'sport',   source: 'car:db11_gt',     len: 4.758, width: 1.94, physics: P('sport', { top: 1.03, accel: 1.10, steer: 1.00, grip: 1.04, roll: 0.98 }) },
+  { id: 'sturm_m8',    name: 'STURM S8 Coupé',      sub: 'SKETCHFAB · BMW M8 F92 COUPE COMPETITION (CC BY 4.0)',  cat: 'sport',   source: 'car:sturm_m8',    len: 4.914, width: 1.91, physics: P('sport', { top: 1.04, accel: 1.14, steer: 1.00, grip: 1.05, roll: 0.96 }) },
+  { id: 'sturm_m5',    name: 'STURM S5 Sedan',      sub: 'SKETCHFAB · BMW M5 F90 (CC BY 4.0)',                     cat: 'sedan',   source: 'car:sturm_m5',    len: 4.993, width: 1.90, physics: P('sedan', { top: 1.03, accel: 1.10, steer: 0.92, grip: 1.02, roll: 1.05 }) },
+  { id: 'kaze_miata',  name: 'KAZE MX-90 Roadster', sub: 'SKETCHFAB · 1990 MAZDA MIATA NA (CC BY 4.0)',           cat: 'classic', source: 'car:kaze_miata',  len: 4.00,  width: 1.68, physics: P('classic', { top: 0.86, accel: 0.88, steer: 1.15, grip: 1.00, roll: 1.08 }) },
 ];
 export function findCar(id) { return CARS.find((c) => c.id === id) || CARS[0]; }
 

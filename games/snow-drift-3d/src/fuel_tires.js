@@ -80,6 +80,8 @@ export const CAR_FUEL_CLASS = {
   supercar: 'supercar', k_hatchback_sports: 'supercar', k_race_future: 'supercar', k_race: 'supercar',
   k_sedan_sports: 'supercar', rgs_hatchback: 'supercar', rgs_sports: 'supercar', redcar: 'supercar',
   ferrari_288_gto: 'supercar', lamborghini_centenario: 'supercar',
+  // V4.15 신규 4종
+  db11_gt: 'supercar', sturm_m8: 'supercar', sturm_m5: 'supercar', kaze_miata: 'supercar',
   // muscle (3)
   muscle: 'muscle', rgs_muscle: 'muscle', k_police: 'muscle',
   // luxury_sedan (7)

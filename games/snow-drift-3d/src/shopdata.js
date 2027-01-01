@@ -50,6 +50,8 @@ export const COIN_PRICES = {
   k_race: 140000000, rgs_firetruck: 140000000, rgs_limousine: 150000000, k_race_future: 160000000, rgs_monster_truck: 180000000,
   // V4.1.4 Sketchfab CC BY 4.0 extras (48 cars total) — 플래그십 · 슈퍼카
   ferrari_288_gto: 420000000, lamborghini_centenario: 1200000000,
+  // V4.15 신규 4종 (52 cars total)
+  kaze_miata: 26000000, sturm_m5: 135000000, sturm_m8: 190000000, db11_gt: 450000000,
 };
 
 export const PREMIUM_CARS = {

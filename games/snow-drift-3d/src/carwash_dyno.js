@@ -355,6 +355,11 @@ export const CAR_ENGINES = {
   lyricsz_jeep: E(220, 400, 5400, 2600, 'AWD', 'NA', 1660, 6),
   ferrari_288_gto: E(400, 500, 7700, 4100, 'RWD', 'twin-turbo', 1170, 8),
   lamborghini_centenario: E(770, 720, 8600, 5500, 'RWD', 'NA', 1530, 12),
+  // V4.15 신규 4종
+  db11_gt: E(600, 700, 6800, 2000, 'RWD', 'twin-turbo', 1875, 12),
+  sturm_m8: E(625, 750, 7200, 2600, 'AWD', 'twin-turbo', 1900, 8),
+  sturm_m5: E(600, 750, 7200, 2600, 'AWD', 'twin-turbo', 1855, 8),
+  kaze_miata: E(116, 136, 7200, 4500, 'RWD', 'NA', 955, 4),
 };
 
 export const ENGINE_IDS = Object.keys(CAR_ENGINES);

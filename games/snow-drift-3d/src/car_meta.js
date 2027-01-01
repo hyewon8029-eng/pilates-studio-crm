@@ -55,7 +55,10 @@ export const CAR_META = {
   "k_suv_luxury": {
     provider: "sketchfab", tag: "SKETCHFAB", title: "RANGE ROVER SPORT 2018",
     license: "CC BY 4.0", credit: "Range Rover Sport 2018 by diw3d (@diwdiw) — https://sketchfab.com/3d-models/range-rover-sport-2018-d1fe581b3baf4af89275e9aa9a1392e2 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (+Z front, y=0, m), simplified & compressed with gltfpack (meshopt+WebP)",
-    interior: false, atlas: false,
+    // V4.15 audit: this GLB (Range Rover Sport, exterior-grade Sketchfab model) has NO usable cabin: a vertex scan finds
+    // 0 vertices in the driver region and only a hollow dash shell with the back of the console visible — so it stays
+    // interior:false and keeps the V4.14-approved V4.15 'luxury_suv' car-class cockpit (live cluster) in 1p.
+    interior: false, atlas: false, noVirtualMirror: true,
     len: 4.88, width: 2.18, height: 1.81,
     mats: { paint: ["Car_Paint"], glass: ["Glass", "Trasnsparent_Glass"], rim: [], tire: ["Tyre"], head: ["Head_Light"], tail: ["Tail_Light"], amber: ["Yellow_Glass"], caliper: [] },
   },
@@ -90,8 +93,9 @@ export const CAR_META = {
   "k_police": {
     provider: "sketchfab", tag: "SKETCHFAB", title: "2016 | FORD MUSTANG POLICE BARRICADE",
     license: "CC BY 4.0", credit: "2016 | Ford Mustang Police Barricade by kevin (ケビン) (@sohyalebret) — https://sketchfab.com/3d-models/2016-ford-mustang-police-barricade-d54ad13ac57d41c28479db79009ae71e — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (+Z front, y=0, m), simplified & compressed with gltfpack (meshopt+WebP)",
-    interior: false, atlas: false,
-    len: 4.78, width: 1.93, height: 1.38, flip: true,
+    // V4.15: hidden full 3D interior unlocked (flip model, eye measured in-game)
+    interior: true, atlas: false, flip: true, noVirtualMirror: true, eye: [-0.34, 1.00, 0.50], cockpitPitch: -0.06,
+    len: 4.78, width: 1.93, height: 1.38,
     mats: { paint: ["body2_ok.1", "body2_ok.2"], glass: ["glass"], rim: [], tire: [], head: [], tail: [], amber: [], caliper: [] },
   },
   "rgs_bus": {
@@ -133,10 +137,11 @@ export const CAR_META = {
   "rgs_sports": {
     provider: "sketchfab", tag: "SKETCHFAB", title: "MAZDA RX-7",
     license: "CC BY 4.0", credit: "Mazda RX-7 by wallon (@realwallon) — https://sketchfab.com/3d-models/mazda-rx-7-45cb02e634ed477a9a04bb19813443f2 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (+Z front, y=0, m), simplified & compressed with gltfpack (meshopt+WebP)",
-    interior: false, atlas: false,
+    // V4.15: hidden full 3D interior unlocked (RHD RX-7 — driver eye sits at +x); the old Pure_Black cockpit-hide
+    // (only for the shared rig) is dropped so the model's own black dash/gauges stay visible.
+    interior: true, atlas: false, noVirtualMirror: true, eye: [0.30, 1.05, 0.36], cockpitPitch: -0.06, cabinDomeI: 0, cabinDashI: 1.6,
     len: 4.30, width: 2.03, height: 1.27,
     mats: { paint: ["Car_body"], glass: ["Glasswindow"], rim: [], tire: [], head: [], tail: [], amber: [], caliper: [] },
-    cockpitHideMats: ["Pure_Black"],
   },
   "rgs_truck": {
     provider: "tevy.dev", tag: "TEVY", title: "SEMI TRUCK AND TRAILER",
@@ -255,6 +260,36 @@ export const CAR_META = {
     hideMats: ["LOGO", "Steering_Wheel_Logo", "material_0"], stripMapMats: ["Material.003", "Material.010"],
     mats: { paint: ["Carbon_R"], glass: ["Glass", "GLS_AR"], rim: ["CRBN_JANTE", "material"], tire: ["pneu.005"], head: ["LIGT_BLC", "DTL_FER"], tail: ["LIGT_RED"], amber: [], caliper: [] },
   },
+  // ====================================================================== V4.15 new CC BY 4.0 full-3D-interior cars (debranded → virtual brands)
+  "db11_gt": {
+    provider: "sketchfab", tag: "SKETCHFAB", title: "2017 Aston Martin DB11 [5.2L Twin-Turbo V12]",
+    license: "CC BY 4.0", credit: "\"2017 Aston Martin DB11 [5.2L Twin-Turbo V12]\" by Hari Prasath R (@Haris3D) — https://sketchfab.com/3d-models/2017-aston-martin-db11-52l-twin-turbo-v12-936854ba7dde46f09a47d355d433808c — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: real-brand badges/lettering/screen/plate repainted to virtual VALKEN marks, static meshes merged per material, compressed with gltfpack (meshopt+WebP)",
+    interior: true, atlas: false, flip: true, noVirtualMirror: true, steerNode: "Steering Wheel", eye: [-0.385, 0.96, 0.43], cockpitPitch: -0.06, cabinDomeI: 0.50, cabinDashI: 0.16,
+    len: 4.758, width: 1.94, height: 1.228,
+    hideMats: ["Aston_Martin_DB11_Signature"],
+    mats: { paint: ["Body_Color"], glass: ["Glass", "Lights_Glass"], rim: ["Rim_White"], tire: ["Tire_Treads", "Tire_Sidewall"], head: ["Low_Beams", "High_Beams", "Day_Lights"], tail: ["Taillights", "Brake_Lights"], amber: ["Left_Indicator__Blinker", "Right_Indicator__Blinker"], caliper: ["material"] },
+  },
+  "sturm_m8": {
+    provider: "sketchfab", tag: "SKETCHFAB", title: "BMW M8 F92 Coupé Competition",
+    license: "CC BY 4.0", credit: "\"BMW M8 F92 Coupé Competition\" by kevin (ケビン) (@sohyalebret) — https://sketchfab.com/3d-models/bmw-m8-f92-coupe-competition-25d5b4f6d13e4217afa09bbf89f8d993 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: roundel/M-badge/screen/caliper/gauge lettering repainted to virtual STURM marks, wheels grouped + static meshes merged per material, compressed with gltfpack (meshopt+WebP)",
+    interior: true, atlas: false, noVirtualMirror: true, steerNode: "SteeringWheel", eye: [-0.385, 1.02, 0.20], cockpitPitch: -0.05, cabinDomeI: 0.24, cabinDashI: 0.08,
+    len: 4.914, width: 1.91, height: 1.38,
+    mats: { paint: ["m8f92_CarPaint", "m8f92_CarPaint2"], glass: ["m8f92_glass", "Window", "WindowDark"], rim: [], tire: ["m8f92_Tire1A"], head: ["m8f92_lowbeam", "m8f92_highbeam", "m8f92_headlight"], tail: ["m8f92_taillight"], amber: ["m8f92_signal_L", "m8f92_signal_R"], caliper: ["m8f92_Calliper_Color"] },
+  },
+  "sturm_m5": {
+    provider: "sketchfab", tag: "SKETCHFAB", title: "2018 Bmw M5 F90",
+    license: "CC BY 4.0", credit: "\"2018 Bmw M5 F90\" by Res1n (@Res1n) — https://sketchfab.com/3d-models/2018-bmw-m5-f90-5478e978bd634337adc8e3dc413fbfa3 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: stale 8.98 m gauge_emissive mesh removed, glued wheels split into 4 wheel groups, real-brand logos/badge sheets/cluster/screen/tyre lettering repainted to virtual STURM marks, re-packed to GLB and compressed with gltfpack (meshopt+WebP)",
+    interior: true, atlas: false, noVirtualMirror: true, eye: [-0.40, 1.05, 0.0], cockpitPitch: -0.05, cabinDomeI: 0.85, cabinDashI: 0.28,
+    len: 4.993, width: 1.90, height: 1.50,
+    mats: { paint: ["Carpaint"], glass: ["EXt_GLASS"], rim: ["M_Rim_Main_Max_0", "Rim_Blurred_0", "M_Rim_Main_Max"], tire: ["EXT_Tyre"], head: ["BMW_M5CompetitionReward_2019LightEmissiveA_Material"], tail: ["rearligh3", "reartail", "rearred"], amber: ["blinkerfront"], caliper: ["Brake_Caliper_001"] },
+  },
+  "kaze_miata": {
+    provider: "sketchfab", tag: "SKETCHFAB", title: "1990 Mazda Miata NA",
+    license: "CC BY 4.0", credit: "\"1990 Mazda Miata NA\" by Ricy (@ngon_3d) — https://sketchfab.com/3d-models/1990-mazda-miata-na-7acee5044310499f85df631b203227b5 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: EU plate hidden behind the in-game plate, wheels grouped into 4 wheel groups, static meshes merged per material, compressed with gltfpack (meshopt+WebP)",
+    interior: true, atlas: false, noVirtualMirror: true, steerNode: "steeringwheel", eye: [-0.39, 0.92, 0.22], cockpitPitch: -0.05, cabinDomeI: 0.95, cabinDashI: 0.28,
+    len: 4.00, width: 1.68, height: 1.58,
+    mats: { paint: ["Material_71"], glass: ["glass"], rim: ["Material_230"], tire: ["Material_113"], head: ["Material_62", "Material_63"], tail: ["Material_42"], amber: ["Material_47"], caliper: [] },
+  },
 };
 
 // ====================================================================== V4.3 cockpit sightline fixes
@@ -289,7 +324,8 @@ export const COCKPIT_FIX = {
   // painted (opaque) windscreen glass 1.64 m → level camera clears it (pitch −0.03)
   "rgs_suv": { cockpitPitch: -0.03, cockpitFixNote: "opaque paint_body screen at 1.64 m → pitch −0.03" },
   // bonnet 1.69–1.84 m at −3.4° → pitch +0.02, eye +2 cm
-  "k_suv_luxury": { cockpitEye: [-0.4, 1.25, -0.35], cockpitPitch: 0.02, cockpitFixNote: "bonnet 1.7–1.8 m → pitch +0.02, eye +2 cm" },
+  // V4.15: real 3D interior unlocked → eye measured inside the model's own driver seat (was a shared-rig fix)
+  "k_suv_luxury": { cockpitEye: [-0.4, 1.25, -0.35], cockpitPitch: 0.02, cockpitFixNote: "V4.15: model has no cabin geometry (hollow shell) → keeps the V4.15 luxury_suv cabin; original shared-rig eye fix kept" },
   // left pillar / steering 0.63 m at −5.7° → pitch −0.08
   "k_truck_flat": { cockpitPitch: -0.08, cockpitFixNote: "cab pillar at 0.63 m → pitch −0.08" },
   // open-cockpit buggy: roll bar 1.52 m at −6.9° → pitch −0.06

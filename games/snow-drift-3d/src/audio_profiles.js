@@ -9,6 +9,8 @@
 //
 // 주의: 이 파일은 스테이징 전용이다. 게임 통합 시 src/audio_profiles.js 로 이동하며 import 경로가 없다(독립형).
 
+import { isV415Applied, CAR_ENGINE_V415, ENGINE_FAMILIES, CAR_ENGINE_TWEAK_V415 } from './car_finish_v415.js';
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const num = (v, d) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -217,6 +219,8 @@ export const CAR_AUDIO_MAP = {
   'k_race': 'v10_v12',
   'ferrari_288_gto': 'v10_v12',
   'lamborghini_centenario': 'v10_v12',
+  // V4.15 신규 4종 (게이트 적용 차량은 12 엔진 계열을 따로 쓰지만, 폴백 맵도 맞춰 둔다)
+  'db11_gt': 'v10_v12',
 
   // ── v8_muscle (머슬·픽업·V8) — 12
   'muscle': 'v8_muscle',
@@ -247,6 +251,7 @@ export const CAR_AUDIO_MAP = {
   'rgs_suv': 'turbo_i4',
   'redcar': 'turbo_i4',
   'lyricsz_jeep': 'turbo_i4',
+  'sturm_m8': 'turbo_i4', 'sturm_m5': 'turbo_i4', 'kaze_miata': 'turbo_i4',   // V4.15 신규(V4.15 엔진 계열: v8_sc / v8_sc / i4_na)
 
   // ── ev_whine (전기차) — 2
   'ev': 'ev_whine',
@@ -338,6 +343,17 @@ export function inferProfileId(carId) {
 // 48종 전 차종 ID → 프로파일 (병합된 사본). 반환 객체에 profileId, carId, mapped 포함.
 export function getAudioProfile(carId) {
   const key = String(carId);
+  // V4.15: 게이트된 차량은 12 엔진 계열(실녹음 배기음 샘플과 같은 계열)의 합성 베이스 + 차종 미세 튜닝을 쓴다
+  if (isV415Applied(key)) {
+    const fid = CAR_ENGINE_V415[key]; const fam = ENGINE_FAMILIES[fid];
+    if (fam && fam.synth && AUDIO_PROFILES[fam.synth]) {
+      const base = AUDIO_PROFILES[fam.synth];
+      const tw = CAR_ENGINE_TWEAK_V415[key] || null;
+      const prof = tw ? deepMerge(clone(base), tw) : clone(base);
+      prof.carId = key; prof.profileId = fam.synth; prof.familyId = fid; prof.mapped = true; prof.defaultExhaust = 'sport';
+      return prof;
+    }
+  }
   const mapped = Object.prototype.hasOwnProperty.call(CAR_AUDIO_MAP, key);
   const profileId = mapped ? CAR_AUDIO_MAP[key] : inferProfileId(key);
   const base = AUDIO_PROFILES[profileId] || AUDIO_PROFILES[DEFAULT_PROFILE_ID];

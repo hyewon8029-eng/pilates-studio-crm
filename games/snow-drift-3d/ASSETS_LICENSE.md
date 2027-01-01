@@ -667,3 +667,19 @@ V4.2.0 본체 통합: 거리(5) · 실내(6) · 서킷/자연(4) · 직업(1). �
 - `52e0cf82`(Office Building Environment)·`0e1e6c6b` 원본 외 추가 키트(`modular_urban_apartments_facade` 등)는 이번 버전 미사용(차기 후보).
 - 런타임 절차 생성물(외부 라이선스 없음): 빗방울 리플 링 텍스처·스프레이 퍼프 텍스처·접촉 그림자 AO 데칼·터널 LED·제트팬 가드링·피난구유도등 패널('비상구 ▶' Canvas2D)·히어로 하늘 셰이더·나트륨 가로등 지오메트리.
 - 벤더: `vendor/postprocessing/*`·`vendor/shaders/*` 는 three.js r170 examples (MIT License, three.js authors) 원본 그대로.
+
+## 32. V4.15 신규 CC BY 4.0 실내 차량 4종 (`assets/cars/`, 13.9 MB · 4 GLB)
+
+Sketchfab 공개 모델(CC Attribution) — 출처·저작자·라이선스 표기. **모든 원본은 가상 브랜드 문양으로 데브랜드(개작) 후 재배포**한다(CC BY 4.0 개작 허용, 변경 사실 명시).
+
+| carId (가상명) | 원본 제목 | 저작자 | 출처 | 라이선스 | 변경 |
+|---|---|---|---|---|---|
+| `db11_gt` (VALKEN DB-V12 GT) | 2017 Aston Martin DB11 [5.2L Twin-Turbo V12] | Hari Prasath R (@Haris3D) | https://sketchfab.com/3d-models/2017-aston-martin-db11-52l-twin-turbo-v12-936854ba7dde46f09a47d355d433808c | CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/) | 실브랜드 배지·레터링·계기/스크린·타이어 문양→VALKEN 재도색, 정적 메시 재질별 병합, gltfpack(meshopt+WebP, float positions) |
+| `sturm_m8` (STURM S8 Coupé) | BMW M8 F92 Coupé Competition | kevin (ケビン) (@sohyalebret) | https://sketchfab.com/3d-models/bmw-m8-f92-coupe-competition-25d5b4f6d13e4217afa09bbf89f8d993 | CC BY 4.0 | M 엠블럼·스트라이프·화면/계기/캘리퍼/{id}→STURM 재도색, 휠 4륜 그룹화, 정적 메시 병합, gltfpack |
+| `sturm_m5` (STURM S5 Sedan) | 2018 Bmw M5 F90 | Res1n (@Res1n) | https://sketchfab.com/3d-models/2018-bmw-m5-f90-5478e978bd634337adc8e3dc413fbfa3 | CC BY 4.0 | 8.98 m 스테일 `gauge_emissive_001` 제거, 붙어 있던 4륜 분리, BMW 로고·배지·클러스터/화면·타이어 문양→STURM, Carpaint 텍스처 제거(딥블루 factor), gltfpack(1×1 텍스처 16×16 업스케일) |
+| `kaze_miata` (KAZE MX-90 Roadster) | 1990 Mazda Miata NA | Ricy (@ngon_3d) | https://sketchfab.com/3d-models/1990-mazda-miata-na-7acee5044310499f85df631b203227b5 | CC BY 4.0 | EU 번호판은 인게임 번호판 뒤로 숨김, 4륜 그룹화, 정적 메시 병합, gltfpack |
+
+- **숨은 기존 차량 2대 해금**(`k_police` Ford Mustang Police Barricade by kevin(ケビン) · `rgs_sports` Mazda RX-7 by wallon) 은 기존 §26~§27 Credit 그대로, 이번에 1인칭 실제 3D 실내로 개방만 했다(모델 파일 무변경).
+- `k_suv_luxury`(Range Rover Sport 2018 by diw3d) 는 실내 형상이 없어(운전석 영역 버텍스 0) V4.15 콕핏 유지.
+- 배기음: muted.io "Free Sample Pack: Performance Cars" CC0 프리뷰 실녹음 가공 루프(`assets/audio/exhaust/*.ogg`, §V4.15 기존 그대로) 를 신규 4종 엔진 계열(V12·v8_sc·i4_na)에 매핑.
+- 도구: `tools/capture_v415.py` (V4.15 인게임 캡처/눈높이 프로브), 빌드 스크립트는 작업 저장소 `tmp/v415_build/`.

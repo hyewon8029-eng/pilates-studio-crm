@@ -32,6 +32,7 @@ import { createJobUI } from './job_ui.js';
 import { createJobMechanics, JOB_MECHANICS } from './job_mechanics.js';
 // V4.1.5: per-group engine/exhaust voices · group tuning parts · virtual brands · in-app credits modal
 import { createEngineVoice, getAudioProfile, getProfileSummary, getEngineSynthParams } from './audio_profiles.js';
+import { createExhaustSampleLayer, sampleFamilyFor, exhaustSampleStats } from './exhaust_samples_v415.js';
 import {
   computeTuningStats, applyTuningToPhysics, getTuningProfile, priceOfPart as tuningPriceOfPart,
   describePart as describeTuningPart, describeMultiplier as describeMultiplierTuning, validateLoadout, getAllParts as getAllTuningParts, TUNING_SLOT_NAMES, TUNING_GROUPS, GROUP_INFO,
@@ -1195,11 +1196,16 @@ const audio = new GameAudio();
 // createEngineVoice() builds the 6-profile Web Audio graph (flat6 · v10_v12 · v8_muscle · turbo_i4 · ev_whine · diesel_heavy)
 // on top of audio.master. While it is attached the legacy 2-oscillator engine synth is held silent (engineVoiceAttached).
 let carVoice = null;
+let carSample = null;   // V4.15: muted.io CC0 실녹음 배기음 루프 레이어 (게이트된 차량만)
 function pushAudioLog(entry) { audio.log.push(entry); if (audio.log.length > 60) audio.log.shift(); }
 function attachCarVoice(carId) {
   if (!audio.ready || !audio.ctx || !audio.master) return null;
   if (carVoice) { try { carVoice.dispose(); } catch (e) { /* already gone */ } carVoice = null; }
+  if (carSample) { try { carSample.dispose(); } catch (e) { /* already gone */ } carSample = null; }
   try { carVoice = createEngineVoice(audio.ctx, audio.master, carId, { volume: 1 }); } catch (e) { carVoice = null; return null; }
+  // V4.15: 실녹음 배기음 레이어(게이트 차량) — 있으면 합성 보이스를 50%로 낮춰 실녹음이 주도하게 섞는다
+  try { carSample = createExhaustSampleLayer(audio.ctx, audio.master, carId, { level: 1.0 }); } catch (e) { carSample = null; }
+  if (carSample && typeof carVoice.setVolume === 'function') carVoice.setVolume(0.55);
   audio.engineVoiceAttached = true;
   state.isEV = getAudioProfile(carId).profileId === 'ev_whine';
   // mirror the voice's shift / pop / blowoff / airBrake events into audio.log (same shape as the legacy synth log)
@@ -1213,19 +1219,25 @@ function attachCarVoice(carId) {
   wrap('pop', (r, a) => pushAudioLog({ e: 'pop', intensity: a[0] }));
   wrap('blowoff', (r, a) => pushAudioLog({ e: 'blowoff', intensity: a[0] }));
   wrap('airBrake', (r, a) => pushAudioLog({ e: 'airBrake', intensity: a[0] }));
+  if (carSample) {
+    const vShift = v.shift.bind(v);
+    v.shift = (...a) => { try { carSample.shift(!!a[0], !!a[1]); } catch (e) { /* sample cut never blocks */ } return vShift(...a); };
+  }
   return carVoice;
 }
 function updateEngineVoice(dt) {
-  if (!carVoice) return;
-  if (state.appMode === 'walk' || state.appMode === 'interior') { carVoice.update({ walking: true }, dt); return; }
-  carVoice.update({
+  if (!carVoice && !carSample) return;
+  if (state.appMode === 'walk' || state.appMode === 'interior') { if (carVoice) carVoice.update({ walking: true }, dt); if (carSample) carSample.update({ walking: true }, dt); return; }
+  const st = {
     rpm: state.rpm,
     throttle: state.mode === 'playing' ? state.throttle : 0,
     nitro: state.nitroActive ? 1 : 0,
     speedNorm: Math.min(1, Math.abs(state.speed) / 90),
     braking: state.braking ? 1 : 0,
     exhaust: garage.exhaust,
-  }, dt);
+  };
+  if (carVoice) carVoice.update(st, dt);
+  if (carSample) carSample.update(st, dt);
 }
 // V4.1.5: shift / pop sounds through the engine voice (falls back to the legacy synth before audio is unlocked)
 function playShiftSound(profile, up, speedNorm) { if (carVoice) { carVoice.shift(!!up, profile === 'SPORT'); return; } audio.shift(profile, up, speedNorm); }
@@ -2652,6 +2664,11 @@ function updateCarVisual(dt, f) {
     kmh: Math.round(Math.abs(state.speed) * 3.6), gearLabel: state.gear, gear: state.gearIdx, rpm: state.rpm,
     mode: state.auto ? 'AUTO · ' + state.autoProfile : 'MANUAL',
     sub: b ? b.short : '',
+    throttle: state.mode === 'playing' ? state.throttle : 0,
+    braking: !!state.braking, slip: state.slip > 0.25,
+    abs: !!(state.slip > 0.55 || (state.braking && Math.abs(state.speed) > 6)),
+    fuel: Math.max(0, Math.min(1, state.fuel / 100)), coolant: Math.max(0.1, Math.min(1, 0.42 + (state.mode === 'playing' ? state.throttle : 0) * 0.30)),
+    clock: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }),
   });
 }
 
@@ -2766,6 +2783,8 @@ function applyCarLighting(k) {
     const cabDim = (state.cameraMode === 'cockpit' && car.cabinAmbDim != null) ? car.cabinAmbDim : 1;
     car.ambientLight.intensity = state.ambientK * (car.ambientScale !== undefined ? car.ambientScale : 1) * cabDim;
   }
+  // V4.15: real-3D-interior cars get a soft neutral cabin dome fill in 1p (night readable dash/steering, never blown out)
+  if (car.setCabinFill) car.setCabinFill(k);
 }
 // V3.6 auto time-of-day cycle — with 시간대 '자동' the biome look slowly drifts 낮 → 노을 → 밤 → 새벽 and back.
 // p < 0.55 is the untouched biome default (identity → V3.x regression screens unchanged).
@@ -7804,7 +7823,10 @@ function v44BuildCabin() {
 }
 const v44Cabin = v44BuildCabin();
 function v44CabinSync(dt, en) {
-  const show = state.cameraMode === 'cockpit' && state.appMode === 'drive' && state.mode === 'playing' && !state.photo.on;
+  // V4.15: cars with their own modelled 3D interior (CAR_META[id].interior) never show the V4.4 violet LED fibre rig —
+  // its camera-space dash line / door lines / woofer ring floated over real dashboards and read as cheap overlay junk.
+  const realInt = !!(CAR_META[state.carId] && CAR_META[state.carId].interior) || !!(car && car.v415 && car.v415.cabin);
+  const show = state.cameraMode === 'cockpit' && state.appMode === 'drive' && state.mode === 'playing' && !state.photo.on && !realInt;
   if (v44Cabin.group.visible !== show) v44Cabin.group.visible = show;
   v44Cabin.runtime.visible = show;
   const rs = v44Rhythm.state();
@@ -16545,12 +16567,28 @@ window.__game = {
       size: [vw, vh], dpr: renderer.getPixelRatio(),
     };
   },
+  // V4.15 QA: what mesh is under a screen point (NDC −1..1) in the current camera
+  pickScreen(nx, ny) {
+    const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(nx, ny), camera);
+    const hits = rc.intersectObject(car.group, true).filter((h) => h.object.visible && h.object.isMesh);
+    const h = hits[0]; if (!h) return null; const m = h.object.material;
+    return { name: h.object.name || '', mat: (m && m.name) || '', color: m && m.color ? m.color.getHexString() : '', type: m ? m.type : '', dist: +h.distance.toFixed(2),
+      pt: h.point.toArray().map((v) => +v.toFixed(2)), geom: h.object.geometry.type,
+      params: h.object.geometry.parameters ? Object.fromEntries(Object.entries(h.object.geometry.parameters).filter(([, v]) => typeof v === 'number')) : null,
+      matProps: m ? { rough: m.roughness, metal: m.metalness, op: m.opacity, tr: m.transparent, cc: m.clearcoat, sheen: m.sheen, env: m.envMapIntensity } : null,
+      parent: (h.object.parent && h.object.parent.name) || '' };
+  },
   // ---- V3.5 hooks ----------------------------------------------------------------
   save, billing, getSave: () => save, saveKey: SAVE_KEY, BILLING_PENDING_MESSAGE,
   // ---- V4.1.4 hooks: developer test mode + 60 s free trial
   testMode: { get: () => testMode, set: setTestMode, toggle: () => setTestMode(!testMode), key: TEST_MODE_KEY, snapshot: () => !!testSnapshot, overlayApplied: () => testSnapshot ? JSON.parse(JSON.stringify(testSnapshot.save)) : null },
   // ---- V4.1.5 hooks: engine voice · group tuning · virtual brands · credits modal
   engineVoice: () => (carVoice ? { profileId: carVoice.profileId, carId: carVoice.carId, params: carVoice.lastParams, log: carVoice.log.slice(-30), attached: audio.engineVoiceAttached, engineGain: audio.nodes && audio.nodes.engine ? +audio.nodes.engine.gain.gain.value.toFixed(4) : null } : null),
+  // ---- V4.15: 실녹음 배기음 레이어 · 전용 콕핏 실시간 계기판 상태
+  v415: {
+    audio: () => ({ sample: carSample && carSample.stats ? carSample.stats() : null, cache: exhaustSampleStats(), family: state.carId ? (sampleFamilyFor(state.carId) ? sampleFamilyFor(state.carId).id : null) : null }),
+    cabin: () => (car && car.v415 ? { ext: car.v415.ext, cabin: car.v415.cabin, lit: car.v415.cabinRef ? car.v415.cabinRef.cluster.litIndicators() : null, data: car.v415.cabinRef ? car.v415.cabinRef.cluster.state.data : null, infotainment: !!car.v415.cabinRef } : null),
+  },
   engineVoiceFeed: (st, dt) => { if (!carVoice) return null; carVoice.update(st, dt); return carVoice.lastParams; },
   synthParams: (carId, st) => getEngineSynthParams(carId, st),
   audioProfile: (carId) => getAudioProfile(carId), audioSummary: (carId) => getProfileSummary(carId),

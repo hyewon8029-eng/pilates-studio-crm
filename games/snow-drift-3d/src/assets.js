@@ -117,6 +117,11 @@ export const CAR_GLB = {
   // V4.1.4 Sketchfab CC BY 4.0 extras (48 cars)
   ferrari_288_gto: './assets/cars/ferrari_288_gto.glb',
   lamborghini_centenario: './assets/cars/lamborghini_centenario.glb',
+  // V4.15 Sketchfab CC BY 4.0 full-3D-interior adds (52 cars)
+  db11_gt: './assets/cars/db11_gt.glb',
+  sturm_m8: './assets/cars/sturm_m8.glb',
+  sturm_m5: './assets/cars/sturm_m5.glb',
+  kaze_miata: './assets/cars/kaze_miata.glb',
 };
 // V3.4: mark every GPU resource that belongs to a shared source GLTF (geometry / material / textures).
 // Car rigs clone meshes by reference, so disposeCarRig() must never free these — the cached source GLTF is

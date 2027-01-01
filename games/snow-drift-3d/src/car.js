@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import { makeCarbonTexture, makeGlowTexture, drawPlate, makePlateTexture, makeMirrorGradientTexture, makeGrilleTexture, mulberry32 } from './textures.js';
 import { CAR_META, VINISH_COCKPIT_FIX } from './car_meta.js';
+import { isV415Applied, applyExteriorV415, interiorThemeFor } from './car_finish_v415.js';
+import { buildCockpitV415 } from './cockpit_v415.js';
 import { batchStaticGroup } from './world.js';
 import {
   findOpt, PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, AMBIENTS,
@@ -1004,6 +1006,7 @@ export function makeVinishPlayerCar(gltf, spec, assets) {
   car.add(beams);
   // V3.6: brake glow tuned down for the realistic vinish cars so the rear bloom no longer washes out the plate
   const BRAKE_GLOW = 3.6, BRAKE_EMISSIVE = { on: 4.6, off: 1.6 };
+  // V4.15: tail lamp emissive from the finish profile (off / brake) — applied from build end through setBrake
   const brakeLight = new THREE.PointLight(0xff2418, 0, 16, 2);
   brakeLight.position.set(0, height * 0.34, halfLen + 0.62); car.add(brakeLight);
 
@@ -1392,7 +1395,8 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   // V4.1.4: two Sketchfab models (k_race_future Senna · k_police Mustang) were authored rear-first (front = -Z) →
   // keep their 0° yaw so the nose points down the road; every other model is front +Z and gets the 180° flip.
   inner.rotation.y = meta.flip ? 0 : Math.PI; inner.scale.setScalar(s);
-  inner.position.y = -bb0.min.y * s + 0.004;
+  // V4.15: 적용 차량은 접지 0 mm (기존 +4 mm 부양 제거) — 바퀴 4짝 바닥 y=0 실측
+  inner.position.y = -bb0.min.y * s + (isV415Applied(spec.id) ? 0 : 0.004);
   const offset = new THREE.Group(); offset.position.set(-center0.x, 0, -center0.z);
   const clone = src.clone(true);
   offset.add(clone); inner.add(offset); body.add(inner);
@@ -1676,6 +1680,15 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   }
   const spare = clone.getObjectByName('Spare_Wheel') || clone.getObjectByName('spare_wheel'); if (spare) spare.visible = true;
 
+  // ---- V4.15 exterior finish (게이트된 차량만): 클리어코트 플레이크·유리·타이어·캘리퍼·램프·휠 립·데브랜드 배지
+  const v415On = isV415Applied(spec.id);
+  let v415Ext = null;
+  if (v415On) {
+    try {
+      v415Ext = applyExteriorV415({ id: spec.id, THREE, M, paintMats, rimMats, glassMats, tailMats, headMats, amberMats, swapList, body, wheels, spec, meta, halfWidth, height, halfLen });
+    } catch (e) { console.warn('v415 finish', e); v415Ext = null; }
+  }
+
   // ---- steering wheel node — CASE-INSENSITIVE match ('Steering_Wheel' Khronos / 'steering_wheel' tevy)
   car.updateMatrixWorld(true);
   let swNode = null;
@@ -1700,6 +1713,7 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   body.updateMatrixWorld(true);
   let cockpitRigBuilt = false, rigWindMat = null, rigSteerBuilt = false;
   let cockpitRigGroup = null;   // V4.1.4: shared 1p cockpit rig group — visible ONLY in cockpit camera mode
+  let v415Cabin = null;         // V4.15 car-class cabin builder (replaces the shared charcoal rig for applied cars)
   let eyeBase = new THREE.Vector3();
 
   // V4.1.4: a FULL modelled cabin can also be used without a steering-wheel node (explicit meta.eye)
@@ -1765,7 +1779,18 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
       const wheelC = swNode ? steerCenter : new THREE.Vector3(eye.x, eye.y - 0.255, eye.z - 0.50);
       if (spec.id === 'k_suv') steerCenter = wheelC.clone();
       if (swNode) { steerPivot.attach(swNode); } else { steerCenter = wheelC.clone(); steerAxis = new THREE.Vector3(0, 0.26, 0.966).normalize(); steerPivot.position.copy(steerCenter); }
-      const rig = buildSharedCockpit(body, eye, cw, steerCenter, steerAxis);
+      // V4.15: 적용 차량은 공용 리그 대신 차급 전용 콕핏 빌더(계기판 실시간 연동)
+      let rig = null;
+      if (v415On) {
+        const th = interiorThemeFor(spec.id);
+        if (th) {
+          try {
+            v415Cabin = buildCockpitV415(THREE, { id: spec.id, theme: th.id, eye, cw, steerCenter, steerAxis, brand: 'VALKEN', model: 'V-X5 Dom', redline: 6400 });
+            rig = { rig: v415Cabin.rig, wheel: v415Cabin.wheel, windMat: v415Cabin.windMat, sideGlassMat: v415Cabin.sideGlassMat };
+          } catch (e) { console.warn('v415 cabin', e); v415Cabin = null; rig = null; }
+        }
+      }
+      if (!rig) rig = buildSharedCockpit(body, eye, cw, steerCenter, steerAxis);
       if (!swNode) { steerPivot.add(rig.wheel); rigSteerBuilt = true; }
       // windshield glass feeds the game glass tint contract (setCockpitGlass)
       glassMats.push(rig.windMat);
@@ -1832,6 +1857,9 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   }
   car.add(beams);
   const BRAKE_GLOW = 3.6, BRAKE_EMISSIVE = { on: 4.6, off: 1.6 };
+  // V4.15: tail lamp emissive from the finish profile (off / brake) — applied from build end through setBrake
+  const tailOffI = v415Ext && v415Ext.lights ? v415Ext.lights.tail : BRAKE_EMISSIVE.off;
+  const tailOnI = v415Ext && v415Ext.lights ? Math.max(BRAKE_EMISSIVE.on, v415Ext.lights.tail * 2.0) : BRAKE_EMISSIVE.on;
   const brakeLight = new THREE.PointLight(0xff2418, 0, 16, 2);
   brakeLight.position.set(0, height * 0.34, halfLen + 0.62); car.add(brakeLight);
 
@@ -1927,6 +1955,21 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   }
   const ambientLight = new THREE.PointLight(0xff2438, 0.18, 1.5, 2.0);
   ambientLight.position.set(eyeBase.x, eyeBase.y - 0.02 - (meta.ambientDrop || 0), eyeBase.z + 0.26); body.add(ambientLight);
+  // V4.15: soft neutral cabin dome fill for real 3D interiors — 1p only (setCockpitGlass), scaled by time-of-day k via
+  // setCabinFill(k). Warm white, short reach (no colour cast, never blows out the tan leather at night).
+  const cabinDome = new THREE.PointLight(0xfff1de, 0, 3.2, 1.7);
+  cabinDome.position.set(meta.cabinDome ? meta.cabinDome[0] : 0, Math.min(height - 0.10, eyeBase.y + 0.24) + (meta.cabinDome ? meta.cabinDome[1] : 0), eyeBase.z - 0.10 + (meta.cabinDome ? meta.cabinDome[2] : 0));
+  body.add(cabinDome);
+  const cabinDash = new THREE.PointLight(0xffedda, 0, 1.5, 2.0);
+  cabinDash.position.set(eyeBase.x * 0.85, eyeBase.y + 0.10, eyeBase.z - 0.62); body.add(cabinDash);
+  let cabinFillOn = false, cabinFillK = 0.5;
+  function applyCabinFill() {
+    if (!cabinFillOn) { cabinDome.intensity = 0; cabinDash.intensity = 0; return; }
+    const kk = 0.35 + 0.85 * cabinFillK;                       // night: ~1.2×, day: ~0.35×
+    cabinDome.intensity = (meta.cabinDomeI != null ? meta.cabinDomeI : 1.05) * kk;
+    cabinDash.intensity = (meta.cabinDashI != null ? meta.cabinDashI : 0.42) * kk;
+  }
+  function setCabinFill(k) { cabinFillK = Math.max(0, Math.min(1, k)); applyCabinFill(); }
   const ambientStrips = [];
   for (const sx of [-1, 1]) {
     const mat = new THREE.MeshBasicMaterial({ color: 0x5a1218 });
@@ -1939,7 +1982,7 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
   function setBrake(on, pbr = true) {
     brakeState = on ? 1 : 0;
     if (pbr) {
-      for (const m of tailMats) { const lam = m.isMeshLambertMaterial; m.emissiveIntensity = on ? (lam ? 2.4 : BRAKE_EMISSIVE.on) : (lam ? 1.0 : BRAKE_EMISSIVE.off); }
+      for (const m of tailMats) { const lam = m.isMeshLambertMaterial; m.emissiveIntensity = on ? (lam ? 2.4 : tailOnI) : (lam ? 1.0 : tailOffI); }
       brakeLight.intensity = on ? BRAKE_GLOW : 0;
     } else { for (const m of tailMats) m.emissiveIntensity = on ? 2.4 : 1.0; brakeLight.intensity = 0; }
   }
@@ -1948,7 +1991,7 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
       if (on) { sw.mesh.material = sw.pbr; }
       else { if (!sw.lam) sw.lam = lambertOf(sw.pbr); sw.mesh.material = sw.lam; }
     }
-    for (const m of tailMats) m.emissiveIntensity = on ? (brakeState ? BRAKE_EMISSIVE.on : BRAKE_EMISSIVE.off) : (brakeState ? 2.4 : 1.0);
+    for (const m of tailMats) m.emissiveIntensity = on ? (brakeState ? tailOnI : tailOffI) : (brakeState ? 2.4 : 1.0);
     brakeLight.intensity = on && brakeState ? BRAKE_GLOW : 0;
   }
 
@@ -2002,21 +2045,25 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
       const o = findOpt(AMBIENTS, v);
       ambientLight.color.setHex(o.hex);
       for (const m of ambientStrips) m.color.setHex(o.hex).multiplyScalar(0.32);
+      if (v415Cabin) v415Cabin.setAmbient(o.hex);
       clusterAccent = '#' + o.hex.toString(16).padStart(6, '0');
     },
   };
   function applyGarage(g) { for (const k of Object.keys(garageSetters)) if (g[k] !== undefined) garageSetters[k](g[k]); }
   function setCockpitGlass(on) {
     cabinGlassMul = on ? 0.32 : 1.0; applyTint();
+    cabinFillOn = !!on; applyCabinFill();
     // V4.1.6: virtual mirror + floating 3D cluster are 1p-only (hidden in chase / hood / cinematic / studio: they used
     // to hover above the roof and show through the rear glass on the realistic cars)
-    if (clusterPivot) clusterPivot.visible = !!on && !useRealInterior;
+    if (clusterPivot) clusterPivot.visible = !!on && !useRealInterior && !v415Cabin;
     if (mirrorPivot) mirrorPivot.visible = !!on && !meta.noVirtualMirror;
     if (cockpitRigBuilt) {
       for (const m of modelGlassMeshes) m.visible = !on;   // rig cars: hide model glass panes in 1p (rig has its own windshield)
     }
     for (const m of cockpitHideMeshes) m.visible = !on;  // V4.1.6/V4.3: model parts that would block the 1p view (see meta.cockpitHide*)
     if (cockpitRigBuilt && cockpitRigGroup) cockpitRigGroup.visible = !!on; // V4.1.4: shared 1p rig only ever shows in cockpit view (never chase/hood/cinematic/studio/showroom)
+    // V4.15 전용 콕핏: 모델의 회색 내장 껍데기(대시보드·시트·창틀)가 새 캐빈과 겹치므로 1인칭에서만 모델 메시를 숨긴다
+    if (v415Cabin) { for (const sw of swapList) { if (!sw.mesh.userData.noRay) sw.mesh.visible = !on; } }
     for (const c of cockpitClearMats) {
       if (on) { c.mat.transparent = true; c.mat.opacity = Math.min(c.opacity, 0.12); c.mat.depthWrite = false; }
       else { c.mat.transparent = c.transparent; c.mat.opacity = c.opacity; c.mat.depthWrite = c.depthWrite; }
@@ -2055,6 +2102,7 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
     clusterBoxes = boxes; clusterTex.needsUpdate = true;
   }
   function updateCluster(info) {
+    if (v415Cabin) { try { v415Cabin.updateCluster(info); } catch (e) { /* cabin gauge never breaks driving */ } }
     const key = info.gearLabel + '|' + info.gear + '|' + info.kmh + '|' + Math.round(info.rpm * 40) + '|' + info.mode + '|' + info.sub;
     if (key === clusterLast) return; clusterLast = key; drawCluster(info);
   }
@@ -2082,12 +2130,13 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
     engineCover, rearGrille, blinkerMats, blinkerMeshes, setBlinkers,
     mirrorGlass, mirrorStaticMat, mirrorRTMat, setMirrorTexture, getMirrorMode: () => mirrorMode,
     clusterBoxes: () => clusterBoxes, ducktailVisible: () => false,
-    clusterMat, clusterCanvas, mirrorPivot, ambientLight, ambientStrips,
+    clusterMat, clusterCanvas, mirrorPivot, ambientLight, ambientStrips, cabinDome, cabinDash, setCabinFill,
     plateMesh, plateCanvas, setPlate, plateStyle: () => plateStyleLast, exhaustTips,
     setBrake, setPBRAll, updateWheels, applyGarage, garageSetters, setCockpitGlass, updateCluster,
     getBodyMaterialType() { return M.paint ? M.paint.type : ''; },
     cameraRig, halfExtents, spec, brakeLightMax: BRAKE_GLOW,
     ambientScale: 0.20,   // realistic cabins: the red ambient accent stays a faint glow (main.js ambientK * this)
+    v415: { ext: v415Ext, cabin: v415Cabin ? v415Cabin.stats : null, cabinRef: v415Cabin },
     stats: {
       tris: Math.round(tris), meshes: meshCount, glb: true, wheelRadius, debrandedTris: 0,
       emblems: 0, tailLampBars: tailMats.length, steeringWheelMeshes: swNode ? 1 : 0,
@@ -2096,6 +2145,8 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
       interior: !!meta.interior, cockpitRig: cockpitRigBuilt, atlas: !!meta.atlas, paintTint: M_paintTint,
       eye: eyeBase.toArray().map((x) => +x.toFixed(3)),
       cockpitBack: meta.eye ? 0 : +(eyeBase.z - steerCenter.z).toFixed(3),
+      v415: v415On, v415Theme: v415Cabin ? v415Cabin.stats.theme : null,
+      v415Interior: v415Cabin ? { meshes: v415Cabin.stats.meshes, leds: v415Cabin.stats.ledStripMats } : null,
     },
   };
 }
