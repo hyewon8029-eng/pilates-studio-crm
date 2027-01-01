@@ -4,14 +4,37 @@
 //  · 변속 컷/백파이어/팝앤뱅은 기존 엔진 보이스(audio_profiles.js)의 합성 레이어가 함께 담당하고,
 //    이 레이어는 변속 순간 게인을 살짝 눌러(컷) 실제 배기음 질감을 앞세운다.
 //  · EV(ev_whine)는 녹음 파일 없음(합성 인버터 톤 유지) — credits/ASSETS_LICENSE 에 정직 기록.
-import { ENGINE_FAMILIES, CAR_ENGINE_V415, isV415Applied } from './car_finish_v415.js';
+import { ENGINE_FAMILIES, CAR_ENGINE_V415 } from './car_finish_v415.js';
+
+// V4.18: the recorded-exhaust layer is no longer gated to the 5 V4.15 sample cars — every car in
+// CAR_ENGINE_V415 (52/52) plays its engine-family recording. Only ev_whine has no file (EV inverter tone
+// stays synthesised by audio_profiles.js — an EV has no exhaust note to record).
+function inferFamily(carId) {
+  const id = String(carId || '').toLowerCase();
+  if (/(^ev$|_ev$|rgs_van|electric|volt|cyber)/.test(id)) return 'ev_whine';
+  if (/(race|f1|hyper)/.test(id)) return 'f1_v10';
+  if (/(gto|centenario|ferrari|lambo|supercar|gt$|limousine|limo)/.test(id)) return 'v12';
+  if (/(muscle|police|pickup|truck_flat|offroader)/.test(id)) return 'v8_muscle';
+  if (/(bus|truck|fire|ambulance|garbage|tractor|diesel|suv$|k_suv)/.test(id)) return 'diesel';
+  if (/(911|coupe|flat6|boxer)/.test(id)) return 'flat6';
+  if (/(miata|sedan|redcar|hatch|sport$)/.test(id)) return 'i4_turbo';
+  return 'i6';
+}
 
 export function sampleFamilyFor(carId) {
-  if (!isV415Applied(carId)) return null;
-  const fid = CAR_ENGINE_V415[carId];
+  const fid = CAR_ENGINE_V415[carId] || inferFamily(carId);
   const fam = ENGINE_FAMILIES[fid];
   if (!fam || !fam.file) return null;
   return { id: fid, ...fam };
+}
+
+// audit helper (capture/verification): per-car family, recording availability, synth base
+export function exhaustMappingAudit(carIds) {
+  return (carIds || []).map((id) => {
+    const fid = CAR_ENGINE_V415[id] || inferFamily(id);
+    const fam = ENGINE_FAMILIES[fid];
+    return { id, family: fid || null, mapped: !!CAR_ENGINE_V415[id], recorded: !!(fam && fam.file), file: fam ? fam.file : null, layout: fam ? fam.layout : null, synth: fam ? fam.synth : null };
+  });
 }
 
 const bufferCache = new Map();   // familyId → { promise, buffer, error, url, bytes }

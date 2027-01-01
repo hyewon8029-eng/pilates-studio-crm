@@ -725,3 +725,7 @@ Sketchfab 공개 모델(CC Attribution) — 출처·저작자·라이선스 표�
 - AI 생성 표기 0 · 게임 추출 0 · 실존 로고 없음(검증 통과 18/18). 바위 3종(`rock_boulder`·`rock_face`·`rock_cliff`)은 기존 CC0 non-car 자산 `boulder.glb`를 `gltfpack -si`로 감면해 JS에서 `normMax`로 정규화한 것(§ 기존 noncar 크레딧 유지).
 - 도심·고속 재사용 GLB는 `assets/hero_seoul/*` 기존 크레딧(§ V4.14) 그대로이며 이번에 신규 취득한 에셋은 위 18종뿐.
 - 빌드 스크립트: `tmp/v417_build/bake_v417.py` · 검증/캡처: `tools/capture_v417.py`.
+
+## §35 · V4.18 — 신규 외부 에셋 0건 · 실녹음 배기음 적용 범위 확대
+- V4.18은 새 외부 에셋을 반입하지 않았습니다(기존 `assets/hero_seoul` GLB 재사용, `skyscraper.glb`는 비히어로 키트에서만 미사용).
+- `muted.io "Free Sample Pack: Performance Cars"`(CC0 1.0) 공개 프리뷰 실녹음 파생 루프 `assets/audio/exhaust/*.ogg` 12종(V4.15 §32 기존 파일, 해시·가공 그대로)을 V4.18부터 **전 52종 중 50종**에 매핑(12 엔진 계열). EV 2종(`ev`, `rgs_van`)은 실녹음 파일 없이 합성 인버터 톤(ev_whine)만 사용합니다.

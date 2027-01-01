@@ -318,7 +318,7 @@ export const COCKPIT_FIX = {
   // V4.16: real 3D Defender 110 interior → eye measured inside the RHD/LHD driver seat (was a shared-rig fix)
   "lyricsz_jeep": { cockpitEye: [-0.20, 1.50, 0.05], cockpitPitch: -0.15, cockpitFixNote: "V4.16: Defender 110 real interior, eye measured from the verified 1p probe" },
   // V4.17: V4.16 눈 검수에서 1p eye(y 2.25, z −4.40)가 앞유리 위 지붕에 있어 흰 지붕만 보였음 → 실제 운전석 머리 위치로 실측 보정
-  "rgs_bus": { cockpitEye: [-0.45, 1.50, -5.26], cockpitPitch: -0.21, cockpitFixNote: "V4.17: eye was above the windscreen (y 2.25 → 1.50, z −4.40 → −5.26), pitch −0.21 — steering wheel · cluster · windshield road view" },
+  "rgs_bus": { cockpitEye: [-0.45, 1.44, -5.26], cockpitPitch: -0.29, cockpitFixNote: "V4.18: eye 1.50→1.44, pitch −0.21→−0.29 — top header (VIETATO board / grey box) no longer covers a third of the screen; road · dash · steering wheel stay in frame" },
   // headrest right in front of the eye (seat back) → eye raised 2 cm, pitch −0.05
   "k_sedan_sports": { cockpitEye: [-0.36, 1.1, 0.06], cockpitPitch: -0.05, cockpitFixNote: "headrest 0.53 m → eye +2 cm, pitch −0.05" },
   // model bonnet edge 1.36–1.56 m at −6.6° → level camera (pitch 0)

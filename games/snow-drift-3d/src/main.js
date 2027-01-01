@@ -32,7 +32,7 @@ import { createJobUI } from './job_ui.js';
 import { createJobMechanics, JOB_MECHANICS } from './job_mechanics.js';
 // V4.1.5: per-group engine/exhaust voices · group tuning parts · virtual brands · in-app credits modal
 import { createEngineVoice, getAudioProfile, getProfileSummary, getEngineSynthParams } from './audio_profiles.js';
-import { createExhaustSampleLayer, sampleFamilyFor, exhaustSampleStats } from './exhaust_samples_v415.js';
+import { createExhaustSampleLayer, sampleFamilyFor, exhaustSampleStats, exhaustMappingAudit } from './exhaust_samples_v415.js';
 import {
   computeTuningStats, applyTuningToPhysics, getTuningProfile, priceOfPart as tuningPriceOfPart,
   describePart as describeTuningPart, describeMultiplier as describeMultiplierTuning, validateLoadout, getAllParts as getAllTuningParts, TUNING_SLOT_NAMES, TUNING_GROUPS, GROUP_INFO,
@@ -1200,7 +1200,7 @@ const audio = new GameAudio();
 // createEngineVoice() builds the 6-profile Web Audio graph (flat6 · v10_v12 · v8_muscle · turbo_i4 · ev_whine · diesel_heavy)
 // on top of audio.master. While it is attached the legacy 2-oscillator engine synth is held silent (engineVoiceAttached).
 let carVoice = null;
-let carSample = null;   // V4.15: muted.io CC0 실녹음 배기음 루프 레이어 (게이트된 차량만)
+let carSample = null;   // V4.15: muted.io CC0 실녹음 배기음 루프 레이어 · V4.18: 전 52종(계열별) 적용, EV 2종만 합성
 function pushAudioLog(entry) { audio.log.push(entry); if (audio.log.length > 60) audio.log.shift(); }
 function attachCarVoice(carId) {
   if (!audio.ready || !audio.ctx || !audio.master) return null;
@@ -1209,7 +1209,7 @@ function attachCarVoice(carId) {
   try { carVoice = createEngineVoice(audio.ctx, audio.master, carId, { volume: 1 }); } catch (e) { carVoice = null; return null; }
   // V4.15: 실녹음 배기음 레이어(게이트 차량) — 있으면 합성 보이스를 50%로 낮춰 실녹음이 주도하게 섞는다
   try { carSample = createExhaustSampleLayer(audio.ctx, audio.master, carId, { level: 1.0 }); } catch (e) { carSample = null; }
-  if (carSample && typeof carVoice.setVolume === 'function') carVoice.setVolume(0.55);
+  if (carSample && carVoice && typeof carVoice.setVolume === 'function') carVoice.setVolume(0.55);
   audio.engineVoiceAttached = true;
   state.isEV = getAudioProfile(carId).profileId === 'ev_whine';
   // mirror the voice's shift / pop / blowoff / airBrake events into audio.log (same shape as the legacy synth log)
@@ -16611,6 +16611,7 @@ window.__game = {
   engineVoiceFeed: (st, dt) => { if (!carVoice) return null; carVoice.update(st, dt); return carVoice.lastParams; },
   synthParams: (carId, st) => getEngineSynthParams(carId, st),
   audioProfile: (carId) => getAudioProfile(carId), audioSummary: (carId) => getProfileSummary(carId),
+  audioMap: () => exhaustMappingAudit(CARS.map((c) => c.id)),
   tuning: {
     profile: (carId) => getTuningProfile(carId), parts: getAllTuningParts(), groups: TUNING_GROUPS.slice(), groupInfo: GROUP_INFO, slotNames: TUNING_SLOT_NAMES,
     stats: (carId, ids) => computeTuningStats(carId, ids), statsFor: (carId) => tuningStatsFor(carId).stats, currentStats: () => currentTuningStats(),
@@ -16791,6 +16792,7 @@ window.__v417 = {
   update: (s) => worldKit.update(s, true), stats: () => worldKit.stats(), ready: () => worldKit.readyAll(), goto: (s) => worldKit.goto(s),
   ensure: (z) => worldKit.ensureZone(z), loadInterior: () => worldKit.loadInterior(), setEnabled: (v) => worldKit.setEnabled(v),
   recounts: () => { worldKit.update(state.s, true); return worldKit.stats(); },
+  placements: () => worldKit.debugPlacements(), tpls: () => worldKit.debugTpls(),
 };
 // ---- V4.14 hooks: 서울 빗길 1km 히어로 레이어 토글(before/after) · 통계
 window.__hero = {

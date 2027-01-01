@@ -12,7 +12,7 @@ import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/meshopt_decoder.module.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
-export const V417_KIT_VERSION = '4.17.0';
+export const V417_KIT_VERSION = '4.18.0';
 const CHUNK = 400, NCH = 75, L = 30000;
 const ACTIVE_RADIUS = 2;
 
@@ -65,8 +65,8 @@ const ZONE_TPLS = {
   rest: ['chalet_a', 'chalet_b', 'pine', 'spruce', 'rock_boulder', 'rock_face'],
   tunnel: ['pine', 'spruce', 'street_lamp_01', 'road_sign_speed60'],
   coast: ['palm_a', 'palm_b', 'rock_boulder', 'rock_face', 'rock_cliff', 'lighthouse_a'],
-  city: ['korean_shop', 'asian_shop_1', 'asian_shop_4', 'samhui_restaurant', 'random_street',
-    'skyscraper', 'street_lamp_01', 'utility_box_01', 'metal_trash_can', 'no_parking_sign'],
+  city: ['korean_shop', 'asian_shop_1', 'asian_shop_2', 'asian_shop_4', 'asian_shop_6', 'asian_shop_11', 'samhui_restaurant', 'random_street',
+    'street_lamp_01', 'utility_box_01', 'metal_trash_can', 'no_parking_sign'],
 };
 const ZONE_RANGES = [
   ['alpine', 0, 6800], ['rest', 6800, 11200], ['tunnel', 11200, 16000], ['coast', 16000, 23600], ['city', 23600, 30000],
@@ -219,7 +219,6 @@ export function createWorldKit(ctx) {
   const { worldContent, track, world, properties, state, camera } = ctx;
   const root = new THREE.Group(); root.name = 'v417Kit';
   worldContent.add(root);
-  const chunkGroups = new Map();   // ci -> THREE.Group
   let enabled = true;
   const stats = { builds: 0, disposes: 0, buckets: 0, instances: 0, tris: 0, byZone: {}, fallbacks: 0, lastBuildMs: 0 };
   const zoneLoaded = {};
@@ -386,8 +385,9 @@ export function createWorldKit(ctx) {
       else if (ci >= 62) segs.push([s0, s1]);
       if (!segs.length) return out;
       const rnd = rngOf(41755 + ci * 733);
-      // 1) real GLB shopfront wall along both sides of the road
-      const pattern = ['korean_shop', 'asian_shop_1', 'asian_shop_4', 'samhui_restaurant', 'korean_shop', 'asian_shop_1', 'random_street', 'asian_shop_4'];
+      // 1) real GLB shopfront wall along both sides of the road — V4.18: korean_shop(담미안경) repeated 25 % → 8 % (1/12),
+      //    6 different shopfront GLBs + slight yaw jitter so the strip no longer reads as one booth repeated forever
+      const pattern = ['samhui_restaurant', 'asian_shop_1', 'random_street', 'samhui_restaurant', 'asian_shop_4', 'korean_shop', 'samhui_restaurant', 'asian_shop_11', 'random_street', 'asian_shop_2'];
       for (const side of [-1, 1]) {
         let pi = (ci * 3 + (side > 0 ? 0 : 4)) % pattern.length;
         for (const [a, b] of segs) {
@@ -404,42 +404,48 @@ export function createWorldKit(ctx) {
             const lat = side * (13.15 + dep / 2 + 0.5);
             if (world.collide(scS, lat, Math.max(1.5, wid * 0.42), Math.max(1.2, dep * 0.42))) { s += 4; continue; }
             const f = frame(scS);
-            out.push({ tpl, s: scS, lat, x: f.px + f.rx * lat, y: 0.15, z: f.pz + f.rz * lat, yaw: faceYaw(f, side), sc: 1, tag: 'shop' });
+            const yawJit = (rnd() - 0.5) * 0.06;   // ±1.7° skew — breaks the stamp-like row without opening kerb gaps
+            out.push({ tpl, s: scS, lat, x: f.px + f.rx * lat, y: 0.15, z: f.pz + f.rz * lat, yaw: faceYaw(f, side) + yawJit, sc: 1, tag: 'shop' });
             s += wid + 4 + rnd() * 8;
           }
         }
       }
-      // 2) mid/high-rise back row: real modern_residential + skyscraper skyline
+      // 2) mid/high-rise back row — V4.18: the spiky old skyscraper GLB is retired from the non-hero city
+      //    (it read as a needle-topped relic repeated on every block). Back rows use the 2-material random_street
+      //    block + taller shop GLBs rotated & scaled for a varied skyline, and cost far fewer draw calls.
       for (const [a, b] of segs) {
-        // mid-rise back row: random_street (2 materials, 4.6k tri) — 2 per chunk, alternating side (setback 26 m)
+        // mid-rise back row — 3 per chunk, alternating side (setback 22–30 m), mixed templates + scale/yaw variation
         {
-          const T = TEMPLATES.random_street;
-          if (T) {
+          const midTpls = ['random_street', 'asian_shop_6', 'random_street', 'asian_shop_11', 'random_street'];
+          for (let k = 0; k < 3; k++) {
+            const tpl = midTpls[(ci + k * 3) % midTpls.length];
+            const T = TEMPLATES[tpl]; if (!T) continue;
+            const side = ((ci + k) % 2 === 0) ? 1 : -1;
+            const sB = a + 46 + k * 112 + rnd() * 44;
+            const sc = tpl === 'random_street' ? 0.95 + rnd() * 0.4 : 1.0 + rnd() * 0.28;
+            const latAbs = 21 + rnd() * 6 + T.size.z * 0.5 * sc;
+            const lat = side * latAbs;
+            if (sB > b - 26) continue;
+            if (world.collide(sB, lat, T.size.x * 0.42 * sc, T.size.z * 0.42 * sc)) continue;
+            const f = frame(sB);
+            out.push({ tpl, s: sB, lat, x: f.px + f.rx * lat, y: 0.1, z: f.pz + f.rz * lat, yaw: faceYaw(f, side) + (rnd() - 0.5) * 0.18, sc, tag: 'mid' });
+          }
+        }
+        // skyline blocks — 2 per chunk far behind (setback 40–64 m): scaled, rotated random_street blocks (varied massing)
+        {
+          const SK = TEMPLATES.random_street;
+          if (SK) {
             for (let k = 0; k < 2; k++) {
               const side = ((ci + k) % 2 === 0) ? 1 : -1;
               const sB = a + 70 + k * 170 + rnd() * 60;
-              const latAbs = 22 + rnd() * 5 + T.size.z / 2;
+              const sc = 1.75 + rnd() * 0.85;
+              const latAbs = 40 + rnd() * 18 + SK.size.z * 0.5 * sc;
               const lat = side * latAbs;
-              if (sB > b - 30) continue;
-              if (world.collide(sB, lat, T.size.x * 0.42, T.size.z * 0.42)) continue;
+              if (sB > b - 24) continue;
+              if (world.collide(sB, lat, SK.size.x * 0.4 * sc, SK.size.z * 0.4 * sc)) continue;
               const f = frame(sB);
-              out.push({ tpl: 'random_street', s: sB, lat, x: f.px + f.rx * lat, y: 0.1, z: f.pz + f.rz * lat, yaw: faceYaw(f, side), sc: 1, tag: 'mid' });
+              out.push({ tpl: 'random_street', s: sB, lat, x: f.px + f.rx * lat, y: 0.1, z: f.pz + f.rz * lat, yaw: faceYaw(f, side) + (rnd() < 0.5 ? -1 : 1) * (0.2 + rnd() * 0.45), sc, tag: 'tower' });
             }
-          }
-        }
-        // skyscrapers — 2 per chunk, far setback, varied height
-        const SK = TEMPLATES.skyscraper;
-        if (SK) {
-          for (let k = 0; k < 2; k++) {
-            const side = ((ci + k) % 2 === 0) ? 1 : -1;
-            const sB = a + 110 + k * 170 + rnd() * 40;
-            const latAbs = 44 + rnd() * 18;
-            const lat = side * (latAbs + SK.size.z / 2);
-            if (sB > b - 20) continue;
-            if (world.collide(sB, lat, SK.size.x * 0.4, SK.size.z * 0.4)) continue;
-            const f = frame(sB);
-            const sc = 0.85 + rnd() * 0.35;
-            out.push({ tpl: 'skyscraper', s: sB, lat, x: f.px + f.rx * lat, y: 0, z: f.pz + f.rz * lat, yaw: faceYaw(f, side) + side * 0.5 + rnd() * 0.3, sc, tag: 'tower' });
           }
         }
         // 3) street lamps (real GLB) every 64 m alternating sides
@@ -469,70 +475,71 @@ export function createWorldKit(ctx) {
     return out;
   }
 
-  // ------------------------------------------------------------------ chunk build / dispose
-  function buildChunk(ci) {
-    const t0 = performance.now();
-    const zone = chunkZone(ci);
-    const list = genChunk(ci);
-    const grp = new THREE.Group(); grp.name = 'v417_ck_' + ci;
-    const byTpl = new Map();
-    for (const p of list) {
-      if (!TEMPLATES[p.tpl]) { stats.fallbacks++; continue; }
-      if (!byTpl.has(p.tpl)) byTpl.set(p.tpl, []);
-      byTpl.get(p.tpl).push(p);
+  // ------------------------------------------------------------------ merged active-window build (V4.18 draw-call diet)
+  // V4.17 made one InstancedMesh bucket per template·material·CHUNK, so a template repeated over the ±2 chunk
+  // window cost 5 buckets. V4.18 merges the whole active window into ONE InstancedMesh per template·material part
+  // (rebuilt only when a 400 m chunk boundary is crossed) — identical instances, ~5× fewer kit draw calls.
+  const windowGroup = new THREE.Group(); windowGroup.name = 'v417KitWindow'; root.add(windowGroup);
+  let windowData = new Map();   // ci -> placements
+  let activeCis = [];
+  const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _m4 = new THREE.Matrix4(), _v = new THREE.Vector3(), _sc = new THREE.Vector3();
+  function clearWindow() {
+    for (const o of [...windowGroup.children]) {
+      if (o.isInstancedMesh) o.dispose();
+      windowGroup.remove(o);
     }
-    const q = new THREE.Quaternion(), e = new THREE.Euler(), m4 = new THREE.Matrix4(), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    let buckets = 0, inst = 0, tris = 0;
+    if (windowData.size) stats.disposes++;
+    windowData = new Map(); activeCis = [];
+  }
+  function rebuildActive(cur) {
+    const t0 = performance.now();
+    const want = [];
+    for (let d = -ACTIVE_RADIUS; d <= ACTIVE_RADIUS; d++) want.push(((cur + d) % NCH + NCH) % NCH);
+    clearWindow();
+    const byTpl = new Map();
+    for (const ci of want) {
+      const zone = chunkZone(ci);
+      if (!zoneLoaded[zone]) continue;
+      const list = genChunk(ci);
+      windowData.set(ci, list);
+      for (const p of list) {
+        if (!TEMPLATES[p.tpl]) { stats.fallbacks++; continue; }
+        if (!byTpl.has(p.tpl)) byTpl.set(p.tpl, []);
+        byTpl.get(p.tpl).push(p);
+      }
+    }
+    let buckets = 0, inst = 0;
     for (const [tpl, arr] of byTpl) {
       const T = TEMPLATES[tpl];
-      const mats = new Map(); // mat uuid -> {mat, im}
-      const counts = T.parts;   // one InstancedMesh per material part (same count as arr)
-      for (let pi = 0; pi < counts.length; pi++) {
-        const part = counts[pi];
+      for (let pi = 0; pi < T.parts.length; pi++) {
+        const part = T.parts[pi];
         const im = new THREE.InstancedMesh(part.geo, part.mat, arr.length);
         for (let i = 0; i < arr.length; i++) {
           const p = arr[i];
-          e.set(0, p.yaw || 0, 0); q.setFromEuler(e);
-          v.set(p.x, p.y, p.z); sc.setScalar(p.sc == null ? 1 : p.sc);
-          m4.compose(v, q, sc); im.setMatrixAt(i, m4);
+          _e.set(0, p.yaw || 0, 0); _q.setFromEuler(_e);
+          _v.set(p.x, p.y, p.z); _sc.setScalar(p.sc == null ? 1 : p.sc);
+          _m4.compose(_v, _q, _sc); im.setMatrixAt(i, _m4);
         }
         im.instanceMatrix.needsUpdate = true;
         im.frustumCulled = false;
-        // V4.17 draw-call diet: layer 2 = main camera only (reflectCam/layers 0 → excluded from the planar reflection pass);
-        // castShadow off keeps the shadow map pass free of kit buckets (sky/ground snow AO still carries grounding)
+        // layer 2 = main camera only (planar-reflection pass excluded); no shadow pass for kit buckets
         im.layers.set(2);
-        im.castShadow = false;
-        im.receiveShadow = false;
+        im.castShadow = false; im.receiveShadow = false;
         im.userData.v417 = tpl; im.userData.v417Part = pi;
-        grp.add(im);
+        windowGroup.add(im);
         buckets++; if (pi === 0) inst += arr.length;
-        const g = part.geo;
-        const n = g.index ? g.index.count : g.attributes.position.count;
-        tris += (n / 3) * arr.length;
       }
     }
-    root.add(grp);
-    chunkGroups.set(ci, grp);
-    const zs = stats.byZone[zone] || (stats.byZone[zone] = { chunks: 0, buckets: 0, instances: 0, tris: 0 });
-    zs.chunks++; zs.buckets += buckets; zs.instances += inst; zs.tris += tris;
+    activeCis = [...windowData.keys()].sort((a, b) => a - b);
     stats.builds++; stats.lastBuildMs = Math.round(performance.now() - t0);
-    return { buckets, instances: inst, tris: Math.round(tris) };
+    return { buckets, instances: inst };
   }
-
-  function disposeChunk(ci) {
-    const g = chunkGroups.get(ci);
-    if (!g) return;
-    // geometries/materials are shared template resources → only remove the group; per-instance buffers are released with the InstancedMesh
-    g.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
-    root.remove(g);
-    chunkGroups.delete(ci);
-    stats.disposes++;
-  }
+  function buildChunk(ci) { return rebuildActive(ci); }
 
   // ---- LRU 2존: 활성 권역 + 직전 권역만 템플릿을 상주시키고 나머지는 GPU/CPU 메모리에서 해제 (모바일 메모리 보호)
   const zoneOrder = [];
   function disposeZone(zone) {
-    for (const ci of [...chunkGroups.keys()]) if (chunkZone(ci) === zone) disposeChunk(ci);
+    if (activeCis.some((ci) => chunkZone(ci) === zone)) clearWindow();
     const keepZones = zoneOrder.filter((z) => z !== zone && zoneLoaded[z]);
     const needed = new Set();
     for (const z of keepZones) for (const n of (ZONE_TPLS[z] || [])) needed.add(n);
@@ -574,18 +581,6 @@ export function createWorldKit(ctx) {
     return zoneLoading[zone];
   }
 
-  function rebuildActive(cur) {
-    const want = new Set();
-    for (let d = -ACTIVE_RADIUS; d <= ACTIVE_RADIUS; d++) want.add(((cur + d) % NCH + NCH) % NCH);
-    for (const ci of [...chunkGroups.keys()]) if (!want.has(ci)) disposeChunk(ci);
-    for (const ci of want) {
-      if (chunkGroups.has(ci)) continue;
-      const zone = chunkZone(ci);
-      if (!zoneLoaded[zone]) continue;
-      buildChunk(ci);
-    }
-  }
-
   let lastCur = -1;
   function update(s, force = false) {
     if (!enabled) return;
@@ -606,21 +601,33 @@ export function createWorldKit(ctx) {
 
   function recount() {
     stats.buckets = 0; stats.instances = 0; stats.tris = 0; stats.byZone = {}; stats.byTpl = {};
-    for (const [ci, g] of chunkGroups) {
+    for (const [ci, list] of windowData) {
       const zone = chunkZone(ci);
       const zs = stats.byZone[zone] || (stats.byZone[zone] = { chunks: 0, buckets: 0, instances: 0, tris: 0 });
       zs.chunks++;
-      for (const o of g.children) {
-        if (!o.isInstancedMesh) continue;
-        stats.buckets++; zs.buckets++;
-        const tpl = o.userData.v417 || '?';
-        const ts = stats.byTpl[tpl] || (stats.byTpl[tpl] = { inst: 0, buckets: 0, tris: 0 });
-        ts.buckets++;
-        if (o.userData.v417Part === 0) { stats.instances += o.count; zs.instances += o.count; ts.inst += o.count; }
-        const n = o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count;
-        const tr = Math.round((n / 3) * o.count);
-        stats.tris += tr; zs.tris += tr; ts.tris += tr;
+      const seen = new Set();
+      for (const p of list) {
+        const T = TEMPLATES[p.tpl]; if (!T) continue;
+        zs.instances++;
+        for (let pi = 0; pi < T.parts.length; pi++) {
+          const key = p.tpl + ':' + pi;
+          if (!seen.has(key)) { seen.add(key); zs.buckets++; }
+          const g = T.parts[pi].geo;
+          const n = g.index ? g.index.count : g.attributes.position.count;
+          zs.tris += Math.round(n / 3);
+        }
       }
+    }
+    for (const o of windowGroup.children) {
+      if (!o.isInstancedMesh) continue;
+      stats.buckets++;
+      const tpl = o.userData.v417 || '?';
+      const ts = stats.byTpl[tpl] || (stats.byTpl[tpl] = { inst: 0, buckets: 0, tris: 0 });
+      ts.buckets++;
+      if (o.userData.v417Part === 0) { stats.instances += o.count; ts.inst += o.count; }
+      const n = o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count;
+      const tr = Math.round((n / 3) * o.count);
+      stats.tris += tr; ts.tris += tr;
     }
   }
 
@@ -641,7 +648,7 @@ export function createWorldKit(ctx) {
   function statsNow() {
     recount();
     const render = ctx.renderer ? { calls: ctx.renderer.info.render.calls, tris: ctx.renderer.info.render.triangles } : null;
-    return { ...stats, zone: lastCur >= 0 ? chunkZone(lastCur) : null, activeChunks: [...chunkGroups.keys()].sort((a, b) => a - b),
+    return { ...stats, zone: lastCur >= 0 ? chunkZone(lastCur) : null, activeChunks: activeCis.slice(),
       templatesLoaded: Object.keys(TEMPLATES).length, templatesFailed: Object.keys(TPL_STATUS).filter((k) => TPL_STATUS[k] === 'fail'),
       furnitureReady: FURN.ready, render };
   }
@@ -656,5 +663,18 @@ export function createWorldKit(ctx) {
     return statsNow();
   }
 
-  return { root, update, stats: statsNow, preloadAll, preloadInterior, readyAll, ensureZone, loadZone, loadInterior, setEnabled, buildChunk, goto, _ctx: { world, track } };
+  function debugPlacements() {
+    const out = [];
+    for (const [ci, list] of windowData) {
+      const tags = {}; for (const p of list) tags[p.tag] = (tags[p.tag] || 0) + 1;
+      out.push({ ci, tags, items: list.map((p) => ({ tpl: p.tpl, tag: p.tag, s: Math.round(p.s), lat: +p.lat.toFixed(1), sc: +(p.sc || 1).toFixed(2) })) });
+    }
+    return out;
+  }
+  function debugTpls() {
+    const out = {};
+    for (const k of Object.keys(TEMPLATES)) { const T = TEMPLATES[k]; out[k] = { size: T.size.toArray().map((v) => +v.toFixed(2)), parts: T.parts.length }; }
+    return out;
+  }
+  return { root, update, stats: statsNow, preloadAll, preloadInterior, readyAll, ensureZone, loadZone, loadInterior, setEnabled, buildChunk, goto, debugPlacements, debugTpls, _ctx: { world, track } };
 }

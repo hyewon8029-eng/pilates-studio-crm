@@ -21,7 +21,7 @@ export function createPost(renderer) {
       uGrade: { value: 1 },
       uTime: { value: 0 },
       uRes: { value: new THREE.Vector2(1, 1) },
-      uExposure: { value: 1.14 },   // pre-ACES exposure (EV ≈ +0.2)
+      uExposure: { value: 1.02 },   // V4.18: pre-ACES exposure (EV ≈ +0.03) — day snow no longer clips to flat white
       uBloom: { value: 1.0 },       // restrained highlight bloom amount
       uNight: { value: 0 },         // V4.11: Seoul rain-night grade (0 = untouched V4.0 grade)
     },
@@ -67,9 +67,9 @@ export function createPost(renderer) {
             bl += tap(uv, vec2( 22.0, 12.0) * px) + tap(uv, vec2(-22.0, 12.0) * px)
                 + tap(uv, vec2( 22.0,-12.0) * px) + tap(uv, vec2(-22.0,-12.0) * px);
             bl *= 0.125;
-            vec3 thr = mix(vec3(1.05), vec3(0.82), uNight);   // V4.11 night: lower threshold → tail lamps & sodium lamps bloom
+            vec3 thr = mix(vec3(1.24), vec3(0.82), uNight);   // V4.18: day threshold raised (1.05→1.24) — bloom only on real speculars; night unchanged
             bl = max(bl - thr, vec3(0.0));          // only genuine HDR highlights glow
-            col += bl * mix(0.30, 0.52, uNight) * uBloom;
+            col += bl * mix(0.20, 0.52, uNight) * uBloom;
             if (uNight > 0.001) {
               // wide soft halo (warm street lamps · police light bar) — 4 far taps, night preset only
               vec3 wide = (tap(uv, vec2( 44.0,  0.0) * px) + tap(uv, vec2(-44.0,  0.0) * px)
@@ -82,14 +82,14 @@ export function createPost(renderer) {
           col = aces(col);
           float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
           // ---- split tone: deep cool slate shadows, restrained warm highlights --------------------
-          col = mix(col * vec3(0.86, 0.95, 1.09), col, smoothstep(0.0, 0.34, lum));
-          col = mix(col, col * vec3(1.045, 0.995, 0.925), smoothstep(0.46, 0.96, lum));
+          col = mix(col * vec3(0.84, 0.94, 1.11), col, smoothstep(0.0, 0.36, lum));
+          col = mix(col, col * vec3(1.050, 0.995, 0.920), smoothstep(0.44, 0.96, lum));
           col += vec3(0.002, 0.005, 0.012) * (1.0 - smoothstep(0.0, 0.22, lum));
           // ---- gentle filmic S-contrast + slight desaturation at the extremes ----------------------
           col = clamp(col, 0.0, 1.0);
-          col = mix(col, col * col * (3.0 - 2.0 * col), 0.20);
+          col = mix(col, col * col * (3.0 - 2.0 * col), 0.34);   // V4.18: stronger filmic S-contrast (was 0.20) — restores alpine snow detail & night separation
           float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
-          col = mix(vec3(l2), col, 1.05);
+          col = mix(vec3(l2), col, 1.07);
           if (uNight > 0.001) {
             // V4.11 Seoul rain night: cold navy shadows vs warm sodium / red-lamp highlights
             float ln = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -103,7 +103,7 @@ export function createPost(renderer) {
           // ---- soft vignette + fine grain ----------------------------------------------------------
           vec2 q = (uv - 0.5) * vec2(1.0, 1.12);
           float vig = smoothstep(0.96, 0.34, length(q));
-          col *= mix(mix(0.70, 0.60, uNight), 1.0, vig);
+          col *= mix(mix(0.66, 0.56, uNight), 1.0, vig);
           float g = fract(sin(dot(uv * uRes + uTime * 60.0, vec2(12.9898, 78.233))) * 43758.5453);
           col += (g - 0.5) * 0.0045;   // V4.1: grain eased (dark night facades read cleaner)
         } else {

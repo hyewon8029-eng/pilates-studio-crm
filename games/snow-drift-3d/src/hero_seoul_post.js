@@ -52,7 +52,7 @@ const GradeShader = {
       col = mix(col, tinted, uGrade * mix(0.35, 0.9, uNight));
       // S-curve contrast + slight saturation lift
       col = clamp(col, 0.0, 1.0);
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.20 * uGrade);
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.27 * uGrade);
       float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l2), col, 1.0 + 0.08 * uGrade);
       // soft vignette (display-ish curve)

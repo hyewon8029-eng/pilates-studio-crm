@@ -290,7 +290,7 @@ export function createSeoulNight(ctx) {
   const _fS = {};
 
   // ---- route map DOM
-  const route = { wrap: null, path: null, dot: null, name: null, sub: null, seg: null, map: null, t: 0, lastSeg: '' };
+  const route = { wrap: null, path: null, dot: null, name: null, sub: null, seg: null, map: null, t: 0, lastSeg: '', introT: null };
   function initRouteMap() {
     route.wrap = document.getElementById('v411Route');
     route.path = document.getElementById('v411RoutePath');
@@ -593,6 +593,12 @@ export function createSeoulNight(ctx) {
       if (!uc.mesh) buildUndercover();
       initRouteMap(); initHudDom(); updateRouteMap(true);
       document.body.classList.add('seoul-mode');
+      // V4.18: course banner expands for 3 s on start, then auto-collapses to a slim badge
+      if (route.wrap) {
+        route.wrap.classList.add('intro'); route.wrap.classList.remove('slim');
+        if (route.introT) clearTimeout(route.introT);
+        route.introT = setTimeout(() => { route.introT = null; if (route.wrap) { route.wrap.classList.remove('intro'); route.wrap.classList.add('slim'); } }, 3000);
+      }
       updateSegments(state.s, true);
     } else {
       clearSegments(); updateTunnelGlow(-9999);
@@ -602,6 +608,8 @@ export function createSeoulNight(ctx) {
       for (const l of sodiumLights) l.intensity = 0;
       hideAlarm(); hideCombo();
       document.body.classList.remove('seoul-mode');
+      if (route.introT) { clearTimeout(route.introT); route.introT = null; }
+      if (route.wrap) route.wrap.classList.remove('intro', 'slim');
       streakCount = 0; streaks.count = 0;
       tailCount = 0; tailGlow.visible = false; tailGeo.setDrawRange(0, 0);
     }

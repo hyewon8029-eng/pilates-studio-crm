@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.17.0</title>
+<title>SNOW DRIFT 3D — V4.18.0</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -1157,6 +1157,225 @@
   .v410bar i.low { background: linear-gradient(90deg, #E0503F, #F2A33A); }
   body.v410-vault #hud, body.v410-vault #wallet, body.v410-vault #v410ScannerHud, body.v410-vault #v410SmuggleHud, body.v410-vault #v410ImpoundHud, body.v410-vault #v410Prompt, body.v410-vault #minimapWrap, body.v410-vault #radarWrap { display: none !important; }
 
+  /* ============================================================================
+     V4.18 — MINIMAL DARK-GLASS HUD (GT / CarX / Forza direction)
+     · 화면 점유율 대폭 축소: 좌상단 스크림 축소 · 플랫 숫자 클러스터 · 슬림 미니맵
+     · 코스 배너(#v411Route): 출발 3초만 확장(.intro) → 슬림 배지 기본(.slim)
+     · 페달·핸들: 반투명 알루미늄/카본 윤곽 + 눌림 피드백 (데스크톱은 더 슬림)
+     · 1인칭(cam-cockpit): 실내가 주인공이 되도록 HUD 축소·저투명
+     · 타이틀·상점·모달: 통일 타이포 · 금색 포인트 · 정돈된 간격
+     ============================================================================ */
+  /* ---- top-left cluster: no big box, no heavy gradient ---- */
+  #hudTlScrim { width: min(252px, 34vw); height: 136px;
+    background: radial-gradient(ellipse 120% 110% at 0% 0%, rgba(4,6,10,0.64) 0%, rgba(4,6,10,0.38) 38%, rgba(4,6,10,0.13) 62%, rgba(4,6,10,0) 78%); }
+  body.auto-mode #hudTlScrim { width: min(300px, 40vw); height: 236px; }
+  .hud-tl { top: max(14px, env(safe-area-inset-top)); left: max(18px, env(safe-area-inset-left)); }
+  .speedbox { min-width: 0; padding: 0; margin: 0; background: none; }
+  .speed-row { gap: 6px; align-items: baseline; }
+  #spd { font-size: clamp(40px, 5.6vmin, 58px); letter-spacing: -0.045em; line-height: 0.88; text-shadow: 0 1px 10px rgba(0,0,0,0.55); }
+  .unit { font-size: 8px; letter-spacing: 0.24em; color: rgba(241,239,234,0.66); text-shadow: 0 0 1px rgba(0,0,0,0.9), 0 1px 4px rgba(0,0,0,0.85); }
+  .gear-row { gap: 9px; margin-top: 6px; }
+  .gear-badge { min-width: 20px; height: 20px; padding: 0 5px; font-size: 11.5px; border-color: rgba(200,169,106,0.5); background: rgba(10,11,15,0.28); }
+  .rpm-bar { min-width: 104px; height: 1px; background: rgba(255,255,255,0.16); }
+  #rpmFill { top: -0.5px; height: 2px; }
+  .sub-row { gap: 26px; margin-top: 6px; }
+  .stat { gap: 2px; }
+  .stat .k { line-height: 1.2; font-size: 8px; letter-spacing: 0.2em; color: rgba(241,239,234,0.74); font-weight: 600; text-shadow: 0 0 1px rgba(0,0,0,0.95), 0 1px 3px rgba(0,0,0,0.95), 0 0 9px rgba(0,0,0,0.62); }
+  .stat .v { line-height: 1.25; font-size: 11px; font-weight: 600; letter-spacing: 0.03em; color: rgba(255,253,250,0.98); text-shadow: 0 0 1px rgba(0,0,0,0.95), 0 1px 4px rgba(0,0,0,0.98), 0 0 10px rgba(0,0,0,0.65); }
+  .veh-row { width: 168px; gap: 12px; margin-top: 7px; }
+  .vb { gap: 6px; }
+  .vb-ic { width: 25px; font-size: 7px; letter-spacing: 0.16em; color: rgba(241,239,234,0.74); font-weight: 600; text-shadow: 0 0 1px rgba(0,0,0,0.95), 0 1px 3px rgba(0,0,0,0.95), 0 0 8px rgba(0,0,0,0.6); }
+  .vb-bar { height: 1px; background: rgba(255,255,255,0.2); box-shadow: none; }
+  .vb-bar i { top: -0.5px; height: 2px; }
+  #wallet { top: calc(max(14px, env(safe-area-inset-top)) + 120px); left: max(18px, env(safe-area-inset-left)); height: 23px; padding: 0 9px; gap: 5px; font-size: 10px; font-weight: 600; letter-spacing: 0.04em;
+    background: rgba(8,10,14,0.34); border: 1px solid rgba(255,255,255,0.07); border-radius: 2px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #wallet svg.ic { width: 11px; height: 11px; opacity: 0.6; }
+  .w-sep { height: 9px; margin: 0 4px; background: rgba(255,255,255,0.12); }
+  body.auto-mode #wallet { top: calc(max(14px, env(safe-area-inset-top)) + 210px); }
+
+  /* ---- top-right controls: slimmer glass ---- */
+  .hud-tr { top: max(14px, env(safe-area-inset-top)); right: max(18px, env(safe-area-inset-right)); gap: 5px; }
+  .seg { height: 30px; background: rgba(10,12,16,0.34); border: 1px solid rgba(255,255,255,0.07); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .seg-btn { height: 28px; padding: 0 12px; font-size: 9.5px; letter-spacing: 0.2em; color: rgba(241,239,234,0.72); }
+  #menuBtn { width: 36px; height: 30px; background: rgba(10,12,16,0.34); border: 1px solid rgba(255,255,255,0.07); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+
+  /* ---- top-right radar: compact translucent disc ---- */
+  #radarWrap { width: 118px; height: 118px; top: calc(max(14px, env(safe-area-inset-top)) + 40px); right: max(18px, env(safe-area-inset-right)); }
+  #radar { background: rgba(10,12,16,0.36); border: 1px solid rgba(255,255,255,0.12); box-shadow: 0 6px 20px rgba(0,0,0,0.34); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #radarWrap.expanded { width: 344px; height: 344px; }
+  #radarRange { font-size: 6.5px; bottom: 6px; letter-spacing: 0.12em; color: rgba(241,239,234,0.62); }
+  #radarWrap:not(.expanded) #radarRange { display: none; }
+  #wanted { top: calc(max(14px, env(safe-area-inset-top)) + 168px); right: max(18px, env(safe-area-inset-right)); padding: 5px 10px; font-size: 9.5px; background: rgba(10,12,16,0.5); }
+
+  /* ---- top-centre course banner: slim badge by default, expands only for the 3 s intro ---- */
+  #v411Route { top: max(12px, env(safe-area-inset-top)); padding: 5px 12px 5px 8px; gap: 8px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.07);
+    background: rgba(8,10,15,0.40); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: padding .35s ease, gap .35s ease, background .35s ease; }
+  #v411RouteSvg { width: 44px; height: 26px; }
+  .v411-rt-txt { flex-direction: row; align-items: baseline; gap: 7px; }
+  #v411RouteName { font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; color: rgba(246,247,250,0.94); text-shadow: 0 1px 6px rgba(0,0,0,0.7); }
+  #v411RouteSub { display: none; }
+  #v411RouteSeg { font-size: 9px; font-weight: 600; letter-spacing: 0.04em; color: rgba(227,201,142,0.88); }
+  #v411Route.intro { padding: 8px 16px 8px 10px; gap: 12px; background: linear-gradient(180deg, rgba(8,10,15,0.55) 0%, rgba(8,10,15,0.30) 100%); border-color: rgba(255,255,255,0.06); }
+  #v411Route.intro #v411RouteSvg { width: 92px; height: 52px; }
+  #v411Route.intro .v411-rt-txt { flex-direction: column; align-items: flex-start; gap: 1px; }
+  #v411Route.intro #v411RouteName { font-size: 19px; font-weight: 800; letter-spacing: 0.02em; color: #F7F8FA; text-shadow: 0 1px 8px rgba(0,0,0,0.8); }
+  #v411Route.intro #v411RouteSub { display: block; font-size: 10px; font-weight: 600; letter-spacing: 0.06em; color: rgba(241,239,234,0.82); font-variant-numeric: tabular-nums; }
+  #v411Route.intro #v411RouteSeg { font-size: 9.5px; letter-spacing: 0.08em; }
+
+  /* ---- steering wheel & pedals: translucent aluminium / carbon outline ---- */
+  #steerWheel { left: max(18px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom)); width: clamp(98px, 16.5vmin, 138px); height: clamp(98px, 16.5vmin, 138px); opacity: 0.9;
+    filter: drop-shadow(0 8px 18px rgba(0,0,0,0.42)); }
+  #pedals { right: max(18px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); gap: 7px; opacity: 0.94; }
+  .pedal { width: clamp(46px, 7.4vmin, 58px); height: clamp(68px, 11.8vmin, 92px); padding-bottom: 9px; border: 1px solid rgba(255,255,255,0.13); border-radius: 3px;
+    font-size: 7.5px; letter-spacing: 0.22em; color: rgba(241,239,234,0.6);
+    background: repeating-linear-gradient(90deg, rgba(255,255,255,0.05) 0px, rgba(255,255,255,0.05) 1px, rgba(0,0,0,0) 1px, rgba(0,0,0,0) 7px), linear-gradient(180deg, rgba(26,29,35,0.55) 0%, rgba(12,14,18,0.42) 100%);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.10), inset 0 -1px 0 rgba(0,0,0,0.35), 0 6px 16px rgba(0,0,0,0.32); transition: transform .06s, filter .12s, border-color .12s; }
+  .pedal::before { inset: 6px 7px 22px; border: 1px solid rgba(255,255,255,0.06); background: repeating-linear-gradient(0deg, rgba(255,255,255,0.045) 0px, rgba(255,255,255,0.045) 1px, rgba(0,0,0,0) 1px, rgba(0,0,0,0) 6px); }
+  .pedal.gas { height: clamp(86px, 15.2vmin, 116px); border-color: rgba(200,169,106,0.30); }
+  .pedal.gas::before { border-color: rgba(200,169,106,0.18); }
+  .pedal.on { transform: translateY(2px) scale(0.985); filter: brightness(1.32); border-color: rgba(227,201,142,0.62); }
+  .pedal.gas.on { box-shadow: inset 0 1px 0 rgba(255,255,255,0.14), 0 0 18px rgba(200,169,106,0.30); }
+  .pedal.hand { width: clamp(37px, 5.8vmin, 46px); height: clamp(54px, 9.2vmin, 72px); font-size: 7px; letter-spacing: 0.16em; border-color: rgba(200,169,106,0.34); }
+  .pedal.hand span { top: 7px; font-size: 6.5px; text-align: center; }
+  #gearBar { right: max(18px, env(safe-area-inset-right)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + clamp(124px, 20vmin, 150px)); gap: 3px; }
+  .gear-btn, .haz-btn { width: 32px; height: 26px; font-size: 11px; background: rgba(10,12,16,0.42); border: 1px solid rgba(255,255,255,0.08); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  #exitBtn { right: max(18px, env(safe-area-inset-right)); bottom: calc(max(18px, env(safe-area-inset-bottom)) + clamp(156px, 25vmin, 184px)); height: 30px; padding: 0 11px; font-size: 11px; background: rgba(10,12,16,0.42); border-color: rgba(200,169,106,0.5); }
+  #exitBtn span { font-size: 8px; letter-spacing: 0.2em; }
+  #nitroWrap { bottom: max(12px, env(safe-area-inset-bottom)); gap: 4px; }
+  .nitro-label { font-size: 7.5px; letter-spacing: 0.3em; color: rgba(241,239,234,0.6); text-shadow: 0 1px 3px rgba(0,0,0,0.85); }
+  .nitro-bar { width: 118px; height: 1px; background: rgba(255,255,255,0.16); }
+  #nitroFill { height: 2px; top: -0.5px; }
+  body.cam-cockpit #nitroWrap { top: calc(max(14px, env(safe-area-inset-top)) + 166px); left: max(18px, env(safe-area-inset-left)); }
+
+  /* ---- cockpit (1인칭): the 3D cabin is the star — HUD steps aside (desktop; touch targets stay on phones) ---- */
+  @media (min-width: 761px) {
+    body.cam-cockpit #hudTlScrim { opacity: 1; height: 128px; background: radial-gradient(ellipse 128% 118% at 0% 0%, rgba(4,6,10,0.84) 0%, rgba(4,6,10,0.58) 44%, rgba(4,6,10,0.22) 70%, rgba(4,6,10,0) 86%); }
+    body.cam-cockpit #driveHud { opacity: 0.9; }
+    body.cam-cockpit #wallet { opacity: 0.82; }
+    body.cam-cockpit #radarWrap { width: 92px; height: 92px; opacity: 0.66; }
+    body.cam-cockpit #radarWrap.expanded { width: 300px; height: 300px; opacity: 1; }
+    body.cam-cockpit #steerWheel { width: 92px; height: 92px; opacity: 0.42; }
+    body.cam-cockpit #pedals { opacity: 0.5; }
+    body.cam-cockpit #gearBar, body.cam-cockpit #exitBtn { opacity: 0.62; }
+    body.cam-cockpit #v411Route { opacity: 0.78; }
+    body.cam-cockpit #nitroWrap { left: max(18px, env(safe-area-inset-left)); top: calc(max(14px, env(safe-area-inset-top)) + 166px); }
+  }
+
+  /* ---- title overlay: unified type, tighter rhythm ---- */
+  .overlay { background: radial-gradient(ellipse at 50% 36%, rgba(5,6,9,0.22) 0%, rgba(4,5,8,0.60) 56%, rgba(3,4,6,0.94) 100%); }
+  .brand { font-size: clamp(36px, 8.4vmin, 88px); letter-spacing: 0.17em; text-shadow: 0 2px 6px rgba(0,0,0,0.45), 0 10px 50px rgba(0,0,0,0.68); }
+  .brand span { font-size: 0.19em; letter-spacing: 0.58em; margin-top: 16px; padding-left: 0.58em; }
+  .subtitle { margin-top: 18px; color: rgba(246,244,239,0.8); letter-spacing: 0.02em; line-height: 1.85; font-weight: 400; text-shadow: 0 1px 2px rgba(0,0,0,0.7), 0 2px 14px rgba(0,0,0,0.6); }
+  .keys { margin-top: 24px; gap: 5px; max-width: 640px; }
+  .key { padding: 5px 10px; border: 1px solid rgba(255,255,255,0.12); background: rgba(8,10,14,0.34); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); font-size: 10.5px; color: rgba(246,244,239,0.84); letter-spacing: 0.03em; text-shadow: 0 1px 2px rgba(0,0,0,0.7); }
+  .tap { margin-top: 30px; padding: 13px 34px; letter-spacing: 0.34em; border-color: rgba(200,169,106,0.62); background: rgba(10,12,16,0.34); }
+
+  /* ---- shop / drawers / modals: clean dark glass, gold accents ---- */
+  .garage-head { padding: 20px 22px 14px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .garage-head > span:first-child { font-size: 11.5px; letter-spacing: 0.22em; color: rgba(241,239,234,0.92); }
+  .garage-head #shopWallet, .garage-head #propWallet { font-size: 9.5px; letter-spacing: 0.1em; color: var(--gold-hi); }
+  #shopClose, #garageClose, #jobsClose, #stampsClose, #propClose, #charClose { width: 28px; height: 28px; border: 1px solid rgba(255,255,255,0.09); background: rgba(255,255,255,0.02); color: rgba(241,239,234,0.8); font-size: 11px; }
+  .shop-tabs, .prop-tabs { gap: 2px; padding: 0 20px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+  .s-tab, .p-tab { height: 42px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: rgba(241,239,234,0.5); border-bottom: 2px solid transparent; }
+  .s-tab.on, .p-tab.on { color: var(--gold-hi); border-bottom-color: var(--gold); }
+  #shopBody, #garageBody, #jobsBody, #propBody { padding: 4px 20px 18px; }
+  .s-filter { padding: 5px 9px; border: 1px solid rgba(255,255,255,0.09); background: rgba(255,255,255,0.02); font-size: 10px; border-radius: 2px; }
+  .s-sec { padding: 14px 0 2px; }
+  .s-sec-head { padding: 4px 2px 9px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+  .s-sec-head b { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+  .s-sec-head span { font-size: 8px; letter-spacing: 0.22em; color: rgba(241,239,234,0.42); }
+  .s-card { padding: 12px 2px; border-bottom: 1px solid rgba(255,255,255,0.05); gap: 10px; }
+  .s-main b { font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em; }
+  .s-main span { font-size: 8px; letter-spacing: 0.16em; color: rgba(241,239,234,0.42); }
+  .s-side { gap: 5px; }
+  .s-btn { padding: 6px 11px; border: 1px solid rgba(255,255,255,0.11); background: rgba(255,255,255,0.025); font-size: 10px; font-weight: 600; letter-spacing: 0.03em; border-radius: 2px; }
+  .s-btn.coin { border-color: rgba(200,169,106,0.5); color: var(--gold-hi); background: rgba(200,169,106,0.06); }
+  .s-btn.gem { border-color: rgba(127,198,192,0.45); color: #A7DCD6; background: rgba(127,198,192,0.06); }
+  .s-tag { font-size: 9px; padding: 2px 6px; border: 1px solid rgba(200,169,106,0.45); color: var(--gold-hi); border-radius: 2px; }
+  .g-chip { padding: 6px 10px; border: 1px solid rgba(255,255,255,0.09); background: rgba(255,255,255,0.02); font-size: 11px; border-radius: 2px; }
+  .g-chip.on { background: var(--gold); border-color: var(--gold); color: #0B0C0F; }
+  .g-sec { padding: 14px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+  .g-head b { font-size: 12.5px; font-weight: 600; }
+  .g-head span { font-size: 8px; letter-spacing: 0.24em; color: rgba(241,239,234,0.42); }
+  .garage-foot { padding: 12px 22px calc(15px + env(safe-area-inset-bottom)); font-size: 9.5px; color: rgba(241,239,234,0.42); letter-spacing: 0.01em; line-height: 1.55; border-top: 1px solid rgba(255,255,255,0.06); }
+  .foot-btn { padding: 5px 10px; border: 1px solid rgba(200,169,106,0.45); background: rgba(200,169,106,0.06); color: var(--gold-hi); font-size: 9.5px; }
+  .j-card, .pr-card, .st-card { border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.018); border-radius: 2px; padding: 12px 13px; }
+  .j-card.active, .pr-card.owned, .st-card.got { border-color: rgba(200,169,106,0.5); background: rgba(200,169,106,0.055); }
+  .j-top b, .pr-main b, .st-card b { font-weight: 600; }
+  .j-rw, .pr-price { color: var(--gold-hi); font-weight: 600; }
+  .j-start { height: 32px; border: 1px solid rgba(200,169,106,0.6); background: rgba(200,169,106,0.1); color: var(--gold-hi); border-radius: 2px; }
+  .legal-card { border: 1px solid rgba(255,255,255,0.09); background: linear-gradient(180deg, rgba(16,18,24,0.985), rgba(8,10,14,0.985)); }
+  .legal-head { padding: 20px 24px 13px; }
+  .legal-head h2 { font-size: 17px; font-weight: 600; }
+  .legal-body { font-size: 11.5px; line-height: 1.75; color: rgba(241,239,234,0.82); }
+  .pm-card { padding: 26px 24px 20px; border: 1px solid rgba(255,255,255,0.09); background: linear-gradient(180deg, rgba(16,18,24,0.97), rgba(9,11,15,0.97)); }
+  #nav { padding: 11px 13px; gap: 13px; background: linear-gradient(135deg, rgba(13,15,20,0.78) 0%, rgba(9,11,15,0.66) 100%); border: 1px solid rgba(255,255,255,0.08); }
+  #minimap { width: 128px; height: 128px; }
+  #navRemain { font-size: 30px; }
+
+  /* ---- mobile portrait (390×844): compact, zero overlap ---- */
+  @media (max-width: 760px) {
+    #hudTlScrim { width: min(190px, 50vw); height: 104px; }
+    .hud-tl { top: max(10px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); }
+    .speedbox { min-width: 0; padding: 0; margin: 0; }
+    #spd { font-size: 42px; text-shadow: 0 1px 2px rgba(0,0,0,0.95), 0 2px 12px rgba(0,0,0,0.82), 0 0 22px rgba(0,0,0,0.55); }
+    .unit { font-size: 8px; color: rgba(241,239,234,0.86); text-shadow: 0 1px 2px rgba(0,0,0,0.95), 0 1px 8px rgba(0,0,0,0.85); }
+    .gear-row { gap: 7px; margin-top: 5px; }
+    .gear-badge { min-width: 18px; height: 18px; font-size: 10.5px; }
+    .rpm-bar { min-width: 84px; }
+    .sub-row { gap: 18px; margin-top: 5px; }
+    .stat .k { font-size: 7.5px; letter-spacing: 0.16em; color: rgba(241,239,234,0.86); text-shadow: 0 1px 2px rgba(0,0,0,0.95), 0 1px 8px rgba(0,0,0,0.85); }
+    .stat .v { font-size: 10.5px; color: #FFFFFF; text-shadow: 0 1px 2px rgba(0,0,0,0.95), 0 1px 10px rgba(0,0,0,0.85); }
+    .veh-row { width: 148px; gap: 9px; margin-top: 6px; }
+    .vb-ic { width: 23px; font-size: 7px; color: rgba(241,239,234,0.86); text-shadow: 0 1px 2px rgba(0,0,0,0.95); }
+    #wallet { top: calc(max(10px, env(safe-area-inset-top)) + 104px); left: max(12px, env(safe-area-inset-left)); height: 22px; padding: 0 8px; font-size: 9.5px; gap: 4px; }
+    body.auto-mode #wallet { top: calc(max(10px, env(safe-area-inset-top)) + 104px); }
+    .hud-tr { top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); gap: 4px; }
+    .seg { height: 28px; }
+    .seg-btn { height: 26px; padding: 0 8px; font-size: 8.5px; letter-spacing: 0.14em; }
+    #menuBtn { width: 32px; height: 28px; }
+    #radarWrap { width: 88px; height: 88px; top: calc(max(10px, env(safe-area-inset-top)) + 36px); right: max(10px, env(safe-area-inset-right)); }
+    #radarWrap.expanded { width: 250px; height: 250px; }
+    #radarRange { font-size: 6px; bottom: 5px; letter-spacing: 0.08em; }
+    #wanted { top: calc(max(10px, env(safe-area-inset-top)) + 132px); right: max(10px, env(safe-area-inset-right)); font-size: 9px; padding: 4px 7px; }
+    body.auto-mode #radarWrap { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 10px); right: max(10px, env(safe-area-inset-right)); }
+    body.auto-mode #wanted { top: calc(max(10px, env(safe-area-inset-top)) + 140px); }
+    #v411Route { left: max(12px, env(safe-area-inset-left)); right: auto; top: calc(max(10px, env(safe-area-inset-top)) + 136px); transform: none; padding: 4px 9px 4px 6px; gap: 6px; }
+    #v411RouteSvg { width: 34px; height: 20px; }
+    #v411RouteName { font-size: 10.5px; }
+    #v411RouteSub { display: none; }
+    #v411RouteSeg { font-size: 8px; }
+    #v411Route.intro { left: max(12px, env(safe-area-inset-left)); right: auto; top: calc(max(10px, env(safe-area-inset-top)) + 136px); padding: 5px 10px 5px 7px; gap: 8px; }
+    #v411Route.intro #v411RouteSvg { width: 52px; height: 34px; }
+    #v411Route.intro .v411-rt-txt { flex-direction: column; align-items: flex-start; gap: 1px; }
+    #v411Route.intro #v411RouteName { font-size: 13px; }
+    #v411Route.intro #v411RouteSub { display: block; font-size: 8.5px; }
+    #v411Route.intro #v411RouteSeg { font-size: 8.5px; }
+    #steerWheel { left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); width: 96px; height: 96px; }
+    #pedals { right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); gap: 5px; }
+    .pedal { width: 42px; height: 60px; font-size: 6.8px; letter-spacing: 0.14em; padding-bottom: 7px; }
+    .pedal::before { inset: 5px 5px 18px; }
+    .pedal.gas { height: 78px; }
+    .pedal.hand { width: 34px; height: 52px; font-size: 6.4px; letter-spacing: 0.1em; }
+    .pedal.hand span { top: 5px; font-size: 5.5px; }
+    #gearBar { right: max(12px, env(safe-area-inset-right)); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 84px); gap: 3px; }
+    .gear-btn, .haz-btn { width: 30px; height: 26px; font-size: 11px; }
+    #exitBtn { left: max(12px, env(safe-area-inset-left)); right: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 112px); height: 28px; padding: 0 9px; font-size: 10.5px; }
+    #nitroWrap, body.cam-cockpit #nitroWrap { left: max(12px, env(safe-area-inset-left)); right: auto; top: calc(max(10px, env(safe-area-inset-top)) + 144px); bottom: auto; transform: none; flex-direction: row; align-items: center; gap: 7px; }
+    #nitroWrap .nitro-bar { width: 96px; }
+    body.cam-cockpit #hudTlScrim { opacity: 1; height: 104px; }
+    body.cam-cockpit #steerWheel { opacity: 0.78; width: 96px; height: 96px; }
+    body.cam-cockpit #pedals { opacity: 0.78; }
+    #nav { padding: 8px 10px; }
+    #minimap { width: 78px; height: 78px; }
+    #navRemain { font-size: 20px; }
+    .garage-head { padding: 18px 16px 12px; }
+    #shopBody, #garageBody, #jobsBody, #propBody { padding: 4px 14px 16px; }
+    .shop-tabs, .prop-tabs { padding: 0 14px; }
+    .garage-foot { padding: 11px 16px calc(14px + env(safe-area-inset-bottom)); }
+  }
+
 </style>
 </head>
 <body>
@@ -2177,7 +2396,7 @@
         <button id="legalClose" class="legal-close" type="button" aria-label="닫기">×</button>
       </div>
       <div class="legal-body" id="legalBody"></div>
-      <div class="legal-foot" id="legalFoot">SNOW DRIFT 3D · V4.17.0</div>
+      <div class="legal-foot" id="legalFoot">SNOW DRIFT 3D · V4.18.0</div>
     </div>
   </div>
 
