@@ -2,11 +2,11 @@
 
 **V4.21 — 「대한민국 1:1 실제 재현」 첫 주행 프로토타입: 서울 잠실 3×3 km 실제 OSM·DEM 1:1 주행 월드 (`worldMode 'geo_kr'`, 기준 `1c8e0a9` → `snow-drift-3d` 브랜치만 푸시, `main`·`jb-weather` 무변경)**
 
-- **① 실제 데이터 런타임 팩 (`assets/geo_kr/jamsil/`, 356.5 KB · `tools/build_geo_kr_pack.py`)**: `tmp/v421_seoul_1to1/` 실측(OSM Overpass 2027-01-02 04:57 KST · AWS Terrain Tiles z15)을 EPSG:5179 경량 런타임 팩으로 패킹 — `meta.json` 4.7K · `roads.json` 74.0K(drivable **906 feature · 136.4 km** · 교량 40 · 터널 25) · `buildings.json` 141.2K(**1,668동**) · `water.json` 9.6K(한강 2 + 석촌호수(구멍 2) + 연못·성내천 = 12폴리곤 + 하천 5선) · `points.json` 3.2K(신호 9·횡단 194) · `dem.bin` 131.1K(5179 정렬 256×256 int16 cm · 수면 평탄화 · 3×3 이항 평활 ×2) · `route.json` 5.9K. 모든 로드는 `asset_loader.assetUrl()` 경유(웹 로드 합계 **0.36 MB** ≤ 0.6 MB).
+- **① 실제 데이터 런타임 팩 (`assets/geo_kr/jamsil/`, 356.5 KB · `tools/build_geo_kr_pack.py`)**: `tmp/v421_seoul_1to1/` 실측(OSM Overpass 2027-01-02 04:57 KST · AWS Terrain Tiles z15)을 EPSG:5179 경량 런타임 팩으로 패킹 — `meta.json` 4.7K · `roads.json` 74.0K(drivable OSM **906 feature · 136.4 km** · 교량 40 · 터널 25 + 경로 갭 보강 합성 연결 way 2 = **908선 렌더**) · `buildings.json` 141.2K(**1,668동**) · `water.json` 9.6K(한강 2 + 석촌호수(구멍 2) + 연못·성내천 = 12폴리곤 + 하천 5선) · `points.json` 3.2K(신호 9·횡단 194) · `dem.bin` 131.1K(5179 정렬 256×256 int16 cm · 수면 평탄화 · 3×3 이항 평활 ×2) · `route.json` 5.9K. 모든 로드는 `asset_loader.assetUrl()` 경유(웹 로드 합계 **0.36 MB** ≤ 0.6 MB).
 - **② 좌표계 (`src/geo_coords.js`)**: EPSG:5179(KGD2002 / Unified CS · GRS80 · lat0 38°·lon0 127.5°·k0 0.9996·FE 1,000,000·FN 2,000,000) WGS84⇄5179 — pyproj 3.8 기준 15점 자체검증 **정변환 최악 1.01 mm · 역변환 최악 3.62 mm**(서울 박스 0.01/0.02 mm), 자오선 수렴 γ(서울 −0.25°)·`tileIndex`·`float32Ulp` 포함. GPU 정점은 로컬 m(원점 = 박스 중심, |v| ≤ 1,510 m → float32 ULP **0.12 mm**; 5179 절대좌표 ULP 6.3 cm 의 1/500).
 - **③ 1:1 월드 빌더 (`src/geo_kr_world.js`)**:
   - **지형** 256×256 메시(66,049 정점) + 도로 주변 8→30 m 완경사 그레이딩(노이즈 DEM 2–3 m 융기가 도로를 덮지 않게)
-  - **도로** drivable 906선 → 리본 병합 4버킷(간선 고속 trunk · 간선 일방 · 간선 양방 · 이면도로, 캔버스 차선 텍스처) + 교량 난간 1버킷 = **5 드로우콜**; `br=1` 교량은 앵커(수면 +5.5 m 또는 DEM) 사이 선형 데크, 램프·링크 폭 최소 6.5 m·주행 way 7.0 m 보정(OSM lanes 부재)
+  - **도로** drivable 908선(OSM 906 + 합성 연결 2) → 리본 병합 4버킷(간선 고속 trunk · 간선 일방 · 간선 양방 · 이면도로, 캔버스 차선 텍스처) + 교량 난간 1버킷 = **5 드로우콜**; `br=1` 교량은 앵커(수면 +5.5 m 또는 DEM) 사이 선형 데크, 램프·링크 폭 최소 6.5 m·주행 way 7.0 m 보정(OSM lanes 부재)
   - **건물** 1,668동 압출 → 외벽 1 + 지붕 1 = **2 드로우콜**(창문 타일 텍스처 + emissiveMap → 시간대별 창문 점등) + **롯데월드타워(OSM h=555 m) 전용 유리 타워**(몸체·발광 크라운·첨탑 = 3 드로우콜)
   - **수계** 12폴리곤(구멍 포함) 삼각화 1 드로우콜 (물결 노멀 셰이더 · 폴리곤별 수면 고도 — 한강 8.89 · 석촌호수 13.09 m)
   - 합계 **정점 138,323 · 삼각형 180,008 · 빌드 124–187 ms(1회) · 데이터 로드 ~0.6 s(356 KB)**
