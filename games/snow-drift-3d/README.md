@@ -20,7 +20,7 @@
   - 도로: 아스팔트 **256×512**(2배 해상) — 타일러블 패치 노이즈 + 픽셀 골재 그레인(1px 블러) + 차선별 타이어 마모 트랙 + 균열/패치 + 마모된 도색(흰 실선·점선, 황 중앙선), anisotropy 8.
   - 물: 색 0x0f3d55 · roughness 0.06 · metalness 0.52 · envMapIntensity 1.35.
 - **⑦ 야간 연출 (`src/main.js` updateBiome · geo update)**: geo 야간에 hemi ≥0.80 · sun ≥0.95 (달빛·도시 반사광 최소치) → V4.21 캄캄한 밤 대비 건물·한강 실루엣이 읽히고, 가로등 빛 웅덩이(밤 opacity 0.26)·발광 렌즈·창문 점등·난간 spill 이 함께 켜진다. 일몰은 웅덩이 0.32·해 진 후 발광만 완만히. `setTimeMood` 가 `targetLamp` 까지 lerp.
-- **⑧ 드로우콜**: geo 월드 메시 전체를 **레이어 2** 로 옮겨(메인 카메라 `layers.enable(2)`, 평면 반사 `reflectCam` 은 layer 0 + far 320 m → 제외; `mirrorCam.layers.enable(2)` 로 실내 미러에는 표시) 반사 패스에서 geo 22콜 제거. 검증 실측 **chase 프레임 247콜**(예산 250 이하 유지 · 전체 예산 600 대비 여유) · 항공 299콜 · chase 삼각형 1,717,178(트래픽 12대 포함). geo 자체 그룹은 **22 그룹**(지형 1·물 1·도로 4·난간 1·건물 2·타워 5·가로등 3·가로수 2·신호등 2 + 주석 1).
+- **⑧ 드로우콜**: geo 월드 메시 전체를 **레이어 2** 로 옮겨(메인 카메라 `layers.enable(2)`, 평면 반사 `reflectCam` 은 layer 0 + far 320 m → 제외; `mirrorCam.layers.enable(2)` 로 실내 미러에는 표시) 반사 패스에서 geo 22콜 제거. 검증 실측 **chase 프레임 247콜**(예산 250 이하 유지 · 전체 예산 600 대비 여유) · 항공 299콜 · chase 삼각형 1,717,178(트래픽 12대 포함). geo 자체 drawGroups 는 **21 그룹**(지형 1·물 1·도로 4·난간 1·건물 2·타워 5·가로등 3·가로수 2·신호등 2).
 - **⑨ 검증 (`tools/capture_v4_22_geo.py` — smoke·hero·night·aerial·olympic·mobile·tower·signals·verify)**:
   - 경로 OSM 중심선 이탈 최대 **0.07 m**(평균 0.021 m) 유지 · 정지→3초 **90.6 km/h** · lat 한계 ±6.55 m.
   - loop30 퇴장 회귀: L 30,000 · s 24,210 · biome city · 청크 10 · **callsAfter 399** · NaN 0 · `trafficBack` worldContent 자식 182 (트래픽 12대 반납 확인) · 재진입 캐시 ms · 전 캡처 **errors 0 · warnings 0 · NaN 0 · 코인 0**.
