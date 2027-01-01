@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "game": "snow-drift-3d",
- "version": "4.21.0",
+ "version": "4.22.0",
  "name": "서울 잠실 1:1 실제 지도",
  "nameEn": "Seoul Jamsil 1:1 (OSM)",
  "snapshot": "2027-01-02 04:57 KST",
@@ -41,9 +41,9 @@
   "z0": -1504.304,
   "dx": 11.7873,
   "dz": 11.7524,
-  "min": 6.67,
+  "min": 2.75,
   "max": 76.12,
-  "mean": 17.86,
+  "mean": 15.95,
   "waterFlattened": true,
   "srcGrid": [
    800,
@@ -251,7 +251,7 @@
   },
   "dem.bin": {
    "bytes": 131072,
-   "md5": "1447c8f5a0d3279c971e0e85329f241b"
+   "md5": "dc71021928ce39d898fdd3a290dbffba"
   },
   "route.json": {
    "bytes": 5875,

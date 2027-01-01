@@ -748,3 +748,10 @@ Sketchfab 공개 모델(CC Attribution) — 출처·저작자·라이선스 표�
 - **좌표 파라미터**: EPSG:5179 (KGD2002 / Unified CS) — epsg.io/5179.json. 검증 기준 pyproj 3.8.0(MIT) `geo_coords_test_vectors.json` 15점(서울 0.01 mm · 전국 최악 4.0 mm)을 `src/geo_coords.js` `geoCoordSelfTest()`로 재현(실측 정변환 최악 1.01 mm · 역변환 3.62 mm).
 - **런타임 생성물(외부 파일 0)**: 창문 외벽 아틀라스 · 지붕 · 도로 차선(4종) · 타워 유리 텍스처는 모두 `src/geo_kr_world.js` `CanvasTexture` 절차 생성.
 - 검증/캡처: `tools/capture_v421_geo.py` · 팩 빌드: `tools/build_geo_kr_pack.py` (둘 다 게임 런타임 비포함 도구).
+
+## §39 · V4.22 — 잠실 비주얼 리마스터 (신규 외부 에셋 0 · 전부 런타임 CanvasTexture 절차 생성)
+- **신규 외부 파일 없음.** V4.22 의 모든 질감은 `src/geo_kr_world.js` 에서 코드로 생성: 지형 1024² 타일러블 디테일 노이즈(`makeTerrainDetailTexture` · value noise 4옥타브) · 도로 아스팔트 256×512 4종(`makeRoadTexture` — 골재/마모/균열/도색 모두 절차) · 타워 커튼월 512²(`makeTowerTextures` — 유리·흰 멀리언·발광 창문) · 가로등 빛 웅덩이 128² 방사형(`makeLightPoolTexture`).
+- **지오메트리 절차 생성**: 가로등(기둥·암·헤드 병합) · 가로수(5각 줄기 + 20면 수관) · 신호등(기둥·암·하우징 + 3등 원판) · 롯데월드타워(슈퍼타원 단면 24분할 몸체·랜턴 크라운·스카이브리지·칼라·핀). 외부 모델·텍스처 0.
+- **데이터 팩 변경 (`assets/geo_kr/jamsil/`)**: `tools/build_geo_kr_pack.py` 재실행으로 `dem.bin`(하상 −6.0 m/−2.5 m · 램프 완경사 평활) · `meta.json`(version 4.22.0) 만 갱신. 도로·건물·수계·포인트·경로 데이터의 출처·라이선스는 §38 과 동일 (© OpenStreetMap contributors, ODbL 1.0 · AWS Open Data Terrain Tiles / Mapzen·Tilezen).
+- **트래픽**: V4.22 의 잠실 AI 트래픽 12대는 새 에셋이 아니라 기존 `trafficPool` GLB 메쉬를 재사용(재부모화)한다.
+- 검증/캡처: `tools/capture_v4_22_geo.py` (게임 런타임 비포함 도구).

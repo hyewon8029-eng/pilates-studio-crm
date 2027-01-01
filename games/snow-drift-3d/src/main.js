@@ -491,6 +491,7 @@ const mirrorRT = new THREE.WebGLRenderTarget(320, 96, { depthBuffer: true, stenc
 mirrorRT.texture.userData.shared = true;   // V3.4: one RT texture shared by every car's rear-view mirror material
 const mirrorCam = new THREE.PerspectiveCamera(30, 320 / 96, 0.15, 700);
 mirrorCam.layers.enable(1);   // road ribbon, glow points & beams live on layer 1
+mirrorCam.layers.enable(2);   // V4.22: geo_kr 월드(레이어 2)도 실내 미러에 표시
 const mirrorRTState = { rendered: 0 };
 
 // ------------------------------------------------------------------ V3.5 save: wallet / owned cars & parts + billing adapter
@@ -2606,6 +2607,7 @@ function step(dt) {
 
   // ---------------- traffic
   if (!altWorld()) { v419UpdatePatchDecals(); stepTraffic(dt, true); }
+  else if (geoKr.active) geoTrafficStep(dt);   // V4.22: geo_kr 루프 위 AI 트래픽 (기존 trafficPool 메쉬 재사용)
 
   // ---------------- car visual & world
   updateCarVisual(dt, f);
@@ -2951,6 +2953,11 @@ function updateBiome(dt) {
     snowAmt = W.snow; rainAmt = W.rain; wetVal = W.wet; fogMul = W.fogMul; wind = W.wind;
     lampK = Math.max(lampK, W.lamp);
     if (W.rain > 0.05 || W.snow > 1.0) lightK = Math.max(lightK, 0.58);   // headlights on in rain / blizzard
+  }
+  // V4.22: 잠실 geo 야간 — 한강·도시 실루엣이 읽히도록 달빛·도시 반사광 최소치 보장 (가로등 빛 웅덩이와 별개)
+  if (geoKr.active && !seoulOn && state.timeOfDay === 'night') {
+    hemi.intensity = Math.max(hemi.intensity, 0.80);
+    sun.intensity = Math.max(sun.intensity, 0.95);
   }
   // V4.5 season + road overlay — real environment switch: sun/hemisphere tone · fog colour & density · sky tint ·
   // rain/snow particle amounts · road wetness/gloss shader (uWet). Terrain texture itself is unchanged (stated honestly).
@@ -6474,6 +6481,7 @@ async function v421EnterGeo(opts = {}) {
     clearSkids(); clearTrails(); resetTraffic(); clearPolice();
     if (fsd && fsd.ribbon) fsd.ribbon.visible = false;
     geoKr.active = true;
+    geoTrafficInit();   // V4.22: 기존 trafficPool 메쉬 14대를 geo 월드로 옮겨 루프 위를 주행시킨다
     if (state.weather !== 'clear') setWeather('clear');
     setTimeOfDay(opts.time || 'day');
     w.setTimeMood(state.timeOfDay);
@@ -6513,6 +6521,7 @@ function v421ExitGeo() {
   document.body.classList.remove('geo-mode');
   if (elGeoMenuVal) elGeoMenuVal.textContent = '입장';
   if (elGeoAttrib) elGeoAttrib.classList.remove('on');
+  geoTrafficStop();   // V4.22: trafficPool 메쉬를 worldContent 로 반납한 뒤 loop30 트래픽 재생성
   world.update(state.s, true); props.update(state.s); resetTraffic();
   snapCamera(); v420UpdateMenuVals();
   toast('메인 월드로 복귀', 1.6);
@@ -6526,12 +6535,14 @@ function v421GeoState() {
   const seg = t.segAt(state.s);
   const st = w.stats;
   return Object.assign(base, {
-    version: '4.21.0', name: '서울 잠실 1:1 실제 지도',
+    version: '4.22.0', name: '서울 잠실 1:1 실제 지도',
     L: +t.L.toFixed(2), s: +state.s.toFixed(1), lat: +state.lat.toFixed(2), road: t.roadNameAt(state.s),
     seg: seg ? { osm: seg.osm, name: seg.name, cls: seg.cls, br: seg.br, w: seg.w, s0: seg.s0, s1: seg.s1 } : null,
     pos: { x: +f.px.toFixed(2), z: +f.pz.toFixed(2), y: +f.y.toFixed(2), grade: +(f.grade || 0).toFixed(4) },
     stats: { drawGroups: st.drawGroups, verts: st.verts, tris: st.tris, roads: st.roads, buildings: st.buildings, waterPolys: st.waterPolys,
-      buildMs: st.buildMs, dataLoadMs: st.dataLoadMs, tower: st.tower ? { x: st.tower.x, z: st.tower.z, height: st.tower.height, topY: st.tower.topY } : null },
+      buildMs: st.buildMs, dataLoadMs: st.dataLoadMs, props: st.props, traffic: geoTrafficState.list.length,
+      tower: st.tower ? { x: +st.tower.x.toFixed(1), z: +st.tower.z.toFixed(1), height: st.tower.height, topY: +st.tower.topY.toFixed(1),
+        roofY: +st.tower.roofY.toFixed(1), crownTopY: +st.tower.crownTopY.toFixed(1), baseWidthM: st.tower.baseWidthM, roofWidthM: st.tower.roofWidthM } : null },
     data: d ? { bytes: d.bytes, counts: d.meta.counts, route: d.meta.route, attribution: d.meta.attribution, box5179: d.meta.box5179, dem: { nx: d.meta.dem.nx, nz: d.meta.dem.nz, dx: d.meta.dem.dx, dz: d.meta.dem.dz } } : null,
     minimap: mmMap ? { sc: +mmMap.sc.toFixed(4), ox: +mmMap.ox.toFixed(1), oz: +mmMap.oz.toFixed(1), geo: !!geoKr.active } : null,
     render: { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles },
@@ -6550,6 +6561,64 @@ function v421GeoAerial(opt = {}) {
   camLookAt(cx - w30Origin.ox, 0, cz - w30Origin.oz);
   camera.fov = opt.fov || 46; camera.updateProjectionMatrix();
   return { pos: camera.position.toArray().map((v) => +v.toFixed(1)), fov: camera.fov };
+}
+
+// V4.22: geo_kr AI 트래픽 — 기존 trafficPool 메쉬를 geo 월드 그룹으로 옮겨 재사용 (새 메쉬·추가 드로우콜 0)
+const geoTrafficState = { list: [], N: 12 };
+const GEO_TRAFFIC_N = 12;   // 12대 — 드로우콜 여유 확보 (chase ≤250)
+const frameGT = {};
+function geoTrafficTargetV(t, k) {
+  const seg = track.segAt ? track.segAt(t.s) : null;
+  const cls = seg ? seg.cls : 'trunk';
+  let vmax = cls === 'trunk' ? 23.5 : (cls === 'trunk_link' ? 13.5 : (cls === 'primary' || cls === 'primary_link' ? 19.0 : 15.0));
+  if (t.kind === 'truck') vmax = Math.min(vmax, 16.5);
+  const kk = Math.abs(k || 0);
+  const vcurv = kk > 1e-4 ? Math.sqrt(2.3 / kk) : 99;
+  return Math.max(4.0, Math.min(vmax, vcurv));
+}
+function geoTrafficInit() {
+  const w = geoKr.world; if (!w) return 0;
+  const tr = w.track, Lg = tr.L;
+  geoTrafficState.list = [];
+  for (let i = 0; i < GEO_TRAFFIC_N; i++) {
+    const t = trafficPool[i]; if (!t) break;
+    if (t.mesh.parent !== w.group) w.group.add(t.mesh);     // 숨겨진 loop30 worldContent → geo 월드 그룹으로 재부모화
+    t.active = true; t.geo = true; t.hitT = 0; t.nearMissed = false;
+    const s0 = (((i + 0.95) / GEO_TRAFFIC_N) % 1) * Lg;   // phase tuned: cars sit ~50 m ahead of hero (6290) · night (4695) · olympic (3090)
+    const side = (i % 2 === 0) ? 1 : -1;
+    const seg = tr.segAt(s0);
+    const hw = Math.max(1.9, Math.min(3.4, Math.max(6.5, seg.w || 7) / 2 - 1.35));
+    t.s = s0; t.geoLatK = side; t.lat = side * hw; t.v = 8 + (i % 3) * 2;
+    t.mesh.visible = true; t.mesh.rotation.x = 0; t.mesh.rotation.z = 0;
+    geoTrafficState.list.push(t);
+  }
+  geoTrafficState.N = geoTrafficState.list.length;
+  return geoTrafficState.N;
+}
+function geoTrafficStop() {
+  for (const t of geoTrafficState.list) {
+    t.active = false; t.geo = false; t.mesh.visible = false;
+    if (t.mesh.parent !== worldContent) worldContent.add(t.mesh);
+  }
+  geoTrafficState.list = [];
+}
+function geoTrafficStep(dt) {
+  const w = geoKr.world; if (!w) return;
+  const tr = w.track, Lg = tr.L;
+  for (const t of geoTrafficState.list) {
+    const f0 = tr.sample(t.s, frameGT);
+    const vT = geoTrafficTargetV(t, f0.k);
+    t.v += (vT - t.v) * Math.min(1, dt * 1.2);
+    t.s += t.v * dt; if (t.s >= Lg) t.s -= Lg;
+    const f = tr.sample(t.s, frameGT);
+    const seg = tr.segAt(t.s);
+    const hw = Math.max(1.9, Math.min(3.4, Math.max(6.5, seg.w || 7) / 2 - 1.35));
+    const latT = t.geoLatK * hw;
+    t.lat += (latT - t.lat) * Math.min(1, dt * 2.2);
+    t.mesh.position.set(f.px + f.rx * t.lat, f.y + 0.015, f.pz + f.rz * t.lat);
+    t.mesh.rotation.y = f.yaw;
+    t.mesh.rotation.x = -(f.grade || 0);
+  }
 }
 
 function v420PlaceCircuitProps() {
