@@ -1131,6 +1131,8 @@ export function createProperties(scene, track, world, opts = {}) {
     for (const [ci, grp] of [...groups.entries()]) {
       let dd = (ci - cur + world.NCH) % world.NCH; if (dd > world.NCH / 2) dd -= world.NCH;
       if (dd < -W3 || dd > W3) { if (grp && grp.parent) scene.remove(grp); groups.delete(ci); stats.disposes++; }
+      // V4.13: only houses of the current / adjacent chunks are drawn (chunk 2+ away = 600 m+ → hidden)
+      else if (grp) grp.visible = Math.abs(dd) <= 1;
     }
     world.propsBuilt = [...groups.values()].filter(Boolean).length;
   }

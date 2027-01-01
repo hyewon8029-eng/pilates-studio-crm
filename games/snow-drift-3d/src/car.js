@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { makeCarbonTexture, makeGlowTexture, drawPlate, makePlateTexture, makeMirrorGradientTexture, makeGrilleTexture, mulberry32 } from './textures.js';
 import { CAR_META, VINISH_COCKPIT_FIX } from './car_meta.js';
+import { batchStaticGroup } from './world.js';
 import {
   findOpt, PAINTS, CALIPERS, WHEELS, WINGS, TINTS, DRLS, SUSPENSIONS, CAMBERS, AMBIENTS,
 } from './config.js';
@@ -733,6 +734,31 @@ export function makePlayerCar(gltf, assets) {
   car.updateMatrixWorld(true);
   for (const k of ['fl', 'fr', 'rl', 'rr']) { car.attach(wheels[k].pivot); }
   car.updateMatrixWorld(true);
+
+  // ---- V4.13 draw-call diet (911): the glTF body (32 meshes), the 14-slat engine cover and the 6 grille baffles are
+  // static — bake them into ONE Mesh per material (paint · detail · glass · trim · carbon · engine cover · baffle).
+  // Wheels / steering pivot / cluster / mirrors / wing / blinkers / tail bars / emblems / plate stay separate.
+  try {
+    const bstat = { before: 0, after: 0 };
+    const dropDeadSwaps = () => { for (let i = swapList.length - 1; i >= 0; i--) { const s = swapList[i]; if (!s.mesh.parent && !s.mesh.isSprite) swapList.splice(i, 1); } };
+    const regMerged = (root) => {
+      root.traverse((o) => {
+        if (!o.isMesh || !o.userData || !o.userData.batched) return;
+        for (const k of Object.keys(M)) if (M[k] === o.material) { o.userData.matKey = k; swapList.push({ mesh: o, key: k }); break; }
+      });
+    };
+    const stEC = batchStaticGroup(engineCover, {});
+    const stRG = batchStaticGroup(rearGrille, { keepMesh: (m) => m.name === 'rear_grille_deck' || m.name === 'rear_lower_baffle' });
+    engineCover.userData.batchSources = stEC.before; rearGrille.userData.batchSources = stRG.before;
+    const skip = new Set([steerPivot, clusterPivot, mirrorPivot, wingGt3, engineCover, rearGrille]);
+    for (const k of Object.keys(wheels)) skip.add(wheels[k].pivot);
+    body.traverse((o) => { if (o !== body && o.isGroup && o.visible === false) skip.add(o); });
+    const keep = new Set([plateMesh, ...emblemMeshes, ...blinkerMeshes, ...tailParts]);
+    const stBody = batchStaticGroup(body, { skipSet: skip, keepMesh: (m) => keep.has(m) });
+    dropDeadSwaps(); regMerged(engineCover); regMerged(rearGrille); regMerged(body);
+    bstat.before = stEC.before + stRG.before + stBody.before; bstat.after = (stEC.merged + stRG.merged + stBody.merged);
+    car.userData.batch911 = bstat;
+  } catch (e) { console.warn('911 static batch failed', e); }
 
   function setBlinkers(leftOn, rightOn) {
     blinkerMats.L.opacity = leftOn ? 1 : 0; blinkerMats.L.emissiveIntensity = leftOn ? 6.5 : 0;

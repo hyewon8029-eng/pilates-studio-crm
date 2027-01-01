@@ -6797,6 +6797,8 @@ function v43BuildSpots() {
   }
 }
 v43BuildSpots();
+// V4.13 R5: the three meet rings are 1–5 km apart — distance-cull each one around its own s (world.farCull)
+try { for (const sp of V43_SPOTS) { if (!sp.inje && v43Spot3D[sp.id]) world.farCull.push({ obj: v43Spot3D[sp.id].group, s: sp.s, radius: 900 }); } } catch (e) { /* */ }
 
 function v43NearestSpot(allowInje) {
   const f = track.sample(state.s, frame);
@@ -13841,7 +13843,7 @@ function v49BuildGroups() {
   for (const slot of v49Place.billboards) {
     if (slot.missing) continue;
     const def = billboardDef(slot.id); if (!def) continue;
-    try { const built = v49BuildBillboard(def, slot); worldContent.add(built.g); v49State.groups.billboards[def.id] = built; } catch (e) { console.warn('v49 billboard build failed', def.id, e); }
+    try { const built = v49BuildBillboard(def, slot); worldContent.add(built.g); v49State.groups.billboards[def.id] = built; if (slot.s != null) world.farCull.push({ obj: built.g, s: slot.s, radius: 900 }); } catch (e) { console.warn('v49 billboard build failed', def.id, e); }
   }
   // inje circuit toggles (branch + its signs only live on the circuit)
   try { if (v49State.groups.inje && inje.active) v49State.groups.inje.visible = true; } catch (e) { /* */ }
@@ -14919,12 +14921,12 @@ function v410BuildGroups() {
       else if (id === 'factory') g = v410BuildFactory(spot);
       else if (id === 'impound') g = v410BuildImpound(spot);
       else if (id === 'vault') g = v410BuildVault(spot);
-      if (g) { worldContent.add(g); v410State.groups[id] = g; v410StoreCenter(id, spot, g.position.y); }
+      if (g) { worldContent.add(g); v410State.groups[id] = g; v410StoreCenter(id, spot, g.position.y); world.farCull.push({ obj: g, s: spot.s, radius: 400 }); }
     } catch (e) { console.warn('v410 spot build failed', id, e); }
   }
   for (const c of v410Place.chop) {
     if (c.missing) continue;
-    try { const g = v410BuildChop(c); worldContent.add(g); v410State.groups.chop[c.id] = g; } catch (e) { console.warn('v410 chop build failed', c.id, e); }
+    try { const g = v410BuildChop(c); worldContent.add(g); v410State.groups.chop[c.id] = g; world.farCull.push({ obj: g, s: c.s, radius: 400 }); } catch (e) { console.warn('v410 chop build failed', c.id, e); }
   }
   try { v410BuildChamber(); } catch (e) { console.warn('v410 chamber build failed', e); }
 }

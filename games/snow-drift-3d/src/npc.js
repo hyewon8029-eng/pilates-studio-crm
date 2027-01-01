@@ -131,7 +131,8 @@ export function buildNpcCrew(scene, track, world) {
   function update(dt, ctx) {
     for (const n of list) {
       const dsF = wrapDelta(n.s, ctx.focusS);
-      const vis = Math.abs(dsF) < 165;
+      // V4.13: walking citizens keep the 165 m horizon; standing role NPCs (interaction is ~4 m) only appear within 70 m
+      const vis = Math.abs(dsF) < (n.walk ? 165 : 70);
       if (n.group.visible !== vis) n.group.visible = vis;
       if (!vis) continue;
       // car avoidance: stop walking and step back toward the buildings when the car is close

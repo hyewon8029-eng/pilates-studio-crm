@@ -1,3 +1,15 @@
+# snow-drift-3d V4.13.1 배포 안내 (도심 드로우콜 다이어트 2,684 → 492 · 정적 배치·네온 아틀라스·신호등 인스턴스·원거리 컬링 + 소나무 수관 보강 — 정적 빌드)
+
+**V4.13.1 (2027-01-01)** — 정적 배포 폴더(`games/snow-drift-3d/`) 기준 갱신 요약 (75 MB · 신규 에셋 0):
+- **드로우콜**: 도심 s 24,200 1280×720 HIGH 트래픽 0 기준 V4.12 2,684 → **492 calls (−81.7%)** · tris 1.41M → 0.87M · geo 886 → 385 (s 15,000 598 → 317 · s 18,880 1,173 → 1,062). `world.batchStats`: 도심 청크 6회 빌드 3,201메시 → 142 배치 · civic 426부품 → 79 배치.
+- **변경 파일**: `src/world.js`(batchStaticGroup · 네온 아틀라스 2048×1024 · 신호등 InstancedMesh(instanceColor) · civic featureCounts/signY/dealerGeom · 흰색 도로 마킹 단일 InstancedMesh · farCull) · `src/car.js`(911 정적 바디 배치, PBR↔toy 스왑 유지) · `src/main.js`(v410 시설·카밋·전광판 farCull 등록) · `src/npc.js`(상주 NPC 70 m) · `src/properties.js`(청크 ±1) · `src/config.js`(`GAME_VERSION '4.13.1'`) · `index.html`(title·legal-foot) · `README.md` · `ASSETS_LICENSE.md §30`.
+- **시각**: 아틀라스 간판 UV(flipY 보정) · 소나무 하단 5단 카드 +3 비대칭 보강 · 건물·도로·마킹·civic·911 외관 회귀 0(스샷 육안 검수).
+- **검증**: V4.13.1 7/7 · V4.12 7/7 · V4.11 9/9 · V4.10.2 3/3 · V4.10.1 10/10 · V4.10 11/11 · V4.6 18/18 · V4.4 27/27 · V4.3 17/17 · V4.1 17/17 · V3.6 28/28 · V3.5 21/21 · V3.1 22/22 · V4.9 10/10 · V4.7 12/12 · V4.1.5 14/14 · errors 0 · warnings 0.
+- **스크린샷**: `shots/v4131_seoul_drawcall_after.png` · `v4131_alpine_pine_fuller.png` · `v4131_coastal_sunset.png` · `v4131_mobile_portrait.png` (저장소 소스 트리 `games/snow-drift-3d/shots/`).
+- 검증: `cd games/snow-drift-3d && python3 tools/functest.py` (V4.13.1 블록 포함) · 프로브 `python3 tools/probe_v413_drawcalls.py after` · 스크린샷 `python3 tools/capture_v4131.py seoul alpine coast mobile`.
+
+---
+
 # snow-drift-3d V4.12 배포 안내 (실사 식생·암석 1K PBR·the_sky_is_on_fire HDRI 스카이 + V4.11 빗줄기/물광 폴리시 — 정적 빌드)
 
 **V4.12 (2027-01-01)** — 정적 배포 폴더(`games/snow-drift-3d/`) 기준 갱신 요약 (74 MB):

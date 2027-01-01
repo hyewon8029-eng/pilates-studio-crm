@@ -13,6 +13,7 @@ import {
 import { NCH, BIOME_CHUNKS, biomeOfChunk, BIOMES } from './config.js';
 import { WORLD30, ZONES, ZONE_BY_ID, zoneOfS, zoneOfChunk, makeTrack30, generateWorld30Layout } from './world30_layout.js';
 import { ChunkLodPool, World30Streamer } from './floating_origin.js';
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -170,12 +171,14 @@ export function makeWorldMaterials(shared, assets) {
   const sidewalkMat = new THREE.MeshStandardMaterial({
     map: sidewalkTex, color: 0xeef1f5, roughness: 0.72, metalness: 0.04, envMapIntensity: 0.45,
   });
+  sidewalkMat.name = 'sidewalk';
   const concreteMat = new THREE.MeshStandardMaterial({
     map: assets.tex.concreteLayers, normalMap: assets.tex.concreteLayersN, normalScale: new THREE.Vector2(0.85, 0.85),
     roughnessMap: assets.tex.concreteLayersArm, aoMap: assets.tex.concreteLayersArm, aoMapIntensity: 0.7,
     color: 0xb9bcc4, roughness: 1.0, metalness: 0.04, envMapIntensity: 0.35, side: THREE.DoubleSide,
   });
   const barrierMat = new THREE.MeshStandardMaterial({ color: 0xb4b2ac, roughness: 0.88, metalness: 0.02, side: THREE.DoubleSide });
+  barrierMat.name = 'barrier';
   // V4.12: coast cliff — Poly Haven CC0 1K rock_face_03 (albedo · nor_gl · ARM pack R=AO G=Roughness B=Metal)
   const rockMat = new THREE.MeshStandardMaterial({
     map: assets.tex.rockFace, normalMap: assets.tex.rockFaceN, normalScale: new THREE.Vector2(1.0, 1.0),
@@ -210,7 +213,9 @@ export function makeWorldMaterials(shared, assets) {
   const postToy = new THREE.MeshLambertMaterial({ color: 0x777777 });
   const tunnelLampMat = new THREE.MeshBasicMaterial({ color: 0xfff1d6 });
   const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.55, metalness: 0.6 });
+  lampPoleMat.name = 'lampPole';
   const lampHeadMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
+  lampHeadMat.name = 'lampHead';
   const whiteLineMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, roughness: 0.7 });
   // V3.2 surface road paint: warm white lane paint + yellow centre paint (slightly emissive so they read in low sun/wet)
   const roadWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe4e5df, roughness: 0.58, metalness: 0.02, emissive: 0x3a3a36, emissiveIntensity: 0.55, envMapIntensity: 0.3, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
@@ -232,18 +237,22 @@ export function makeWorldMaterials(shared, assets) {
   const windowMats = [0, 1, 2, 3].map((v) => {
     const t = makeFacadeTexture(v);
     facadeStats.push({ variant: v, litRatio: +t.litRatio.toFixed(3) });
-    return new THREE.MeshStandardMaterial({
+    const wm = new THREE.MeshStandardMaterial({
       map: t.map, emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 0.88, color: 0xffffff,
       roughness: 0.56, metalness: 0.10, envMapIntensity: 0.34,
     });
+    wm.name = 'facade' + v;
+    return wm;
   });
   // V3.2: 4 shopfront strip variants instead of 2 (sign order, colours, shutters, awnings all differ)
   const retailMats = [0, 1, 2, 3].map((v) => {
     const t = makeRetailTexture(v);
-    return new THREE.MeshStandardMaterial({
+    const rm = new THREE.MeshStandardMaterial({
       map: t.map, emissiveMap: t.emissive, emissive: 0xffffff, emissiveIntensity: 0.58, color: 0xffffff,
       roughness: 0.55, metalness: 0.06, envMapIntensity: 0.26,
     });
+    rm.name = 'retail' + v;
+    return rm;
   });
 
   // V4.0: restrained modern signage — matte charcoal boards, cream / champagne / ice typography (no primary colours)
@@ -271,11 +280,16 @@ export function makeWorldMaterials(shared, assets) {
   });
   const manholeMat = new THREE.MeshStandardMaterial({ map: manholeTex, transparent: true, roughness: 0.55, metalness: 0.65, envMapIntensity: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const drainMat = new THREE.MeshStandardMaterial({ map: drainTex, roughness: 0.6, metalness: 0.6, envMapIntensity: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  drainMat.name = 'drain';
   const grateMat = new THREE.MeshStandardMaterial({ map: grateTex, roughness: 0.6, metalness: 0.55, envMapIntensity: 0.6, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  grateMat.name = 'grate';
   const curbMat = new THREE.MeshStandardMaterial({ map: assets.tex.tunnelConcrete, normalMap: assets.tex.tunnelConcreteN, normalScale: new THREE.Vector2(0.4, 0.4), color: 0xa9adb6, roughness: 0.8, metalness: 0.04, envMapIntensity: 0.3, side: THREE.DoubleSide });
+  curbMat.name = 'curb';
   const aluMat = new THREE.MeshStandardMaterial({ color: 0x878d96, roughness: 0.34, metalness: 0.86, envMapIntensity: 1.0 });
+  aluMat.name = 'alu';
   const darkStoneMat = new THREE.MeshStandardMaterial({ map: assets.tex.concreteLayers, normalMap: assets.tex.concreteLayersN, normalScale: new THREE.Vector2(0.6, 0.6), color: 0x565a64, roughness: 0.82, metalness: 0.06, envMapIntensity: 0.35 });
   const ledStripMat = new THREE.MeshStandardMaterial({ color: 0xffe6c0, emissive: 0xffd49a, emissiveIntensity: 2.4, roughness: 0.4, metalness: 0.0 });
+  ledStripMat.name = 'ledStrip';
   const poolC = document.createElement('canvas'); poolC.width = 128; poolC.height = 128; const plx = poolC.getContext('2d');
   const plg = plx.createRadialGradient(64, 64, 2, 64, 64, 62); plg.addColorStop(0, 'rgba(255,206,150,0.85)'); plg.addColorStop(0.35, 'rgba(255,180,120,0.32)'); plg.addColorStop(1, 'rgba(255,160,100,0)');
   plx.fillStyle = plg; plx.fillRect(0, 0, 128, 128);
@@ -284,6 +298,7 @@ export function makeWorldMaterials(shared, assets) {
   const glassShowroomMat = new THREE.MeshStandardMaterial({ color: 0x6f8ba3, roughness: 0.06, metalness: 0.72, envMapIntensity: 1.25, transparent: true, opacity: 0.42, emissive: 0xffd9a0, emissiveIntensity: 0.10 });
   const treeFoliageMat = new THREE.MeshStandardMaterial({ color: 0x1f3229, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.18 });
   const treeTrunkMat = new THREE.MeshStandardMaterial({ map: assets.bark, color: 0x7d6e5a, roughness: 0.92, metalness: 0.0 });
+  treeTrunkMat.name = 'treeTrunk';
   const coastParapetMat = new THREE.MeshStandardMaterial({ map: assets.tex.concreteLayers, normalMap: assets.tex.concreteLayersN, normalScale: new THREE.Vector2(0.5, 0.5), color: 0xb8b4ac, roughness: 0.82, metalness: 0.03, envMapIntensity: 0.32, side: THREE.DoubleSide });
   const neonTexts = [
     ['ATELIER', '#EADFC6', false], ['HOTEL', '#D9B877', true], ['ROASTERY', '#EADFC6', false], ['GALLERY', '#D9B877', true],
@@ -295,12 +310,40 @@ export function makeWorldMaterials(shared, assets) {
   }));
   const neonVertMats = neonMats.filter((_, i) => neonTexts[i][2]);
   const neonHorizMats = neonMats.filter((_, i) => !neonTexts[i][2]);
+  // V4.13: bake the 12 sign faces into one 2048x1024 atlas (1 draw call per chunk instead of up to 12).
+  // Each source material keeps its atlas cell rect in userData.atlasRect; batchStaticGroup() remaps the plane UVs.
+  const neonAtlas = (() => {
+    const AW = 2048, AH = 1024;
+    const cv = document.createElement('canvas'); cv.width = AW; cv.height = AH;
+    const ctx = cv.getContext('2d');
+    let vx = 0, hx = 0, hy = 512;
+    neonMats.forEach((m, i) => {
+      const img = m.map && m.map.image; if (!img) return;
+      const w = img.width || 1, h = img.height || 1;
+      let x, y;
+      if (neonTexts[i][2]) { x = vx; y = 0; vx += w; }
+      else { if (hx + w > AW) { hx = 0; hy += 160; } x = hx; y = hy; hx += w; }
+      ctx.drawImage(img, x, y);
+      m.userData.atlasRect = { x, y, w, h, AW, AH };
+    });
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.name = 'neonAtlas';
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false, toneMapped: false, forceSinglePass: true });
+    mat.name = 'neonAtlas';
+    return { tex, mat };
+  })();
+  // V4.13: shared lamp material for the per-chunk instanced traffic-signal lamps (instanceColor carries the state)
+  const tlLampMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  tlLampMat.name = 'trafficLampInst';
+
 
   // V3.1 street-lamp post metal, roof/aviation and tunnel marking materials
   const lampMetal = new THREE.MeshStandardMaterial({ color: 0x1d2326, roughness: 0.46, metalness: 0.78, envMapIntensity: 0.9 });
+  lampMetal.name = 'lampMetal';
   const lampGlass = new THREE.MeshStandardMaterial({ color: 0xfff0cc, emissive: 0xffc87c, emissiveIntensity: 2.6, roughness: 0.25, metalness: 0.0, transparent: true, opacity: 0.92 });
   const aviationMat = new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false });
+  aviationMat.name = 'aviation';
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x33363d, roughness: 0.82, metalness: 0.15, envMapIntensity: 0.4 });
+  roofMat.name = 'roof';
   const tunnelLineMat = new THREE.MeshStandardMaterial({ color: 0xdfe4ea, emissive: 0x4a505a, emissiveIntensity: 0.7, roughness: 0.55, metalness: 0.0 });
   const delineatorMat = new THREE.MeshStandardMaterial({ color: 0xffb43c, emissive: 0xff8f1c, emissiveIntensity: 1.9, roughness: 0.4, metalness: 0.0 });
   const exitSignMat = new THREE.MeshBasicMaterial({ map: makeExitSignTexture(), side: THREE.DoubleSide, toneMapped: false });
@@ -311,6 +354,7 @@ export function makeWorldMaterials(shared, assets) {
     concrete: concreteMat, barrier: barrierMat, rock: rockMat, rockSea: rockSeaMat, rockAlpine: rockAlpineMat, hill: hillMat, wood: woodMat, rail: railMat, railToy, post: postMat, postToy,
     tunnelLamp: tunnelLampMat, lampPole: lampPoleMat, lampHead: lampHeadMat, whiteLine: whiteLineMat,
     palmTrunk: palmTrunkMat, palmFrond: palmFrondMat, palmFrondToy, jacLeafMats, jacLeafToys, windowMats, retailMats, neonMats, neonVertMats, neonHorizMats,
+    neonAtlasTex: neonAtlas.tex, neonAtlasMat: neonAtlas.mat, tlLampMat,
     facadeStats, lampMetal, lampGlass, aviationMat, roofMat, tunnelLineMat, delineatorMat, exitSignMat,
     roadWhite: roadWhiteMat, roadYellow: roadYellowMat, sidewalkTex,
     snowTex: snow, roadTex: road,
@@ -351,6 +395,104 @@ function disposeTempMaterial(m) {
     if (t && t.isTexture && !SHARED_TEX.has(t) && !(t.userData && t.userData.shared)) t.dispose();
   }
   m.dispose();
+}
+
+// ------------------------------------------------------------------ V4.13 static batching (city draw-call diet)
+// Merges every static Mesh under a root group into ONE Mesh per (material · layers · shadow · renderOrder) bucket.
+// Matrices are baked into the merged geometry relative to the root, so chunk streaming and the floating origin stay
+// intact; InstancedMesh / Points / Sprite / skinned meshes, swap-driven meshes, invisible helpers and
+// userData.noMerge parts are left untouched. Returns { meshes, merged, buckets, before }.
+const _bakeM = new THREE.Matrix4();
+function bakeMeshGeometry(o, rootInv, mat) {
+  const geo = o.geometry;
+  if (!geo || !geo.attributes || !geo.attributes.position) return null;
+  const srcPos = geo.attributes.position, srcNor = geo.attributes.normal, srcUv = geo.attributes.uv;
+  const hadIndex = !!geo.index;
+  const n = hadIndex ? geo.index.count : srcPos.count;
+  if (!n) return null;
+  const p = new Float32Array(n * 3), nn = new Float32Array(n * 3), uu = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const idx = hadIndex ? geo.index.getX(i) : i;
+    p[i * 3] = srcPos.getX(idx); p[i * 3 + 1] = srcPos.getY(idx); p[i * 3 + 2] = srcPos.getZ(idx);
+    if (srcNor) { nn[i * 3] = srcNor.getX(idx); nn[i * 3 + 1] = srcNor.getY(idx); nn[i * 3 + 2] = srcNor.getZ(idx); }
+    if (srcUv) { uu[i * 2] = srcUv.getX(idx); uu[i * 2 + 1] = srcUv.getY(idx); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nn, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uu, 2));
+  _bakeM.copy(rootInv).multiply(o.matrixWorld);
+  g.applyMatrix4(_bakeM);
+  if (!srcNor) g.computeVertexNormals();
+  const rect = (o.userData && o.userData.atlasRect) || (mat.userData && mat.userData.atlasRect);
+  if (rect) {
+    // remap plane UVs (0..1) into the atlas cell — half-texel inset so bilinear taps never bleed into a neighbour cell
+    for (let i = 0; i < n; i++) {
+      const u = Math.min(1, Math.max(0, uu[i * 2])), v = Math.min(1, Math.max(0, uu[i * 2 + 1]));
+      uu[i * 2] = (rect.x + 0.5 + u * (rect.w - 1)) / rect.AW;
+      uu[i * 2 + 1] = 1 - (rect.y + 0.5 + (1 - v) * (rect.h - 1)) / rect.AH;   // canvas y → flipped UV v
+    }
+  }
+  return g;
+}
+export function batchStaticGroup(root, opts = {}) {
+  const skipSubtree = opts.skipSubtree || null;   // (name) => true → leave the whole subtree alone
+  const keepMesh = opts.keepMesh || null;         // (mesh) => true → keep this mesh as-is
+  const swapSet = opts.swapSet || null;
+  const nameByMat = opts.nameByMat || null;       // Map<material, string>
+  const skipSet = opts.skipSet || null;           // Set<Object3D> → leave these subtrees alone
+  const out = { meshes: 0, merged: 0, buckets: 0, before: 0 };
+  if (!root) return out;
+  root.updateWorldMatrix(true, true);
+  const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const byKey = new Map();
+  const visit = (o) => {
+    if (skipSet && skipSet.has(o)) return;
+    if (o !== root) {
+      if (o.userData && o.userData.noMerge) return;
+      if (skipSubtree && skipSubtree(o.name || '')) return;
+    }
+    if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh) {
+      out.before++;
+      if (swapSet && swapSet.has(o)) return;
+      if (keepMesh && keepMesh(o)) return;
+      if (o.visible === false || !o.material || Array.isArray(o.material) || o.material.visible === false) return;
+      if (!o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+      const mat = o.material;
+      const key = mat.uuid + '|' + o.layers.mask + '|' + (o.castShadow ? 1 : 0) + '|' + (o.receiveShadow ? 1 : 0) + '|' + (o.renderOrder || 0);
+      let b = byKey.get(key);
+      if (!b) { b = { mat, layers: o.layers.mask, castShadow: !!o.castShadow, receiveShadow: !!o.receiveShadow, renderOrder: o.renderOrder || 0, meshes: [] }; byKey.set(key, b); }
+      b.meshes.push(o);
+    }
+    for (let i = 0; i < o.children.length; i++) visit(o.children[i]);
+  };
+  visit(root);
+  out.buckets = byKey.size;
+  const disposedGeo = new Set();
+  for (const b of byKey.values()) {
+    if (b.meshes.length < 2) continue;
+    const geos = [];
+    for (const o of b.meshes) { const g = bakeMeshGeometry(o, rootInv, b.mat); if (g) geos.push(g); }
+    if (geos.length < 2) { for (const g of geos) g.dispose(); continue; }
+    let merged = null;
+    try { merged = mergeGeometries(geos, false); } catch (e) { console.warn('batchStaticGroup merge failed', e); merged = null; }
+    for (const g of geos) g.dispose();
+    if (!merged) continue;
+    merged.computeBoundingSphere(); merged.computeBoundingBox();
+    const mesh = new THREE.Mesh(merged, b.mat);
+    mesh.name = (nameByMat && nameByMat.get(b.mat)) || ('batch_' + (b.mat.name || b.mat.type));
+    mesh.layers.mask = b.layers; mesh.castShadow = b.castShadow; mesh.receiveShadow = b.receiveShadow; mesh.renderOrder = b.renderOrder;
+    mesh.userData.batched = b.meshes.length;
+    root.add(mesh);
+    out.merged++;
+    for (const o of b.meshes) {
+      if (o.parent) o.parent.remove(o);
+      const g0 = o.geometry;
+      if (g0 && !SHARED_GEO.has(g0) && !disposedGeo.has(g0)) { disposedGeo.add(g0); g0.dispose(); }
+    }
+    out.meshes += b.meshes.length;
+  }
+  return out;
 }
 
 function ribbonGeo(track, s0, s1, lats, yFn, uvFn, step = 2) {
@@ -494,11 +636,14 @@ function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -
       const PT = 9, PP = 6;
       for (let t = 0; t < PT; t++) {
         const u = t / (PT - 1);
-        const yb = p.y + (1.9 + u * (th - 1.7)) * sc;
-        const R = (2.7 * Math.pow(1 - u * 0.94, 0.8) + 0.5) * sc;
-        for (let k = 0; k < PP; k++) {
-          const az = p.rot + (k / PP) * Math.PI * 2 + t * 0.78 + (rnd() - 0.5) * 0.6;
-          const len = R * (0.9 + rnd() * 0.35);
+        // V4.13.1 eye-review polish: fuller, asymmetric lower/mid boughs (was sparse horizontal gaps between tiers)
+        // — the bottom 5 tiers get 3 extra staggered cards + a wider reach; the crown stays slim.
+        const yb = p.y + (1.55 + u * (th - 1.35)) * sc;
+        const R = (3.05 * Math.pow(1 - u * 0.90, 0.78) + 0.52) * sc;
+        const nCards = PP + (t < 5 ? 3 : 1);
+        for (let k = 0; k < nCards; k++) {
+          const az = p.rot + (k / nCards) * Math.PI * 2 + t * 0.78 + (rnd() - 0.5) * 0.6 + (k >= PP ? 0.42 : 0);
+          const len = R * (0.86 + rnd() * 0.40) * (k >= PP ? 0.92 : 1);
           const wid = len * 1.35;
           // pitched downward (15–28°) + light roll so the boughs read as full volume from the road, not edge-on lines
           const pitch = 0.26 + (1 - u) * 0.14 + (rnd() - 0.5) * 0.20;
@@ -985,15 +1130,20 @@ function buildCoastMarkings(group, track, s0, s1, mats, world) {
 }
 // City road: white dashed lane dividers (±1.8), double yellow centre, solid edge/shoulder lines,
 // plus zebra crosswalks (piano-key bars along the travel direction) with stop lines.
+// V4.13: all WHITE city paint (dashes · edge lines · crosswalk bars · stop lines) shares one InstancedMesh —
+// 4 draw calls → 1 per chunk per pass; the double-yellow centre keeps its own warm-glow material.
 function buildCityMarkings(group, track, s0, s1, mats, world) {
   const st = world.roadMarkStats;
+  const white = [];
+  const wc = { dashes: 0, edges: 0, bars: 0, stops: 0 };
   {
     const list = [];
     for (let s = s0 + 4.5; s < s1; s += 9) {
       const f = track.sample(s, {});
       for (const lat of [-1.8, 1.8]) list.push(markingMatrix(f.px + f.rx * lat, 0.026, f.pz + f.rz * lat, f.yaw, 0.15, 0.012, 3.1));
     }
-    addMarkingInst(group, mats.roadWhite, list, 'city_lane_dashes'); st.cityDashes += list.length;
+    for (const m of list) white.push(m);
+    wc.dashes = list.length; st.cityDashes += list.length;
   }
   {
     const center = [], edges = [];
@@ -1004,7 +1154,8 @@ function buildCityMarkings(group, track, s0, s1, mats, world) {
       for (const lat of [-6.78, 6.78]) edges.push(markingMatrix(f.px + f.rx * lat, 0.026, f.pz + f.rz * lat, f.yaw, 0.10, 0.012, 4.06));
     }
     addMarkingInst(group, mats.roadYellow, center, 'city_center_double_yellow');
-    addMarkingInst(group, mats.roadWhite, edges, 'city_edge_lines');
+    for (const m of edges) white.push(m);
+    wc.edges = edges.length;
     st.cityEdges += edges.length;
     st.cityCenter += center.length;
   }
@@ -1024,10 +1175,13 @@ function buildCityMarkings(group, track, s0, s1, mats, world) {
       stops.push(markingMatrix(f2.px - f2.rx * 2.75, 0.028, f2.pz - 2.75 * f2.rz, f2.yaw, 5.0, 0.012, 0.42));
       cw++;
     }
-    addMarkingInst(group, mats.roadWhite, bars, 'city_crosswalk_bars');
-    addMarkingInst(group, mats.roadWhite, stops, 'city_crosswalk_stops');
+    for (const m of bars) white.push(m);
+    for (const m of stops) white.push(m);
+    wc.bars = bars.length; wc.stops = stops.length;
     st.crosswalks += cw; st.crosswalkBars += bars.length;
   }
+  const wim = addMarkingInst(group, mats.roadWhite, white, 'city_white_markings');
+  if (wim) { wim.userData.markCounts = wc; wim.userData.markType = 'city_white'; }
 }
 
 // portal facade at tunnel mouth (s = boundary), placed in the chunk group
@@ -1222,7 +1376,7 @@ function buildCoast(group, track, s0, s1, mats, world, rnd, texOn, seaMats) {
 // retail shopfront podium, stepped setbacks, roof plant rooms + antennas + blinking red aviation lights,
 // clean vertical/horizontal neon signboards with dark backing boxes.
 function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) {
-  const cs = world.cityStats || (world.cityStats = { buildings: 0, podiums: 0, roofs: 0, aviation: 0, signs: 0, streetLamps: 0 });
+  const cs = world.cityStats || (world.cityStats = { buildings: 0, podiums: 0, roofs: 0, aviation: 0, signs: 0, vertSigns: 0, streetLamps: 0 });
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   // sidewalks + curb
   for (const side of [-1, 1]) {
@@ -1257,6 +1411,9 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
   const sphere = new THREE.SphereGeometry(0.26, 8, 6);
   const fanGeo = new THREE.CylinderGeometry(0.74, 0.74, 0.4, 12);
   const ventGeo = new THREE.CylinderGeometry(0.10, 0.13, 0.92, 7);
+  const mastGeo = new THREE.CylinderGeometry(0.07, 0.11, 1, 6);
+  const signGeoV = new THREE.PlaneGeometry(1.9, 6.4);
+  const signGeoH = new THREE.PlaneGeometry(4.4, 1.32);
   const PG_H = 4.4;                       // retail podium storey height
   const placeBuilding = (s, side, front, len, depth, h, matIdx, isFar) => {
     const f = track.sample(s, {});
@@ -1317,8 +1474,8 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
       const mastH = 3.2 + rnd() * 4.5;
       const latM = side * (topFront + topDepth * 0.28);
       const mx = f.px + f.rx * latM - f.tx * ao, mz = f.pz + f.rz * latM - f.tz * ao;
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, mastH, 6), mats.lampMetal);
-      mast.position.set(mx, topY + rh + mastH / 2, mz);
+      const mast = new THREE.Mesh(mastGeo, mats.lampMetal);
+      mast.position.set(mx, topY + rh + mastH / 2, mz); mast.scale.y = mastH;
       group.add(mast);
       const beacon = new THREE.Mesh(sphere, mats.aviationMat);
       beacon.position.set(mx, topY + rh + mastH + 0.2, mz);
@@ -1379,34 +1536,36 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
     }
   }
 
-  // neon signs: vertical boards on tower faces + horizontal shop boards over the podium
-  const signPlane = (w, h) => { const g = new THREE.PlaneGeometry(w, h); return g; };
+  // V4.13: all 12 neon sign faces live in one atlas material (mats.neonAtlasMat) → 1 draw call per chunk instead of up to 12.
+  // The pick() call is kept so the deterministic rnd() sequence (building layout) is unchanged.
   for (const b of near) {
     if (rnd() < 0.88) {
-      const mat = pick(mats.neonVertMats);
+      const srcSignMat = pick(mats.neonVertMats);   // kept so the deterministic rnd() sequence (building layout) is unchanged
       const w = 1.9, hgt = 6.4;
       const f = track.sample(b.s + (rnd() - 0.5) * 6, {});
       const y = 5.2 + rnd() * Math.min(15, Math.max(2, b.h - 9.5));
       const lf = b.side * b.front - b.side * 0.78;
-      const sign = new THREE.Mesh(signPlane(w, hgt), mat);
+      const sign = new THREE.Mesh(signGeoV, mats.neonAtlasMat);
+      if (srcSignMat && srcSignMat.userData.atlasRect) sign.userData.atlasRect = srcSignMat.userData.atlasRect;
       sign.position.set(f.px + f.rx * lf, y, f.pz + f.rz * lf);
       sign.rotation.y = f.yaw + (b.side > 0 ? -Math.PI / 2 : Math.PI / 2);
-      const back = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, hgt + 0.2, 0.10), mats.roofMat);
+      const back = new THREE.Mesh(box, mats.roofMat);
       back.position.set(f.px + f.rx * (lf + b.side * 0.13), y, f.pz + f.rz * (lf + b.side * 0.13));
-      back.rotation.y = sign.rotation.y;
-      group.add(back, sign); cs.signs++;
+      back.rotation.y = sign.rotation.y; back.scale.set(w + 0.2, hgt + 0.2, 0.10);
+      group.add(back, sign); cs.signs++; cs.vertSigns++;
     }
     if (rnd() < 0.72) {
-      const mat = pick(mats.neonHorizMats);
+      const srcSignMat = pick(mats.neonHorizMats);
       const w = 4.4, hgt = 1.32;
       const f = track.sample(b.s + (rnd() - 0.5) * 4, {});
       const lf = b.side * b.front - b.side * 0.66;
-      const sign = new THREE.Mesh(signPlane(w, hgt), mat);
+      const sign = new THREE.Mesh(signGeoH, mats.neonAtlasMat);
+      if (srcSignMat && srcSignMat.userData.atlasRect) sign.userData.atlasRect = srcSignMat.userData.atlasRect;
       sign.position.set(f.px + f.rx * lf, 3.62, f.pz + f.rz * lf);
       sign.rotation.y = f.yaw + (b.side > 0 ? -Math.PI / 2 : Math.PI / 2);
-      const back = new THREE.Mesh(new THREE.BoxGeometry(w + 0.18, hgt + 0.18, 0.10), mats.roofMat);
+      const back = new THREE.Mesh(box, mats.roofMat);
       back.position.set(f.px + f.rx * (lf + b.side * 0.12), 3.62, f.pz + f.rz * (lf + b.side * 0.12));
-      back.rotation.y = sign.rotation.y;
+      back.rotation.y = sign.rotation.y; back.scale.set(w + 0.18, hgt + 0.18, 0.10);
       group.add(back, sign); cs.signs++;
     }
   }
@@ -1998,12 +2157,13 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
     board.position.set(side * (front - 0.14), signY, 0);
     board.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2; board.name = 'sign';
     g.add(board); cs.signs++;
+    g.userData.signY = +(baseY + signY).toFixed(2);   // V4.13: sign centre height above world y=0 (survives the static batch)
     add(null, dark, side * (front - 0.06), signY, 0, 0.1, sH + 0.24, sW + 0.3, 'signBack');
     // V4.1 night facade wash: soft additive light pool spilling from the canopy onto the forecourt +
     // architectural uplight bars at the stone base and brighter soffit strips (fixes the dark v4.0 dealer shot).
     if (world.glowTex) {
       // one even soft wash over the whole glazed frontage (replaces the round orb sprites)
-      const washMat = new THREE.MeshBasicMaterial({ map: world.glowTex, color: 0xffd9a8, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, side: THREE.DoubleSide });
+      const washMat = new THREE.MeshBasicMaterial({ map: world.glowTex, color: 0xffd9a8, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, side: THREE.DoubleSide, forceSinglePass: true });
       washMat.userData.temp = true;
       const wash = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), washMat);
       wash.position.set(side * (front - 0.55), 2.15, 0); wash.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
@@ -2061,14 +2221,15 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
       add(null, mats.ledStripMat, side * (front - 0.22), signY + sH / 2 + 0.2, 0, 0.05, 0.045, sW + 0.7, 'signBarTop');
       add(null, mats.ledStripMat, side * (front - 0.22), signY - sH / 2 - 0.2, 0, 0.05, 0.045, sW + 0.7, 'signBarBot');
       const signHaloMat = tmpMat({ color: 0xffffff, emissive: 0xcfe2ff, emissiveIntensity: 0.9, roughness: 0.5 });
-      add(null, signHaloMat, side * (front - 0.115), signY, 0, 0.018, sH + 0.46, sW + 0.64, 'signHalo');
+      const haloMesh = add(null, signHaloMat, side * (front - 0.115), signY, 0, 0.018, sH + 0.46, sW + 0.64, 'signHalo');
+      g.userData.dealerGeom = { haloBehindSign: (haloMesh.position.x - board.position.x) * side > 0, haloScaleY: +haloMesh.scale.y.toFixed(2) };
       if (world.glowTex) {
-        const signWashMat = new THREE.MeshBasicMaterial({ map: world.glowTex, color: 0xcfe0ff, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, side: THREE.DoubleSide });
+        const signWashMat = new THREE.MeshBasicMaterial({ map: world.glowTex, color: 0xcfe0ff, transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, side: THREE.DoubleSide, forceSinglePass: true });
         signWashMat.userData.temp = true;
         const sw = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), signWashMat);
         sw.position.set(side * (front - 0.26), signY - sH / 2 - 1.05, 0); sw.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
         sw.scale.set(sW * 1.3, 2.3, 1); sw.name = 'signWash'; g.add(sw);
-        const endWashMat = new THREE.MeshBasicMaterial({ map: world.glowTex, color: 0xb8c8dc, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, side: THREE.DoubleSide });
+        const endWashMat = new THREE.MeshBasicMaterial({ map: world.glowTex, color: 0xb8c8dc, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false, fog: true, side: THREE.DoubleSide, forceSinglePass: true });
         endWashMat.userData.temp = true;
         for (const ez of [-1, 1]) {
           const ew = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), endWashMat);
@@ -2205,6 +2366,16 @@ function buildCivicForChunk(group, track, ci, s0, mats, world, texOn) {
     // building AABB (blocks the pedestrian at the facade)
     world.addCollider(ci, { s: slot.s, lat: xC, halfS: len / 2 + 0.25, halfLat: depth / 2 + 0.25, kind: 'building', id: slot.id, main: slot.id !== 'cafe' });
     cs.colliders += 1; cs.buildings += 1;
+    // V4.13: record named feature counts (audit/tests) then batch the building's boxes into one Mesh per material
+    // (city only — the alpine/coast civic landmarks keep their original per-part meshes for the V4.1.1 terrain checks).
+    const fc = {}; g.traverse((o) => { if (o.isMesh && o.name) fc[o.name] = (fc[o.name] || 0) + 1; });
+    g.userData.featureCounts = fc;
+    if (isCity) {
+      const st = batchStaticGroup(g, { keepMesh: (m) => (m.name || '').indexOf('tyreStack_') === 0 });
+      const bs = world.batchStats || (world.batchStats = { chunks: 0, civicBefore: 0, civicMerged: 0, civicBatches: 0, chunkBefore: 0, chunkMerged: 0, chunkBatches: 0 });
+      bs.civicBefore += st.before; bs.civicMerged += st.meshes; bs.civicBatches += st.merged;
+      g.userData.batched = st.merged;
+    }
     group.add(g);
   }
 }
@@ -2219,33 +2390,59 @@ function makeSpeedSignTexture(limit) {
   x.fillStyle = '#14161a'; x.font = '900 112px "Inter", sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(limit), 128, 136);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
-function buildTrafficLight(group, track, sc, side, mats, world, ci, phase) {
-  const f = track.sample(sc - 3.2, {});
-  const poleLat = side * 7.75, headLat = side * 3.3;
+// V4.13: traffic signals — the 12 lamp circles of a city chunk are batched into ONE InstancedMesh whose instanceColor
+// carries each lamp's state (left/right heads = 2 per intersection × 3 lamps). Pole / arm / head boxes stay ordinary
+// meshes and are folded into the chunk's lampMetal / roofMat batches by batchStaticGroup().
+function buildCityTrafficLights(group, track, ci, s0, s1, mats, world) {
+  const list = [];
+  for (let sc = s0 + 58; sc < s1 - 18; sc += 128) list.push(sc);
+  const picks = [];
+  list.forEach((sc, i) => { if (i % 2 === 0) picks.push({ sc, phase: ((ci * 5) + i * 7) % SIGNAL_CYCLE }); });
+  if (!picks.length) return;
   const poleGeo = new THREE.CylinderGeometry(0.09, 0.13, 5.5, 8);
   const armGeo = new THREE.BoxGeometry(4.4, 0.1, 0.1);
   const headGeo = new THREE.BoxGeometry(0.44, 1.2, 0.26);
   const lampGeo = new THREE.CircleGeometry(0.135, 14);
   const metal = mats.lampMetal;
-  const px = f.px + f.rx * poleLat, pz = f.pz + f.rz * poleLat;
-  const pole = new THREE.Mesh(poleGeo, metal); pole.position.set(px, 2.75, pz); group.add(pole);
-  const arm = new THREE.Mesh(armGeo, metal); arm.position.set(f.px + f.rx * (poleLat + headLat) / 2, 5.42, f.pz + f.rz * (poleLat + headLat) / 2); arm.rotation.y = f.yaw; group.add(arm);
-  const g2 = new THREE.Group(); g2.position.set(f.px + f.rx * headLat, 4.78, f.pz + f.rz * headLat); g2.rotation.y = f.yaw; group.add(g2);
-  const head = new THREE.Mesh(headGeo, mats.roofMat); g2.add(head);
-  const mk = (y, hex) => { const m = new THREE.MeshBasicMaterial({ color: hex, toneMapped: false }); m.userData.temp = true; const l = new THREE.Mesh(lampGeo, m); l.position.set(0, y, 0.135); g2.add(l); return m; };
-  const red = mk(0.38, 0x3a0a08), yellow = mk(0, 0x3a2c06), green = mk(-0.38, 0x2aff6a);
-  const tl = { s: sc - 3.2, crossS: sc, ci, side, phase, state: 'green', red, yellow, green };
-  (world.trafficLights || (world.trafficLights = [])).push(tl);
-  return tl;
-}
-function buildCityTrafficLights(group, track, ci, s0, s1, mats, world) {
-  const list = [];
-  for (let sc = s0 + 58; sc < s1 - 18; sc += 128) list.push(sc);
-  list.forEach((sc, i) => {
-    if (i % 2 === 1) return;                      // major intersections: 1st and 3rd crosswalk of each city chunk
-    const phase = ((ci * 5) + i * 7) % SIGNAL_CYCLE;
-    for (const side of [-1, 1]) buildTrafficLight(group, track, sc, side, mats, world, ci, phase);
-  });
+  const COL_ON = { red: 0xff2a1a, yellow: 0xffc21a, green: 0x2aff6a };
+  const COL_OFF = { red: 0x3a0a08, yellow: 0x3a2c06, green: 0x063a14 };
+  const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
+  const lampSpecs = [];   // [{ key, matrix }] in head order (red, yellow, green per head)
+  const created = [];
+  for (const { sc, phase } of picks) {
+    const f = track.sample(sc - 3.2, {});
+    for (const side of [-1, 1]) {
+      const poleLat = side * 7.75, headLat = side * 3.3;
+      const px = f.px + f.rx * poleLat, pz = f.pz + f.rz * poleLat;
+      const pole = new THREE.Mesh(poleGeo, metal); pole.position.set(px, 2.75, pz); group.add(pole);
+      const arm = new THREE.Mesh(armGeo, metal); arm.position.set(f.px + f.rx * (poleLat + headLat) / 2, 5.42, f.pz + f.rz * (poleLat + headLat) / 2); arm.rotation.y = f.yaw; group.add(arm);
+      const hx = f.px + f.rx * headLat, hz = f.pz + f.rz * headLat, hy = 4.78;
+      const head = new THREE.Mesh(headGeo, mats.roofMat); head.position.set(hx, hy, hz); head.rotation.y = f.yaw; group.add(head);
+      _q.setFromEuler(_e.set(0, f.yaw, 0));
+      const base = lampSpecs.length;
+      for (const [k, yOff] of [['red', 0.38], ['yellow', 0], ['green', -0.38]]) {
+        _v.set(0, yOff, 0.135).applyQuaternion(_q);
+        _p.set(hx + _v.x, hy + _v.y, hz + _v.z);
+        const m4 = new THREE.Matrix4().compose(_p.clone(), _q.clone(), _s.clone());
+        lampSpecs.push({ key: k, matrix: m4 });
+      }
+      const tl = { s: sc - 3.2, crossS: sc, ci, side, phase, state: 'green', lampBase: base,
+        red: { color: new THREE.Color(COL_OFF.red) }, yellow: { color: new THREE.Color(COL_OFF.yellow) }, green: { color: new THREE.Color(COL_ON.green) } };
+      created.push(tl);
+      (world.trafficLights || (world.trafficLights = [])).push(tl);
+    }
+  }
+  const im = new THREE.InstancedMesh(lampGeo, mats.tlLampMat, lampSpecs.length);
+  im.name = 'traffic_lamp_inst'; im.frustumCulled = false;
+  const col = new THREE.Color();
+  for (let i = 0; i < lampSpecs.length; i++) {
+    im.setMatrixAt(i, lampSpecs[i].matrix);
+    im.setColorAt(i, col.setHex(lampSpecs[i].key === 'green' ? COL_ON.green : COL_OFF[lampSpecs[i].key]));
+  }
+  im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  group.add(im);
+  for (const tl of created) { tl.lamps = im; tl.iR = tl.lampBase; tl.iY = tl.lampBase + 1; tl.iG = tl.lampBase + 2; }
+  if (world.cityStats) world.cityStats.signalHeads = (world.cityStats.signalHeads || 0) + created.length;
 }
 function buildTollGate(group, track, s, spec, mats, world, ci) {
   const f = track.sample(s, {});
@@ -2622,6 +2819,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     // V4.2.1: 5 standalone fuel stations (alpine 3,430 · rest 9,800 · highway 15,000 · coast 20,200 · city 29,400)
     fuelSlots: layout.fuel.map((f) => ({ id: 'fuel-' + (f.id || f.ci), ci: f.ci, s: f.s, side: f.side, len: f.len, name: '주유소', en: 'FUEL STATION', fuel: true, lat: f.side * 11.0, latFront: f.latFront })),
     landmarkBuilt: [], fuelBuilt: [],
+    farCull: [],   // V4.13 R5: [{ obj, s, radius }] distance-culled worldContent facilities (registered by main.js),
     civicStats: { buildings: 0, signs: 0, parts: 0, colliders: 0 }, landmarkStats: { built: 0, parts: 0, byKind: {} }, fuelStats: { built: 0, parts: 0 }, mkParked: opts.parkedCar || null,
     _buildingCi: -1,
     lampGlowMat: new THREE.SpriteMaterial({ map: opts.glowTex || null, color: 0xffd49a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }),
@@ -2940,6 +3138,16 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     for (const t of (layout.tolls || [])) if (t.ci === ci) buildTollGate(group, track, t.s, { name: t.name, en: t.en, fee: t.fee, accent: t.accent }, mats, world, ci);
     for (const c of (layout.cameras || [])) if (c.ci === ci) buildSpeedCamera(group, track, c.s, c.side, c.limit, mats, world, ci);
 
+    // V4.13: city draw-call diet — fold the chunk's static boxes / planes / ribbons into one Mesh per material bucket
+    // (window x4 · retail x4 · roof · alu · lampMetal · LED · neon atlas · sidewalk · kerb · manhole · drain …)
+    if (b === 4) {
+      const swapSet = new Set();
+      for (const sw of world.swaps) if (isDescendant(sw.mesh, group)) swapSet.add(sw.mesh);
+      const st = batchStaticGroup(group, { skipSubtree: (n) => n.indexOf('civic_') === 0, swapSet, nameByMat: new Map([[mats.aviationMat, 'aviation_light']]) });
+      const bs = world.batchStats || (world.batchStats = { chunks: 0, civicBefore: 0, civicMerged: 0, civicBatches: 0, chunkBefore: 0, chunkMerged: 0, chunkBatches: 0 });
+      bs.chunks++; bs.chunkBefore += st.before; bs.chunkMerged += st.meshes; bs.chunkBatches += st.merged;
+      world.lastBatch = st;
+    }
     world.chunks.set(ci, { group, biome: b, s0, s1, lod: 0 });
     world.stats.builds++;
   }
@@ -2987,6 +3195,17 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     let built = false;
     for (const ci of ev.added) if (!world.chunks.has(ci)) { buildChunk(ci); built = true; }
     for (const lc of ev.lodChanged) { const ch = world.chunks.get(lc.ci); if (ch) ch.lod = lc.lod; }
+    // V4.13 R5: distance-cull the underground facilities / meet spots scattered along the loop (main.js registers them in
+    // world.farCull). Their groups sit 1–4 km away from most of the drive and their large bounding spheres kept ~300 draw
+    // calls alive in the city. Explicit hidden states (e.g. vault interior) are preserved — only our own hide is undone.
+    for (let i = 0; i < world.farCull.length; i++) {
+      const fc = world.farCull[i], o = fc.obj;
+      if (!o) continue;
+      let d = (s - fc.s) % L; if (d > L / 2) d -= L; if (d < -L / 2) d += L;
+      const far = Math.abs(d) > (fc.radius || 900);
+      if (far) { if (o.visible) { o.visible = false; o.userData.farHidden = true; } }
+      else if (o.userData.farHidden) { o.visible = true; o.userData.farHidden = false; }
+    }
     world.current = ev.cur;
     world.activeChunks = ev.active;
     return built;
@@ -3098,6 +3317,12 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
       tl.red.color.setHex(st === 'red' ? 0xff2a1a : 0x3a0a08);
       tl.yellow.color.setHex(st === 'yellow' ? 0xffc21a : 0x3a2c06);
       tl.green.color.setHex(st === 'green' ? 0x2aff6a : 0x063a14);
+      if (tl.lamps && tl.lamps.instanceColor) {
+        tl.lamps.setColorAt(tl.iR, tl.red.color);
+        tl.lamps.setColorAt(tl.iY, tl.yellow.color);
+        tl.lamps.setColorAt(tl.iG, tl.green.color);
+        tl.lamps.instanceColor.needsUpdate = true;
+      }
     }
     return world.trafficLights.length;
   };
