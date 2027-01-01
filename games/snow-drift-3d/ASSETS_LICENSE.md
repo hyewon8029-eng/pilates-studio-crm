@@ -573,3 +573,28 @@ V4.2.0 본체 통합: 거리(5) · 실내(6) · 서킷/자연(4) · 직업(1). �
 - 코드 생성물(신규 이미지 파일 아님): 노선 실루엣/위치 점 SVG · `서울 순환도로` 루트 맵 DOM · 가로등 글로우/반사 스트릭/광풀 캔버스 텍스처 · 한국어 도로 안내 표지판 CanvasTexture · 암행순찰차 LED·글로우 — 전부 자체 절차 생성.
 - 차량 모델: 신규 GLB 0 — 기존 트래픽 세단 GLB(V4.3/v4.10.1, 기존 라이선스 표기 유효) 재사용.
 - **정직 표기** — ① 1K 원본 콘크리트 2세트는 `tmp/gfx_overhaul_staging/tex/1k/` 에 보존되어 있으나 번들에는 512 px만 포함(용량·VRAM). ② HDRI 하늘돔 교체는 하지 않음(환경맵 전용). ③ 라우트 이름·코스는 실제 지형이 아닌 가상 30 km 루프입니다.
+
+---
+
+## 29. V4.12 실사 식생·암석 1K PBR·노을 HDRI — Poly Haven **CC0 1.0** 8세트 + 가공 알파카드 (`assets/gfx_v412/` 6.3 MB · `assets/veg/` 0.6 MB)
+
+**V4.12(2027-01-01)은 Poly Haven CC0 1.0 에셋만 새로 편입했습니다.** CC0 1.0은 상업·수정·재배포 무제한이며 표기 의무가 없습니다(아래는 출처 기록용). 원본 파일·해시·출처 URL은 `tmp/gfx_overhaul_staging/licenses.json` 에 보존.
+
+| 항목 | 파일 | 출처 / 라이선스 | 용도 |
+|---|---|---|---|
+| 암벽 `rock_face_03` (1K diff·nor_gl·arm WebP) | `assets/gfx_v412/rock_face_03_*.webp` | Poly Haven **CC0 1.0** (asset `rock_face_03`) | 해안 절벽 근접 암벽 · 알파인 건물 기단 스커트 |
+| 해안 바위 `seaside_rock` (1K) | `assets/gfx_v412/seaside_rock_*.webp` | Poly Haven **CC0 1.0** | 해안 방파제 숄더·조수선 바위(인스턴스) |
+| 거친 바위벽 `rock_wall_02` (1K) | `assets/gfx_v412/rock_wall_02_*.webp` | Poly Haven **CC0 1.0** | 알파인 노출암 아웃크롭(인스턴스) |
+| 이끼 암석 지형 `aerial_rocks_02` (1K) | `assets/gfx_v412/aerial_rocks_02_*.webp` | Poly Haven **CC0 1.0** | 해안 절벽 상부 원경 언덕 |
+| 건조 아스팔트 `asphalt_04` (1K) | `assets/gfx_v412/asphalt_04_*.webp` | Poly Haven **CC0 1.0** | 휴게소 주차장·건조 노면 |
+| 콘크리트 `concrete_layers_02` (1K) | `assets/gfx_v412/concrete_layers_02_*.webp` | Poly Haven **CC0 1.0** | 터널 벽·교각·난간(V4.11 512 → 1K 업그레이드) |
+| 콘크리트 패널 `concrete_wall_007` (1K) | `assets/gfx_v412/concrete_wall_007_*.webp` | Poly Haven **CC0 1.0** | 방음벽·콘크리트 기단(V4.11 512 → 1K 업그레이드) |
+| 노을 HDRI `the_sky_is_on_fire` (1K equirect .hdr) | `assets/gfx_v412/the_sky_is_on_fire_1k.hdr` (1.49 MB) | Poly Haven **CC0 1.0** (asset `the_sky_is_on_fire`, Greg Zaal) | 해안 노을·일몰 프리셋 **하늘돔 + 환경맵**(`envMaps.golden`, 하부 지면 마스킹) |
+| 전나무 가지 카드 (768/512 RGBA WebP) | `assets/fir_sprig_a|b[_snow].webp` | Poly Haven **CC0 1.0** `fir_tree_01` 아틀라스 가공 (`tools/prep_veg_v412.py`) | 알파인·휴게소 전나무(2K 아틀라스 크롭) |
+| 소나무 가지 카드 (512 RGBA WebP) | `assets/veg/pine_sprig_a|b[_snow].webp` | Poly Haven **CC0 1.0** `pine_tree_01` 아틀라스 가공 | 알파인·휴게소 혼합 소나무 숲 |
+| 자카란다 잎 카드 (512 RGBA WebP) | `assets/veg/jacaranda_a|b|c.webp` | Poly Haven **CC0 1.0** `jacaranda_tree` 아틀라스 가공 | 도심 가로수 깃꼴 잎 카드 수관 |
+| 수피 `pine_tree_01_bark` | `assets/tree_bark.jpg` (512) | Poly Haven **CC0 1.0** `pine_tree_01` 수피 가공 | 가로수·전나무 줄기 |
+
+- 코드 생성물(신규 외부 에셋 아님): 야자 잎(핀네이트 512×1024 Canvas2D)·야자 줄기(잎자국 링 256×512 Canvas2D)·12×8 커튼월 파사드 4종(1024 Canvas2D) · 빗줄기 LineSegments 셰이더 · 곡선 프론드 리본·수관 카드 지오메트리.
+- 차량·캐릭터 모델: 신규 GLB 0 — 기존 에셋 라이선스 표기 유효.
+- **정직 표기** — ① `assets/gfx_v411/` 의 512 px 콘크리트 2세트는 V4.12부터 `assets/gfx_v412/` 1K 세트로 대체되어 제거됨(`asphalt_02` 1K·`shanghai_bund` HDRI는 계속 사용). ② 스테이징의 2K 식생 아틀라스(`pine_tree_01_twig_*_2k`, `fir_tree_01_twig_*_2k`)는 1K 레이아웃을 업스케일한 것임을 실측 확인(동일 아일랜드 좌표) → 카드는 1K/2K 원본에서 직접 크롭. ③ `jacaranda_tree`·`island_tree_02`·`tree_small_02` 는 아틀라스 텍스처만 사용(원본 GLB 모델은 모바일용 아님).

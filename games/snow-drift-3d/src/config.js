@@ -26,7 +26,7 @@ export function biomeOfChunk(c) {
 }
 
 // sky texture key per biome (see main.js: skyTex[alpine|coast|city|dark])
-export const BIOME_SKY = ['alpine', 'alpine', 'dark', 'coast', 'city'];
+export const BIOME_SKY = ['alpine', 'alpine', 'dark', 'golden', 'city'];   // V4.12: coast sunset = the_sky_is_on_fire HDRI
 
 // lighting / atmosphere per biome — interpolated across biome borders in main.js
 export const BIOME_VIS = [
@@ -34,7 +34,7 @@ export const BIOME_VIS = [
   { sunColor: 0xffb586, sunInt: 3.7, hemiSky: 0x7d94c2, hemiGnd: 0x6a6876, hemiInt: 0.30, fog: 0x8f9ab0, fogD: 0.00050, env: 0.50, skyInt: 0.60, skyTint: [0.93, 0.98, 1.08], snow: 1.0, wet: 1.0 },
   { sunColor: 0xffbc8a, sunInt: 3.8, hemiSky: 0x8aa2c8, hemiGnd: 0x74707c, hemiInt: 0.32, fog: 0x9fa3b0, fogD: 0.00050, env: 0.52, skyInt: 0.62, skyTint: [0.95, 0.99, 1.05], snow: 0.7, wet: 1.0 },
   { sunColor: 0x9fb2d8, sunInt: 0.55, hemiSky: 0x647690, hemiGnd: 0x24272d, hemiInt: 0.50, fog: 0x0a0c11, fogD: 0.0034, env: 0.22, skyInt: 0.05, skyTint: [1.0, 1.0, 1.0], snow: 0.0, wet: 1.0 },
-  { sunColor: 0xff8438, sunInt: 4.2, hemiSky: 0xffa874, hemiGnd: 0x263646, hemiInt: 0.34, fog: 0xb87848, fogD: 0.00048, env: 0.52, skyInt: 0.42, skyTint: [1.62, 0.70, 0.26], snow: 0.0, wet: 1.0 },
+  { sunColor: 0xff9648, sunInt: 4.0, hemiSky: 0xffa874, hemiGnd: 0x263646, hemiInt: 0.34, fog: 0xb87848, fogD: 0.00048, env: 0.68, skyInt: 0.86, skyTint: [1.02, 0.83, 0.78], snow: 0.0, wet: 1.0 },   // V4.12: golden-hour HDRI sky
   { sunColor: 0xa6b4e2, sunInt: 0.85, hemiSky: 0x2a385c, hemiGnd: 0x0b0d13, hemiInt: 0.50, fog: 0x090d1a, fogD: 0.00066, env: 0.62, skyInt: 0.92, skyTint: [1.0, 1.0, 1.02], snow: 0.0, wet: 1.0 },
 ];
 
@@ -143,7 +143,7 @@ export const DEST_FRAC = [0.113, 0.300, 0.453, 0.660, 0.893];
 // physics: multipliers on the garage engine/tire setup — top (top speed), accel (acceleration),
 // steer (lateral response), grip (max lateral speed), roll (body roll & pitch lean).
 // V4.10.1: single version constant (document <title>, credits footer, diagnostics all read this)
-export const GAME_VERSION = '4.11.0';
+export const GAME_VERSION = '4.12.0';
 export const GAME_VERSION_LABEL = 'SNOW DRIFT 3D · V' + GAME_VERSION;
 export const CAR_CATS = [
   { id: 'all', name: '전체' },
@@ -232,7 +232,7 @@ export const TIME_MODES = [
 ];
 export const TIME_VIS = {
   day:    { sunColor: 0xfff0da, sunInt: 4.8, hemiSky: 0x9dc0f0, hemiGnd: 0xaeb6c2, hemiInt: 0.46, fog: 0xb6cee4, fogD: 0.00042, env: 0.62, skyInt: 0.87, skyTint: [0.80, 0.88, 1.04], skyKey: 'alpine', envKey: 'alpine', sunDir: [0.32, 0.72, 0.62], lightK: 0.16, lamp: 0.18 },
-  sunset: { sunColor: 0xff8438, sunInt: 4.2, hemiSky: 0xffa874, hemiGnd: 0x263646, hemiInt: 0.34, fog: 0xb87848, fogD: 0.00048, env: 0.52, skyInt: 0.42, skyTint: [1.62, 0.70, 0.26], skyKey: 'coast',  envKey: 'coast',  sunDir: [0.40, 0.14, 0.90], lightK: 0.55, lamp: 0.80 },
+  sunset: { sunColor: 0xff9648, sunInt: 4.0, hemiSky: 0xffa874, hemiGnd: 0x263646, hemiInt: 0.34, fog: 0xb87848, fogD: 0.00048, env: 0.68, skyInt: 0.86, skyTint: [1.02, 0.83, 0.78], skyKey: 'golden', envKey: 'golden', sunDir: [0.40, 0.14, 0.90], lightK: 0.55, lamp: 0.80 },   // V4.12: CC0 "The Sky Is On Fire" HDRI sky + env
   night:  { sunColor: 0x9fb0e0, sunInt: 0.62, hemiSky: 0x283454, hemiGnd: 0x0a0b10, hemiInt: 0.42, fog: 0x080b16, fogD: 0.00088, env: 0.58, skyInt: 0.66, skyTint: [1.0, 1.0, 1.02], skyKey: 'city',  envKey: 'city',   sunDir: [-0.35, 0.55, 0.55], lightK: 0.96, lamp: 1.00 },
 };
 export const WEATHER_MODES = [

@@ -620,17 +620,20 @@ export function makePowderAtlasTexture() {
 // asymmetric lit interiors (warm tungsten / cool LED), blinds & furniture silhouettes.
 // Returns { map, emissive, litRatio } — litRatio stays in the 20-35 % band.
 const FACADE_VARIANTS = [
-  { wall: '#1e2127', slab: '#3a3f47', spandrel: '#111823', glassA: '#080d15', glassB: '#22354a', warm: 0.80, litTarget: 0.42 }, // residential warm
-  { wall: '#1b2027', slab: '#363c45', spandrel: '#10161f', glassA: '#070c13', glassB: '#1f3044', warm: 0.36, litTarget: 0.42 }, // office cool
-  { wall: '#1d1f25', slab: '#383c44', spandrel: '#10151e', glassA: '#080c14', glassB: '#213146', warm: 0.58, litTarget: 0.42 }, // mixed
-  { wall: '#1e2023', slab: '#3b3f43', spandrel: '#0f141b', glassA: '#070b11', glassB: '#1e2c3c', warm: 0.68, litTarget: 0.42 }, // hotel dark glass
+  { wall: '#20242b', slab: '#3d434c', spandrel: '#0f1620', glassA: '#070c14', glassB: '#243850', warm: 0.78, litTarget: 0.33 }, // residential warm
+  { wall: '#1c2128', slab: '#39404a', spandrel: '#0e141d', glassA: '#060b12', glassB: '#22354b', warm: 0.20, litTarget: 0.39 }, // office cool
+  { wall: '#1e2127', slab: '#3b4048', spandrel: '#10161f', glassA: '#070c13', glassB: '#223247', warm: 0.52, litTarget: 0.36 }, // mixed
+  { wall: '#1f2125', slab: '#3e4247', spandrel: '#0e131a', glassA: '#060a10', glassB: '#1d2b3c', warm: 0.64, litTarget: 0.29 }, // hotel dark glass
 ];
-const FACADE_WARM = ['#ffd9a3', '#ffcf8e', '#ffe6c2', '#f6c07c', '#ffe0b0'];
-const FACADE_COOL = ['#cfe0f5', '#bdd4f0', '#e2ecf7', '#aac6e6', '#d7e8f5'];
+const FACADE_WARM = ['#ffd9a3', '#ffcf8e', '#ffe2ba', '#f3bd78', '#ffe7c8', '#f7d6a8'];
+const FACADE_COOL = ['#cfe0f5', '#bdd4f0', '#dbe8f6', '#aac6e6', '#c8e2e8', '#e6eef8'];
 
+// V4.12: finer office curtain wall — 12 bays × 8 floors per 32 m × 21.6 m tile (2.67 m module) with sub-pane mullions,
+// slab/spandrel bands, and realistic interior lighting (ceiling coves · partial blinds · furniture/occupant silhouettes ·
+// mixed dim/full rooms) instead of the old flat, oversized yellow panes.
 export function makeFacadeTexture(variant = 0) {
   const V = FACADE_VARIANTS[variant % 4];
-  const S = 1024, bays = 8, floors = 6, cw = S / bays, ch = S / floors;
+  const S = 1024, bays = 12, floors = 8, cw = S / bays, ch = S / floors;
   const c = makeCanvas(S, S), ctx = c.getContext('2d');
   const ce = makeCanvas(S, S), ectx = ce.getContext('2d');
   const rnd = mulberry32(4200 + variant * 131);
@@ -640,98 +643,133 @@ export function makeFacadeTexture(variant = 0) {
   const bg = ctx.createLinearGradient(0, 0, 0, S);
   bg.addColorStop(0, V.glassB); bg.addColorStop(0.5, V.glassA); bg.addColorStop(1, V.glassB);
   ctx.fillStyle = bg; ctx.fillRect(0, 0, S, S);
+  // faint sky/building reflection sweep over the whole glass curtain
+  {
+    const sg = ctx.createLinearGradient(0, 0, S, S);
+    sg.addColorStop(0, 'rgba(110,145,190,0.07)'); sg.addColorStop(0.35, 'rgba(110,145,190,0)'); sg.addColorStop(0.7, 'rgba(150,175,210,0.05)'); sg.addColorStop(1, 'rgba(110,145,190,0)');
+    ctx.fillStyle = sg; ctx.fillRect(0, 0, S, S);
+  }
 
+  // per-floor occupancy bias: some floors mostly dark / cleaning lights only, others busy
   const floorBias = [];
-  for (let f = 0; f < floors; f++) floorBias.push([0.25, 0.95, 0.18, 0.62, 1.25, 0.34][(f + variant) % 6]);
+  for (let f = 0; f < floors; f++) floorBias.push([0.35, 1.15, 0.22, 0.85, 1.25, 0.48, 1.05, 0.30][(f * 3 + variant) % 8]);
 
   let litCount = 0;
   const total = bays * floors;
-  const SLAB = 15, SPANDREL = 30;
+  const SLAB = 7, SPANDREL = 22;
   for (let f = 0; f < floors; f++) {
     const y0 = Math.round(f * ch);
     const fh = Math.round((f + 1) * ch) - y0;
-    // concrete floor-slab edge: lit top face + shadowed underside
+    // floor-slab edge: lit top face + shadowed underside
     const sg = ctx.createLinearGradient(0, y0, 0, y0 + SLAB);
-    sg.addColorStop(0, '#565c66'); sg.addColorStop(0.16, V.slab); sg.addColorStop(0.82, V.wall); sg.addColorStop(1, '#0b0d10');
+    sg.addColorStop(0, '#616873'); sg.addColorStop(0.18, V.slab); sg.addColorStop(0.85, V.wall); sg.addColorStop(1, '#0a0c0f');
     ctx.fillStyle = sg; ctx.fillRect(0, y0, S, SLAB);
-    // dark spandrel glass band at the base of each floor + aluminium cap
+    // dark spandrel glass band at the base of each floor + thin aluminium cap
     const sp = ctx.createLinearGradient(0, y0 + fh - SPANDREL, 0, y0 + fh);
-    sp.addColorStop(0, V.spandrel); sp.addColorStop(0.75, V.glassA); sp.addColorStop(1, V.glassB);
+    sp.addColorStop(0, V.spandrel); sp.addColorStop(0.72, V.glassA); sp.addColorStop(1, V.glassB);
     ctx.fillStyle = sp; ctx.fillRect(0, y0 + fh - SPANDREL, S, SPANDREL);
-    ctx.fillStyle = 'rgba(220,228,238,0.20)'; ctx.fillRect(0, y0 + fh - SPANDREL, S, 1.5);
-    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, y0 + fh - 2, S, 2);
+    ctx.fillStyle = 'rgba(214,222,232,0.20)'; ctx.fillRect(0, y0 + fh - SPANDREL, S, 1.2);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(0, y0 + fh - 1.6, S, 1.6);
     for (let b = 0; b < bays; b++) {
       const x0 = Math.round(b * cw);
       const bw = Math.round((b + 1) * cw) - x0;
-      const wx = x0 + 2, ww = bw - 4, wy = y0 + SLAB + 2, wh = fh - SLAB - SPANDREL - 4;
-      // vision glass: sky reflection gradient (lighter top) + per-pane tint
+      const wx = x0 + 2, ww = bw - 4, wy = y0 + SLAB + 1.5, wh = fh - SLAB - SPANDREL - 3;
+      // ---- unlit vision glass: sky reflection gradient + per-pane tint + subtle sheen
       const gTint = rnd();
-      const top = gTint < 0.33 ? '#2e4560' : gTint < 0.66 ? V.glassB : '#1a2736';
+      const top = gTint < 0.33 ? '#2f4863' : gTint < 0.66 ? V.glassB : '#1a2837';
       const gg = ctx.createLinearGradient(0, wy, 0, wy + wh);
-      gg.addColorStop(0, top); gg.addColorStop(0.42, V.glassA); gg.addColorStop(1, '#0a0f16');
+      gg.addColorStop(0, top); gg.addColorStop(0.42, V.glassA); gg.addColorStop(1, '#080d14');
       ctx.fillStyle = gg; ctx.fillRect(wx, wy, ww, wh);
-      // diagonal sky sheen
-      if (rnd() < 0.30) {
-        ctx.fillStyle = 'rgba(140,170,205,0.09)';
-        ctx.beginPath(); ctx.moveTo(wx, wy + wh * (0.45 + rnd() * 0.3)); ctx.lineTo(wx + ww * (0.4 + rnd() * 0.4), wy); ctx.lineTo(wx + ww * 0.92, wy); ctx.lineTo(wx, wy + wh); ctx.closePath(); ctx.fill();
+      if (rnd() < 0.34) {
+        ctx.fillStyle = 'rgba(140,170,205,0.08)';
+        ctx.beginPath(); ctx.moveTo(wx, wy + wh * (0.45 + rnd() * 0.3)); ctx.lineTo(wx + ww * (0.35 + rnd() * 0.4), wy); ctx.lineTo(wx + ww * 0.9, wy); ctx.lineTo(wx, wy + wh); ctx.closePath(); ctx.fill();
       }
-      // venetian blinds on some dark panes
-      if (rnd() < 0.22) {
-        const drop = wh * (0.25 + rnd() * 0.5);
-        ctx.fillStyle = 'rgba(16,20,26,0.72)';
-        for (let yy = wy + 2; yy < wy + drop; yy += 6) ctx.fillRect(wx + 1, yy, ww - 2, 2.2);
+      // closed blinds on some dark offices (horizontal slats catch a little ambient light)
+      if (rnd() < 0.26) {
+        const drop = wh * (0.2 + rnd() * 0.6);
+        ctx.fillStyle = 'rgba(24,29,36,0.78)';
+        for (let yy = wy + 1.5; yy < wy + drop; yy += 4.2) ctx.fillRect(wx + 1, yy, ww - 2, 1.7);
+        ctx.fillStyle = 'rgba(150,166,186,0.10)';
+        for (let yy = wy + 2.6; yy < wy + drop; yy += 4.2) ctx.fillRect(wx + 1, yy, ww - 2, 0.7);
       }
-      // aluminium mullion (centre) + transom
-      ctx.fillStyle = 'rgba(10,12,16,0.9)';
-      ctx.fillRect(wx + ww / 2 - 1.2, wy, 2.4, wh);
-      ctx.fillStyle = 'rgba(190,200,212,0.16)';
-      ctx.fillRect(wx + ww / 2 - 1.2, wy, 0.8, wh);
-      ctx.fillStyle = 'rgba(8,10,14,0.85)'; ctx.fillRect(wx, wy + wh * 0.30, ww, 1.8);
-      // reveal shadow at the top / sides of the opening
-      ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(wx, wy, ww, 2);
-      // vertical aluminium fin on the bay line
-      ctx.fillStyle = V.wall; ctx.fillRect(x0 - 2, y0 + SLAB, 4, fh - SLAB - SPANDREL + 2);
-      ctx.fillStyle = 'rgba(210,220,232,0.14)'; ctx.fillRect(x0 - 2, y0 + SLAB, 1.2, fh - SLAB - SPANDREL + 2);
-      // lit?
-      const p = V.litTarget * floorBias[f] * 1.18;
+      // dim security / night-light glow behind a few dark panes
+      if (rnd() < 0.10) {
+        ctx.fillStyle = 'rgba(150,170,195,0.10)'; ctx.fillRect(wx + ww * 0.1, wy + wh * 0.6, ww * 0.8, wh * 0.34);
+      }
+      // ---- lit room?
+      const p = V.litTarget * floorBias[f] * 1.05;
       if (rl() < p) {
         litCount++;
         const warm = rnd() < V.warm;
         const pal = warm ? FACADE_WARM : FACADE_COOL;
         const col = pal[Math.floor(rnd() * pal.length)];
-        const bright = 0.5 + rnd() * 0.45;
-        const drawPane = (g, alpha) => {
+        const bright = 0.30 + rnd() * 0.55;
+        // a lit room is rarely a flat fill: ceiling cove bright, back wall mid, floor/furniture dark
+        const drawPane = (g, alpha, em) => {
           g.save(); g.globalAlpha = alpha;
+          // interior ambient gradient
           const lg = g.createLinearGradient(0, wy, 0, wy + wh);
-          lg.addColorStop(0, col); lg.addColorStop(0.5, col); lg.addColorStop(1, warm ? '#f3ddb9' : '#c9d8e8');
-          g.fillStyle = lg; g.fillRect(wx + 1, wy + 1, ww - 2, wh - 2);
-          // ceiling light cove at the top of the room
-          g.fillStyle = 'rgba(255,255,255,0.42)'; g.fillRect(wx + 3, wy + 3, ww - 6, 2.5);
-          // blinds
-          if (rnd() < 0.36) {
-            const drop = wh * (0.25 + rnd() * 0.55);
-            g.fillStyle = 'rgba(18,20,26,0.58)';
-            for (let yy = wy + 2; yy < wy + 2 + drop; yy += 5) g.fillRect(wx + 1, yy, ww - 2, 2.4);
+          lg.addColorStop(0, col); lg.addColorStop(0.28, col); lg.addColorStop(0.72, warm ? '#d9b98c' : '#9fb4cc'); lg.addColorStop(1, warm ? '#7a6244' : '#55677c');
+          g.fillStyle = lg; g.fillRect(wx + 0.5, wy + 0.5, ww - 1, wh - 1);
+          // ceiling light coves: 1–3 short bright bars just under the ceiling
+          const nCove = 1 + Math.floor(rnd() * 3);
+          g.fillStyle = 'rgba(255,255,255,0.75)';
+          for (let k = 0; k < nCove; k++) g.fillRect(wx + 4 + (k / nCove) * (ww - 8) + 2, wy + 3 + (k % 2) * 2.2, (ww - 10) / nCove - 4, 1.6);
+          // back wall / corridor darker band
+          g.fillStyle = 'rgba(20,22,28,0.30)';
+          g.fillRect(wx + 2, wy + wh * 0.30, ww - 4, wh * 0.16);
+          // partial venetian blinds (slats from the top, letting the lower half glow)
+          if (rnd() < 0.48) {
+            const drop = wh * (0.15 + rnd() * 0.6);
+            g.fillStyle = 'rgba(16,19,24,0.55)';
+            for (let yy = wy + 1.5; yy < wy + 1.5 + drop; yy += 4.4) g.fillRect(wx + 1, yy, ww - 2, 2.0);
           }
-          // furniture / occupant silhouette
-          if (rnd() < 0.30) {
-            g.fillStyle = 'rgba(12,14,20,0.55)';
-            const fx = wx + 5 + rnd() * (ww - 24), fh2 = 8 + rnd() * (wh * 0.32);
-            g.fillRect(fx, wy + wh - fh2, 8 + rnd() * 10, fh2);
+          // furniture silhouettes along the floor line
+          const nFurn = Math.floor(rnd() * 3);
+          for (let k = 0; k < nFurn; k++) {
+            g.fillStyle = 'rgba(12,14,20,0.5)';
+            const fx = wx + 3 + rnd() * (ww - 26), fw = 8 + rnd() * 16, fh2 = 6 + rnd() * (wh * 0.24);
+            g.fillRect(fx, wy + wh - fh2, fw, fh2);
           }
-          // interior partition wall shadow
-          if (rnd() < 0.3) { g.fillStyle = 'rgba(10,12,16,0.35)'; g.fillRect(wx + ww * (0.25 + rnd() * 0.4), wy, 2.5, wh); }
-          // mullion shadow over lit pane
-          g.fillStyle = 'rgba(8,10,14,0.9)'; g.fillRect(wx + ww / 2 - 1.2, wy, 2.4, wh); g.fillRect(wx, wy, ww, 1.4);
+          // occasional occupant / standing silhouette
+          if (rnd() < 0.16) {
+            g.fillStyle = 'rgba(10,12,18,0.62)';
+            const px = wx + 8 + rnd() * (ww - 20), ph2 = wh * (0.28 + rnd() * 0.14);
+            g.fillRect(px, wy + wh - ph2, 4.2, ph2 * 0.72);
+            g.beginPath(); g.arc(px + 2.1, wy + wh - ph2 * 0.8, 3.0, 0, 6.283); g.fill();
+          }
+          // interior partition / column
+          if (rnd() < 0.26) { g.fillStyle = 'rgba(10,12,16,0.34)'; g.fillRect(wx + ww * (0.22 + rnd() * 0.5), wy, 2.2, wh); }
+          // sub-pane mullions & transom shadow over the lit pane
+          g.fillStyle = 'rgba(7,9,13,0.92)';
+          g.fillRect(wx + ww / 2 - 1.0, wy, 2.0, wh);
+          g.fillRect(wx, wy + wh * 0.32, ww, 1.6);
+          g.fillRect(wx, wy, ww, 1.2);
+          if (em) { // emissive map: keep only the glow, slightly darker at edges
+            g.globalCompositeOperation = 'source-over';
+          }
           g.restore();
         };
-        drawPane(ctx, bright);
-        drawPane(ectx, bright);
+        drawPane(ctx, bright, false);
+        drawPane(ectx, bright * 0.94, true);
       }
+      // ---- exterior mullion grid over every pane (centre vertical + transom)
+      ctx.fillStyle = 'rgba(9,11,15,0.9)';
+      ctx.fillRect(wx + ww / 2 - 0.9, wy, 1.8, wh);
+      ctx.fillStyle = 'rgba(186,198,212,0.18)';
+      ctx.fillRect(wx + ww / 2 - 0.9, wy, 0.7, wh);
+      ctx.fillStyle = 'rgba(8,10,14,0.85)'; ctx.fillRect(wx, wy + wh * 0.32, ww, 1.4);
+      ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(wx, wy, ww, 1.4);
+      // vertical aluminium fin on the bay line
+      ctx.fillStyle = V.wall; ctx.fillRect(x0 - 1.6, y0 + SLAB, 3.2, fh - SLAB - SPANDREL + 2);
+      ctx.fillStyle = 'rgba(215,224,236,0.16)'; ctx.fillRect(x0 - 1.6, y0 + SLAB, 1.0, fh - SLAB - SPANDREL + 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(x0 + 1.4, y0 + SLAB, 1.0, fh - SLAB - SPANDREL + 2);
+      // faint floor-to-floor horizontal mullion at the transom height
+      if (b === 0) { ctx.fillStyle = 'rgba(204,214,226,0.08)'; ctx.fillRect(0, y0 + fh - SPANDREL - 1, S, 1); }
     }
   }
   // subtle vertical weather streaks on the slab bands (tileable)
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 46; i++) {
     const x = Math.floor(rnd() * S);
     ctx.fillStyle = `rgba(0,0,0,${0.03 + rnd() * 0.05})`;
     ctx.fillRect(x, 0, 1 + Math.floor(rnd() * 2), S);
@@ -741,9 +779,6 @@ export function makeFacadeTexture(variant = 0) {
   return { map, emissive, litRatio: litCount / total };
 }
 
-// Ground-floor retail podium tile: 4 shops (16 m) x one storey. V4.0: quiet luxury street —
-// matte charcoal / bronze shopfronts, thin metal canopy with a warm soffit light line and restrained
-// wide-tracked typography (cream / champagne). 4 distinct sign sets; no primary colours.
 const RETAIL_SIGN_SETS = [
   [['ATELIER', '#EADFC6'], ['ROASTERY', '#D9B877'], ['BISTRO', '#EADFC6'], ['GALLERY', '#D9B877']],
   [['BOUTIQUE', '#D9B877'], ['LOUNGE', '#EADFC6'], ['STUDIO', '#EADFC6'], ['SALON', '#D9B877']],
@@ -990,66 +1025,133 @@ export function makeMirrorGradientTexture() {
 
 // palm frond card (alpha) — V3.2 fuller, overlapping tapered leaflets (no comb/brush look)
 export function makePalmFrondTexture() {
-  const W = 256, H = 512, c = makeCanvas(W, H), ctx = c.getContext('2d');
+  // V4.12: realistic pinnate palm frond card — a slender rachis with ~70 pairs of narrow, tapering pinnae
+  // (leaflets) rather than the old blobby painted blades. Base (stem) at the bottom-centre, tip at the top.
+  // 512 × 1024 canvas, drawn with anti-aliased quadratic blades + a lighter midrib vein on every leaflet.
+  const W = 512, H = 1024, c = makeCanvas(W, H), ctx = c.getContext('2d');
   ctx.clearRect(0, 0, W, H);
-  const rnd = mulberry32(991);
-  // central rib from bottom centre upward (tapered)
-  const ribG = ctx.createLinearGradient(0, H, 0, 0);
-  ribG.addColorStop(0, '#24431a'); ribG.addColorStop(0.5, '#31551f'); ribG.addColorStop(1, '#4c6b2a');
-  const drawBlade = (side, y, len, droop, w0, w1, c0, c1, c2) => {
-    const segs = 9;
-    const bx = W / 2;
-    const pt = (t) => {
-      // quadratic curve: leaves the rib slightly upward, then arches down toward the tip
-      const p0x = bx, p0y = y, p1x = bx + side * len * 0.56, p1y = y - len * 0.14, p2x = bx + side * len, p2y = y + droop;
-      const u = 1 - t;
-      return [u * u * p0x + 2 * u * t * p1x + t * t * p2x, u * u * p0y + 2 * u * t * p1y + t * t * p2y];
-    };
-    ctx.lineCap = 'round';
+  const rnd = mulberry32(9917);
+  const bx = W * 0.5;
+  const rachisX = (t) => bx + Math.sin(t * 2.2) * 6;           // gentle natural sway of the stem
+  // palette: deep tropical green with yellow-green highlights, slightly olive variety per leaflet
+  const GREEN = [
+    ['#1d3d17', '#2c5c22', '#487f2e', '#6a9a3c'],
+    ['#22461a', '#336826', '#528c33', '#79a845'],
+    ['#1a3a16', '#285121', '#3f7329', '#5e8f36'],
+    ['#26491c', '#3a6d28', '#5a9437', '#82b04c'],
+  ];
+  const drawPinna = (y0, side, len, droop, w0, pal, shade, bend) => {
+    // quadratic blade: leaves the rachis angled toward the tip, arches slightly and narrows to a point
+    const x0 = rachisX(1 - y0 / H);
+    const p0x = x0, p0y = y0;
+    const p1x = x0 + side * len * 0.52, p1y = y0 - len * 0.34 * bend;
+    const p2x = x0 + side * len * 0.94, p2y = y0 - len * 0.62 + droop;
+    const pt = (t) => { const u = 1 - t; return [u * u * p0x + 2 * u * t * p1x + t * t * p2x, u * u * p0y + 2 * u * t * p1y + t * t * p2y]; };
+    const segs = 8;
     for (let j = 0; j < segs; j++) {
       const t0 = j / segs, t1 = (j + 1) / segs, tm = (t0 + t1) / 2;
-      const [x0, y0] = pt(t0), [x1, y1] = pt(t1);
-      const g = ctx.createLinearGradient(x0, y0, x1, y1);
-      const col = tm < 0.45 ? c0 : tm < 0.8 ? c1 : c2;
-      g.addColorStop(0, col); g.addColorStop(1, col);
-      ctx.strokeStyle = g;
-      ctx.lineWidth = Math.max(1.4, w0 + (w1 - w0) * Math.pow(tm, 0.8));
-      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      const [xa, ya] = pt(t0), [xb2, yb2] = pt(t1);
+      const col = tm < 0.4 ? pal[0] : tm < 0.72 ? pal[1] : tm < 0.9 ? pal[2] : pal[3];
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = shade;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1.0, (w0 * (1 - tm * 0.86)) * (0.9 + 0.12 * Math.sin(tm * 9)));
+      ctx.beginPath(); ctx.moveTo(xa, ya); ctx.lineTo(xb2, yb2); ctx.stroke();
+    }
+    // midrib vein: a thin lighter line running down the leaflet, plus a slightly darker underside edge
+    ctx.globalAlpha = shade * 0.55;
+    ctx.strokeStyle = pal[3];
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    for (let j = 0; j <= segs; j++) { const [vx, vy] = pt(j / segs); if (j === 0) ctx.moveTo(vx, vy); else ctx.lineTo(vx, vy); }
+    ctx.stroke();
+    ctx.globalAlpha = shade;
+  };
+  // ---- back layer (darker, offset half a step, shorter) so the crown reads dense from every angle
+  const drawLayer = (layer) => {
+    const N = layer === 0 ? 62 : 74;
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = 0; i < N; i++) {
+        const t = (i + (layer === 0 ? 0.5 : 0)) / N;             // 0 at stem base .. 1 at tip
+        const y = H - 18 - t * (H - 34);
+        // width envelope: pinnae longest around 35-55 % up the frond, short near the stem, short at the tip
+        const env = Math.pow(Math.sin(Math.PI * Math.min(1, 0.08 + 0.92 * t)), 0.62);
+        const len = (W * 0.47) * env * (0.82 + rnd() * 0.28) * (layer === 0 ? 0.86 : 1.0);
+        const droop = (rnd() - 0.35) * 26 + t * 10;
+        const w0 = layer === 0 ? 5.2 + rnd() * 1.6 : 6.2 + rnd() * 2.2;
+        const pal = GREEN[Math.floor(rnd() * GREEN.length)];
+        const shade = layer === 0 ? 0.86 : 0.96 + rnd() * 0.04;
+        const bend = 0.82 + rnd() * 0.22;
+        drawPinna(y, side, len, droop, w0, pal, shade, bend);
+      }
     }
   };
-  // two layers: a darker back layer offset by half a step, then the main lighter layer → dense crown
-  const greens = [
-    ['#1f4518', '#2a5a1f', '#3f6f28'],
-    ['#25521c', '#336d27', '#4f8430'],
-    ['#2c5e21', '#3c7a2d', '#5f9639'],
-    ['#2f6a2c', '#458a36', '#6aa243'],
-  ];
-  for (let layer = 0; layer < 2; layer++) {
-    const n = layer === 0 ? 40 : 46;
-    for (let side = -1; side <= 1; side += 2) {
-      for (let i = 0; i < n; i++) {
-        const t = (i + (layer === 0 ? 0.5 : 0)) / n;
-        const y = H - 26 - t * (H - 56);
-        const prof = Math.sin(Math.PI * (0.10 + 0.84 * Math.min(1, t)));
-        const len = (52 + 70 * prof) * (0.86 + rnd() * 0.26);
-        const droop = len * (0.30 + 0.20 * t) * (0.85 + rnd() * 0.3);
-        const w0 = layer === 0 ? 8 + rnd() * 3 : 10 + rnd() * 4; // thick at the rib, tapering to a point
-        const w1 = 1.6 + rnd() * 1.4;
-        const pal = greens[(layer === 0 ? 0 : 1) + Math.floor(rnd() * (layer === 0 ? 2 : 3))];
-        drawBlade(side, y, len, droop, w0, w1, pal[0], pal[1], pal[2]);
-      }
+  drawLayer(0);
+  // ---- stem / rachis drawn between the back and front leaflet layers
+  {
+    const grad = ctx.createLinearGradient(0, H, 0, 0);
+    grad.addColorStop(0, '#5b5226'); grad.addColorStop(0.35, '#4b5a22'); grad.addColorStop(0.8, '#5c7529'); grad.addColorStop(1, '#7d9038');
+    ctx.globalAlpha = 1;
+    for (let j = 0; j < 14; j++) {
+      const t0 = j / 14, t1 = (j + 1) / 14;
+      const y0 = H - 6 - t0 * (H - 14), y1 = H - 6 - t1 * (H - 14);
+      ctx.strokeStyle = grad; ctx.lineCap = 'round';
+      ctx.lineWidth = 11 - 7.5 * (t0 + t1) / 2;
+      ctx.beginPath(); ctx.moveTo(rachisX(t0), y0); ctx.lineTo(rachisX(t1), y1); ctx.stroke();
     }
-    if (layer === 0) {
-      // rib drawn between the back and front leaflet layers so it sits on top of the back layer
-      ctx.strokeStyle = ribG; ctx.lineCap = 'round';
-      for (let j = 0; j < 10; j++) {
-        const t0 = j / 10, t1 = (j + 1) / 10;
-        ctx.lineWidth = 10 - 6 * (t0 + t1) / 2;
-        ctx.beginPath(); ctx.moveTo(W / 2 + 2 * Math.sin(t0 * 3.14), H - 8 - t0 * (H - 16)); ctx.lineTo(W / 2 + 2 * Math.sin(t1 * 3.14), H - 8 - t1 * (H - 16)); ctx.stroke();
-      }
+    // highlight rim along the stem
+    ctx.strokeStyle = 'rgba(190,205,120,0.35)'; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let j = 0; j <= 24; j++) { const t = j / 24; const x = rachisX(t) - (4.2 - 2.6 * t), y = H - 6 - t * (H - 14); if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+    ctx.stroke();
+  }
+  drawLayer(1);
+  // tip leaflet spray
+  for (let k = 0; k < 5; k++) {
+    const pal = GREEN[k % GREEN.length];
+    drawPinna(38 + k * 5, k % 2 ? 1 : -1, 34 - k * 4, 2, 3.4, pal, 0.95, 1.0);
+  }
+  ctx.globalAlpha = 1;
+  const t = canvasTex(c, { srgb: true, repeat: false, aniso: 4 });
+  return t;
+}
+
+// V4.12: palm trunk — leaf-scar rings + fibrous vertical grain (canvas 256 × 512, repeats vertically)
+export function makePalmTrunkTexture() {
+  const W = 256, H = 512, c = makeCanvas(W, H), ctx = c.getContext('2d');
+  const rnd = mulberry32(5123);
+  const g = ctx.createLinearGradient(0, 0, W, 0);
+  g.addColorStop(0, '#4a3f30'); g.addColorStop(0.35, '#6d5d47'); g.addColorStop(0.62, '#77664d'); g.addColorStop(1, '#3d3428');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // vertical fibre streaks
+  for (let i = 0; i < 900; i++) {
+    const x = rnd() * W, y = rnd() * H, len = 14 + rnd() * 70;
+    const v = rnd() < 0.5 ? 0 : 255;
+    ctx.strokeStyle = `rgba(${v},${v * 0.92},${v * 0.78},${0.03 + rnd() * 0.07})`;
+    ctx.lineWidth = 1 + rnd() * 2.2;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rnd() - 0.5) * 4, y + len); ctx.stroke();
+  }
+  // leaf-scar rings: dark groove + raised lighter band every 46 px (tileable: 11 rings + edge)
+  for (let y = 12; y < H; y += 46) {
+    const wave = (x) => Math.sin(x * 0.045 + y) * 2.2;
+    // shadow groove
+    ctx.strokeStyle = 'rgba(22,17,12,0.78)'; ctx.lineWidth = 5;
+    ctx.beginPath(); for (let x = 0; x <= W; x += 8) { const yy = y + wave(x); if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy); } ctx.stroke();
+    // raised lip below the groove
+    ctx.strokeStyle = 'rgba(196,176,140,0.34)'; ctx.lineWidth = 2.4;
+    ctx.beginPath(); for (let x = 0; x <= W; x += 8) { const yy = y + 5 + wave(x); if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy); } ctx.stroke();
+    // scar diamonds on the ridge
+    for (let k = 0; k < 5; k++) {
+      const sx = 18 + k * 52 + (rnd() - 0.5) * 16, sy = y - 14 + (rnd() - 0.5) * 6;
+      ctx.fillStyle = 'rgba(30,24,16,0.34)';
+      ctx.beginPath(); ctx.ellipse(sx, sy, 9 + rnd() * 5, 4 + rnd() * 2, 0.2, 0, 6.283); ctx.fill();
     }
   }
-  return canvasTex(c, { srgb: true, repeat: false });
+  // darken edges for a cylindrical read
+  const sh = ctx.createLinearGradient(0, 0, W, 0);
+  sh.addColorStop(0, 'rgba(0,0,0,0.32)'); sh.addColorStop(0.28, 'rgba(0,0,0,0)'); sh.addColorStop(0.72, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.36)');
+  ctx.fillStyle = sh; ctx.fillRect(0, 0, W, H);
+  return canvasTex(c, { srgb: true, repeat: true, aniso: 4 });
 }
 
 // car licence plate (white Korean-style plate with dark text)

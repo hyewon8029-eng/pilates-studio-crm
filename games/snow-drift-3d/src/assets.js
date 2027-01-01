@@ -16,6 +16,10 @@ export const ASSET_FILES = {
   bark: './assets/tree_bark.jpg',
   emblem: './assets/emblem_gold_alpine.webp',
   emblemMetal: './assets/emblem_gold_alpine_m.png',
+  // V4.12: Poly Haven CC0 pine twig cards (pine_tree_01) + jacaranda broadleaf fronds (jacaranda_tree) for realistic vegetation
+  pineA: './assets/veg/pine_sprig_a.webp', pineASnow: './assets/veg/pine_sprig_a_snow.webp',
+  pineB: './assets/veg/pine_sprig_b.webp', pineBSnow: './assets/veg/pine_sprig_b_snow.webp',
+  jacA: './assets/veg/jacaranda_a.webp', jacC: './assets/veg/jacaranda_c.webp',
 };
 
 // V3.1 realistic traffic (vinish.dev "Free Realistic Car 3D Models", CC BY 4.0 — original designs, no logos)
@@ -41,8 +45,14 @@ const PH_TEX = {
   // V4.11 CC0 1k PBR (Poly Haven asphalt_02) — ARM 팩(R=AO · G=Roughness · B=Metal)으로 텍스처 1장을 3역할에 쓴다
   asphalt: './assets/gfx_v411/asphalt_02_diff.webp', asphaltN: './assets/gfx_v411/asphalt_02_nor_gl.webp', asphaltArm: './assets/gfx_v411/asphalt_02_arm.webp',
   // V4.11 CC0 1k concrete (Poly Haven concrete_layers_02 → 터널·교각 벽 · concrete_wall_007 → 방음벽)
-  concreteLayers: './assets/gfx_v411/concrete_layers_02_diff.webp', concreteLayersN: './assets/gfx_v411/concrete_layers_02_nor_gl.webp', concreteLayersArm: './assets/gfx_v411/concrete_layers_02_arm.webp',
-  concreteWall: './assets/gfx_v411/concrete_wall_007_diff.webp', concreteWallN: './assets/gfx_v411/concrete_wall_007_nor_gl.webp', concreteWallArm: './assets/gfx_v411/concrete_wall_007_arm.webp',
+  // V4.12: 1K CC0 sets (Poly Haven) — rock cliffs/seaside/alpine outcrops, dry asphalt, 1K concrete (tunnel · sound barrier · marina walls)
+  rockFace: './assets/gfx_v412/rock_face_03_diff.webp', rockFaceN: './assets/gfx_v412/rock_face_03_nor_gl.webp', rockFaceArm: './assets/gfx_v412/rock_face_03_arm.webp',
+  seasideRock: './assets/gfx_v412/seaside_rock_diff.webp', seasideRockN: './assets/gfx_v412/seaside_rock_nor_gl.webp', seasideRockArm: './assets/gfx_v412/seaside_rock_arm.webp',
+  rockWall: './assets/gfx_v412/rock_wall_02_diff.webp', rockWallN: './assets/gfx_v412/rock_wall_02_nor_gl.webp', rockWallArm: './assets/gfx_v412/rock_wall_02_arm.webp',
+  aerialRocks: './assets/gfx_v412/aerial_rocks_02_diff.webp', aerialRocksN: './assets/gfx_v412/aerial_rocks_02_nor_gl.webp', aerialRocksArm: './assets/gfx_v412/aerial_rocks_02_arm.webp',
+  asphalt04: './assets/gfx_v412/asphalt_04_diff.webp', asphalt04N: './assets/gfx_v412/asphalt_04_nor_gl.webp', asphalt04Arm: './assets/gfx_v412/asphalt_04_arm.webp',
+  concreteLayers: './assets/gfx_v412/concrete_layers_02_diff.webp', concreteLayersN: './assets/gfx_v412/concrete_layers_02_nor_gl.webp', concreteLayersArm: './assets/gfx_v412/concrete_layers_02_arm.webp',
+  concreteWall: './assets/gfx_v412/concrete_wall_007_diff.webp', concreteWallN: './assets/gfx_v412/concrete_wall_007_nor_gl.webp', concreteWallArm: './assets/gfx_v412/concrete_wall_007_arm.webp',
   // V4.0 Poly Haven CC0 PBR set — suite interior PBR (wood, marble, plaster, cedar)
   woodFloor: './assets/tex/wood_floor_diff.jpg', woodFloorN: './assets/tex/wood_floor_nor_gl.jpg', woodFloorR: './assets/tex/wood_floor_rough.jpg',
   marble: './assets/tex/marble_diff.jpg', marbleN: './assets/tex/marble_nor_gl.jpg', marbleR: './assets/tex/marble_rough.jpg',
@@ -56,6 +66,8 @@ const PH_HDRI = {
   city: './assets/hdri/city_night.hdr',
   // V4.11: Poly Haven CC0 1k "Shanghai Bund" night neon skyline + wet plaza — environment-map only for the Seoul rain-night preset
   seoul: './assets/gfx_v411/shanghai_bund_1k.hdr',
+  // V4.12: Poly Haven CC0 1k "The Sky Is On Fire" — dramatic golden-hour coastal sky (sky dome + environment for coast sunset / sunset preset)
+  golden: './assets/gfx_v412/the_sky_is_on_fire_1k.hdr',
 };
 
 // V3.3: 8 extra selectable player cars (vinish.dev Realistic Cars, CC BY 4.0) — NOT loaded at boot.
@@ -254,6 +266,8 @@ export async function loadAssets() {
     truck: L(ASSET_FILES.truck),
     sprigA: T(ASSET_FILES.sprigA), sprigASnow: T(ASSET_FILES.sprigASnow),
     sprigB: T(ASSET_FILES.sprigB), sprigBSnow: T(ASSET_FILES.sprigBSnow),
+    pineA: T(ASSET_FILES.pineA), pineASnow: T(ASSET_FILES.pineASnow), pineB: T(ASSET_FILES.pineB), pineBSnow: T(ASSET_FILES.pineBSnow),
+    jacA: T(ASSET_FILES.jacA), jacC: T(ASSET_FILES.jacC),
     bark: T(ASSET_FILES.bark),
     emblem: T(ASSET_FILES.emblem), emblemMetal: T(ASSET_FILES.emblemMetal),
   };
@@ -267,7 +281,7 @@ export async function loadAssets() {
   const res = {};
   keys.forEach((k, i) => { res[k] = vals[i]; });
 
-  for (const t of [res.sprigA, res.sprigASnow, res.sprigB, res.sprigBSnow]) {
+  for (const t of [res.sprigA, res.sprigASnow, res.sprigB, res.sprigBSnow, res.pineA, res.pineASnow, res.pineB, res.pineBSnow, res.jacA, res.jacC]) {
     t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   }
   res.bark.colorSpace = THREE.SRGBColorSpace; res.bark.wrapS = res.bark.wrapT = THREE.RepeatWrapping; res.bark.anisotropy = 4;
@@ -280,7 +294,7 @@ export async function loadAssets() {
     const t = res['tex_' + k];
     // albedo maps are sRGB; normal / roughness / AO / ARM data maps stay linear (V4.11: Arm = Poly Haven ARM pack)
     if (!/(N|R|Rough|Ao|Arm)$/.test(k)) t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = /^asphalt/.test(k) ? 8 : 4;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = /^(asphalt|rockFace|seasideRock)/.test(k) ? 8 : 4;
     if (k === 'asphaltAo' || /Arm$/.test(k)) t.channel = 0;
     texOut[k] = t;
   }
@@ -297,7 +311,7 @@ export async function loadAssets() {
 
   // V3.4: everything loaded once at boot is shared across every car rig / world chunk → protect from disposal
   for (const k of ['playerCar', 'truck', 'car_sedan', 'car_sport', 'car_suv', 'car_hatch']) markGltfShared(res[k]);
-  for (const k of ['sprigA', 'sprigASnow', 'sprigB', 'sprigBSnow', 'bark', 'emblem', 'emblemMetal']) res[k].userData.shared = true;
+  for (const k of ['sprigA', 'sprigASnow', 'sprigB', 'sprigBSnow', 'pineA', 'pineASnow', 'pineB', 'pineBSnow', 'jacA', 'jacC', 'bark', 'emblem', 'emblemMetal']) res[k].userData.shared = true;
   for (const t of Object.values(texOut)) t.userData.shared = true;
   for (const t of Object.values(hdri)) t.userData.shared = true;
 
@@ -309,6 +323,7 @@ export async function loadAssets() {
   return {
     playerCar: res.playerCar, truck: res.truck,
     sprigA: res.sprigA, sprigASnow: res.sprigASnow, sprigB: res.sprigB, sprigBSnow: res.sprigBSnow, bark: res.bark,
+    veg: { pineA: res.pineA, pineASnow: res.pineASnow, pineB: res.pineB, pineBSnow: res.pineBSnow, jacA: res.jacA, jacC: res.jacC },
     emblem: res.emblem, emblemMetal: res.emblemMetal,
     traffic, tex: texOut, hdri, lantern,
     streetLamp: props.streetLamp, picnicTable: props.picnicTable, bench: props.bench, barrier: props.barrier,

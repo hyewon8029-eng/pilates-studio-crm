@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import {
   makeSnowTextures, makeRoadTextures, makeGuardrailTexture, makeSignTexture, makeMountainTexture,
-  makeFacadeTexture, makeRetailTexture, makeNeonTexture, makeExitSignTexture, makePalmFrondTexture,
+  makeFacadeTexture, makeRetailTexture, makeNeonTexture, makeExitSignTexture, makePalmFrondTexture, makePalmTrunkTexture,
   makeSidewalkTexture, makeGrilleTexture, mulberry32, ROAD_W, ROAD_TILE,
 } from './textures.js';
 import { NCH, BIOME_CHUNKS, biomeOfChunk, BIOMES } from './config.js';
@@ -75,7 +75,12 @@ export function makeWorldMaterials(shared, assets) {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nuniform float uUseNormal; uniform float uNoise; uniform float uSss; uniform float uRefl; uniform float uWet; uniform float uSeoul; uniform float uTime;\nuniform vec3 uSunDir; uniform vec3 uFlatColor;\nuniform sampler2D tReflect; uniform mat4 uReflMatrix;`)
         .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb = mix(uFlatColor, diffuseColor.rgb, uNoise);`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal = normalize(mix(normalize(vNormal), normal, uUseNormal));`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal = normalize(mix(normalize(vNormal), normal, uUseNormal));\n${isRoad ? `{
+  // V4.12: soaked roads are glassy — flatten the 1K asphalt normal map as the road gets wet / Seoul-soaked so the
+  // planar reflection samples a smooth surface (kills the specular salt-and-pepper sparkle on the road edges)
+  float nFlat = clamp(uWet * 0.24 + uSeoul * 0.72, 0.0, 0.90);
+  normal = normalize(mix(normal, normalize(vNormal), nFlat));
+}` : ''}`)
         .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n{
   vec3 Nw = inverseTransformDirection(normal, viewMatrix);
   vec3 Vw = normalize(cameraPosition - vWPos);
@@ -100,7 +105,7 @@ export function makeWorldMaterials(shared, assets) {
     vec4 rc = uReflMatrix * vec4(vWPos, 1.0);
     vec2 ruv = rc.xy / max(rc.w, 1e-4);
     // micro-ripple along the asphalt normal — puddles are glossy, not perfect mirrors
-    vec2 rip = normalize(Nw.xz + vec2(1e-4)) * 0.0045 + vec2(Nw.x, Nw.z) * 0.006;
+    vec2 rip = normalize(Nw.xz + vec2(1e-4)) * (0.0045 - 0.0020 * uSeoul) + vec2(Nw.x, Nw.z) * 0.006 * (1.0 - 0.8 * uSeoul);
     // V4.11: animated rain ripple (two drifting octaves) — only in the night rain overlay
     rip += uSeoul * vec2(sin(vWPos.z * 0.55 + uTime * 2.6) + sin(vWPos.x * 0.9 - uTime * 3.4), cos(vWPos.x * 0.50 + uTime * 2.2) + cos(vWPos.z * 0.8 + uTime * 3.1)) * 0.0017;
     vec3 refl = texture2D(tReflect, ruv + rip + vec2(0.0, 0.006)).rgb
@@ -129,6 +134,8 @@ export function makeWorldMaterials(shared, assets) {
   wet2 = mix(wet2, max(wet2, 0.68), uSeoul);
   roughnessFactor = mix(roughnessFactor, mix(0.11, 0.07, uSeoul), wet2 * (0.55 + 0.45 * uWet));
   roughnessFactor = clamp(roughnessFactor * mix(1.0, 0.58, uSeoul * clamp(uWet, 0.0, 1.0)), 0.04, 1.0);
+  // V4.12: smooth wet-asphalt gloss floor (no sub-0.1 roughness fireflies from the ARM roughness map / normal aliasing)
+  roughnessFactor = max(roughnessFactor, mix(0.26, 0.20, clamp(uSeoul, 0.0, 1.0)) * clamp(uWet, 0.0, 1.0));
 }` : ''}`);
     };
     mat.customProgramCacheKey = () => (isRoad ? 'snowroad' + reflK.toFixed(2) + '_' + wetLift.toFixed(2) : 'snowterr');
@@ -147,14 +154,16 @@ export function makeWorldMaterials(shared, assets) {
 
   // wet asphalt (V4.11: Poly Haven CC0 1k asphalt_02 + ARM — R AO / G roughness / B metal in one texture) — coast & city & tunnel road, and the rest-stop apron
   const roadAsphaltMat = inject(new THREE.MeshStandardMaterial({
-    map: assets.tex.asphalt, normalMap: assets.tex.asphaltN, normalScale: new THREE.Vector2(1.0, 1.0),
+    map: assets.tex.asphalt, normalMap: assets.tex.asphaltN, normalScale: new THREE.Vector2(0.55, 0.55),
     roughnessMap: assets.tex.asphaltArm, metalnessMap: assets.tex.asphaltArm, aoMap: assets.tex.asphaltArm, aoMapIntensity: 0.80,
-    color: 0x9298a1, roughness: 1.0, metalness: 0.12, envMapIntensity: 0.56,
+    color: 0x8b919a, roughness: 1.0, metalness: 0.10, envMapIntensity: 0.50,
   }), { road: true, flat: [0.24, 0.25, 0.28], reflK: 0.80 });
 
+  // V4.12: rest-stop apron / dry asphalt — Poly Haven CC0 1K asphalt_04 (diff · nor_gl · ARM)
   const apronMat = new THREE.MeshStandardMaterial({
-    map: assets.tex.asphalt, normalMap: assets.tex.asphaltN, normalScale: new THREE.Vector2(0.5, 0.5),
-    roughnessMap: assets.tex.asphaltArm, color: 0x8c8c92, roughness: 1.0, metalness: 0.08, envMapIntensity: 0.6,
+    map: assets.tex.asphalt04, normalMap: assets.tex.asphalt04N, normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: assets.tex.asphalt04Arm, metalnessMap: assets.tex.asphalt04Arm, aoMap: assets.tex.asphalt04Arm, aoMapIntensity: 0.8,
+    color: 0x9a9ca2, roughness: 1.0, metalness: 0.06, envMapIntensity: 0.5,
   });
   // V3.2 city sidewalk: procedural paver-block texture (staggered blocks + grout), not raw concrete
   const sidewalkTex = makeSidewalkTexture();
@@ -167,9 +176,29 @@ export function makeWorldMaterials(shared, assets) {
     color: 0xb9bcc4, roughness: 1.0, metalness: 0.04, envMapIntensity: 0.35, side: THREE.DoubleSide,
   });
   const barrierMat = new THREE.MeshStandardMaterial({ color: 0xb4b2ac, roughness: 0.88, metalness: 0.02, side: THREE.DoubleSide });
+  // V4.12: coast cliff — Poly Haven CC0 1K rock_face_03 (albedo · nor_gl · ARM pack R=AO G=Roughness B=Metal)
   const rockMat = new THREE.MeshStandardMaterial({
-    map: assets.tex.coastRock, normalMap: assets.tex.coastRockN, normalScale: new THREE.Vector2(0.9, 0.9),
-    color: 0x9d9a94, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.3,
+    map: assets.tex.rockFace, normalMap: assets.tex.rockFaceN, normalScale: new THREE.Vector2(1.0, 1.0),
+    roughnessMap: assets.tex.rockFaceArm, metalnessMap: assets.tex.rockFaceArm, aoMap: assets.tex.rockFaceArm, aoMapIntensity: 0.9,
+    color: 0xcbc3ba, roughness: 1.0, metalness: 0.02, envMapIntensity: 0.32,
+  });
+  // V4.12: coast shore / breakwater — Poly Haven CC0 1K seaside_rock (dark volcanic coastal rock)
+  const rockSeaMat = new THREE.MeshStandardMaterial({
+    map: assets.tex.seasideRock, normalMap: assets.tex.seasideRockN, normalScale: new THREE.Vector2(1.0, 1.0),
+    roughnessMap: assets.tex.seasideRockArm, metalnessMap: assets.tex.seasideRockArm, aoMap: assets.tex.seasideRockArm, aoMapIntensity: 0.9,
+    color: 0xb9b5ae, roughness: 1.0, metalness: 0.02, envMapIntensity: 0.34,
+  });
+  // V4.12: alpine rock outcrops — Poly Haven CC0 1K rock_wall_02
+  const rockAlpineMat = new THREE.MeshStandardMaterial({
+    map: assets.tex.rockWall, normalMap: assets.tex.rockWallN, normalScale: new THREE.Vector2(1.0, 1.0),
+    roughnessMap: assets.tex.rockWallArm, metalnessMap: assets.tex.rockWallArm, aoMap: assets.tex.rockWallArm, aoMapIntensity: 0.85,
+    color: 0xd8d2c8, roughness: 1.0, metalness: 0.02, envMapIntensity: 0.34,
+  });
+  // V4.12: far upper coast hillside — Poly Haven CC0 1K aerial_rocks_02 (mossy rock terrain)
+  const hillMat = new THREE.MeshStandardMaterial({
+    map: assets.tex.aerialRocks, normalMap: assets.tex.aerialRocksN, normalScale: new THREE.Vector2(0.9, 0.9),
+    roughnessMap: assets.tex.aerialRocksArm, metalnessMap: assets.tex.aerialRocksArm, aoMap: assets.tex.aerialRocksArm, aoMapIntensity: 0.8,
+    color: 0x9a988c, roughness: 1.0, metalness: 0.02, envMapIntensity: 0.26,
   });
   const woodMat = new THREE.MeshStandardMaterial({
     map: assets.tex.shelterWood, normalMap: assets.tex.shelterWoodN, normalScale: new THREE.Vector2(0.7, 0.7),
@@ -186,11 +215,17 @@ export function makeWorldMaterials(shared, assets) {
   // V3.2 surface road paint: warm white lane paint + yellow centre paint (slightly emissive so they read in low sun/wet)
   const roadWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe4e5df, roughness: 0.58, metalness: 0.02, emissive: 0x3a3a36, emissiveIntensity: 0.55, envMapIntensity: 0.3, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   const roadYellowMat = new THREE.MeshStandardMaterial({ color: 0xe3ae32, roughness: 0.58, metalness: 0.02, emissive: 0x3c2a08, emissiveIntensity: 0.6, envMapIntensity: 0.3, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
-  const palmTrunkMat = new THREE.MeshStandardMaterial({ map: assets.bark, color: 0xa5855f, roughness: 0.92 });
+  // V4.12: realistic palm — leaf-scar trunk texture + pinnate frond card (drawn in textures.js)
+  const palmTrunkMat = new THREE.MeshStandardMaterial({ map: makePalmTrunkTexture(), color: 0xcfc6b8, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.22 });
   const palmFrondMat = new THREE.MeshStandardMaterial({
-    map: makePalmFrondTexture(), alphaTest: 0.36, side: THREE.DoubleSide, roughness: 0.9, metalness: 0, envMapIntensity: 0.2, color: 0x5f7367,
+    map: makePalmFrondTexture(), alphaTest: 0.28, side: THREE.DoubleSide, roughness: 0.74, metalness: 0, envMapIntensity: 0.28, color: 0xdfe8d4,
   });
-  const palmFrondToy = new THREE.MeshLambertMaterial({ map: palmFrondMat.map, alphaTest: 0.36, side: THREE.DoubleSide, color: 0x1d3a2c });
+  const palmFrondToy = new THREE.MeshLambertMaterial({ map: palmFrondMat.map, alphaTest: 0.28, side: THREE.DoubleSide, color: 0x4c6b40 });
+  // V4.12: city street-tree canopy — Poly Haven CC0 jacaranda pinnate frond cards (two variants)
+  const jacLeafMats = [assets.veg.jacA, assets.veg.jacC].map((map) => new THREE.MeshStandardMaterial({
+    map, alphaTest: 0.30, side: THREE.DoubleSide, roughness: 0.80, metalness: 0.0, envMapIntensity: 0.26, color: 0xdde6cf,
+  }));
+  const jacLeafToys = jacLeafMats.map((m) => new THREE.MeshLambertMaterial({ map: m.map, alphaTest: 0.30, side: THREE.DoubleSide, color: 0x3f5a33 }));
 
   // V3.1 realistic facades: separate albedo + emissive (lit windows only), 4 variants
   const facadeStats = [];
@@ -248,7 +283,7 @@ export function makeWorldMaterials(shared, assets) {
   const lampPoolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   const glassShowroomMat = new THREE.MeshStandardMaterial({ color: 0x6f8ba3, roughness: 0.06, metalness: 0.72, envMapIntensity: 1.25, transparent: true, opacity: 0.42, emissive: 0xffd9a0, emissiveIntensity: 0.10 });
   const treeFoliageMat = new THREE.MeshStandardMaterial({ color: 0x1f3229, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.18 });
-  const treeTrunkMat = new THREE.MeshStandardMaterial({ map: assets.bark, color: 0x6f5e4c, roughness: 0.92, metalness: 0.0 });
+  const treeTrunkMat = new THREE.MeshStandardMaterial({ map: assets.bark, color: 0x7d6e5a, roughness: 0.92, metalness: 0.0 });
   const coastParapetMat = new THREE.MeshStandardMaterial({ map: assets.tex.concreteLayers, normalMap: assets.tex.concreteLayersN, normalScale: new THREE.Vector2(0.5, 0.5), color: 0xb8b4ac, roughness: 0.82, metalness: 0.03, envMapIntensity: 0.32, side: THREE.DoubleSide });
   const neonTexts = [
     ['ATELIER', '#EADFC6', false], ['HOTEL', '#D9B877', true], ['ROASTERY', '#EADFC6', false], ['GALLERY', '#D9B877', true],
@@ -273,9 +308,9 @@ export function makeWorldMaterials(shared, assets) {
   return {
     snowRoadReflK: 0.42, snowRoadWetLift: 0.10,
     road: roadSnowMat, roadAsphalt: roadAsphaltMat, terrain: terrainSnowMat, apron: apronMat, sidewalk: sidewalkMat,
-    concrete: concreteMat, barrier: barrierMat, rock: rockMat, wood: woodMat, rail: railMat, railToy, post: postMat, postToy,
+    concrete: concreteMat, barrier: barrierMat, rock: rockMat, rockSea: rockSeaMat, rockAlpine: rockAlpineMat, hill: hillMat, wood: woodMat, rail: railMat, railToy, post: postMat, postToy,
     tunnelLamp: tunnelLampMat, lampPole: lampPoleMat, lampHead: lampHeadMat, whiteLine: whiteLineMat,
-    palmTrunk: palmTrunkMat, palmFrond: palmFrondMat, palmFrondToy, windowMats, retailMats, neonMats, neonVertMats, neonHorizMats,
+    palmTrunk: palmTrunkMat, palmFrond: palmFrondMat, palmFrondToy, jacLeafMats, jacLeafToys, windowMats, retailMats, neonMats, neonVertMats, neonHorizMats,
     facadeStats, lampMetal, lampGlass, aviationMat, roofMat, tunnelLineMat, delineatorMat, exitSignMat,
     roadWhite: roadWhiteMat, roadYellow: roadYellowMat, sidewalkTex,
     snowTex: snow, roadTex: road,
@@ -378,21 +413,30 @@ const FIR = { cardGeo: null, mats: null };
 function initFirAssets(assets) {
   if (FIR.cardGeo) return;
   const branchMat = (map, bright) => {
-    const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.84, metalness: 0.0, envMapIntensity: 0.35 });
-    if (bright) m.color.setRGB(1.12, 1.18, 1.02);
+    const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.40, side: THREE.DoubleSide, roughness: 0.80, metalness: 0.0, envMapIntensity: 0.32 });
+    if (bright) m.color.setRGB(1.06, 1.12, 1.0);
     return m;
   };
   const leafA = branchMat(assets.sprigA, true), leafB = branchMat(assets.sprigB, true);
   const snowA = branchMat(assets.sprigASnow, false), snowB = branchMat(assets.sprigBSnow, false);
   snowA.color.setHex(0xe4eeff); snowB.color.setHex(0xe4eeff);
+  // V4.12: pine (Poly Haven CC0 pine_tree_01 twig cards) — mixed conifer forest instead of all-identical spruce tiers
+  const veg = assets.veg || {};
+  const pineA = branchMat(veg.pineA || assets.sprigA, false), pineB = branchMat(veg.pineB || assets.sprigB, false);
+  pineA.color.setRGB(0.98, 1.04, 0.90); pineB.color.setRGB(0.98, 1.04, 0.90);
+  const pineSnowA = branchMat(veg.pineASnow || assets.sprigASnow, false), pineSnowB = branchMat(veg.pineBSnow || assets.sprigBSnow, false);
+  pineSnowA.color.setHex(0xe4eeff); pineSnowB.color.setHex(0xe4eeff);
   const toyMat = (color, alphaMap) => new THREE.MeshLambertMaterial({ color, alphaMap, alphaTest: 0.45, side: THREE.DoubleSide });
   const trunkMat = new THREE.MeshStandardMaterial({ map: assets.bark, roughness: 0.95, metalness: 0 });
   const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0); g.rotateX(Math.PI / 2);
   FIR.cardGeo = g; SHARED_GEO.add(g);
   FIR.mats = {
     leafA, leafB, snowA, snowB, trunk: trunkMat,
+    pineA, pineB, pineSnowA, pineSnowB,
     toyLeafA: toyMat(0x2f6b46, assets.sprigA), toyLeafB: toyMat(0x2f6b46, assets.sprigB),
     toySnowA: toyMat(0xf4f7fb, assets.sprigASnow), toySnowB: toyMat(0xf4f7fb, assets.sprigBSnow),
+    toyPineA: toyMat(0x3a6a44, veg.pineA || assets.sprigA), toyPineB: toyMat(0x3a6a44, veg.pineB || assets.sprigB),
+    toyPineSnowA: toyMat(0xf4f7fb, veg.pineASnow || assets.sprigASnow), toyPineSnowB: toyMat(0xf4f7fb, veg.pineBSnow || assets.sprigBSnow),
     toyTrunk: new THREE.MeshLambertMaterial({ color: 0x6b4a33 }),
   };
 }
@@ -400,6 +444,7 @@ function initFirAssets(assets) {
 function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -1, gentle = 0) {
   // V3.2: sample the EXACT same terrain function the terrain mesh uses (alpine gentle=0, rest gentle=1)
   // and sink the trunk base slightly below ground so no fir can hover over the snow.
+  // V4.12: mixed conifers — ~62 % fir (tiered spruce boughs) + ~38 % pine (pine_tree_01 twig clusters on a taller bare trunk).
   const rnd = mulberry32(seed);
   const places = [];
   const step = 8.5 / density;
@@ -425,18 +470,62 @@ function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -
       const lat = side * d;
       const ground = terrainHeight(s, d, gentle);
       const y = ground - 0.25; // trunk base buried 25 cm below the real terrain mesh height
-      places.push({ x: f.px + f.rx * lat, y, z: f.pz + f.rz * lat, sc: 0.85 + rnd() * 0.65, rot: rnd() * 6.28, hue: rnd() });
+      places.push({ x: f.px + f.rx * lat, y, z: f.pz + f.rz * lat, sc: 0.85 + rnd() * 0.65, rot: rnd() * 6.28, hue: rnd(), sp: rnd() < 0.38 ? 1 : 0 });
       if (world && world.firAudit) world.firAudit.push({ ci, s: +s.toFixed(3), lat: +lat.toFixed(3), side, gentle, ground: +ground.toFixed(4), y: +y.toFixed(4), diff: +(y - ground).toFixed(3) });
       if (side > 0 && world.inParkRange(s, 24) && d < 46) world.addCollider(ci, { s, lat: d, halfS: 0.5, halfLat: 0.5, kind: 'fir' });
       if (side > 0 && world.inParkRange(s, 2)) world.firMinParkDist = Math.min(world.firMinParkDist ?? 1e9, d);
     }
   }
   const TIERS = 8, PER_TIER = 6;
-  const lists = { greenA: [], greenB: [], snowA: [], snowB: [] };
+  const lists = { greenA: [], greenB: [], snowA: [], snowB: [], pineA: [], pineB: [], pineSnowA: [], pineSnowB: [] };
   const trunkMats = [];
   const mat4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
+  let pineCount = 0;
   for (const p of places) {
     const sc = p.sc;
+    if (p.sp === 1) {
+      // ---- pine: taller, slightly leaning bare trunk with irregular pine-needle branch clusters in the top 65 %
+      pineCount++;
+      const th = 5.4 * sc;
+      const lean = (rnd() - 0.5) * 0.16, leanAz = rnd() * 6.28;
+      e.set(lean * Math.cos(leanAz), p.rot, lean * Math.sin(leanAz), 'YXZ'); q.setFromEuler(e);
+      pos.set(p.x, p.y + th / 2, p.z); scl.set(sc * 0.88, th, sc * 0.88);
+      trunkMats.push(new THREE.Matrix4().compose(pos, q, scl));
+      const PT = 9, PP = 6;
+      for (let t = 0; t < PT; t++) {
+        const u = t / (PT - 1);
+        const yb = p.y + (1.9 + u * (th - 1.7)) * sc;
+        const R = (2.7 * Math.pow(1 - u * 0.94, 0.8) + 0.5) * sc;
+        for (let k = 0; k < PP; k++) {
+          const az = p.rot + (k / PP) * Math.PI * 2 + t * 0.78 + (rnd() - 0.5) * 0.6;
+          const len = R * (0.9 + rnd() * 0.35);
+          const wid = len * 1.35;
+          // pitched downward (15–28°) + light roll so the boughs read as full volume from the road, not edge-on lines
+          const pitch = 0.26 + (1 - u) * 0.14 + (rnd() - 0.5) * 0.20;
+          const roll = (rnd() - 0.5) * 0.55;
+          e.set(pitch, az, roll, 'YXZ'); q.setFromEuler(e);
+          pos.set(p.x + Math.sin(leanAz) * lean * (yb - p.y) * 0.5, yb, p.z + Math.cos(leanAz) * lean * (yb - p.y) * 0.5); scl.set(wid, 1, len);
+          mat4.compose(pos, q, scl);
+          const isA = rnd() < 0.55;
+          (isA ? lists.pineA : lists.pineB).push({ m: mat4.clone(), hue: p.hue });
+          pos.y += 0.06 * sc;
+          scl.set(wid * 0.97, 1, len * 0.96);
+          mat4.compose(pos, q, scl);
+          (isA ? lists.pineSnowA : lists.pineSnowB).push({ m: mat4.clone(), hue: p.hue });
+        }
+      }
+      // crown leader twigs
+      for (let k = 0; k < 4; k++) {
+        const az = p.rot + (k / 4) * Math.PI * 2 + 0.5;
+        e.set(0.20 + (rnd() - 0.5) * 0.2, az, (rnd() - 0.5) * 0.4, 'YXZ'); q.setFromEuler(e);
+        pos.set(p.x, p.y + (th - 0.15) * sc, p.z); scl.set(1.35 * sc, 1, 1.7 * sc);
+        mat4.compose(pos, q, scl);
+        (k % 2 ? lists.pineA : lists.pineB).push({ m: mat4.clone(), hue: p.hue });
+        pos.y += 0.05 * sc; mat4.compose(pos, q, scl);
+        (k % 2 ? lists.pineSnowA : lists.pineSnowB).push({ m: mat4.clone(), hue: p.hue });
+      }
+      continue;
+    }
     const th = 4.4 * sc;
     e.set(0, p.rot, 0); q.setFromEuler(e);
     pos.set(p.x, p.y + th / 2, p.z); scl.set(sc, th, sc);
@@ -484,9 +573,11 @@ function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -
       }
     }
   }
+  if (world) { world.vegStats = world.vegStats || { firChunks: 0, pineTrees: 0, firTrees: 0 }; world.vegStats.firChunks++; world.vegStats.pineTrees += pineCount; world.vegStats.firTrees += places.length - pineCount; }
   if (!places.length) return;
   const M = FIR.mats;
   const build = (list, mat, green, toy) => {
+    if (!list.length) return null;
     const im = new THREE.InstancedMesh(FIR.cardGeo, texOn ? mat : toy, list.length);
     const col = new THREE.Color();
     for (let i = 0; i < list.length; i++) {
@@ -504,6 +595,10 @@ function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -
   build(lists.greenB, M.leafB, true, M.toyLeafB);
   build(lists.snowA, M.snowA, false, M.toySnowA);
   build(lists.snowB, M.snowB, false, M.toySnowB);
+  build(lists.pineA, M.pineA, true, M.toyPineA);
+  build(lists.pineB, M.pineB, true, M.toyPineB);
+  build(lists.pineSnowA, M.pineSnowA, false, M.toyPineSnowA);
+  build(lists.pineSnowB, M.pineSnowB, false, M.toyPineSnowB);
   const trunkGeo = new THREE.CylinderGeometry(0.12, 0.32, 1, 7);
   const trunk = new THREE.InstancedMesh(trunkGeo, texOn ? M.trunk : M.toyTrunk, trunkMats.length);
   for (let i = 0; i < trunkMats.length; i++) trunk.setMatrixAt(i, trunkMats[i]);
@@ -514,9 +609,41 @@ function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -
 }
 
 // ------------------------------------------------------------------ palms (coast)
-const PALM = { cardGeo: null, trunkGeo: null };
+// V4.12: rebuilt from scratch — curved frond ribbons (bent, V-folded strip with pinnate frond card) + tapered leaf-scar
+// trunk, 16 arching fronds in 3 tiers per palm. InstancedMesh × 2 per chunk (trunk + fronds) so draw calls stay flat.
+const PALM = { frondGeo: null, trunkGeo: null };
+function initPalmGeo() {
+  if (PALM.frondGeo) return;
+  const SEG = 16, COLS = 3;
+  const pos = new Float32Array((SEG + 1) * COLS * 3), uv = new Float32Array((SEG + 1) * COLS * 2), idx = [];
+  for (let i = 0; i <= SEG; i++) {
+    const t = i / SEG;
+    // natural arc: rises gently from the crown then arches down toward the tip
+    const yCurve = -0.48 * Math.pow(t, 2.35) + 0.04 * Math.sin(t * Math.PI);
+    const env = Math.pow(Math.sin(Math.PI * Math.min(1, 0.07 + 0.89 * t)), 0.55);
+    const hw = 0.30 * env * (1 - 0.12 * t) + 0.012;
+    for (let c = 0; c < COLS; c++) {
+      const k = i * COLS + c;
+      const x = c === 0 ? -hw : c === 1 ? 0 : hw;
+      // V fold: the centre rib sits slightly higher than the leaflet edges
+      const fold = c === 1 ? 0.035 * env + 0.006 : 0;
+      pos[k * 3] = x; pos[k * 3 + 1] = yCurve + fold; pos[k * 3 + 2] = t;
+      uv[k * 2] = c / (COLS - 1); uv[k * 2 + 1] = t;
+    }
+  }
+  for (let i = 0; i < SEG; i++) for (let c = 0; c < COLS - 1; c++) {
+    const a = i * COLS + c, b = a + 1, d = a + COLS, e = d + 1; idx.push(a, b, d, b, e, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  PALM.frondGeo = g; SHARED_GEO.add(g);
+  const tg = new THREE.CylinderGeometry(0.105, 0.175, 1, 10, 5); tg.translate(0, 0.5, 0);
+  PALM.trunkGeo = tg; SHARED_GEO.add(tg);
+}
 function buildPalms(group, track, s0, s1, seed, mats, world, texOn) {
-  if (!PALM.cardGeo) { const g = new THREE.PlaneGeometry(1, 1); g.translate(0, 0.5, 0); g.rotateX(Math.PI / 2); PALM.cardGeo = g; SHARED_GEO.add(g); }
+  initPalmGeo();
   const rnd = mulberry32(seed);
   const palms = [];
   for (let ss = s0; ss < s1; ss += 11) {
@@ -538,35 +665,40 @@ function buildPalms(group, track, s0, s1, seed, mats, world, texOn) {
       const f = track.sample(s, {});
       const lat = side * d;
       const y = side > 0 ? -0.2 - (d - 7.8) * 0.28 : coastCliffHeight(s, d) - 0.15;
-      const h = 5.2 + rnd() * 3.0;
-      palms.push({ x: f.px + f.rx * lat, y, z: f.pz + f.rz * lat, h, rot: rnd() * 6.28, lean: (rnd() - 0.5) * 0.22, hue: rnd(), s, lat });
+      const h = 5.4 + rnd() * 3.0;
+      palms.push({ x: f.px + f.rx * lat, y, z: f.pz + f.rz * lat, h, rot: rnd() * 6.28,
+        leanA: (rnd() - 0.5) * 0.24, leanB: (rnd() - 0.5) * 0.24, hue: rnd(), s, lat });
     }
   }
   if (!palms.length) return;
   if (world && world.palmAudit) { const ciA = Math.round(s0 / (track.L / 27)); for (const pl of palms) world.palmAudit.push({ ci: ciA, s: +pl.s.toFixed(1), lat: +pl.lat.toFixed(1) }); }
-  if (!PALM.trunkGeo) { const tg = new THREE.CylinderGeometry(0.13, 0.24, 1, 7); tg.translate(0, 0.5, 0); PALM.trunkGeo = tg; SHARED_GEO.add(tg); }
   const trunk = new THREE.InstancedMesh(PALM.trunkGeo, mats.palmTrunk, palms.length);
-  // V3.2: 12 fuller fronds per palm (4 droop tiers), wider cards → layered natural crown instead of a thin comb
-  const FRONDS = 12;
-  const frond = new THREE.InstancedMesh(PALM.cardGeo, texOn ? mats.palmFrond : mats.palmFrondToy, palms.length * FRONDS);
+  // 16 fronds in 3 arching tiers (5 lifted crown, 6 mid, 5 drooping skirt) — layered natural crown
+  const FRONDS = 16;
+  const frond = new THREE.InstancedMesh(PALM.frondGeo, texOn ? mats.palmFrond : mats.palmFrondToy, palms.length * FRONDS);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+  const topV = new THREE.Vector3(), baseQ = new THREE.Quaternion();
   let fi = 0;
   palms.forEach((pl, i) => {
-    e.set(pl.lean * 0.5, pl.rot, pl.lean, 'YXZ'); q.setFromEuler(e);
+    e.set(pl.leanA, pl.rot, pl.leanB, 'YXZ'); baseQ.setFromEuler(e);
     p.set(pl.x, pl.y, pl.z); s.set(1, pl.h, 1);
-    m4.compose(p, q, s); trunk.setMatrixAt(i, m4);
-    const topX = pl.x + Math.sin(pl.lean) * pl.h * 0.45, topZ = pl.z + pl.lean * pl.h * 0.35;
+    m4.compose(p, baseQ, s); trunk.setMatrixAt(i, m4);
+    topV.set(0, pl.h, 0).applyQuaternion(baseQ).add(p);
     for (let k = 0; k < FRONDS; k++) {
-      const az = (k / FRONDS) * Math.PI * 2 + pl.rot;
-      const tier = k % 4;
-      const droop = 0.16 + tier * 0.24 + rnd() * 0.10; // upper fronds lift, lower ones arch down
-      e.set(droop, az, (rnd() - 0.5) * 0.34, 'YXZ'); q.setFromEuler(e);
-      p.set(topX, pl.y + pl.h + (tier === 0 ? 0.14 : 0), topZ);
-      const len = (tier === 0 ? 2.5 : 2.9) + rnd() * 1.25;
-      s.set(len * 0.86, 1, len);
+      const tier = k < 5 ? 0 : k < 11 ? 1 : 2;
+      const inTier = tier === 0 ? k : tier === 1 ? k - 5 : k - 11;
+      const nTier = tier === 0 ? 5 : tier === 1 ? 6 : 5;
+      const az = pl.rot + (inTier / nTier) * Math.PI * 2 + tier * 0.55 + (rnd() - 0.5) * 0.25;
+      // pitch: negative lifts the frond above horizontal, positive droops it (geometry already arcs downward)
+      const pitch = tier === 0 ? -0.50 + rnd() * 0.16 : tier === 1 ? -0.04 + rnd() * 0.14 : 0.34 + rnd() * 0.16;
+      const roll = (rnd() - 0.5) * 0.30;
+      e.set(pitch, az, roll, 'YXZ'); q.setFromEuler(e);
+      const len = (tier === 0 ? 2.45 : tier === 1 ? 3.1 : 3.3) + rnd() * 0.85;
+      p.copy(topV); p.y += tier === 0 ? 0.10 : tier === 1 ? -0.02 : -0.16;
+      s.set(len, len, len);
       m4.compose(p, q, s); frond.setMatrixAt(fi, m4);
-      const shade = 0.80 + tier * 0.05 + (pl.hue - 0.5) * 0.16;
-      col.setRGB(shade * (0.84 + pl.hue * 0.16), shade * (0.90 + pl.hue * 0.10), shade * 0.70); frond.setColorAt(fi, col);
+      const shade = 0.78 + (2 - tier) * 0.075 + (pl.hue - 0.5) * 0.14;
+      col.setRGB(shade * (0.86 + pl.hue * 0.12), shade * (0.94 + pl.hue * 0.08), shade * 0.82); frond.setColorAt(fi, col);
       fi++;
     }
   });
@@ -576,7 +708,6 @@ function buildPalms(group, track, s0, s1, seed, mats, world, texOn) {
   group.add(trunk, frond);
   if (texOn) world.swaps.push({ mesh: frond, tex: mats.palmFrond, toy: mats.palmFrondToy });
 }
-
 
 // ------------------------------------------------------------------ V3.1 street lamp (fixed floating lantern)
 // V3 scaled Poly Haven "Street Lamp 02" (a WALL bracket lantern with no pole) to 6.4 m, so only the
@@ -922,19 +1053,95 @@ function buildPortal(group, track, s, mats) {
   group.add(mesh);
 }
 
+// ------------------------------------------------------------------ V4.12 rock dressing (instanced PBR boulders)
+const ROCK_GEO = {};
+function getBoulderGeo(key, seed = 1) {
+  if (ROCK_GEO[key]) return ROCK_GEO[key];
+  const g = new THREE.IcosahedronGeometry(1, 2);
+  const pos = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    // lumpy, fractured silhouette (deterministic — same vertex jitter for every instance)
+    const n = 0.20 * Math.sin(x * 3.1 + y * 2.3 + seed * 1.7) + 0.14 * Math.sin(z * 4.2 - y * 3.4 + seed * 0.9) + 0.08 * Math.sin((x + z) * 6.1 + seed);
+    const k = 1 + n;
+    pos.setXYZ(i, x * k, y * k * 0.82, z * k);
+    // spherical UVs so the rock PBR tiles seamlessly around the boulder
+    uv.setXY(i, Math.atan2(z, x) / (Math.PI * 2) + 0.5, Math.asin(Math.max(-1, Math.min(1, y))) / Math.PI + 0.5);
+  }
+  pos.needsUpdate = true; uv.needsUpdate = true;
+  g.computeVertexNormals();
+  ROCK_GEO[key] = g; SHARED_GEO.add(g);
+  return g;
+}
+function nearCivic(world, track, s, side, d, margin = 3) {
+  if (!world || !world.civicSlots) return false;
+  for (const c of world.civicSlots) {
+    if (c.side !== side) continue;
+    const LL = track.L; const dsc = ((s - c.s) % LL + LL * 1.5) % LL - LL * 0.5;
+    if (Math.abs(dsc) < c.len / 2 + margin && d < 13.15 + c.depth + 2.5) return true;
+  }
+  return false;
+}
+function addCoastBoulders(group, track, s0, s1, mats, world, rnd) {
+  const geo = getBoulderGeo('sea', 3);
+  const list = [];
+  for (let s = s0 + 6; s < s1 - 4; s += 11 + rnd() * 9) {
+    const d = 9.6 + rnd() * 2.4;
+    if (nearCivic(world, track, s, 1, d, 3)) continue;
+    const f = track.sample(s, {});
+    const lat = d;
+    const y = -0.55 - (d - 7.8) * 0.55 + rnd() * 0.25;
+    list.push({ x: f.px + f.rx * lat, y, z: f.pz + f.rz * lat, sx: 0.8 + rnd() * 1.5, sy: 0.55 + rnd() * 0.85, sz: 0.8 + rnd() * 1.5, ry: rnd() * 6.28, rx: (rnd() - 0.5) * 0.5, rz: (rnd() - 0.5) * 0.5 });
+  }
+  if (!list.length) return;
+  const im = new THREE.InstancedMesh(geo, mats.rockSea, list.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+  list.forEach((b, i) => { e.set(b.rx, b.ry, b.rz); q.setFromEuler(e); m4.compose(p.set(b.x, b.y, b.z), q, sc.set(b.sx, b.sy, b.sz)); im.setMatrixAt(i, m4); });
+  im.instanceMatrix.needsUpdate = true; im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false;
+  group.add(im);
+}
+function addAlpineRocks(group, track, s0, s1, mats, world, rnd) {
+  // exposed rock outcrops on the alpine snow banks (Poly Haven CC0 1K rock_wall_02) — breaks up the flat grey hillside
+  const geo = getBoulderGeo('alpine', 7);
+  const list = [];
+  for (let s = s0 + 8; s < s1 - 6; s += 17 + rnd() * 14) {
+    for (const side of [-1, 1]) {
+      if (rnd() > 0.42) continue;
+      const d = 13.5 + rnd() * 15;
+      if (nearCivic(world, track, s, side, d, 2)) continue;
+      const f = track.sample(s, {});
+      const lat = side * d;
+      const gy = terrainHeight(s, d, 0);
+      const sc = 1.3 + rnd() * 2.2;
+      list.push({ x: f.px + f.rx * lat, y: gy + sc * 0.12, z: f.pz + f.rz * lat, sx: sc * (0.8 + rnd() * 0.6), sy: sc * (0.7 + rnd() * 0.55), sz: sc * (0.8 + rnd() * 0.6), ry: rnd() * 6.28, rx: (rnd() - 0.5) * 0.5, rz: (rnd() - 0.5) * 0.5 });
+    }
+  }
+  if (!list.length) return;
+  const im = new THREE.InstancedMesh(geo, mats.rockAlpine, list.length);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+  list.forEach((b, i) => { e.set(b.rx, b.ry, b.rz); q.setFromEuler(e); m4.compose(p.set(b.x, b.y, b.z), q, sc.set(b.sx, b.sy, b.sz)); im.setMatrixAt(i, m4); });
+  im.instanceMatrix.needsUpdate = true; im.castShadow = true; im.receiveShadow = true; im.frustumCulled = false;
+  group.add(im);
+  if (world) { world.vegStats = world.vegStats || { firChunks: 0, pineTrees: 0, firTrees: 0 }; world.vegStats.rockOutcrops = (world.vegStats.rockOutcrops || 0) + list.length; }
+}
+
 // ------------------------------------------------------------------ coast
 function buildCoast(group, track, s0, s1, mats, world, rnd, texOn, seaMats) {
-  // left cliff (rock) — lats ascending from far to road
+  // V4.12: left cliff — Poly Haven CC0 1K rock_face_03 on the near rock wall, aerial_rocks_02 on the mossy upper hillside
   {
-    const lats = [-64, -46, -32, -23, -17, -13, -10.5, -9, -7.9];
-    const g = ribbonGeo(track, s0, s1, lats, (s, lat) => 0.02 + coastCliffHeight(s, Math.abs(lat)), (s, lat) => [lat / 7, s / 7], 3);
+    const lats = [-23, -17, -13, -10.5, -9, -7.9];
+    const g = ribbonGeo(track, s0, s1, lats, (s, lat) => 0.02 + coastCliffHeight(s, Math.abs(lat)), (s, lat) => [lat / 6, s / 6], 3);
     group.add(new THREE.Mesh(g, mats.rock));
+    const latsFar = [-64, -46, -32, -23];
+    const g2 = ribbonGeo(track, s0, s1, latsFar, (s, lat) => 0.02 + coastCliffHeight(s, Math.abs(lat)), (s, lat) => [lat / 14, s / 14], 4);
+    group.add(new THREE.Mesh(g2, mats.hill));
   }
-  // right shoulder dropping to the sea
+  // right shoulder dropping to the sea — V4.12 dark volcanic seaside_rock + tide-line boulders
   {
     const lats = [7.8, 9.0, 10.5, 12.5];
     const g = ribbonGeo(track, s0, s1, lats, (s, lat) => -0.15 - (lat - 7.8) * 0.55, (s, lat) => [lat / 5, s / 5], 3);
-    group.add(new THREE.Mesh(g, mats.rock));
+    group.add(new THREE.Mesh(g, mats.rockSea));
+    addCoastBoulders(group, track, s0, s1, mats, world, rnd);
   }
   // concrete breakwater barrier (jersey profile ribbon) + steel rail on top
   {
@@ -1271,12 +1478,12 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
       group.add(lamp); cs.streetLamps++;
     }
   }
-  buildCityStreetDetail(group, track, s0, s1, mats, rnd);
+  buildCityStreetDetail(group, track, s0, s1, mats, rnd, world, texOn);
 }
 
 // ------------------------------------------------------------------ V4.0 city street detail
 // kerbs, manhole covers, kerbside drain grates, street trees in iron grates — the GTA street furniture layer.
-function buildCityStreetDetail(group, track, s0, s1, mats, rnd) {
+function buildCityStreetDetail(group, track, s0, s1, mats, rnd, world, texOn = true) {
   const f = {};
   const prof = [[7.02, 0], [7.02, 0.17], [7.28, 0.17], [7.28, 0.0]];
   const profL = [[-7.28, 0.0], [-7.28, 0.17], [-7.02, 0.17], [-7.02, 0]];
@@ -1317,7 +1524,8 @@ function buildCityStreetDetail(group, track, s0, s1, mats, rnd) {
     m.position.set(f.px + f.rx * side * 6.52, 0.016, f.pz + f.rz * side * 6.52);
     group.add(m);
   }
-  // street trees in iron grates (instanced: trunk + 2 canopy blobs + grate)
+  // V4.12: street trees in iron grates — realistic broadleaf canopy from Poly Haven CC0 jacaranda pinnate frond cards
+  // (11 arching frond cards per tree around a tall trunk, two leaf variants) instead of the old icosahedron blobs.
   const treeS = [], lampS = [s0 + 0.5 * (s1 - s0) + 40, s0 + 1.5 * (s1 - s0) + 40];
   const crossS = []; for (let sc = s0 + 58; sc < s1 - 18; sc += 128) crossS.push(sc);
   for (const side of [-1, 1]) for (let s = s0 + 16; s < s1 - 10; s += 30) {
@@ -1326,28 +1534,66 @@ function buildCityStreetDetail(group, track, s0, s1, mats, rnd) {
     treeS.push({ s, side });
   }
   if (!treeS.length) return;
-  const trunkGeo = new THREE.CylinderGeometry(0.085, 0.125, 2.9, 7); trunkGeo.translate(0, 1.45, 0);
-  const folGeo = new THREE.IcosahedronGeometry(1, 1);
+  const trunkGeo = new THREE.CylinderGeometry(0.085, 0.130, 3.2, 7); trunkGeo.translate(0, 1.6, 0);
   const grateGeo = new THREE.PlaneGeometry(1.5, 1.5);
   const trunkIM = new THREE.InstancedMesh(trunkGeo, mats.treeTrunkMat, treeS.length);
-  const folIM = new THREE.InstancedMesh(folGeo, mats.treeFoliageMat, treeS.length * 2);
   const grateIM = new THREE.InstancedMesh(grateGeo, mats.grateMat, treeS.length);
-  const q = new THREE.Quaternion(), e = new THREE.Euler(), m4 = new THREE.Matrix4(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  // frond card geometry: base at the origin, extends +X, lies flat in XZ (u along the frond, v across)
+  if (!PALM.jacGeo) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, -0.5, 1, 0, -0.5, 0, 0, 0.5, 1, 0, 0.5]), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+    g.setIndex([0, 1, 2, 1, 3, 2]);
+    PALM.jacGeo = g; SHARED_GEO.add(g);
+  }
+  const FR = 11;
+  const folLists = [[], []];
+  const palaceCol = new THREE.Color();
+  const q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Euler(), m4 = new THREE.Matrix4(), v = new THREE.Vector3(), sc = new THREE.Vector3(), dir = new THREE.Vector3();
+  const col = new THREE.Color();
   treeS.forEach((t, i) => {
     track.sample(t.s, f);
     const lat = t.side * 9.35;
     const x = f.px + f.rx * lat, z = f.pz + f.rz * lat;
-    const h = 0.85 + rnd() * 0.3;
+    const h = 0.88 + rnd() * 0.26;
     e.set(0, f.yaw + rnd(), 0); q.setFromEuler(e);
     trunkIM.setMatrixAt(i, m4.compose(v.set(x, 0.15, z), q, sc.set(h, h, h)));
-    const r1 = 0.72 + rnd() * 0.16;
-    folIM.setMatrixAt(i * 2, m4.compose(v.set(x, 3.1 * h, z), q, sc.set(r1, r1 * 1.25, r1)));
-    const r2 = 0.5 + rnd() * 0.12;
-    folIM.setMatrixAt(i * 2 + 1, m4.compose(v.set(x + f.tx * 0.22, 3.95 * h, z + f.tz * 0.22), q, sc.set(r2, r2 * 1.2, r2)));
+    const cy = 0.15 + 3.2 * h + 0.35, cx = x, cz = z;
+    const variant = (i + Math.floor(rnd() * 2)) % 2;
+    for (let k = 0; k < FR; k++) {
+      const tier = k < 4 ? 0 : k < 8 ? 1 : 2;
+      const inTier = tier === 0 ? k : tier === 1 ? k - 4 : k - 8;
+      const nTier = tier === 0 ? 4 : tier === 1 ? 4 : 3;
+      const az = (inTier / nTier) * Math.PI * 2 + tier * 0.7 + rnd() * 0.5 + f.yaw;
+      const pitch = tier === 0 ? 0.02 + rnd() * 0.14 : tier === 1 ? 0.36 + rnd() * 0.16 : 0.72 + rnd() * 0.18;
+      const roll = (rnd() - 0.5) * 0.5;
+      // yaw about Y, then lift the frond tip (local Z rotation), then a light roll
+      q2.setFromEuler(e.set(roll, az, pitch, 'YXZ')); q.copy(q2);
+      const len = (tier === 0 ? 2.3 : tier === 1 ? 2.1 : 1.75) * (0.86 + rnd() * 0.3) * h;
+      const by = cy + (tier === 0 ? -0.25 : tier === 1 ? 0.25 : 0.72) * h;
+      v.set(cx + Math.cos(az) * 0.12, by, cz - Math.sin(az) * 0.12);
+      m4.compose(v, q, sc.set(len, 1, len));
+      col.setRGB(0.80 + rnd() * 0.25, 0.88 + rnd() * 0.18, 0.72 + rnd() * 0.2);
+      folLists[variant].push({ m: m4.clone(), c: col.clone() });
+    }
     e.set(-Math.PI / 2, 0, Math.atan2(-f.tx, -f.tz)); q.setFromEuler(e);
     grateIM.setMatrixAt(i, m4.compose(v.set(x, 0.158, z), q, sc.set(1, 1, 1)));
   });
-  for (const im of [trunkIM, folIM, grateIM]) { im.instanceMatrix.needsUpdate = true; im.frustumCulled = false; group.add(im); }
+  trunkIM.instanceMatrix.needsUpdate = true; grateIM.instanceMatrix.needsUpdate = true;
+  trunkIM.frustumCulled = false; grateIM.frustumCulled = false;
+  group.add(trunkIM, grateIM);
+  const jm = mats.jacLeafMats || [], jt = mats.jacLeafToys || [];
+  for (let vi = 0; vi < 2; vi++) {
+    const L = folLists[vi]; if (!L.length) continue;
+    const mat = texOn ? jm[vi] : jt[vi];
+    const im = new THREE.InstancedMesh(PALM.jacGeo, mat, L.length);
+    for (let k = 0; k < L.length; k++) { im.setMatrixAt(k, L[k].m); im.setColorAt(k, L[k].c); }
+    im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    im.castShadow = true; im.frustumCulled = false;
+    group.add(im);
+    if (texOn && jt[vi]) world.swaps.push({ mesh: im, tex: jm[vi], toy: jt[vi] });
+  }
 }
 
 // ------------------------------------------------------------------ rest stop
@@ -2410,6 +2656,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
   };
 
   initFirAssets(assets);
+  world.firMats = FIR.mats;      // V4.12: pine/fir card materials exposed for tests
   // protect every texture owned by the shared material set before any chunk can be disposed
   registerSharedMaterialTextures(mats);
   // V3.2: asset prop / lantern geometries are shared by many chunk clones — never dispose them with a chunk
@@ -2569,6 +2816,7 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
       posts.frustumCulled = false; group.add(posts);
       if (texOn) world.swaps.push({ mesh: posts, tex: mats.post, toy: mats.postToy });
       buildFirs(group, track, s0, s1, chunkSeed(ci), world, texOn, 1.0, ci, 0);
+      addAlpineRocks(group, track, s0, s1, mats, world, rnd);
       // signs
       if (ci % 2 === 0) {
         const texts = [['서울', '84 km'], ['양양', '32 km'], ['속초', '48 km'], ['대관령', '12 km'], ['평창', '19 km'], ['춘천', '36 km']];

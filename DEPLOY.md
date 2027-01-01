@@ -1,3 +1,17 @@
+# snow-drift-3d V4.12 배포 안내 (실사 식생·암석 1K PBR·the_sky_is_on_fire HDRI 스카이 + V4.11 빗줄기/물광 폴리시 — 정적 빌드)
+
+**V4.12 (2027-01-01)** — 정적 배포 폴더(`games/snow-drift-3d/`) 기준 갱신 요약 (74 MB):
+- **실사 식생**: 해안 야자 = 곡선 프론드 리본(51정점 16분할 V-폴드) + 핀네이트 야자잎 512×1024(Canvas) 16장/그루 + 잎자국 줄기 텍스처 · 알파인 = 전나무 768px 카드(`fir_tree_01` 2K 크롭) + 소나무 512px 카드(`pine_tree_01`) 혼합 숲 · 도심 가로수 = `jacaranda_tree` 깃꼴 잎 카드 11장/그루(InstancedMesh 2변형) · 수피 `pine_tree_01_bark`.
+- **1K PBR 7세트** (`assets/gfx_v412/`, Poly Haven CC0, 6.3 MB): rock_face_03 · seaside_rock · rock_wall_02 · aerial_rocks_02 · asphalt_04 · concrete_layers_02 · concrete_wall_007 (ARM `channel=0`·선형, 알베도 sRGB). `assets/gfx_v411/` 512 콘크리트 2세트 제거(asphalt_02 1K·shanghai_bund HDRI는 유지).
+- **HDRI**: `the_sky_is_on_fire_1k.hdr`(1.49 MB) 추가 — 해안 노을·일몰 프리셋 하늘돔(하부 지면 마스킹) + 환경맵(`envMaps.golden`). envMaps 6키·assets.hdri 5키.
+- **파사드**: 12×8 bay/floor 커튼월 + 내부 코브라이트·블라인드·실루엣(점등률 21.9~29.2%).
+- **V4.11 폴리시**: 빗줄기 LineSegments 2400세그(가는 사선 스트릭) · 젖은 노면 `nFlat` 법선 플래튼 + 러프니스 하한(0.20/0.26) + normalScale 0.55 → 스페큘러 노이즈 제거.
+- **검증**: V4.12 7/7 · V4.11 9/9 · V4.10.2 3/3 · V4.10.1 10/10 · V4.10 11/11 · V4.6 18/18 · V4.4 27/27 · V4.3 17/17 · V4.5 24/27(기존 단독 아티팩트 3) · V3.1 22/22 · V3.3 16/18(기존 단독 아티팩트 1 + V4.11 칩 5개로 기대값 동기화) · errors 0 warnings 0.
+- **스크린샷**: `shots/v412_coastal_sunset_palms.png` · `v412_seoul_rain_polished.png` · `v412_tunnel_polished.png` · `v412_alpine_forest_pbr.png` · `v412_mobile_portrait.png`.
+- 검증: `cd games/snow-drift-3d && python3 tools/functest.py` (V4.12 블록 포함) · 스크린샷 `python3 tools/capture_v412.py all`.
+
+---
+
 # snow-drift-3d V4.11 배포 안내 (서울 야간 빗길 고가도로 — 젖은 노면 반사·암행순찰차·미니멀 루트 맵·영화급 라이팅 + CC0 1K PBR/HDRI)
 
 **V4.11 (2027-01-01)** — V4.10.2(`43f1d04`) 위 프리셋·비주얼·서스펜스 업데이트. 신규 소스 1개 `src/v411_seoul.js` · 신규 에셋 `assets/gfx_v411/` (Poly Haven CC0 1.0 3.0 MB: `asphalt_02` 1K diff/nor_gl/arm · `concrete_layers_02` 512 ×3 · `concrete_wall_007` 512 ×3 · `shanghai_bund_1k.hdr`) · 수정 `index.html` · `src/config.js` · `src/world.js` · `src/post.js` · `src/main.js` · `src/car.js` · `src/assets.js` · `README.md` · `ASSETS_LICENSE.md` §28. 하네스 `tools/functest.py` V4.11 블록 · `tools/capture_v411.py`(작업 저장소). `snow-drift-3d` 브랜치 전용, `main` 무변경.

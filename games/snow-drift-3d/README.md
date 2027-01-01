@@ -1,3 +1,29 @@
+# SNOW DRIFT 3D — V4.12 (실사 식생·암석 1K PBR·HDRI 스카이 대수술 + V4.11 빗줄기/물광 폴리시)
+
+> **V4.12 (2027-01-01)** — V4.11(`ce733f5`) 위 `"전부 다 퀄리티를 최상으로 올려봐"` 지시의 아트 대수술. `snow-drift-3d` 브랜치 전용, `main`·`jb-weather` 무변경.
+> 신규/수정: `src/world.js`(야자·소나무/전나무·자카란다 가로수·암석 PBR·노면 셰이더) · `src/textures.js`(핀네이트 야자잎·야자 줄기·12×8 커튼월 파사드) · `src/assets.js`(1K PBR 7세트·`the_sky_is_on_fire` HDRI·veg 카드) · `src/main.js`(가는 사선 빗줄기 LineSegments·HDRI 하늘돔 하부 마스킹·golden 환경맵) · `src/config.js`(`GAME_VERSION '4.12.0'`, coastal/sunset → `golden`) · `index.html`(`<title> SNOW DRIFT 3D — V4.12.0`) · `tools/prep_veg_v412.py`(신규) · `tools/capture_v412.py`(신규) · `tools/functest.py`(V4.12 블록 7체크 + 기존 기대값 갱신).
+>
+> ① **실사 식생 전면 교체** — ㉠ 해안 야자: 뭉개진 페인트풍 카드 → **곡선 프론드 리본 지오메트리**(51정점 16분할 V-폴드, 끝으로 갈수록 -0.48 처짐) + **핀네이트 야자잎 텍스처**(512×1024, 중앙 잎축 + 136쌍의 가는 소엽·잎맥) 16장(3단 아치 티어) + 잎자국 링 야자 줄기 텍스처. ㉡ 알파인: Poly Haven CC0 `fir_tree_01` 2K 아틀라스 크롭 **768 px 전나무 카드**(눈 카드 512) + `pine_tree_01` **소나무 카드**(512)를 62:38로 섞은 혼합 침엽수림(소나무 9단 티어×6장+수관 리더, 4개 InstancedMesh). ㉢ 도심 가로수: 회전체 블롭 → `jacaranda_tree` 깃꼴 잎 카드 11장/그루(2종 변형 InstancedMesh, 잎 20+장). ㉣ 수피 `pine_tree_01_bark` 512.
+> ② **지형·해안·산악·도로 1K PBR** — `assets/gfx_v412/` 6.3 MB(Poly Haven CC0 1K diff·nor_gl·arm 7세트 + HDRI): 해안 절벽 근접 `rock_face_03` · 상부 언덕 `aerial_rocks_02` · 방파제 숄더 `seaside_rock` + 조수선 **바위 인스턴스** · 알파인 노출암 `rock_wall_02` 인스턴스 · 휴게소 `asphalt_04` · 터널/방음벽 `concrete_layers_02`·`concrete_wall_007` **512→1K**. ARM 팩은 `channel=0`·선형(NoColorSpace), 알베도 sRGB.
+> ③ **HDRI 스카이 & 색보정** — Poly Haven CC0 1K **`the_sky_is_on_fire`** 추가: 해안 노을·일몰 프리셋의 **하늘돔 + PMREM 환경맵**(`envMaps.golden`, `assets.hdri` 5키·`envMaps` 6키). 사진 HDRI 하부(지면·산책로)는 `skyMat` 에서 `smoothstep(0.468,0.522,uv.y)` 로 지평선 아래를 딥 톤으로 마스킹. 해안/일몰 팔레트(`BIOME_VIS[3]`, `TIME_VIS.sunset`) 재조정(skyInt 0.86·tint [1.02,0.83,0.78]).
+> ④ **도심 빌딩 커튼월 개선** — `makeFacadeTexture` 전면 재작성: 8×6 → **12×8 bay/floor**(2.67 m 모듈) + 서브 판넬 멀리언·트랜섬, 점등률 21.9~29.2 % 유지하면서 내부를 **천장 코브 라이트·부분 블라인드·가구/재실자 실루엣·파티션·어두운 사무실**로 디테일화(기존 큰 노란 네모 제거). 빗길 반사도 매끈.
+> ⑤ **V4.11 폴리시 2건** — ㉠ 빗방울: 둥근 점 스프라이트 → **2400개 가는 사선 빗줄기 LineSegments**(속도 벡터 정렬, 머리 alpha 1→꼬리 0, 근/원거리 페이드, 서울 프리셋 0.74 opacity·0.78 m 스트릭, 터널에서 숨김). ㉡ 젖은 노면 스페큘러 노이즈: 노면 주입 셰이더에 `nFlat` **젖음 법선 플래튼**·**러프니스 하한**(서울 0.20 / 비 0.26)·반사 리플 완화 + `roadAsphaltMat.normalScale` 1.0→0.55 → 터널·서울 스샷의 자글자글한 반짝임 제거, 매끈한 유리 같은 물광.
+>
+> **검증** — **V4.12 신규 슬라이스 7/7 · V4.11 9/9 · errors 0 · warnings 0** (`tools/functest.py`, 1280×720 HIGH · 양자 0):
+> ① title `SNOW DRIFT 3D — V4.12.0` · sunset envKey `golden` · NaN/코인 0 ② assets.hdri 5키(golden 1024×512) · envMaps 6키 · 하늘돔 tA=golden·uMaskA/B 1 · skyInt 0.86 · env=golden · 해안 auto 도 golden ③ 1K PBR 7세트 1024px · ARM channel 0·선형 · 알베도 sRGB ④ 야자 프론드 51정점 곡선(y<-0.35, z≥0.99)·16장/그루·줄기 count×16=프론드·해안 바위 ≥3 ⑤ 전나무 768/pine 512/jacaranda 512 · 도심 jacaranda 메시 ≥2·카드 ≥20·블롭 0 · 알파인 소나무 메시 ≥4·카드 ≥40·노출암 ≥3 ⑥ 파사드 4종 litRatio 0.20~0.35·1024px·별도 emissive ⑦ LineSegments 2400세그(4800정점·aAlpha 4800)·꼬리 위-왼쪽 정렬·road normalScale 0.55·`nFlat`·러프니스 하한.
+> **검수 스크린샷 (`shots/`, `tools/capture_v412.py`, `snowdrift.local` 프로덕션 등가 호스트)**
+> | 파일 | 내용 |
+> |---|---|
+> | `v412_coastal_sunset_palms.png` | 1280×800 해안 노을(일몰 프리셋, s 18,880 · 58 km/h) — 곡선 야자수·`the_sky_is_on_fire` HDRI 하늘·`rock_face_03` 절벽·선셋 마리나 요트·바다 반사 |
+> | `v412_seoul_rain_polished.png` | 1280×800 서울 야간 빗길(s 24,200 · 86 km/h) — 가는 사선 빗줄기·매끈한 젖은 노면·12×8 커튼월 빌딩·자카란다 가로수 |
+> | `v412_tunnel_polished.png` | 1280×800 터널(s 13,300 · 90 km/h) — 노이즈 제거된 매끈한 바닥 반사(빗줄기 없음)·1K 콘크리트 벽 |
+> | `v412_alpine_forest_pbr.png` | 1280×800 알파인 설산(낮, s 1,210 · 58 km/h) — 소나무+전나무 카드 숲·암석 노출암·스노우 트랙 |
+> | `v412_mobile_portrait.png` | 390×844 모바일 세로 서울 빗길 — 루트 맵·HUD 겹침 0·클리핑 0 |
+>
+> **한계(솔직)** — ① 스테이징 2K 식생 아틀라스는 1K 레이아웃 업스케일임을 실측 → 소나무 카드는 1K 원본 크롭(512 px), 전나무는 2K 크롭 768 px. ② 도심 `s 24,200` 정적 드로우콜은 기존 수준 유지(가로수 2 InstancedMesh/chunk 기준 +1). ③ `shanghai_bund` 야경 HDRI는 V4.11처럼 환경맵 전용(하늘돔은 캔버스 야경). ④ 헤드리스 SwiftShader에서 간헐 렌더러 크래시(재시도 시 성공) — 코드 예외 0, 실기기 확인 권장.
+>
+> ---
+
 # SNOW DRIFT 3D — V4.11 (서울 야간 빗길 고가도로 — 젖은 노면 반사·암행순찰차·미니멀 루트 맵·영화급 라이팅 + CC0 1K PBR/HDRI)
 
 > **V4.11 (2027-01-01)** — V4.10.2(`43f1d04`) 위 **비 오는 서울 야간 고가도로(내부순환로풍) 프리셋** + 영화급 라이팅 + 암행순찰차 서스펜스. `snow-drift-3d` 브랜치 전용, `main`·`jb-weather` 무변경.

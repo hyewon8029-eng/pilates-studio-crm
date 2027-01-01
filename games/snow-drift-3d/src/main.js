@@ -7,7 +7,7 @@ import { makePlayerCar, makeVinishPlayerCar, makeRealisticPlayerCar, makeTraffic
 import { CAR_META } from './car_meta.js';
 import { createPost } from './post.js';
 import {
-  makeGlowTexture, makeSoftDotTexture, makePowderAtlasTexture, makeFlakeTexture, makeTreadNormalTexture, makeRainTexture, mulberry32,
+  makeGlowTexture, makeSoftDotTexture, makePowderAtlasTexture, makeFlakeTexture, makeTreadNormalTexture, mulberry32,
 } from './textures.js';
 import { GameAudio } from './audio.js';
 import { loadAssets, loadCarGltf, dropCarGltf, carGltfStats, loadNoncarGltf, cloneNoncar, noncarStats, NONCAR_KEYS } from './assets.js';
@@ -393,27 +393,39 @@ function makeCityNightSkyTex() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
   return t;
 }
-const skyTex = { alpine: assets.hdri.alpine, coast: assets.hdri.coast, city: makeCityNightSkyTex(), dark: makeDarkSkyTex(), seoul: assets.hdri.seoul };
+const skyTex = { alpine: assets.hdri.alpine, coast: assets.hdri.coast, city: makeCityNightSkyTex(), dark: makeDarkSkyTex(), seoul: assets.hdri.seoul, golden: assets.hdri.golden };
 const envMaps = {};
 {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   // V4.11: 'seoul' = Poly Haven CC0 shanghai_bund night-neon HDRI → environment-map only for the Seoul rain-night preset
-  for (const k of ['alpine', 'coast', 'city', 'dark', 'seoul']) envMaps[k] = pmrem.fromEquirectangular(skyTex[k]).texture;
+  // V4.12: 'golden' = Poly Haven CC0 the_sky_is_on_fire 1K HDRI (coast sunset sky dome + environment map)
+  for (const k of ['alpine', 'coast', 'city', 'dark', 'seoul', 'golden']) envMaps[k] = pmrem.fromEquirectangular(skyTex[k]).texture;
   pmrem.dispose();
 }
 const skyMat = new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { tA: { value: skyTex.alpine }, tB: { value: skyTex.alpine }, uMix: { value: 0 }, uInt: { value: 0.6 }, uTint: { value: new THREE.Vector3(1, 1, 1) } },
+  uniforms: { tA: { value: skyTex.alpine }, tB: { value: skyTex.alpine }, uMix: { value: 0 }, uInt: { value: 0.6 }, uTint: { value: new THREE.Vector3(1, 1, 1) },
+    uMaskA: { value: 0 }, uMaskB: { value: 0 }, uMaskCol: { value: new THREE.Vector3(0.055, 0.062, 0.085) }, tB2: { value: null } },
   vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w; }`,
   fragmentShader: `
     uniform sampler2D tA; uniform sampler2D tB; uniform float uMix; uniform float uInt; uniform vec3 uTint;
+    uniform float uMaskA; uniform float uMaskB; uniform vec3 uMaskCol;
     varying vec3 vDir;
     vec2 eq(vec3 d){ return vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5); }
+    // V4.12: photo HDRIs (the_sky_is_on_fire · shanghai_bund) carry ground/buildings in their lower hemisphere —
+    // fade everything below the horizon (uv.y < 0.5) into a deep horizon tone so only the sky is shown on the dome.
+    vec3 maskLower(vec3 c, vec2 uv, float m){
+      float lo = 1.0 - smoothstep(0.468, 0.522, uv.y);
+      vec3 deep = mix(uMaskCol, c * 0.22, 0.30);
+      return mix(c, deep, lo * m);
+    }
     void main(){
       vec3 d = normalize(vDir);
       vec2 uv = eq(d);
-      vec3 c = mix(texture2D(tA, uv).rgb, texture2D(tB, uv).rgb, uMix) * uInt * uTint;
+      vec3 cA = maskLower(texture2D(tA, uv).rgb, uv, uMaskA);
+      vec3 cB = maskLower(texture2D(tB, uv).rgb, uv, uMaskB);
+      vec3 c = mix(cA, cB, uMix) * uInt * uTint;
       gl_FragColor = vec4(c, 1.0);
     }`,
 });
@@ -894,22 +906,44 @@ const snowfall = (() => {
   return { pts, geo, pos, seed, N, base: pos.slice(), mat };
 })();
 
-// V3.3 rain (streaks falling fast around the camera — only active with weather = 비)
+// V3.3/V4.12 rain — thin, fast diagonal streak lines around the camera (weather = 비). Each drop is a 2-vertex line
+// segment aligned with its velocity: bright head, transparent tail, distance-faded. Replaces the old round point
+// sprites that read as blunt blobby droplets.
 const rainfall = (() => {
-  const N = 1300;
+  const N = 2400;
   const geo = new THREE.BufferGeometry();
-  const pos = new Float32Array(N * 3), seed = new Float32Array(N * 2);
+  const pos = new Float32Array(N * 6);        // head + tail per streak
+  const aAlpha = new Float32Array(N * 2);     // head 1 → tail 0
+  const seed = new Float32Array(N * 2);
   const rnd = mulberry32(131);
   for (let i = 0; i < N; i++) {
-    pos[i * 3] = (rnd() - 0.5) * 46; pos[i * 3 + 1] = rnd() * 22; pos[i * 3 + 2] = (rnd() - 0.5) * 46;
+    const hx = (rnd() - 0.5) * 46, hy = rnd() * 22, hz = (rnd() - 0.5) * 46;
     seed[i * 2] = 0.8 + rnd() * 0.5; seed[i * 2 + 1] = rnd() * 6.28;
+    pos[i * 6] = hx; pos[i * 6 + 1] = hy; pos[i * 6 + 2] = hz;
+    pos[i * 6 + 3] = hx; pos[i * 6 + 4] = hy - 0.5; pos[i * 6 + 5] = hz;
+    aAlpha[i * 2] = 1.0; aAlpha[i * 2 + 1] = 0.0;
   }
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const mat = new THREE.PointsMaterial({
-    map: makeRainTexture(), size: 0.62, sizeAttenuation: true, transparent: true, depthWrite: false,
-    opacity: 0.55, color: 0xbcd4f2, blending: THREE.NormalBlending, fog: true,
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(aAlpha, 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(0xbcd4f2) },
+      uOpacity: { value: 0.55 },
+      uStreak: { value: 0.52 },
+      uNear: { value: 0.55 },
+    },
+    transparent: true, depthWrite: false, blending: THREE.NormalBlending, fog: false,
+    vertexShader: `attribute float aAlpha; varying float vA; varying float vD;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; vA = aAlpha; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 uColor; uniform float uOpacity; uniform float uNear; varying float vA; varying float vD;
+      void main(){
+        // fade out right in front of the lens (no giant streak) and far away (no shimmering aliasing)
+        float nearF = smoothstep(uNear, uNear + 2.4, vD);
+        float farF = 1.0 - smoothstep(18.0, 36.0, vD);
+        gl_FragColor = vec4(uColor, uOpacity * vA * nearF * farF);
+      }`,
   });
-  const pts = new THREE.Points(geo, mat);
+  const pts = new THREE.LineSegments(geo, mat);
   pts.frustumCulled = false; pts.layers.set(1); pts.renderOrder = 4; pts.visible = false;
   worldRoot.add(pts);
   return { pts, geo, pos, seed, N, base: pos.slice(), mat };
@@ -2842,6 +2876,9 @@ function updateBiome(dt) {
   skyMat.uniforms.uMix.value = skyMix;
   skyMat.uniforms.uInt.value = skyInt * (FX.hdri ? 1 : 0);
   skyMat.uniforms.uTint.value.set(skyTint[0], skyTint[1], skyTint[2]);
+  // V4.12: photo HDRIs on the dome need their lower (ground) hemisphere masked; canvas skies do not
+  skyMat.uniforms.uMaskA.value = ka === 'golden' ? 1 : 0;
+  skyMat.uniforms.uMaskB.value = kb === 'golden' ? 1 : 0;
 
   if (FX.hdri) {
     // V4.11: Seoul rain-night swaps in the night-neon HDRI environment map (sky dome keeps the cold city night canvas)
@@ -2862,10 +2899,11 @@ function updateBiome(dt) {
   snowfall.mat.opacity = Math.min(0.95, 0.75 * snowAmt);
   snowfall.mat.size = 0.15 * (snowAmt > 1 ? 1.15 : 1);
   snowfall.pts.visible = FX.particles && snowAmt > 0.02;
-  // V4.11: Seoul rain-night — longer, denser streaks; the rain stops inside the tunnel bore
+  // V4.11/V4.12: Seoul rain-night — longer, denser thin line streaks; the rain stops inside the tunnel bore
   const tunnelRainK = seoulOn ? (1 - (state.tunnel || 0)) : 1;
-  rainfall.mat.size = seoulOn ? 0.80 : 0.62;
-  rainfall.mat.opacity = (seoulOn ? 0.64 : 0.55) * rainAmt * tunnelRainK;
+  rainfall.mat.uniforms.uOpacity.value = (seoulOn ? 0.74 : 0.58) * Math.min(1, rainAmt) * tunnelRainK;
+  rainfall.mat.uniforms.uStreak.value = (seoulOn ? 0.78 : 0.52) + 0.0 * rainAmt;   // streak length in metres (motion-blurred drop)
+  rainfall.mat.uniforms.uColor.value.setHex(seoulOn ? 0xcfdcf2 : 0xbcd4f2);
   rainfall.pts.visible = FX.particles && rainAmt > 0.02 && tunnelRainK > 0.12;
 
   // biome index
@@ -2908,22 +2946,26 @@ function updateParticles(dt, f, walking) {
     }
     snowfall.geo.attributes.position.needsUpdate = true;
   }
-  // falling rain around the camera (weather = 비): fast drops with a slight wind slant
+  // falling rain around the camera (weather = 비): thin fast streaks aligned with the drop velocity (wind slant)
   if (state.rainAmt > 0.02) {
     const { pos, seed, N } = rainfall;
-    const n = Math.max(200, Math.floor(N * q.snow));
+    const n = Math.max(300, Math.floor(N * q.snow));
     const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
     const wW = state.weatherWind || 1;
+    const streak = rainfall.mat.uniforms.uStreak.value * (1 + 0.35 * (state.seoulK || 0));
     for (let i = 0; i < n; i++) {
-      const k = i * 3;
+      const k = i * 6, ks = i * 3;
       const fall = (20 + seed[i * 2] * 12), ph = seed[i * 2 + 1];
-      pos[k] += (1.1 * wW + Math.sin(state.time * 1.3 + ph) * 0.3) * dt;
-      pos[k + 1] -= fall * dt;
-      pos[k + 2] += 0.5 * wW * dt;
+      const vx = 1.1 * wW + Math.sin(state.time * 1.3 + ph) * 0.3, vy = -fall, vz = 0.5 * wW;
+      pos[k] += vx * dt; pos[k + 1] += vy * dt; pos[k + 2] += vz * dt;
       if (pos[k + 1] < cy - 4) pos[k + 1] += 24;
       if (pos[k + 1] > cy + 20) pos[k + 1] -= 24;
       if (pos[k] - cx > 24) pos[k] -= 48; else if (pos[k] - cx < -24) pos[k] += 48;
       if (pos[k + 2] - cz > 24) pos[k + 2] -= 48; else if (pos[k + 2] - cz < -24) pos[k + 2] += 48;
+      // tail trails behind the head along the fall direction (unit vector × streak length)
+      const inv = streak / Math.sqrt(vx * vx + vy * vy + vz * vz);
+      pos[k + 3] = pos[k] - vx * inv; pos[k + 4] = pos[k + 1] - vy * inv; pos[k + 5] = pos[k + 2] - vz * inv;
+      void ks;
     }
     rainfall.geo.attributes.position.needsUpdate = true;
   }
