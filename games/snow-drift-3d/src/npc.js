@@ -7,8 +7,8 @@ import * as THREE from 'three';
 export const NPC_ROLES = {
   mechanic: { name: '정비사', emoji: '', body: 0x1f4e8c, hat: 0xff7a2a, line: '차 상태 좋아 보이는데? 튜닝 파츠는 상점에 다 있어요!', action: '튜닝 상점 열기' },
   dealer: { name: '카 딜러', emoji: '', body: 0x1b1b22, hat: 0xf2f5f8, line: '오늘 새 차 입고됐어요. 상점에서 구경하세요!', action: '차종 상점 열기' },
-  gas: { name: '주유원', emoji: '', body: 0x1f5fa8, hat: 0xff7a2a, line: '만땅 넣어 드릴까요? 정차하면 보너스 코인을 드려요!', action: '주유하고 +20코인 받기' },
-  barista: { name: '바리스타', emoji: '', body: 0x5a3b22, hat: 0x2e8b57, line: '따뜻한 커피 한 잔 드세요!', action: '커피 받고 +30코인 받기' },
+  gas: { name: '주유원', emoji: '', body: 0x1f5fa8, hat: 0xff7a2a, line: '만땅 넣어 드릴까요? 정차하면 보너스를 드려요!', action: '주유하고 +2만 원 받기' },
+  barista: { name: '바리스타', emoji: '', body: 0x5a3b22, hat: 0x2e8b57, line: '따뜻한 커피 한 잔 드세요!', action: '커피 받고 +3만 원 받기' },
   police: { name: '경찰관', emoji: '', body: 0x1d2f5c, hat: 0x4a8cff, line: '순찰 근무 같이 뛰어 볼래요? 폴리스 크루저는 대여해 드립니다.', action: '순찰 미션 시작' },
   doctor: { name: '의사', emoji: '', body: 0xf2f5f8, hat: 0x6fb7ff, line: '긴급 이송이 필요해요! 구급차는 대여해 드립니다.', action: ' 구급 미션 시작' },
   firefighter: { name: '소방관', emoji: '', body: 0x9e2a22, hat: 0xffc23c, line: '출동 대기 중입니다. 소방차 한 번 몰아 보실래요?', action: '소방 미션 시작' },

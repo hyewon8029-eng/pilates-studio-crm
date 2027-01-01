@@ -1,6 +1,7 @@
 // SNOW DRIFT 3D V3 — open-world streamed drive with 5 biomes, auto-drive + manual PDK,
 // exit/enter on-foot mode, 4 cameras, cockpit, 13-category garage tuning, FX pipeline & HUD.
 import * as THREE from 'three';
+import { formatKRW, formatKRWShort } from './currency.js';
 import { buildTrack, makeWorldMaterials, buildWorld } from './world.js';
 import { makePlayerCar, makeVinishPlayerCar, makeRealisticPlayerCar, makeTrafficFactory } from './car.js';
 import { CAR_META } from './car_meta.js';
@@ -215,6 +216,8 @@ const LEGAL_DOCS = {
       ['p', '게임 자체는 어떤 개인정보도 수집하지 않습니다. 앱 스토어 등급(IARC) 신고 결과를 스토어 페이지에 표시합니다.'],
       ['h3', '6. 방침 변경 · 문의'],
       ['p', '방침이 바뀌면 이 화면과 저장소의 docs/PRIVACY_POLICY.md 를 함께 개정합니다. 문의처는 배포 전 스토어 등록 정보에 대표 연락처를 기재합니다.'],
+      ['h3', '7. 게임 내 재화'],
+      ['p', '게임 내 원화(원) 표시는 실제 화폐가 아닌 가상 재화이며, 현금 환전·출금·환불은 불가능합니다. 차량 · 튜닝 · 부동산을 포함한 모든 재화와 자산은 게임 안에서만 쓰는 가상의 값입니다.'],
       ['p', '시행일: 2027-01-01 (초안 · 배포 전 대표 연락처 기재 후 확정)'],
     ],
   },
@@ -225,7 +228,7 @@ const LEGAL_DOCS = {
       ['h3', '1. 게임'],
       ['p', 'SNOW DRIFT 3D 는 30 km 가상 순환로를 달리는 오프라인 싱글 플레이 캐주얼 드라이브 게임입니다. 계정·서버 접속 없이 기기에서 바로 플레이합니다.'],
       ['h3', '2. 게임 내 재화와 자산'],
-      ['p', '코인 · 다이아 · 차량 · 튜닝 · 부동산 등 모든 게임 내 재화와 자산은 게임 안에서만 쓰는 가상의 값이며, 현금으로 교환하거나 환불할 수 없습니다. 현재 빌드에는 실제 유료 결제가 연결되어 있지 않습니다.'],
+      ['p', '게임 내 원화(원) 표시는 실제 화폐가 아닌 가상 재화이며, 현금 환전·출금·환불은 불가능합니다. 차량 · 튜닝 · 부동산을 포함한 모든 재화와 자산은 게임 안에서만 쓰는 가상의 값입니다. 현재 빌드에는 실제 유료 결제가 연결되어 있지 않습니다.'],
       ['h3', '3. 가상의 내용'],
       ['p', '게임에 등장하는 브랜드 · 차량 · 인물 · 지명 · 사건은 모두 창작된 가상의 내용이며 실제 제조사 · 상표 · 인물과 무관합니다. 암시장 · 밀수 · 금고 잠입 등은 안전한 가상 픽션이며 실제 행위를 권장하지 않습니다.'],
       ['h3', '4. 라이선스'],
@@ -1312,7 +1315,7 @@ const garageChips = {};
 let carFilter = 'all';
 let carFilterChips = [];
 function fmtNum(n) { return Math.floor(n).toLocaleString('ko-KR'); }
-function carPriceText(id) { const p = priceOfCar(id); return p.free ? '무료' : (p.diamonds ? ` 젬${p.diamonds}· 코인${fmtNum(p.coins)}` : ` 코인${fmtNum(p.coins)}`); }
+function carPriceText(id) { const p = priceOfCar(id); return p.free ? '무료' : (p.diamonds ? ` 젬${p.diamonds}· ${formatKRW(p.coins)}` : ` ${formatKRW(p.coins)}`); }
 function applyCarFilter() {
   for (const b of (garageChips.car || [])) b.style.display = (carFilter === 'all' || b.dataset.cat === carFilter) ? '' : 'none';
   for (const fb of carFilterChips) fb.classList.toggle('on', fb.dataset.cat === carFilter);
@@ -1377,7 +1380,7 @@ function buildGarageUI() {
           sw = `<span class="g-swatch" style="background:#${opt.hex.toString(16).padStart(6, '0')}"></span>`;
         }
         const pp = priceOfPart(spec.key, opt.id);
-        b.innerHTML = sw + opt.name + (owned ? '' : `<span class="g-lock-tag">${pp.coins ? fmtNum(pp.coins) + ' 코인' : '상점'}</span>`);
+        b.innerHTML = sw + opt.name + (owned ? '' : `<span class="g-lock-tag">${pp.coins ? formatKRW(pp.coins) : '상점'}</span>`);
         b.title = owned ? opt.name : `상점에서 잠금 해제 — ${opt.name}`;
         b.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1433,7 +1436,7 @@ function renderGarageTuning() {
       const nm = document.createElement('span'); nm.className = 't-name'; nm.textContent = p.name; b.appendChild(nm);
       if (!owned) {
         const pr = tuningPriceOfPart(p); const tag = document.createElement('span'); tag.className = 'g-lock-tag';
-        tag.textContent = pr.coins ? fmtNum(pr.coins) + ' 코인' : (pr.diamonds ? '젬 ' + pr.diamonds : '상점'); b.appendChild(tag);
+        tag.textContent = pr.coins ? formatKRW(pr.coins) : (pr.diamonds ? '젬 ' + pr.diamonds : '상점'); b.appendChild(tag);
       } else {
         const tg = document.createElement('span'); tg.className = 't-tier'; tg.textContent = 'T' + p.tier; b.appendChild(tg);
       }
@@ -1481,7 +1484,7 @@ function syncGarageLocks() {
       let tag = b.querySelector('.g-lock-tag');
       if (!owned) {
         if (!tag) { tag = document.createElement('span'); tag.className = 'g-lock-tag'; b.appendChild(tag); }
-        const pp = priceOfPart(spec.key, b.dataset.v); tag.textContent = '' + (pp.coins ? fmtNum(pp.coins) + ' 코인' : '상점');
+        const pp = priceOfPart(spec.key, b.dataset.v); tag.textContent = '' + (pp.coins ? formatKRW(pp.coins) : '상점');
       } else if (tag) tag.remove();
     }
   }
@@ -1489,7 +1492,7 @@ function syncGarageLocks() {
   if (inp) {
     const okP = ownsPart('plate', 'custom');
     inp.disabled = !okP;
-    inp.placeholder = okP ? '번호판 문구 (예: 12가 3456)' : '상점에서 해금 — 커스텀 번호판 (100 코인)';
+    inp.placeholder = okP ? '번호판 문구 (예: 12가 3456)' : `상점에서 해금 — 커스텀 번호판 (${formatKRW(PART_PRICES.plate.custom)})`;
   }
   const cnt = $('garageOwned'); if (cnt) cnt.textContent = `보유 차량 ${save.ownedCars.length} / ${CARS.length}대`;
   renderGarageTuning();
@@ -3157,7 +3160,7 @@ function updateHud() {
     elWanted.classList.toggle('on', w > 0);
     if (w > 0) {
       setWantedStars(w);
-      elWantedInfo.innerHTML = `벌금 <b>${fmtNum(w * FINE_PER_STAR)}</b> 코인 · ${Math.max(0, Math.ceil(v410WantedEscapeSec() - state.wantedEscape))}s`;
+      elWantedInfo.innerHTML = `벌금 <b>${formatKRW(w * FINE_PER_STAR)}</b> · ${Math.max(0, Math.ceil(v410WantedEscapeSec() - state.wantedEscape))}s`;
     }
   }
   updatePhysHud();
@@ -3421,9 +3424,9 @@ window.addEventListener('contextmenu', (e) => e.preventDefault());
 // V3.5 — wallet · shop (cars / tuning / packs) · jobs (12) · NPC crew · photo mode · wipers · hazard
 // ==================================================================================================
 function refreshWalletUI() {
-  if (elCoinTxt) elCoinTxt.textContent = fmtNum(save.coins);
+  if (elCoinTxt) elCoinTxt.textContent = formatKRW(save.coins);
   if (elGemTxt) elGemTxt.textContent = String(save.diamonds);
-  if (elShopWallet) elShopWallet.textContent = `코인 ${fmtNum(save.coins)} · 젬 ${save.diamonds}`;
+  if (elShopWallet) elShopWallet.textContent = `${formatKRW(save.coins)} · 젬 ${save.diamonds}`;
   if (elStampTxt) elStampTxt.textContent = `${STAMP_IDS.filter((id) => save.stamps[id]).length}/5`;
 }
 function gainCoins(n, kind = 'bonus') {
@@ -3452,7 +3455,7 @@ function applyTestOverlay() {
   // V4.1.5: unlock all 59 group-tuning parts too (memory overlay only)
   if (!save.tuningOwned) save.tuningOwned = {};
   for (const p of getAllTuningParts()) save.tuningOwned[p.id] = true;
-  save.coins = 999999;
+  save.coins = 500000000000;
   if (save.diamonds < 999) save.diamonds = 999;
   resetTuningCaches();
 }
@@ -3473,7 +3476,7 @@ function setTestMode(on) {
     refreshTestModeUI(); refreshWalletUI(); syncGarageLocks(); if (elGaragePanel && elGaragePanel.classList.contains('open')) syncGarageUI();
     if (elShopPanel && elShopPanel.classList.contains('open')) buildShopBody();
     if (elStampsPanel && elStampsPanel.classList.contains('open')) refreshStampsUI();
-    toast('테스트 모드 ON — 전 차종·전 파츠 무료 해금 · 코인 999,999 (원래 세이브는 저장되지 않음)', 2.6);
+    toast('테스트 모드 ON — 전 차종·전 파츠 무료 해금 · 잔액 5,000억 원 (원래 세이브는 저장되지 않음)', 2.6);
     audio.click(620);
   } else {
     testMode = false;
@@ -3747,7 +3750,7 @@ function buildShopCars() {
       btn.addEventListener('click', (e) => { e.stopPropagation(); equipCar(c.id); });
       side.appendChild(btn);
     } else {
-      const btnC = document.createElement('button'); btnC.className = 's-btn coin'; btnC.textContent = `코인 ${fmtNum(price.coins)}`;
+      const btnC = document.createElement('button'); btnC.className = 's-btn coin'; btnC.textContent = `${formatKRW(price.coins)}`;
       btnC.addEventListener('click', (e) => { e.stopPropagation(); buyCarWithCoins(c.id); });
       side.appendChild(btnC);
       if (price.diamonds) {
@@ -3791,7 +3794,7 @@ function buildShopParts() {
         const t = document.createElement('span'); t.className = 's-tag owned'; t.textContent = '보유 · 내 차고에서 입력';
         rt.appendChild(t);
       } else {
-        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = '코인 100';
+        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = formatKRW(PART_PRICES.plate.custom);
         bc.addEventListener('click', (e) => { e.stopPropagation(); buyPartWithCoins('plate', 'custom'); });
         rt.appendChild(bc);
       }
@@ -3816,7 +3819,7 @@ function buildShopParts() {
           rt.appendChild(be);
         }
       } else {
-        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = `코인 ${fmtNum(price.coins)}`;
+        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = `${formatKRW(price.coins)}`;
         bc.addEventListener('click', (e) => { e.stopPropagation(); buyPartWithCoins(spec.key, opt.id); });
         rt.appendChild(bc);
         if (price.diamonds) {
@@ -3883,7 +3886,7 @@ function buildShopTuningSection() {
         }
       } else {
         const price = tuningPriceOfPart(p);
-        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = `코인 ${fmtNum(price.coins)}`;
+        const bc = document.createElement('button'); bc.className = 's-btn coin'; bc.textContent = `${formatKRW(price.coins)}`;
         bc.addEventListener('click', (e) => { e.stopPropagation(); buyTuningPart(p.id, { carId: curCar }); });
         rt.appendChild(bc);
         if (price.diamonds) {
@@ -3938,7 +3941,7 @@ function buyCarWithCoins(id) {
   if (carTrial && carTrial.carId === id) clearCarTrialState();
   const price = priceOfCar(id);
   if (save.coins < price.coins) {
-    toast(`코인 코인이 부족해요 — ${getBrandInfo(id).fullName} (${fmtNum(price.coins)}코인 필요)`, 1.8); audio.click(200);
+    toast(`잔액이 부족해요 — ${getBrandInfo(id).fullName} (${formatKRW(price.coins)} 필요)`, 1.8); audio.click(200);
     return { ok: false, reason: 'coins', need: price.coins, have: save.coins };
   }
   spendCoins(save, price.coins); ownCar(save, id); persist(); refreshWalletUI();
@@ -3968,7 +3971,7 @@ function buyPartWithCoins(key, id) {
   if (ownsPart(key, id)) return { ok: false, reason: 'owned' };
   const price = priceOfPart(key, id);
   if (save.coins < price.coins) {
-    toast(`코인 코인이 부족해요 — ${partName(key, id)} (${fmtNum(price.coins)}코인 필요)`, 1.8); audio.click(200);
+    toast(`잔액이 부족해요 — ${partName(key, id)} (${formatKRW(price.coins)} 필요)`, 1.8); audio.click(200);
     return { ok: false, reason: 'coins', need: price.coins, have: save.coins };
   }
   spendCoins(save, price.coins); ownPart(save, key, id); persist(); refreshWalletUI();
@@ -4032,7 +4035,7 @@ function buyTuningPart(partId, opts = {}) {
   const price = tuningPriceOfPart(part);
   const carId = opts.carId || state.carId;
   if (save.coins < price.coins) {
-    toast(`코인이 부족해요 — ${part.name} (${fmtNum(price.coins)}코인 필요)`, 1.8); audio.click(200);
+    toast(`잔액이 부족해요 — ${part.name} (${formatKRW(price.coins)} 필요)`, 1.8); audio.click(200);
     return { ok: false, reason: 'coins', need: price.coins, have: save.coins };
   }
   spendCoins(save, price.coins);
@@ -4088,7 +4091,7 @@ function refreshStampsUI() {
     const ic = document.createElement('div'); ic.className = 'st-ic'; ic.textContent = got ? ['I', 'II', 'III', 'IV', 'V'][BIOMES.indexOf(b)] : '—';
     const txt = document.createElement('div');
     const nm = document.createElement('b'); nm.textContent = b.name;
-    const st = document.createElement('span'); st.textContent = got ? '스탬프 적립 완료 ' : `첫 방문 시 +${STAMP_REWARD.coins}코인 +${STAMP_REWARD.diamonds} 젬`;
+    const st = document.createElement('span'); st.textContent = got ? '스탬프 적립 완료 ' : `첫 방문 시 +${formatKRW(STAMP_REWARD.coins)} +${STAMP_REWARD.diamonds} 젬`;
     txt.appendChild(nm); txt.appendChild(st);
     card.appendChild(ic); card.appendChild(txt);
     elStampsBody.appendChild(card);
@@ -4106,7 +4109,7 @@ function checkStamps() {
   save.stamps[b.id] = true;
   gainCoins(STAMP_REWARD.coins, 'stamp'); gainDiamonds(STAMP_REWARD.diamonds);
   persist(); refreshStampsUI();
-  toast(`바이옴 스탬프 · ${b.short} +${STAMP_REWARD.coins}코인 +${STAMP_REWARD.diamonds} 젬`, 2.2);
+  toast(`바이옴 스탬프 · ${b.short} +${formatKRW(STAMP_REWARD.coins)} +${STAMP_REWARD.diamonds} 젬`, 2.2);
   audio.chime();
   return true;
 }
@@ -4139,7 +4142,7 @@ elJobsPanel.addEventListener('pointerdown', (e) => e.stopPropagation());
 function buildJobsUI() {
   elJobsBody.innerHTML = '';
   const note = document.createElement('div'); note.className = 'j-note';
-  note.textContent = `플레이 가능 직업 ${JOBS.length}종 — 전용 차량이 없어도 미션 동안 무료 대여! 완료하면 코인과 첫 완료 젬 보상.`;
+  note.textContent = `플레이 가능 직업 ${JOBS.length}종 — 전용 차량이 없어도 미션 동안 무료 대여! 완료하면 원화와 첫 완료 젬 보상.`;
   elJobsBody.appendChild(note);
   // V4.1 category filter (전체 / 운전·물류 / 공공·긴급 / 라이프·특수) — clean text chips, no emoji
   const frow = document.createElement('div'); frow.className = 'j-filter'; frow.id = 'jobFilter';
@@ -4158,7 +4161,7 @@ function buildJobsUI() {
     const card = document.createElement('div'); card.className = 'j-card' + (active ? ' active' : ''); card.dataset.job = j.id;
     const top = document.createElement('div'); top.className = 'j-top';
     const nm = document.createElement('b'); nm.textContent = j.name;
-    const rw = document.createElement('span'); rw.className = 'j-rw'; rw.textContent = `코인 ${j.reward}${done ? '' : ' · 젬 1'}`;
+    const rw = document.createElement('span'); rw.className = 'j-rw'; rw.textContent = `${formatKRW(j.reward)}${done ? '' : ' · 젬 1'}`;
     top.appendChild(nm); top.appendChild(rw);
     const ds = document.createElement('div'); ds.className = 'j-desc'; ds.textContent = j.desc;
     const meta = document.createElement('div'); meta.className = 'j-meta';
@@ -4235,8 +4238,8 @@ function completeJob(a) {
   let gem = 0;
   if (first) { gem = def.gem || 1; gainDiamonds(gem); }
   persist();
-  const extra = `${bonus ? ` · 보너스 +${fmtNum(bonus)}` : ''}${penalty ? ` · 감점 -${fmtNum(penalty)}` : ''}`;
-  toast(`${def.name} 완료! +${fmtNum(total)} 코인${extra}${gem ? ` +${gem} 젬` : ''}`, 2.6);
+  const extra = `${bonus ? ` · 보너스 +${formatKRW(bonus)}` : ''}${penalty ? ` · 감점 -${formatKRW(penalty)}` : ''}`;
+  toast(`${def.name} 완료! +${formatKRW(total)}${extra}${gem ? ` +${gem} 젬` : ''}`, 2.6);
   audio.chime();
   jobLastResult = { job: def.id, base: def.reward, bonus, penalty, total, grade: mres ? mres.grade : '', notes: mres ? mres.notes : '' };
   clearJob();
@@ -4297,15 +4300,15 @@ const earn = { coinAcc: 0, fuelCd: -99, bonusNotify: 0 };
 function earnDrive(dt) {
   if (state.mode !== 'playing' || state.appMode !== 'drive') return;
   const sp = Math.abs(state.speed);
-  if (sp > 0.5) earn.coinAcc += sp * dt * 0.01;               // 100 m = 1 코인
+  if (sp > 0.5) earn.coinAcc += sp * dt * 10;                 // 10,000 원 per km (V4.10.2)
   const drifting = state.slip > 0.85 && sp > 14;
-  if (drifting) earn.coinAcc += dt * 2.2;                     // drift bonus
+  if (drifting) earn.coinAcc += dt * 2200;                    // drift bonus (2,200 원/s)
   for (const t of trafficPool) {
     if (!t.active) { t.nearMissed = false; continue; }
     const ds = wrapDelta(t.s, state.s);
     if (!t.nearMissed && ds < -2.5 && ds > -6.5 && Math.abs(t.lat - state.lat) < 2.9 && sp > 18) {
-      t.nearMissed = true; save.stats.nearMiss++; gainCoins(15, 'drift');
-      toast('아슬아슬 회피! +15 코인', 1.0); audio.click(680);
+      t.nearMissed = true; save.stats.nearMiss++; gainCoins(15000, 'drift');
+      toast('아슬아슬 회피! +15,000원', 1.0); audio.click(680);
     } else if (ds > 20) t.nearMissed = false;
   }
   if (earn.coinAcc >= 1) {
@@ -4325,7 +4328,7 @@ function checkBuildingProximity() {
   const stopped = Math.abs(state.speed) < 1.2 && !state.auto;
   // V3.6: wanted level → pay-fine prompt while stopped
   if (state.wanted > 0 && stopped) {
-    const label = ` 수배 ${''.repeat(state.wanted)} — 벌금 ${fmtNum(state.wanted * FINE_PER_STAR)}코인 지불 (J)`;
+    const label = ` 수배 ${''.repeat(state.wanted)} — 벌금 ${formatKRW(state.wanted * FINE_PER_STAR)} 지불 (J)`;
     if (elNearbyBtn.textContent !== label) elNearbyBtn.textContent = label;
     elNearbyBtn.classList.add('open');
     return;
@@ -4339,7 +4342,7 @@ function checkBuildingProximity() {
     v420RefuelCar();     // V4.2.0: refuels with the car's selected octane (fuel_tires.js quote)
   }
   const jd = c.job ? JOBS.find((j) => j.id === c.job) : null;
-  const label = c.id === 'tuning' ? (state.health < 99.5 ? `정비소 — 수리 ${fmtNum(repairCost())}코인 · 튜닝 상점 (J)` : '정비소 — 튜닝 상점 열기 (J)')
+  const label = c.id === 'tuning' ? (state.health < 99.5 ? `정비소 — 수리 ${formatKRW(repairCost())} · 튜닝 상점 (J)` : '정비소 — 튜닝 상점 열기 (J)')
     : c.id === 'dealer' ? '전시장 — 차종 상점 열기 (J)'
     : (c.id === 'gas' || c.fuel) ? (stopped ? `주유소 — 주유 완료 (연료 ${Math.round(state.fuel)}%)` : `주유소 — 정차하면 주유 (연료 ${Math.round(state.fuel)}%)`)
     : c.id === 'cafe' ? '카페 · 편의점 — 직업·휴식 (J)'
@@ -4554,7 +4557,7 @@ elHazardBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleHazard
 // V3.6 — wanted level · police chase · vehicle health/fuel · properties · smartphone · radar ·
 //         traffic-light violations · toll gates · speed cameras · skid marks · interior · save backup
 // ==================================================================================================
-const WANTED_MAX = 3, WANTED_ESCAPE_SEC = 22, FINE_PER_STAR = 300;
+const WANTED_MAX = 3, WANTED_ESCAPE_SEC = 22, FINE_PER_STAR = 300000;
 const policeGlowTex = makeGlowTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0.2)');
 const policePool = [];
 let sirenState = false;
@@ -4604,7 +4607,7 @@ function updateWantedUI() {
   const w = state.wanted;
   elWanted.classList.toggle('on', w > 0);
   setWantedStars(w);
-  elWantedInfo.textContent = w > 0 ? `벌금 ${fmtNum(w * FINE_PER_STAR)} 코인 · ${Math.max(0, Math.ceil(v410WantedEscapeSec() - state.wantedEscape))}s` : '';
+  elWantedInfo.textContent = w > 0 ? `벌금 ${formatKRW(w * FINE_PER_STAR)} · ${Math.max(0, Math.ceil(v410WantedEscapeSec() - state.wantedEscape))}s` : '';
 }
 function addWanted(n = 1, reason = '') {
   if (state.mode !== 'playing' || state.appMode === 'interior') return state.wanted;
@@ -4622,10 +4625,10 @@ function addWanted(n = 1, reason = '') {
 function payFine() {
   if (state.wanted <= 0) return { ok: false, reason: 'clean' };
   const fine = state.wanted * FINE_PER_STAR;
-  if (save.coins < fine) { toast(`코인 코인이 부족해요 — 벌금 ${fmtNum(fine)}코인 필요`, 1.6); return { ok: false, reason: 'coins', need: fine, have: save.coins }; }
+  if (save.coins < fine) { toast(`잔액이 부족해요 — 벌금 ${formatKRW(fine)} 필요`, 1.6); return { ok: false, reason: 'coins', need: fine, have: save.coins }; }
   spendCoins(save, fine); persist(); refreshWalletUI();
   state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice();
-  toast(`벌금 ${fmtNum(fine)}코인 납부 완료 — 수배 해제!`, 1.8); audio.chime(); updateWantedUI();
+  toast(`벌금 ${formatKRW(fine)} 납부 완료 — 수배 해제!`, 1.8); audio.chime(); updateWantedUI();
   return { ok: true, paid: fine, coins: save.coins };
 }
 function arrest() {
@@ -4635,7 +4638,7 @@ function arrest() {
   persist(); refreshWalletUI();
   state.wanted = 0; state.fine = 0; state.wantedEscape = 0; clearPolice();
   state.speed *= 0.25;
-  toast(`검거! 벌금 ${fmtNum(paid)}코인 납부 — 수배 해제`, 2.0); audio.click(200); updateWantedUI();
+  toast(`검거! 벌금 ${formatKRW(paid)} 납부 — 수배 해제`, 2.0); audio.click(200); updateWantedUI();
   return { ok: true, paid };
 }
 function updateWanted(dt) {
@@ -4682,15 +4685,15 @@ function damageCar(amount, kind = 'crash') {
   if (amount >= 4) toast(`차량 손상 -${Math.round(amount)}% · 체력 ${Math.round(state.health)}%`, 1.1);
   if (state.health <= 50 && kind === 'crash' && !state.smoke) state.smoke = true;
 }
-const repairCost = () => Math.max(20, Math.ceil((100 - state.health) * 1.0));
+const repairCost = () => Math.max(20000, Math.ceil((100 - state.health) * 2000));
 const refuelCost = () => v420RefuelCost();   // V4.2.0: octane quote (fuel_tires.js fuelQuote)
 function repairCar() {
   if (state.health >= 99.5) { toast('차량 상태 양호 — 수리 불필요', 1.3); return { ok: false, reason: 'full' }; }
   const cost = repairCost();
-  if (save.coins < cost) { toast(`코인 코인이 부족해요 — 수리 ${fmtNum(cost)}코인 필요`, 1.6); return { ok: false, reason: 'coins', need: cost }; }
+  if (save.coins < cost) { toast(`잔액이 부족해요 — 수리 ${formatKRW(cost)} 필요`, 1.6); return { ok: false, reason: 'coins', need: cost }; }
   spendCoins(save, cost); persist(); refreshWalletUI();
   state.health = 100; state.limping = false;
-  toast(`정비 완료! 차량 체력 100% (-${fmtNum(cost)} 코인)`, 1.7); audio.chime();
+  toast(`정비 완료! 차량 체력 100% (-${formatKRW(cost)})`, 1.7); audio.chime();
   v46AutoClearBreakdown();
   return { ok: true, cost, health: state.health };
 }
@@ -4789,8 +4792,8 @@ function triggerFlash() {
 function passToll(g) {
   const fee = g.fee;
   let paid = 0;
-  if (save.coins >= fee) { spendCoins(save, fee); paid = fee; persist(); refreshWalletUI(); audio.hiPass(); toast(`하이패스 자동 결제 -${fmtNum(fee)}코인 (${g.name})`, 1.7); }
-  else { toast(`통행료 미납 — 이번엔 무료 통과 (코인 부족 · ${fmtNum(fee)} 코인)`, 1.8); }
+  if (save.coins >= fee) { spendCoins(save, fee); paid = fee; persist(); refreshWalletUI(); audio.hiPass(); toast(`하이패스 자동 결제 -${formatKRW(fee)} (${g.name})`, 1.7); }
+  else { toast(`통행료 미납 — 이번엔 무료 통과 (잔액 부족 · ${formatKRW(fee)})`, 1.8); }
   g.lastPaid = state.time; g.open = 1;
   state.tollLast = { s: Math.round(g.s), fee, paid, t: +state.time.toFixed(2), name: g.name };
   return { paid, fee };
@@ -4805,14 +4808,14 @@ function checkSpeedCamera(cam) {
     return state.camLast;
   }
   if (kmh > cam.limit) {
-    const fine = 200;
+    const fine = 100000;
     const paid = Math.min(save.coins, fine);
     if (paid > 0) { spendCoins(save, paid); persist(); refreshWalletUI(); }
     triggerFlash(); audio.shutter();
     state.camLast = { s: key, kmh: Math.round(kmh), limit: cam.limit, fine: paid, violation: true, t: +state.time.toFixed(2) };
     addWanted(1, `과속 ${Math.round(kmh)} km/h (제한 ${cam.limit})`);
     try { v410OnCameraViolation(Math.round(kmh)); } catch (e) { /* V4.10: smuggling cargo damage */ }
-    toast(`과속 단속! ${Math.round(kmh)} km/h (제한 ${cam.limit}) — 벌금 ${fmtNum(paid)}코인 · `, 2.0);
+    toast(`과속 단속! ${Math.round(kmh)} km/h (제한 ${cam.limit}) — 벌금 ${formatKRW(paid)} · `, 2.0);
     return state.camLast;
   }
   const prevBest = state.camBest[key] || 0;
@@ -4882,7 +4885,7 @@ function closeProperties() { if (elPropPanel) elPropPanel.classList.remove('open
 function buildPropertiesBody() {
   if (!elPropBody) return;
   elPropBody.innerHTML = '';
-  if (elPropWallet) elPropWallet.textContent = `코인 ${fmtNum(save.coins)} · ${save.ownedProperties.length}/${props.list.length}`;
+  if (elPropWallet) elPropWallet.textContent = `${formatKRW(save.coins)} · ${save.ownedProperties.length}/${props.list.length}`;
   elPropTabs.querySelectorAll('.p-tab').forEach((b) => b.classList.toggle('on', b.dataset.f === propFilter));
   let list = props.list.slice();
   if (propFilter === 'sale') list = list.filter((p) => !save.ownedProperties.includes(p.id));
@@ -4904,7 +4907,7 @@ function buildPropertiesBody() {
       bt.addEventListener('click', (e) => { e.stopPropagation(); fastTravel('home', p.id); });
       side.append(tag, bt);
     } else {
-      const pr = document.createElement('span'); pr.className = 'pr-price'; pr.textContent = `코인 ${fmtNum(p.price)}`;
+      const pr = document.createElement('span'); pr.className = 'pr-price'; pr.textContent = `${formatKRW(p.price)}`;
       const bb = document.createElement('button'); bb.className = 's-btn coin'; bb.textContent = '구매';
       bb.addEventListener('click', (e) => { e.stopPropagation(); buyProperty(p.id); });
       side.append(pr, bb);
@@ -4915,7 +4918,7 @@ function buildPropertiesBody() {
 function buyProperty(id) {
   const p = props.byId[id]; if (!p) return { ok: false, reason: 'unknown' };
   if (save.ownedProperties.includes(id)) return { ok: false, reason: 'owned' };
-  if (save.coins < p.price) { toast(`코인 코인이 부족해요 — ${p.name} (${fmtNum(p.price)}코인 필요)`, 1.8); audio.click(200); return { ok: false, reason: 'coins', need: p.price, have: save.coins }; }
+  if (save.coins < p.price) { toast(`잔액이 부족해요 — ${p.name} (${formatKRW(p.price)} 필요)`, 1.8); audio.click(200); return { ok: false, reason: 'coins', need: p.price, have: save.coins }; }
   spendCoins(save, p.price); save.ownedProperties.push(id); if (!save.home) save.home = id;
   persist(); refreshWalletUI(); buildPropertiesBody();
   toast(`구매 완료! ${p.name} — 내 집 등록 · 미니맵 하이라이트`, 2.0); audio.chime();
@@ -5081,7 +5084,7 @@ function buildingActionFor(slot) {
   if (slot.action === 'venue-salon') return { label: '헤어 살롱 — 시술 · 360° 미리보기', run: () => { v46OpenSalonPanel(); } };
   if (slot.action === 'venue-street' || slot.action === 'venue-boutique') return { label: '피팅룸 — 3D 착용 미리보기 · 구매', run: () => { v46OpenFashionPanel(slot.venue === 'boutique' ? 'boutique' : 'street'); } };
   // V4.8 commercial buildings — the reception desk opens the acquisition / revenue panel
-  if (slot.bizId) { const bd = commercialDef(slot.bizId); const own = v48 && v48.save && v48.save.commercial ? v48.save.commercial.owned.includes(slot.bizId) : false; return { label: own ? `${slot.name} — 매출 수령 · 경영` : `${slot.name} — 인수 ${bd ? fmtNum(bd.price) : ''}코인 · 경영`, run: () => { v48OpenPanel('asset'); } }; }
+  if (slot.bizId) { const bd = commercialDef(slot.bizId); const own = v48 && v48.save && v48.save.commercial ? v48.save.commercial.owned.includes(slot.bizId) : false; return { label: own ? `${slot.name} — 매출 수령 · 경영` : `${slot.name} — 인수 ${bd ? formatKRW(bd.price) : ''} · 경영`, run: () => { v48OpenPanel('asset'); } }; }
   if (job) return { label: `업무 수락 — ${job.name}`, run: () => { exitInterior(); startJob(job.id); } };
   return { label: '안내 데스크', run: () => toast('안녕하세요!', 1.0) };
 }
@@ -5141,10 +5144,10 @@ function homeAction(a) {
   if (id === 'coffee') {
     if (state.time - it.coffeeCd < 45) { toast(`커피머신 예열 중… ${Math.ceil(45 - (state.time - it.coffeeCd))}초`, 1.2); return { ok: false, cooldown: true, left: +(45 - (state.time - it.coffeeCd)).toFixed(1) }; }
     it.coffeeCd = state.time; audio.espresso();
-    gainCoins(30, 'bonus');
+    gainCoins(30000, 'bonus');
     if (save.v47 && save.v47.party && save.v47.party.open) { try { v47Party.brewCoffee(); v47State.party.appliedSig = ''; if (v47State.panels.party) v47RenderPartyPanel(); } catch (e) { /* */ } }
     persist(); refreshWalletUI();
-    toast('에스프레소 추출 — 리프레시! +30 코인', 1.6);
+    toast('에스프레소 추출 — 리프레시! +3만 원', 1.6);
     return { ok: true, coins: save.coins, gained: 30 };
   }
   if (id === 'shower') {
@@ -5331,7 +5334,7 @@ function updateHomePrompt() {
   if (hit && (!bHit || hit.dist <= bD)) {
     nearDoor = hit.prop;
     const owned = save.ownedProperties.includes(nearDoor.id);
-    const label = `${nearDoor.name} 들어가기${owned ? ' · 내 집' : ` · ${fmtNum(nearDoor.price)} 코인`}`;
+    const label = `${nearDoor.name} 들어가기${owned ? ' · 내 집' : ` · ${formatKRW(nearDoor.price)}`}`;
     if (elHomeBtn.textContent !== label) elHomeBtn.textContent = label;
     elHomeBtn.classList.add('open');
     return;
@@ -5408,12 +5411,12 @@ function closePhone() { state.phone.open = false; if (elPhonePanel) elPhonePanel
 function renderPhone(view) {
   if (view) state.phone.view = view;
   if (!elPhoneBody) return;
-  elPhoneClock.textContent = `${autoTimeLabel(state.autoTimePhase)} · 코인 ${fmtNum(save.coins)}`;
+  elPhoneClock.textContent = `${autoTimeLabel(state.autoTimePhase)} · ${formatKRW(save.coins)}`;
   elPhoneBody.innerHTML = '';
   const v = state.phone.view;
   if (v === 'home') {
     const note = document.createElement('div'); note.className = 'phone-note';
-    note.textContent = `코인 ${fmtNum(save.coins)} · 젬 ${save.diamonds} · ${Math.round(state.health)}% · ${Math.round(state.fuel)}% · ${save.ownedProperties.length}채 ·  ${state.wanted}`;
+    note.textContent = `${formatKRW(save.coins)} · 젬 ${save.diamonds} · ${Math.round(state.health)}% · ${Math.round(state.fuel)}% · ${save.ownedProperties.length}채 ·  ${state.wanted}`;
     elPhoneBody.appendChild(note);
   } else if (v === 'travel') {
     const note = document.createElement('div'); note.className = 'phone-note'; note.textContent = '빠른 이동 — 내 집 · 직업 건물 7동';
@@ -5439,7 +5442,7 @@ function renderPhone(view) {
     const bExp = document.createElement('button'); bExp.className = 's-btn coin'; bExp.id = 'backupExport'; bExp.textContent = '내보내기';
     bExp.addEventListener('click', (e) => { e.stopPropagation(); ta.value = exportSaveCode(); toast('백업 코드 생성 완료', 1.2); });
     const bImp = document.createElement('button'); bImp.className = 's-btn gem'; bImp.id = 'backupImport'; bImp.textContent = '불러오기';
-    bImp.addEventListener('click', (e) => { e.stopPropagation(); const r = importSaveCode(ta.value); toast(r.ok ? `세이브 복원 완료 — 코인 ${fmtNum(r.coins)} · ${r.ownedProperties}채` : '백업 코드를 읽을 수 없어요', 1.6); if (r.ok) renderPhone('backup'); });
+    bImp.addEventListener('click', (e) => { e.stopPropagation(); const r = importSaveCode(ta.value); toast(r.ok ? `세이브 복원 완료 — ${formatKRW(r.coins)} · ${r.ownedProperties}채` : '백업 코드를 읽을 수 없어요', 1.6); if (r.ok) renderPhone('backup'); });
     btns.append(bExp, bImp);
     elPhoneBody.append(note, ta, btns);
   } else if (v === 'summon') {
@@ -5561,18 +5564,18 @@ function npcChoiceList(n) {
   if (!n) return [];
   const list = [];
   if (n.role === 'mechanic') {
-    if (state.health < 99.5) list.push({ id: 'repair', label: `차량 수리 — ${fmtNum(repairCost())} 코인`, run: () => repairCar() });
+    if (state.health < 99.5) list.push({ id: 'repair', label: `차량 수리 — ${formatKRW(repairCost())}`, run: () => repairCar() });
     list.push({ id: 'tune', label: '튜닝 상점 열기', run: () => { openShop('parts'); return true; } });
   } else if (n.role === 'gas') {
-    if (state.fuel < 99.5) list.push({ id: 'refuel', label: `주유 — ${fmtNum(refuelCost())} 코인`, run: () => refuelCar() });
+    if (state.fuel < 99.5) list.push({ id: 'refuel', label: `주유 — ${formatKRW(refuelCost())}`, run: () => refuelCar() });
   } else if (n.role === 'police') {
-    if (state.wanted > 0) list.push({ id: 'fine', label: `벌금 ${fmtNum(state.wanted * FINE_PER_STAR)}코인 지불 — 수배 해제`, run: () => payFine() });
+    if (state.wanted > 0) list.push({ id: 'fine', label: `벌금 ${formatKRW(state.wanted * FINE_PER_STAR)} 지불 — 수배 해제`, run: () => payFine() });
     list.push({ id: 'patrol', label: '순찰 미션 시작', run: () => ({ ok: !!startJob('police').ok }) });
   } else if (n.role === 'realtor') {
     list.push({ id: 'near', label: '인근 매물 보기', run: () => { openProperties('near'); return true; } });
     list.push({ id: 'all', label: ' 전체 매물 보기', run: () => { openProperties('all'); return true; } });
   } else if (n.role === 'barista') {
-    list.push({ id: 'coffee', label: '커피 — 연료·체력 보충 +30 코인', run: () => coffeeBoost(n) });
+    list.push({ id: 'coffee', label: '커피 — 연료·체력 보충 +3만 원', run: () => coffeeBoost(n) });
   } else if (n.role === 'dealer') {
     list.push({ id: 'cars', label: '차종 상점 열기', run: () => { openShop('cars'); return true; } });
   }
@@ -5580,9 +5583,9 @@ function npcChoiceList(n) {
 }
 function coffeeBoost(n) {
   if (state.time - (n.lastBonus == null ? -99 : n.lastBonus) < 20) { toast('잠시 후에 다시 이용해 주세요', 1.2); return { ok: false, reason: 'cooldown' }; }
-  n.lastBonus = state.time; gainCoins(30, 'bonus');
+  n.lastBonus = state.time; gainCoins(30000, 'bonus');
   state.fuel = Math.min(100, state.fuel + 15); v420SetFuelTankPct(state.fuel); state.health = Math.min(100, state.health + 10);
-  toast('커피 한 잔 — +30코인 · 연료 +15 · 체력 +10', 1.7); audio.chime();
+  toast('커피 한 잔 — +3만 원 · 연료 +15 · 체력 +10', 1.7); audio.chime();
   return { ok: true, coins: 30, fuel: state.fuel, health: state.health };
 }
 let npcChoiceSig = '';
@@ -5833,7 +5836,7 @@ function v420RefuelCar(fuelId) {
   const r = FUEL.refuelTank(tank, target, save.coins);
   if (!r.ok) {
     if (r.reason === 'full') toast('연료 가득 — 주유 불필요', 1.3);
-    else toast(`코인이 부족해요 — 주유 ${fmtNum(r.need || r.cost)}코인 필요`, 1.6);
+    else toast(`잔액이 부족해요 — 주유 ${formatKRW(r.need || r.cost)} 필요`, 1.6);
     return { ok: false, reason: r.reason, cost: r.cost || 0, need: r.need || 0 };
   }
   spendCoins(save, r.cost);
@@ -5841,7 +5844,7 @@ function v420RefuelCar(fuelId) {
   state.fuel = 100; tank.pct = 100; tank.low = false; tank.empty = false;
   persist(); refreshWalletUI();
   v46AutoClearBreakdown();
-  toast(`${FUEL.getFuelType(target).code} 주유 완료! 연료 100% (-${fmtNum(r.cost)} 코인)`, 1.7); audio.chime();
+  toast(`${FUEL.getFuelType(target).code} 주유 완료! 연료 100% (-${formatKRW(r.cost)})`, 1.7); audio.chime();
   if (ui420) ui420.refreshFuel();
   v420UpdateMenuVals();
   return { ok: true, cost: r.cost, fuel: state.fuel, fuelId: target, litresAdded: r.litresAdded };
@@ -5862,10 +5865,10 @@ function v420SetTireCompound(tireId) {
   const ts = v420EnsureTireSet(state.carId);
   const q = FUEL.tireQuote(tireId, FUEL.TIRE_CORNERS);
   const r = FUEL.replaceTires(ts, FUEL.TIRE_CORNERS, save.coins, { newTireId: tireId });
-  if (!r.ok) { toast(r.reason === 'coins' ? `코인이 부족해요 — 타이어 4본 ${fmtNum(r.need || q.total)}코인 필요` : '타이어 교체 불가', 1.6); return r; }
+  if (!r.ok) { toast(r.reason === 'coins' ? `잔액이 부족해요 — 타이어 4본 ${formatKRW(r.need || q.total)} 필요` : '타이어 교체 불가', 1.6); return r; }
   spendCoins(save, r.cost); ts.tireId = r.tireId; ts.punctures = [];
   persist(); refreshWalletUI();
-  toast(`${FUEL.getTireType(tireId).name} 4본 교체 완료 (-${fmtNum(r.cost)} 코인)`, 1.6); audio.chime();
+  toast(`${FUEL.getTireType(tireId).name} 4본 교체 완료 (-${formatKRW(r.cost)})`, 1.6); audio.chime();
   if (ui420) ui420.refreshFuel();
   v420UpdateMenuVals();
   return { ok: true, cost: r.cost, tireId: r.tireId };
@@ -5892,8 +5895,8 @@ function v420WashStartStage() {
   if (washSession.running) return { ok: false, reason: 'running' };
   const r = CW.startWashStage(washSession, save.coins);
   if (!r.ok) {
-    if (r.reason === 'coins') toast(`코인이 부족해요 — ${CW.WASH_STAGES[washSession.stageIndex].name} ${r.need}코인 필요`, 1.6);
-    else if (r.reason === 'water' || r.reason === 'foam') toast(`${r.reason === 'water' ? '물' : '거품'} 탱크 부족 — 재충전이 필요해요 (42코인)`, 1.6);
+    if (r.reason === 'coins') toast(`잔액이 부족해요 — ${CW.WASH_STAGES[washSession.stageIndex].name} ${formatKRW(r.need)} 필요`, 1.6);
+    else if (r.reason === 'water' || r.reason === 'foam') toast(`${r.reason === 'water' ? '물' : '거품'} 탱크 부족 — 재충전이 필요해요 (${formatKRW(CW.WASH_REFILL_COIN.water + CW.WASH_REFILL_COIN.foam)})`, 1.6);
     return r;
   }
   spendCoins(save, r.coin); washSession.wallet = save.coins;
@@ -5911,12 +5914,12 @@ function v420WashToggleAuto() {
 function v420WashRefill() {
   if (!washSession) v420WashNewSession();
   const r = CW.refillWashTanks(washSession, { coins: save.coins, water: true, foam: true });
-  if (!r.ok) { toast(`코인이 부족해요 — 재충전 ${r.cost}코인 필요`, 1.5); return r; }
+  if (!r.ok) { toast(`잔액이 부족해요 — 재충전 ${formatKRW(r.cost)} 필요`, 1.5); return r; }
   spendCoins(save, r.cost); washSession.wallet = save.coins;
   if (!save.washTank) save.washTank = { waterL: CW.WASH_TANKS.waterL, foamL: CW.WASH_TANKS.foamL };
   save.washTank.waterL = washSession.waterLeft; save.washTank.foamL = washSession.foamLeft;
   persist(); refreshWalletUI();
-  toast(`물 ${CW.WASH_TANKS.waterL} L · 거품 ${CW.WASH_TANKS.foamL} L 재충전 (-${r.cost} 코인)`, 1.5); audio.chime();
+  toast(`물 ${CW.WASH_TANKS.waterL} L · 거품 ${CW.WASH_TANKS.foamL} L 재충전 (-${formatKRW(r.cost)})`, 1.5); audio.chime();
   return r;
 }
 function v420WashTick(dt) {
@@ -5938,7 +5941,7 @@ function v420WashTick(dt) {
     CW.applySessionToWashState(v420EnsureWash(), washSession);
     washLastResult = res;
     persist(); refreshWalletUI();
-    toast(`세차 완료 · 등급 ${res.grade} · 광택 ${res.glossBefore.toFixed(0)}% → ${res.glossAfter.toFixed(0)}% (-${res.coins} 코인)`, 2.0);
+    toast(`세차 완료 · 등급 ${res.grade} · 광택 ${res.glossBefore.toFixed(0)}% → ${res.glossAfter.toFixed(0)}% (-${formatKRW(res.coins)})`, 2.0);
     audio.chime();
   }
   if (ui420) ui420.tickWash();
@@ -7507,11 +7510,11 @@ function v44HandlePursuitEvent(ev) {
       if (paid > 0) spendCoins(save, paid);
       persist(); refreshWalletUI();
       v44P.lastBust = { role: 'civilian', heatBefore: ev.heatBefore, fine: ev.fine, paid, at: state.time };
-      toast(`검거! 벌금 ${fmtNum(paid)}코인 납부 — 수배 해제`, 2.2); audio.click(200);
+      toast(`검거! 벌금 ${formatKRW(paid)} 납부 — 수배 해제`, 2.2); audio.click(200);
     } else {
       gainCoins(ev.reward || 0, 'bonus');
       v44P.lastBust = { role: 'patrol', heatBefore: ev.heatBefore, reward: ev.reward, at: state.time };
-      toast(`체포 완료! 도주차 검거 — 보상 ${fmtNum(ev.reward)}코인`, 2.2); audio.chime();
+      toast(`체포 완료! 도주차 검거 — 보상 ${formatKRW(ev.reward)}`, 2.2); audio.chime();
     }
     v44StopPatrol(); v44StopRunner();
     v44Pursuit.clearHeat('');
@@ -7520,7 +7523,7 @@ function v44HandlePursuitEvent(ev) {
     if (ev.role === 'civilian') {
       gainCoins(ev.reward || 0, 'bonus');
       v44P.lastEscape = { role: 'civilian', heatBefore: ev.heatBefore, reward: ev.reward, at: state.time };
-      toast(`탈출 성공 — 수배 해제 · 보상 ${fmtNum(ev.reward)}코인`, 2.2); audio.chime();
+      toast(`탈출 성공 — 수배 해제 · 보상 ${formatKRW(ev.reward)}`, 2.2); audio.chime();
     } else {
       toast('도주차가 시야를 벗어났습니다 (탈출)', 1.8); audio.click(280);
     }
@@ -7550,7 +7553,7 @@ const v44Market = createUsedMarket({
   storageKey: MARKET_STORAGE_KEY,
   carLabel: (id) => { const b = getBrandInfo(id) || {}; const spec = findCar(id); return { name: b.fullName || id, brand: b.brand || '', cat: spec ? spec.cat : '' }; },
 });
-const v44Mk = { mode: 'buy', carId: null, price: '1200', bidStep: '100', durationSec: '180', bidInputs: {} };
+const v44Mk = { mode: 'buy', carId: null, price: '12000000', bidStep: '100000', durationSec: '180', bidInputs: {} };
 function v44MarketMenu() {
   const c = v44Market.counts();
   if (elMarketMenuVal) elMarketMenuVal.textContent = c.online ? `로컬 ${c.local} · 온라인 ${c.online}` : `로컬 ${c.local}건`;
@@ -7563,11 +7566,11 @@ v44Market.onChange((ev) => {
 function v44MarketCreate(payload) {
   const r = v44Market.create(save, payload);
   if (!r.ok) {
-    const msg = { not_owned: '보유하지 않은 차량입니다', already_listed: '이미 매물로 등록된 차량입니다', bad_price: `가격은 ${MARKET_LIMITS.MIN_PRICE}~${fmtNum(MARKET_LIMITS.MAX_PRICE)} 코인`, state: '' }[r.reason] || '등록 실패';
+    const msg = { not_owned: '보유하지 않은 차량입니다', already_listed: '이미 매물로 등록된 차량입니다', bad_price: `가격은 ${MARKET_LIMITS.MIN_PRICE}~${formatKRW(MARKET_LIMITS.MAX_PRICE)}`, state: '' }[r.reason] || '등록 실패';
     toast(msg, 1.6); return r;
   }
   persist(); refreshWalletUI(); syncGarageLocks(); if (elGaragePanel && elGaragePanel.classList.contains('open')) syncGarageUI(); buildShopBody();
-  toast(`매물 등록 — ${r.listing.carName} · ${fmtNum(r.listing.price)}코인 (${r.listing.mode === 'auction' ? '경매' : '즉시구매'}) · 차고에서 잠금`, 2.0); audio.chime();
+  toast(`매물 등록 — ${r.listing.carName} · ${formatKRW(r.listing.price)} (${r.listing.mode === 'auction' ? '경매' : '즉시구매'}) · 차고에서 잠금`, 2.0); audio.chime();
   v44Mk.carId = null;
   v44MpSendMarketCreate(r.listing);
   v44MarketMenu(); if (v44Panels.market) v44RenderMarketPanel();
@@ -7585,11 +7588,11 @@ function v44MarketBuy(id) {
   const l = v44Market.byId(id); if (!l) return { ok: false, reason: 'not_found' };
   const r = v44Market.buy(save, id, { id: 'local', name: '나' });
   if (!r.ok) {
-    const msg = { coins: `코인이 부족합니다 — ${fmtNum(r.need || 0)}코인 필요`, already_owned: '이미 보유한 차종입니다', own_listing: '본인 매물은 구매할 수 없습니다', auction_only: '경매 매물은 입찰로만 구매할 수 있습니다', not_active: '이미 종료된 매물입니다' }[r.reason] || '구매할 수 없습니다';
+    const msg = { coins: `잔액이 부족합니다 — ${formatKRW(r.need || 0)} 필요`, already_owned: '이미 보유한 차종입니다', own_listing: '본인 매물은 구매할 수 없습니다', auction_only: '경매 매물은 입찰로만 구매할 수 있습니다', not_active: '이미 종료된 매물입니다' }[r.reason] || '구매할 수 없습니다';
     toast(msg, 1.8); return r;
   }
   persist(); refreshWalletUI(); syncGarageLocks(); buildShopBody();
-  toast(`구매 완료 — ${l.carName} · ${fmtNum(r.paid)}코인 · 튜닝 ${r.inherited.tuning.length}종·리버리 ${r.inherited.livery ? '승계' : '없음'}·${fmtNum(Math.round(r.inherited.odometerKm))} km`, 2.4); audio.chime();
+  toast(`구매 완료 — ${l.carName} · ${formatKRW(r.paid)} · 튜닝 ${r.inherited.tuning.length}종·리버리 ${r.inherited.livery ? '승계' : '없음'}·${fmtNum(Math.round(r.inherited.odometerKm))} km`, 2.4); audio.chime();
   v44MpSendMarketBuy(id);
   if (v44Panels.market) v44RenderMarketPanel();
   return r;
@@ -7597,10 +7600,10 @@ function v44MarketBuy(id) {
 function v44MarketBid(id, amount) {
   const r = v44Market.bid(save, id, amount, { id: 'local', name: '나' });
   if (!r.ok) {
-    const msg = { too_low: `최소 입찰가 ${fmtNum(r.min || 0)}코인`, coins: `코인이 부족합니다 — ${fmtNum(r.need || 0)}코인 필요`, own_listing: '본인 경매입니다', ended: '경매가 종료되었습니다', not_auction: '경매 매물이 아닙니다' }[r.reason] || '입찰할 수 없습니다';
+    const msg = { too_low: `최소 입찰가 ${formatKRW(r.min || 0)}`, coins: `잔액이 부족합니다 — ${formatKRW(r.need || 0)} 필요`, own_listing: '본인 경매입니다', ended: '경매가 종료되었습니다', not_auction: '경매 매물이 아닙니다' }[r.reason] || '입찰할 수 없습니다';
     toast(msg, 1.6); return r;
   }
-  toast(`입찰 완료 — ${fmtNum(r.amount)}코인 (다음 최소 ${fmtNum(r.nextMin)}코인)`, 1.8); audio.click(520);
+  toast(`입찰 완료 — ${formatKRW(r.amount)} (다음 최소 ${formatKRW(r.nextMin)})`, 1.8); audio.click(520);
   v44MpSendMarketBid(id, r.amount);
   if (v44Panels.market) v44RenderMarketPanel();
   return r;
@@ -7613,8 +7616,8 @@ function v44MarketTestSeed() {
   // overlay sandbox only (never written to the real save): keep the seeded car out of the overlay garage so the purchase test can transfer it
   if (testMode && save.ownedCars.includes(pick.id)) save.ownedCars = save.ownedCars.filter((x) => x !== pick.id);
   const lv = { schema: 'snowdrift3d.livery/1', v: 1, base: '#c8a96a', stripe: 'double', stripeColor: '#f1efe9', accent: '#00e5ff', number: 47, numberColor: '#ffffff', brand: 'sd', name: '', finish: 'gloss' };
-  const r = v44Market.createTestListing({ carId: pick.id, carName: getBrandInfo(pick.id).fullName || pick.id, brand: getBrandInfo(pick.id).brand || '', mode: v44Mk.mode === 'auction' ? 'auction' : 'buy', price: 1200, bidStep: 100, durationSec: 120, tuning: ['sc_ti_exhaust', 'mu_street'], livery: lv, odometerKm: 18420, fuelType: 'ron98', wash: { dust: 34, mud: 12, scratch: 6, spots: 8 } });
-  toast(`테스트 매물 1건 생성 — ${r.listing.carName} (${r.listing.mode === 'auction' ? '경매' : '즉시구매'} ${fmtNum(r.listing.price)}코인) · 저장되지 않음`, 2.2);
+  const r = v44Market.createTestListing({ carId: pick.id, carName: getBrandInfo(pick.id).fullName || pick.id, brand: getBrandInfo(pick.id).brand || '', mode: v44Mk.mode === 'auction' ? 'auction' : 'buy', price: 12000000, bidStep: 100000, durationSec: 120, tuning: ['sc_ti_exhaust', 'mu_street'], livery: lv, odometerKm: 18420, fuelType: 'ron98', wash: { dust: 34, mud: 12, scratch: 6, spots: 8 } });
+  toast(`테스트 매물 1건 생성 — ${r.listing.carName} (${r.listing.mode === 'auction' ? '경매' : '즉시구매'} ${formatKRW(r.listing.price)}) · 저장되지 않음`, 2.2);
   v44MarketMenu(); if (v44Panels.market) v44RenderMarketPanel();
   return r;
 }
@@ -7622,7 +7625,7 @@ function v44MarketTestSell(id) {
   const l = v44Market.byId(id); if (!l || l.source !== 'local') return { ok: false };
   if (l.mode === 'auction') v44Market.testBidOwn(save, id);
   const r = v44Market.settleToTestBuyer(save, id);
-  if (r.ok) { persist(); refreshWalletUI(); syncGarageLocks(); toast(`테스트 판매 체결 — ${l.carName} · ${fmtNum(r.paid)}코인 판매자 적립`, 2.0); audio.chime(); }
+  if (r.ok) { persist(); refreshWalletUI(); syncGarageLocks(); toast(`테스트 판매 체결 — ${l.carName} · ${formatKRW(r.paid)} 판매자 적립`, 2.0); audio.chime(); }
   if (v44Panels.market) v44RenderMarketPanel();
   v44MarketMenu();
   return r;
@@ -7802,10 +7805,10 @@ v44Rest.onChange((ev) => {
 function v44BuyFood(foodId) {
   const r = v44Rest.buyFood(foodId);
   if (!r.ok) {
-    const msg = { not_in_zone: '휴게소 정차 존(20 km/h 이하) 안에서만 구매할 수 있습니다', cooldown: `재구매 쿨다운 ${r.left}초 남음`, coins: `코인이 부족합니다 — ${fmtNum(r.need || 0)}코인 필요`, eating: '먹는 중…', bad_food: '알 수 없는 메뉴' }[r.reason] || '구매 실패';
+    const msg = { not_in_zone: '휴게소 정차 존(20 km/h 이하) 안에서만 구매할 수 있습니다', cooldown: `재구매 쿨다운 ${r.left}초 남음`, coins: `잔액이 부족합니다 — ${formatKRW(r.need || 0)} 필요`, eating: '먹는 중…', bad_food: '알 수 없는 메뉴' }[r.reason] || '구매 실패';
     toast(msg, 1.6); return r;
   }
-  toast(`${(v44FoodById(foodId) || {}).name || foodId} 주문 — ${fmtNum(r.eating.price)}코인 · 먹는 중…`, 1.6); audio.click(480);
+  toast(`${(v44FoodById(foodId) || {}).name || foodId} 주문 — ${formatKRW(r.eating.price)} · 먹는 중…`, 1.6); audio.click(480);
   v44RestHudSync(); if (v44Panels.rest) v44RenderRestPanel();
   return r;
 }
@@ -7856,7 +7859,7 @@ async function v44TakePhoto(spotId) {
     const a = document.createElement('a'); a.href = r.dataUrl; a.download = `snowdrift3d_${spot.id}_${Date.now()}.png`; a.rel = 'noopener';
     document.body.appendChild(a); a.click(); a.remove();
   } catch (e) { /* download blocked — the PNG data URL is still returned & shown in the panel */ }
-  toast(r.newStamp ? `포토스팟 촬영 — ${spot.name} · 스탬프 ${r.stampNo}/${V44_PHOTO_SPOTS.length} 획득 (+${r.reward} 코인)` : `포토스팟 촬영 — ${spot.name} · PNG 저장`, 2.2);
+  toast(r.newStamp ? `포토스팟 촬영 — ${spot.name} · 스탬프 ${r.stampNo}/${V44_PHOTO_SPOTS.length} 획득 (+${formatKRW(r.reward)})` : `포토스팟 촬영 — ${spot.name} · PNG 저장`, 2.2);
   audio.chime(); refreshWalletUI();
   v44RestHudSync(); v44RestMenu(); if (v44Panels.rest) v44RenderRestPanel();
   return r;
@@ -7952,11 +7955,11 @@ function v44OnPursuitBust(msg) {
     persist(); refreshWalletUI();
     v44Pursuit.clearHeat('체포'); v44StopPatrol();
     v44P.lastBust = { role: 'civilian', by: msg.byName || msg.by, fine: (msg.heatBefore || 0) * V44_PURSUIT.FINE_PER_STAR, paid, at: state.time, remote: true };
-    toast(`${msg.byName || '경찰'}에게 체포됨 — 벌금 ${fmtNum(paid)}코인`, 2.2); audio.click(200);
+    toast(`${msg.byName || '경찰'}에게 체포됨 — 벌금 ${formatKRW(paid)}`, 2.2); audio.click(200);
   } else if (msg.by === selfId) {
     gainCoins(msg.reward || 0, 'bonus');
     v44P.lastBust = { role: 'patrol', target: msg.targetName || msg.target, reward: msg.reward || 0, at: state.time, remote: true };
-    toast(`체포 완료 — ${msg.targetName || '도주자'} 검거 · 보상 ${fmtNum(msg.reward || 0)}코인`, 2.2); audio.chime();
+    toast(`체포 완료 — ${msg.targetName || '도주자'} 검거 · 보상 ${formatKRW(msg.reward || 0)}`, 2.2); audio.chime();
   } else {
     toast(`${msg.byName || '경찰'} → ${msg.targetName || '도주자'} 체포`, 1.5);
   }
@@ -7978,17 +7981,17 @@ function v44OnMarketSold(msg) {
     const paid = Math.max(0, Math.round(msg.price || 0));
     if (paid > 0) { save.coins += paid; save.stats = save.stats || {}; save.stats.earned = (save.stats.earned || 0) + paid; persist(); refreshWalletUI(); }
     if (l && l.source === 'local') { v44Market.cancel(save, l.id); }   // the server listing sold → void the local escrow (car already out of the garage)
-    toast(`온라인 판매 체결 — ${fmtNum(paid)}코인 적립`, 2.0); audio.chime();
+    toast(`온라인 판매 체결 — ${formatKRW(paid)} 적립`, 2.0); audio.chime();
   } else if (msg.buyerId === selfId) {
     toast('온라인 구매 체결 — 서버가 거래를 확정했습니다', 1.8);
   } else {
-    toast(`중고차 거래 체결 — ${msg.buyerName || '구매자'} · ${fmtNum(msg.price || 0)}코인`, 1.5);
+    toast(`중고차 거래 체결 — ${msg.buyerName || '구매자'} · ${formatKRW(msg.price || 0)}`, 1.5);
   }
   v44MarketMenu(); if (v44Panels.market) v44RenderMarketPanel();
 }
 function v44OnMarketBid(msg) {
   if (!msg) return;
-  toast(`${msg.bidderName || '플레이어'} 입찰 — ${fmtNum(msg.amount || 0)}코인 (다음 ${fmtNum(msg.nextMin || 0)})`, 1.6);
+  toast(`${msg.bidderName || '플레이어'} 입찰 — ${formatKRW(msg.amount || 0)} (다음 ${formatKRW(msg.nextMin || 0)})`, 1.6);
   if (v44Panels.market) v44RenderMarketPanel();
 }
 function v44OnMarketExpired(msg) {
@@ -8146,7 +8149,7 @@ function v44HudSync(force) {
   if (elPuBustFill) elPuBustFill.style.width = Math.max(0, Math.min(100, s.bust * 100)).toFixed(0) + '%';
   if (elPuBustTxt) elPuBustTxt.textContent = `체포 ${Math.round(s.bust * 100)}%`;
   if (elPuDist) elPuDist.textContent = v44P.lastDist == null ? '거리 —' : `거리 ${Math.round(v44P.lastDist)} m`;
-  if (elPuEscapeTxt) elPuEscapeTxt.textContent = s.escapeT > 0.05 ? `탈출 ${(V44_PURSUIT.ESCAPE_SECONDS - s.escapeT).toFixed(1)}s` : `벌금 ${fmtNum(s.fine)}`;
+  if (elPuEscapeTxt) elPuEscapeTxt.textContent = s.escapeT > 0.05 ? `탈출 ${(V44_PURSUIT.ESCAPE_SECONDS - s.escapeT).toFixed(1)}s` : `벌금 ${formatKRW(s.fine)}`;
 }
 function v44OpenPanel(kind) {
   const map = { pursuit: elPursuitPanel, market: elMarketPanel, audio: elAudioPanel, rest: elRestPanel };
@@ -8187,11 +8190,11 @@ function v44RenderPursuitPanel() {
     sec.appendChild(row);
     const kv = v44El('div', 'v4-kv');
     v44Kv(kv, '현재 역할', v44P.role === 'patrol' ? '경찰 (순찰) — AI 도주차 추격 · 체포 시 보상' : '시민 (도주) — 검문소 통과 · 추격 시 탈출');
-    v44Kv(kv, '수배도', `${s.heat} / ${s.maxHeat}★ · 벌금 ${fmtNum(s.fine)} 코인`, s.heat > 0 ? 'warn' : '');
+    v44Kv(kv, '수배도', `${s.heat} / ${s.maxHeat}★ · 벌금 ${formatKRW(s.fine)}`, s.heat > 0 ? 'warn' : '');
     v44Kv(kv, '체포 게이지', `${Math.round(s.bust * 100)}% (${V44_PURSUIT.BUST_SECONDS}초 근접 유지)`, s.bust > 0.6 ? 'warn' : '');
     v44Kv(kv, '탈출까지', s.escapeT > 0.05 ? `${(V44_PURSUIT.ESCAPE_SECONDS - s.escapeT).toFixed(1)}초 · 반경 ${V44_PURSUIT.ESCAPE_RADIUS} m 밖 · 터널/인제 시야 차단` : '—');
     v44Kv(kv, '기록', `체포 ${s.arrests} · 검거됨 ${s.caught} · 탈출 ${s.escapes} · 돌파 ${s.checkpointRuns} · 정상 통과 ${s.checkpointPasses}`);
-    v44Kv(kv, '차단기/스파이크', `충돌 ${s.barrierHits}회 · 스파이크 ${s.spikeHits}회 · 누적 벌금 ${fmtNum(s.finesPaid)} · 보상 ${fmtNum(s.rewards)}`);
+    v44Kv(kv, '차단기/스파이크', `충돌 ${s.barrierHits}회 · 스파이크 ${s.spikeHits}회 · 누적 벌금 ${formatKRW(s.finesPaid)} · 보상 ${formatKRW(s.rewards)}`);
     sec.appendChild(kv);
     if (v44P.role === 'patrol' && !v44P.runner.active) {
       const rb = v44El('button', 'v4-btn', 'AI 도주차 출동 (솔로 추격 시작)'); rb.id = 'puSpawnRunner';
@@ -8223,7 +8226,7 @@ function v44RenderPursuitPanel() {
       v44Kv(kv, 'AI 도주차', v44P.runner.active ? `도주 중 · 거리 ${v44P.lastDist == null ? '—' : Math.round(v44P.lastDist) + ' m'} · ${Math.round(v44P.runner.v * 3.6)} km/h · 수배 ${v44P.runner.heat}★` : '없음 — 위 “AI 도주차 출동” 버튼', v44P.runner.active ? 'warn' : '');
     }
     v44Kv(kv, '최근 이벤트', s.lastEvent ? `${s.lastEvent.type}${s.lastEvent.reason ? ' · ' + s.lastEvent.reason : ''}` : '—');
-    if (v44P.lastBust) v44Kv(kv, '최근 체포', `${v44P.lastBust.role === 'patrol' ? '경찰 보상 ' + fmtNum(v44P.lastBust.reward) : '벌금 ' + fmtNum(v44P.lastBust.paid)} 코인`);
+    if (v44P.lastBust) v44Kv(kv, '최근 체포', v44P.lastBust.role === 'patrol' ? '경찰 보상 ' + formatKRW(v44P.lastBust.reward) : '벌금 ' + formatKRW(v44P.lastBust.paid));
     sec.appendChild(kv);
     sec.appendChild(v44El('div', 'v4-sub', '수배도와 체포/탈출 판정은 서버(멀티) 또는 pursuit_system.js(솔로)가 계산합니다. 솔로 AI 차량은 “AI 순찰차”·“AI 도주차”로 표시되며 가짜 플레이어 이름은 없습니다.'));
     elPursuitBody.appendChild(sec); }
@@ -8258,14 +8261,14 @@ function v44ListingCard(l, ctx) {
   title.appendChild(v44El('i', 'v44-tag ' + tagCls, l.source === 'test' ? '테스트 매물' : l.source === 'online' ? '온라인' : '로컬 매물'));
   if (l.mode === 'auction') title.appendChild(v44El('i', 'v44-tag gold', '경매'));
   top.appendChild(title);
-  const price = l.mode === 'auction' ? (l.topBid != null ? `${fmtNum(l.topBid)} 코인 · 최고 입찰` : `${fmtNum(l.price)} 코인 · 시작가`) : `${fmtNum(l.price)} 코인`;
+  const price = l.mode === 'auction' ? (l.topBid != null ? `${formatKRW(l.topBid)} · 최고 입찰` : `${formatKRW(l.price)} · 시작가`) : `${formatKRW(l.price)}`;
   top.appendChild(v44El('span', null, price));
   card.appendChild(top);
   card.appendChild(v44El('div', 'c-desc', v44ListingDesc(l)));
-  let statusTxt = l.status === 'sold' ? `판매 완료 · ${fmtNum(l.soldPrice || 0)}코인` : l.status === 'cancelled' ? '등록 취소' : l.status === 'expired' ? '유찰 / 만료' : '';
+  let statusTxt = l.status === 'sold' ? `판매 완료 · ${formatKRW(l.soldPrice || 0)}` : l.status === 'cancelled' ? '등록 취소' : l.status === 'expired' ? '유찰 / 만료' : '';
   if (l.status === 'active' && l.mode === 'auction') {
     const left = Math.max(0, Math.ceil(((l.expiresAt || 0) - Date.now()) / 1000));
-    statusTxt = `최고 입찰 ${l.topBid != null ? fmtNum(l.topBid) + '코인 (' + (l.topBidderName || '') + ')' : '없음'} · 입찰 ${l.bidCount}회 · 남은 시간 ${left}s · 최소 단위 +${fmtNum(l.bidStep)}`;
+    statusTxt = `최고 입찰 ${l.topBid != null ? formatKRW(l.topBid) + ' (' + (l.topBidderName || '') + ')' : '없음'} · 입찰 ${l.bidCount}회 · 남은 시간 ${left}s · 최소 단위 +${formatKRW(l.bidStep)}`;
   }
   if (l.status === 'active' && l.mode === 'buy') statusTxt = ctx.own ? '차고에서 잠금 — 매물로 등록됨 (중복 판매 방지)' : '즉시 구매 가능';
   card.appendChild(v44El('div', 'c-desc', statusTxt));
@@ -8279,12 +8282,12 @@ function v44ListingCard(l, ctx) {
   }
   if (!ctx.own && l.status === 'active') {
     if (l.mode === 'buy') {
-      const buy = v44El('button', 'v4-btn', `즉시 구매 · ${fmtNum(l.price)}코인`); buy.dataset.buy = l.id;
+      const buy = v44El('button', 'v4-btn', `즉시 구매 · ${formatKRW(l.price)}`); buy.dataset.buy = l.id;
       buy.addEventListener('click', (e) => { e.stopPropagation(); v44MarketBuy(l.id); }); row.appendChild(buy);
     } else {
       const min = l.topBid == null ? l.price : l.topBid + l.bidStep;
       const inp = v44El('input', 'v44-inp'); inp.type = 'number'; inp.min = String(min); inp.step = String(l.bidStep || 50); inp.value = String(min); inp.dataset.bidInput = l.id;
-      const bidB = v44El('button', 'v4-btn', `입찰 · 최소 ${fmtNum(min)}코인`); bidB.dataset.bid = l.id;
+      const bidB = v44El('button', 'v4-btn', `입찰 · 최소 ${formatKRW(min)}`); bidB.dataset.bid = l.id;
       bidB.addEventListener('click', (e) => { e.stopPropagation(); const a = inp.value; v44MarketBid(l.id, a); });
       row.appendChild(inp); row.appendChild(bidB);
     }
@@ -8298,7 +8301,7 @@ function v44RenderMarketPanel() {
   const st = v44Market.state(); const c = st.counts;
   v44MarketMenu();
   // --- wallet & honest status
-  { const sec = v44Sec('MARKET — 거래 현황', `${fmtNum(save.coins)} 코인`);
+  { const sec = v44Sec('MARKET — 거래 현황', `${formatKRW(save.coins)}`);
     const kv = v44El('div', 'v4-kv');
     v44Kv(kv, '내 매물', `${c.local}건 (로컬)`); v44Kv(kv, '테스트 매물', `${c.test}건 — 기본 0건, 테스트 모드의 [테스트 매물 1건 생성] 버튼으로만 생성 (저장 안 됨)`, c.test ? 'warn' : '');
     v44Kv(kv, '온라인 매물', `${c.online}건${st.onlineActive ? '' : ' — 오프라인 (공개 서버 미배포)'}`);
@@ -8348,7 +8351,7 @@ function v44RenderMarketPanel() {
       v44MarketCreate({ carId: v44Mk.carId, mode: v44Mk.mode, price: v44Mk.mode === 'auction' ? undefined : Number(priceV), startPrice: v44Mk.mode === 'auction' ? Number(priceV) : undefined, bidStep: Number(stepV), durationSec: Number(durV) });
     });
     regRow.appendChild(reg); sec.appendChild(regRow);
-    sec.appendChild(v44El('div', 'v44-note', `등록 시 차량이 차고에서 빠져 “매물 상태”로 잠깁니다(중복 판매 불가). 등록 취소 시 원래 튜닝·리버리·주행거리·세차 상태 그대로 차고로 돌아옵니다. 가격 ${fmtNum(MARKET_LIMITS.MIN_PRICE)}~${fmtNum(MARKET_LIMITS.MAX_PRICE)} 코인.`));
+    sec.appendChild(v44El('div', 'v44-note', `등록 시 차량이 차고에서 빠져 “매물 상태”로 잠깁니다(중복 판매 불가). 등록 취소 시 원래 튜닝·리버리·주행거리·세차 상태 그대로 차고로 돌아옵니다. 가격 ${formatKRW(MARKET_LIMITS.MIN_PRICE)}~${formatKRW(MARKET_LIMITS.MAX_PRICE)}.`));
     elMarketBody.appendChild(sec); }
   // --- my listings
   { const mine = st.listings.filter((l) => l.source === 'local' && l.status === 'active');
@@ -8365,7 +8368,7 @@ function v44RenderMarketPanel() {
   // --- history
   { const hist = st.listings.filter((l) => l.status !== 'active').slice(-8).reverse();
     if (hist.length) { const sec = v44Sec('HISTORY — 최근 거래', `${hist.length}건`);
-      for (const l of hist) sec.appendChild(v44El('div', 'v4-sub', `${l.carName} · ${l.mode === 'auction' ? '경매' : '즉시구매'} · ${l.status === 'sold' ? '판매 ' + fmtNum(l.soldPrice || 0) + '코인' : l.status === 'cancelled' ? '취소 → 차고 복귀' : '만료/유찰'}${l.source === 'test' ? ' · 테스트 매물' : ''}`));
+      for (const l of hist) sec.appendChild(v44El('div', 'v4-sub', `${l.carName} · ${l.mode === 'auction' ? '경매' : '즉시구매'} · ${l.status === 'sold' ? '판매 ' + formatKRW(l.soldPrice || 0) : l.status === 'cancelled' ? '취소 → 차고 복귀' : '만료/유찰'}${l.source === 'test' ? ' · 테스트 매물' : ''}`));
       elMarketBody.appendChild(sec); }
   }
 }
@@ -8450,9 +8453,9 @@ function v44RenderRestPanel() {
     for (const f of V44_FOOD_MENU) {
       const cd = rst.cooldowns[f.id] || 0; const active = v44Rest.buffActive(f.id);
       const card = v44El('div', 'v44-card' + (active ? ' me' : '')); card.dataset.food = f.id;
-      const top = v44El('div', 'c-top'); const b = v44El('b', null, `${f.name} · ${f.en}`); if (active) b.appendChild(v44El('i', 'v44-tag owned', '버프 중')); top.appendChild(b); top.appendChild(v44El('span', null, `${fmtNum(f.price)} 코인`)); card.appendChild(top);
+      const top = v44El('div', 'c-top'); const b = v44El('b', null, `${f.name} · ${f.en}`); if (active) b.appendChild(v44El('i', 'v44-tag owned', '버프 중')); top.appendChild(b); top.appendChild(v44El('span', null, `${formatKRW(f.price)}`)); card.appendChild(top);
       card.appendChild(v44El('div', 'c-desc', `${f.buff.label} — ${f.buff.desc} · 섭취 ${f.eatSec}s · 재구매 쿨다운 ${f.cooldownSec}s${cd > 0 ? ` · 쿨다운 ${Math.ceil(cd)}s` : ''}${rst.eating && rst.eating.foodId === f.id ? ' · 먹는 중…' : ''}`));
-      const row = v44El('div', 'v4-row'); const fb = v44El('button', 'v4-btn', cd > 0 ? `쿨다운 ${Math.ceil(cd)}s` : `구매 · ${fmtNum(f.price)}코인`); fb.dataset.foodBtn = f.id; fb.disabled = !!rst.eating || cd > 0 || !rst.inZoneStopId;
+      const row = v44El('div', 'v4-row'); const fb = v44El('button', 'v4-btn', cd > 0 ? `쿨다운 ${Math.ceil(cd)}s` : `구매 · ${formatKRW(f.price)}`); fb.dataset.foodBtn = f.id; fb.disabled = !!rst.eating || cd > 0 || !rst.inZoneStopId;
       fb.addEventListener('click', (e) => { e.stopPropagation(); v44BuyFood(f.id); }); row.appendChild(fb); card.appendChild(row);
       sec.appendChild(card);
     }
@@ -8460,7 +8463,7 @@ function v44RenderRestPanel() {
     const kv = v44El('div', 'v4-kv');
     v44Kv(kv, '먹는 중', rst.eating ? `${rst.eating.name} ${Math.round(rst.eating.progress * 100)}%` : '—', rst.eating ? 'ok' : '');
     v44Kv(kv, '활성 버프', act.length ? act.map((x) => `${x.label} ${x.left}s`).join(' · ') : '없음', act.length ? 'ok' : '');
-    v44Kv(kv, '누적 구매', `${rst.purchases}회 · ${fmtNum(rst.spent)}코인`);
+    v44Kv(kv, '누적 구매', `${rst.purchases}회 · ${formatKRW(rst.spent)}`);
     sec.appendChild(kv);
     elRestBody.appendChild(sec); }
   // --- photo spots
@@ -8469,7 +8472,7 @@ function v44RenderRestPanel() {
       const card = v44El('div', 'v44-card' + (p.stamped ? ' me' : '')); card.dataset.spot = p.id;
       const top = v44El('div', 'c-top'); const b = v44El('b', null, `NO.${p.no} ${p.name} · ${p.en}`); if (p.stamped) b.appendChild(v44El('i', 'v44-tag owned', '스탬프 획득')); top.appendChild(b); top.appendChild(v44El('span', null, p.stamped ? p.stamp.date : '미획득')); card.appendChild(top);
       const near = v44NearPhotoId() === p.id;
-      card.appendChild(v44El('div', 'c-desc', `포토스팟 프레임 좌표 s ${p.s} m · lat ${p.lat}${p.inje ? ' · 인제 서킷 (서킷 입장 필요)' : ''}${near ? ' · 현재 이 스팟 앞!' : ''}${p.stamped ? ' · 재촬영 시 보상 없음(사진만 갱신)' : ' · 첫 촬영 +200 코인'}`));
+      card.appendChild(v44El('div', 'c-desc', `포토스팟 프레임 좌표 s ${p.s} m · lat ${p.lat}${p.inje ? ' · 인제 서킷 (서킷 입장 필요)' : ''}${near ? ' · 현재 이 스팟 앞!' : ''}${p.stamped ? ' · 재촬영 시 보상 없음(사진만 갱신)' : ' · 첫 촬영 +20만 원'}`));
       const row = v44El('div', 'v4-row');
       if (!p.inje) { const c = v44Stop3D[p.stopId]; const go = v44El('button', 'v4-chip', '이동'); go.dataset.gotoSpot = p.id;
         go.addEventListener('click', (e) => { e.stopPropagation(); v45ExitAnyCourse(); if (c) { v44TeleportS(c.s); state.lat = c.lat; state.latVel = 0; state.speed = 0; snapCamera(); toast(`${p.name} 포토스팟 도착 — P 키 또는 [촬영] 버튼`, 1.6); v44RenderRestPanel(); } }); row.appendChild(go); }
@@ -8479,7 +8482,7 @@ function v44RenderRestPanel() {
     }
     if (v44PhotoLast) {
       const wrap = v44El('div', 'v44-card me');
-      wrap.appendChild(v44El('div', 'c-desc', `마지막 스냅샷 · ${v44PhotoLast.place} · ${v44PhotoLast.date} · ${v44PhotoLast.carName} · NO.${v44PhotoLast.stampNo}${v44PhotoLast.newStamp ? ' · NEW STAMP +200코인' : ''} · ${v44PhotoLast.dataUrl ? Math.round(v44PhotoLast.dataUrl.length / 1024) + ' KB PNG' : ''}`));
+      wrap.appendChild(v44El('div', 'c-desc', `마지막 스냅샷 · ${v44PhotoLast.place} · ${v44PhotoLast.date} · ${v44PhotoLast.carName} · NO.${v44PhotoLast.stampNo}${v44PhotoLast.newStamp ? ' · NEW STAMP +20만 원' : ''} · ${v44PhotoLast.dataUrl ? Math.round(v44PhotoLast.dataUrl.length / 1024) + ' KB PNG' : ''}`));
       const img = v44El('img', 'v44-photo'); img.id = 'v44PhotoImg'; img.alt = 'photospot snapshot'; img.src = v44PhotoLast.dataUrl; wrap.appendChild(img);
       const row = v44El('div', 'v4-row'); const dl = v44El('button', 'v4-chip', 'PNG 다시 저장');
       dl.addEventListener('click', (e) => { e.stopPropagation(); try { const a = document.createElement('a'); a.href = v44PhotoLast.dataUrl; a.download = `snowdrift3d_${v44PhotoLast.spotId}_${Date.now()}.png`; document.body.appendChild(a); a.click(); a.remove(); toast('PNG 저장 — 인증샷', 1.4); } catch (err) { /* */ } }); row.appendChild(dl); wrap.appendChild(row);
@@ -8609,7 +8612,7 @@ function v45SetRoad(id) {
 }
 function v45BuyChains() {
   if (save.v45.chainsOwned) return { ok: false, reason: 'owned' };
-  if (!spendCoins(save, SP.CHAINS.price)) { toast(`코인이 부족합니다 — 스노우체인 ${fmtNum(SP.CHAINS.price)}코인`, 1.6); return { ok: false, reason: 'coins', need: SP.CHAINS.price }; }
+  if (!spendCoins(save, SP.CHAINS.price)) { toast(`잔액이 부족합니다 — 스노우체인 ${formatKRW(SP.CHAINS.price)}`, 1.6); return { ok: false, reason: 'coins', need: SP.CHAINS.price }; }
   save.v45.chainsOwned = true; save.v45.chainsOn = true; persist(); refreshWalletUI(); v45RefreshPhys(); v45SyncHud(true);
   if (v45Panels.season) v45RenderSeasonPanel();
   toast('스노우체인 구매 · 장착 완료 — 결빙/폭설 그립 대폭 회복', 2.0); audio.chime();
@@ -9395,7 +9398,7 @@ function v45CampSync3D(dt) {
 }
 function v45InteriorBuy(id) {
   const r = v45Interior.buy(id);
-  if (!r.ok) { const msg = { coins: '코인이 부족합니다', already_owned: '이미 보유한 소품입니다', bad_item: '알 수 없는 소품' }[r.reason] || '구매 실패'; toast(msg, 1.5); if (r.reason === 'coins') toast(`필요 코인 ${fmtNum(r.need || 0)}`, 1.4); return r; }
+  if (!r.ok) { const msg = { coins: '잔액이 부족합니다', already_owned: '이미 보유한 소품입니다', bad_item: '알 수 없는 소품' }[r.reason] || '구매 실패'; toast(msg, 1.5); if (r.reason === 'coins') toast(`필요 ${formatKRW(r.need || 0)}`, 1.4); return r; }
   refreshWalletUI(); v45InteriorApply(); v45SyncHud(true); if (v45Panels.camp) v45RenderCampPanel();
   toast(`${r.item.name} 구매 — [장착]으로 실내에 장착하세요`, 1.8); audio.chime();
   return r;
@@ -9621,10 +9624,10 @@ function v45RenderSeasonPanel() {
     const kv = v45El('div', 'v4-kv');
     for (const rd of SP.ROAD_STATES) v44Kv(kv, `${rd.name}`, `마찰 ×${rd.mu.toFixed(2)} · 젖음 ${rd.wet.toFixed(2)} · 눈 ${rd.snow.toFixed(2)} · 비 ${rd.rain.toFixed(2)} · 광택 ${rd.gloss.toFixed(2)}`, rd.id === v45RoadId() ? 'ok' : '');
     sec.appendChild(kv); elSeasonBody.appendChild(sec); }
-  { const sec = v44Sec('SNOW CHAINS — 스노우체인', `구매 ${fmtNum(SP.CHAINS.price)}코인 · 1회 구매 후 장착/해제`);
+  { const sec = v44Sec('SNOW CHAINS — 스노우체인', `구매 ${formatKRW(SP.CHAINS.price)} · 1회 구매 후 장착/해제`);
     const row = v45El('div', 'v4-row');
     if (!save.v45.chainsOwned) {
-      row.appendChild(v45Btn(`스노우체인 구매 · ${fmtNum(SP.CHAINS.price)}코인`, 'v4-btn', () => v45BuyChains(), 'v45BuyChains'));
+      row.appendChild(v45Btn(`스노우체인 구매 · ${formatKRW(SP.CHAINS.price)}`, 'v4-btn', () => v45BuyChains(), 'v45BuyChains'));
     } else {
       row.appendChild(v45Btn(save.v45.chainsOn ? '체인 해제' : '체인 장착', 'v4-chip' + (save.v45.chainsOn ? ' on' : ''), () => v45SetChains(!save.v45.chainsOn), 'v45ToggleChains'));
     }
@@ -9804,9 +9807,9 @@ function v45RenderCampPanel() {
       const top = v45El('div', 'c-top'); const b = v45El('b', null, `SLOT ${sl.slotNo} · ${sl.name}`); top.appendChild(b); top.appendChild(v45El('span', null, sl.item ? `장착: ${sl.item.name}` : '비어 있음')); card.appendChild(top);
       for (const item of INTERIOR_ITEMS.filter((x) => x.slot === sl.id)) {
         const row = v45El('div', 'v4-row'); const owned = it.owned.includes(item.id);
-        const lbl = v45El('span', 'v4-sub', `${item.name} · ${fmtNum(item.price)}코인${owned ? ' · 보유' : ''}${it.equipped[sl.id] === item.id ? ' · 장착됨' : ''}`);
+        const lbl = v45El('span', 'v4-sub', `${item.name} · ${formatKRW(item.price)}${owned ? ' · 보유' : ''}${it.equipped[sl.id] === item.id ? ' · 장착됨' : ''}`);
         lbl.style.flex = '1'; row.appendChild(lbl);
-        if (!owned) row.appendChild(v45Btn(`구매 ${fmtNum(item.price)}`, 'v4-chip', () => { v45InteriorBuy(item.id); }, 'v45Buy_' + item.id));
+        if (!owned) row.appendChild(v45Btn(`구매 ${formatKRW(item.price)}`, 'v4-chip', () => { v45InteriorBuy(item.id); }, 'v45Buy_' + item.id));
         else if (it.equipped[sl.id] === item.id) row.appendChild(v45Btn('해제', 'v4-chip', () => { v45InteriorEquip(sl.id, null); }, 'v45Unequip_' + sl.id));
         else row.appendChild(v45Btn('장착', 'v4-chip', () => { v45InteriorEquip(sl.id, item.id); }, 'v45Equip_' + item.id));
         card.appendChild(row); card.appendChild(v45El('div', 'c-desc', item.desc));
@@ -10016,10 +10019,10 @@ const v451DebugApi = {
 
 // ==================================================================================================
 // V4.6 — 디테일 · 라이프 · 수익화
-//   ① 3D 셀프 세차장 베이 — 아치·노즐·바닥 배수 그레이팅 · 폼건/고압수 파티클 · 차체 오염 머티리얼 · 광택 복구 · 코인 · 저장
+//   ① 3D 셀프 세차장 베이 — 아치·노즐·바닥 배수 그레이팅 · 폼건/고압수 파티클 · 차체 오염 머티리얼 · 광택 복구 · 원화 결제 · 저장
 //   ② 차량 고장·방전 & 견인 콜 — 연료 0 / HULL 임계 / 과열 → 실제 정지 · 비상등 · 3D 안전삼각대 · 로컬 긴급 출동 / 온라인 tow_call·tow_accept
 //   ③ 실제 한국 시간·날씨 연동 토글 — Asia/Seoul 태양 고도 + Open-Meteo 서울 실시간 날씨 → V4.5 계절·노면 물리
-//   ④ 3D 미용실(헤어 살롱) — CC0 헤어 4종 + 염색 12종 · 360° 프리뷰 · 코인 결제 · 저장 · 멀티 아바타 스펙 동기화
+//   ④ 3D 미용실(헤어 살롱) — CC0 헤어 4종 + 염색 12종 · 360° 프리뷰 · 원화 결제 · 저장 · 멀티 아바타 스펙 동기화
 //   ⑤ 3D 옷가게(보세·스트리트 / 명품 부티크) — 피팅룸 360° · 실제 CC0 의류 메쉬 컬러·ccMask·패턴·광택 · 구매/착용/저장
 // ==================================================================================================
 const v46El = v44El, v46Clear = v44Clear;
@@ -10190,7 +10193,7 @@ function v46UpdateWashHud() {
   if (elV46WashName) elV46WashName.textContent = `SELF WASH · ${prog ? (prog.finished ? '세차 완료' : prog.stageName) : '셀프 세차 베이'}`;
   const glossNow = prog ? prog.gloss : CW.computeGloss(v420EnsureWash());
   if (elV46WashInfo) elV46WashInfo.textContent = `${Math.round((prog ? prog.overall : 0) * 100)}% · 광택 ${Math.round(glossNow)}%`;
-  if (elV46WashInfo2) elV46WashInfo2.textContent = `오염 먼지 ${vis.dust.toFixed(0)}% · 흙탕 ${vis.mud.toFixed(0)}% · 거품 ${prog ? Math.round(prog.foam) : 0}% · 물 ${prog && washSession ? washSession.waterLeft.toFixed(0) : (save.washTank ? save.washTank.waterL : 240)} L · 거품통 ${prog && washSession ? washSession.foamLeft.toFixed(1) : (save.washTank ? save.washTank.foamL : 18)} L · 코인 ${fmtNum(save.coins)}`;
+  if (elV46WashInfo2) elV46WashInfo2.textContent = `오염 먼지 ${vis.dust.toFixed(0)}% · 흙탕 ${vis.mud.toFixed(0)}% · 거품 ${prog ? Math.round(prog.foam) : 0}% · 물 ${prog && washSession ? washSession.waterLeft.toFixed(0) : (save.washTank ? save.washTank.waterL : 240)} L · 거품통 ${prog && washSession ? washSession.foamLeft.toFixed(1) : (save.washTank ? save.washTank.foamL : 18)} L · ${formatKRW(save.coins)}`;
   if (elV46WashRefill) elV46WashRefill.disabled = !v46State.bayActive;
 }
 function v46WashFx(dt) {
@@ -10297,7 +10300,7 @@ function v46UpdateTowHud(force) {
   const online = v46MpOnline();
   if (elV46TowName) elV46TowName.textContent = `${BRK.reasonInfo(bd.reason).label} · ${BRK.reasonInfo(bd.reason).en}`;
   if (elV46TowMode) elV46TowMode.textContent = online ? BRK.BREAKDOWN.tow.onlineLabel : BRK.BREAKDOWN.tow.localLabel;
-  let txt = `${BRK.reasonInfo(bd.reason).hint} 견인 ${fmtNum(q ? q.cost : 0)}코인 · ${BRK.BREAKDOWN.tow.garage.name} 복구`;
+  let txt = `${BRK.reasonInfo(bd.reason).hint} 견인 ${formatKRW(q ? q.cost : 0)} · ${BRK.BREAKDOWN.tow.garage.name} 복구`;
   let callLabel = '견인 호출';
   if (bd.call) {
     if (bd.call.status === 'pending') { txt = `온라인 견인 요청 중… 같은 방의 실제 플레이어 응답 대기 (${Math.max(0, Math.ceil(BRK.BREAKDOWN.tow.acceptWindowMs / 1000 - (state.time - bd.call.at)))}s) — 응답 없으면 로컬 긴급 출동`; callLabel = '요청 중…'; }
@@ -10327,7 +10330,7 @@ function v46ResolveTow(by, helper) {
   if (by === 'online') save.v46.tow.online = (save.v46.tow.online || 0) + 1; else save.v46.tow.local = (save.v46.tow.local || 0) + 1;
   save.v46.tow.last = { ...done.record, cost: pay, helper: helper || null, by: by || 'local' };
   persist(); refreshWalletUI();
-  toast(`견인 완료 — ${q.reasonLabel} · ${by === 'online' ? `온라인 견인 (${helper || '드라이버'})` : '로컬 긴급 출동'} (-${fmtNum(pay)} 코인) · ${BRK.BREAKDOWN.tow.garage.name} 도착`, 2.6);
+  toast(`견인 완료 — ${q.reasonLabel} · ${by === 'online' ? `온라인 견인 (${helper || '드라이버'})` : '로컬 긴급 출동'} (-${formatKRW(pay)}) · ${BRK.BREAKDOWN.tow.garage.name} 도착`, 2.6);
   try { audio.chime(); } catch (e) { /* noop */ }
   v46UpdateTowHud(true);
   return { ok: true, paid: pay, quote: q, record: done.record };
@@ -10363,7 +10366,7 @@ function v46OnTowCall(msg) {   // another real player asks for a tow — offer t
   v46State.towAsk = { callId: String(msg.callId).slice(0, 24), name: String(msg.name || '드라이버').slice(0, 18), reason: ['fuel', 'hull', 'overheat'].includes(msg.reason) ? msg.reason : 'hull', s: Number(msg.s) || 0, lat: Number(msg.lat) || 0, at: state.time };
   if (elV46TowAskTxt) elV46TowAskTxt.textContent = `${v46State.towAsk.name}님 견인 요청 — ${BRK.reasonInfo(v46State.towAsk.reason).label}`;
   if (elV46TowAsk) elV46TowAsk.classList.add('open');
-  toast(`${v46State.towAsk.name}님이 견인을 요청했습니다 — [수락] 시 +${BRK.BREAKDOWN.tow.rewardAccept}코인`, 2.0);
+  toast(`${v46State.towAsk.name}님이 견인을 요청했습니다 — [수락] 시 +${formatKRW(BRK.BREAKDOWN.tow.rewardAccept)}`, 2.0);
   v46UpdateTowHud(true);
   return { ...v46State.towAsk };
 }
@@ -10371,7 +10374,7 @@ function v46AcceptTowAsk() {
   const a = v46State.towAsk; if (!a) return { ok: false, reason: 'no_ask' };
   const sent = v44MpSendTowAccept(a.callId);
   v46State.towAsk = null; if (elV46TowAsk) elV46TowAsk.classList.remove('open');
-  if (sent) { gainCoins(BRK.BREAKDOWN.tow.rewardAccept, 'bonus'); save.v46.tow.accepted = (save.v46.tow.accepted || 0) + 1; persist(); refreshWalletUI(); toast(`견인 요청 수락 — 출동 보상 +${BRK.BREAKDOWN.tow.rewardAccept}코인`, 1.8); }
+  if (sent) { gainCoins(BRK.BREAKDOWN.tow.rewardAccept, 'bonus'); save.v46.tow.accepted = (save.v46.tow.accepted || 0) + 1; persist(); refreshWalletUI(); toast(`견인 요청 수락 — 출동 보상 +${formatKRW(BRK.BREAKDOWN.tow.rewardAccept)}`, 1.8); }
   return { ok: !!sent, callId: a.callId, reward: sent ? BRK.BREAKDOWN.tow.rewardAccept : 0 };
 }
 function v46DeclineTowAsk() { v46State.towAsk = null; if (elV46TowAsk) elV46TowAsk.classList.remove('open'); return true; }
@@ -10562,7 +10565,7 @@ function v46SalonConfirm() {
   const p = v46SalonPv();
   const next = { styleIdx: p.styleIdx, dyeId: p.dyeId };
   const q = L46.salonQuote({ styleIdx: p.cur.styleIdx, dyeId: p.cur.dyeId }, next, save.v46.salon.owned || []);
-  if (q.total > save.coins) { toast(`코인이 부족해요 — 시술 ${fmtNum(q.total)}코인 필요`, 1.6); return { ok: false, reason: 'coins', need: q.total, quote: q }; }
+  if (q.total > save.coins) { toast(`잔액이 부족해요 — 시술 ${formatKRW(q.total)} 필요`, 1.6); return { ok: false, reason: 'coins', need: q.total, quote: q }; }
   if (q.total > 0) spendCoins(save, q.total);
   const s = save.v46.salon;
   if (!s.owned.includes('style:' + L46.SALON_STYLES[next.styleIdx].id)) s.owned.push('style:' + L46.SALON_STYLES[next.styleIdx].id);
@@ -10574,7 +10577,7 @@ function v46SalonConfirm() {
   if (playerChar) v46State.salon.base = { hairStyle: next.styleIdx };
   v46ApplyCharacterLook();
   persist(); refreshWalletUI();
-  toast(`시술 완료 — ${L46.SALON_STYLES[next.styleIdx].name}${next.dyeId ? ` · ${L46.dyeById(next.dyeId).name}` : ' · 염색 없음'} (-${fmtNum(q.total)} 코인)`, 2.0);
+  toast(`시술 완료 — ${L46.SALON_STYLES[next.styleIdx].name}${next.dyeId ? ` · ${L46.dyeById(next.dyeId).name}` : ' · 염색 없음'} (-${formatKRW(q.total)})`, 2.0);
   try { audio.chime(); } catch (e) { /* */ }
   v46SyncMpCharacter();
   v46RenderSalonPanel();
@@ -10606,23 +10609,23 @@ function v46RenderSalonPanel() {
   const p = v46SalonPv(); const cur = p.cur; const s = save.v46.salon;
   const q = L46.salonQuote({ styleIdx: cur.styleIdx, dyeId: cur.dyeId }, { styleIdx: p.styleIdx, dyeId: p.dyeId }, s.owned || []);
   const styles = L46.salonStyleBySex(cur.gender);
-  if (elV46SalonNote) { elV46SalonNote.textContent = q.total > 0 ? `결제 ${fmtNum(q.total)}코인` : (s.dyeId ? `${L46.dyeById(s.dyeId) ? L46.dyeById(s.dyeId).name : s.dyeId}` : '시술 없음'); elV46SalonNote.dataset.state = q.total > 0 ? 'warn' : 'ok'; }
+  if (elV46SalonNote) { elV46SalonNote.textContent = q.total > 0 ? `결제 ${formatKRW(q.total)}` : (s.dyeId ? `${L46.dyeById(s.dyeId) ? L46.dyeById(s.dyeId).name : s.dyeId}` : '시술 없음'); elV46SalonNote.dataset.state = q.total > 0 ? 'warn' : 'ok'; }
   { const sec = v44Sec('PREVIEW — 360° 실시간 미리보기', '3D 살롱 실내의 원형 포디엄 · 카메라 자동 회전');
     const kv = v46El('div', 'v4-kv');
     v44Kv(kv, '현재 머리', `${L46.SALON_STYLES[cur.styleIdx].name} (${L46.SALON_STYLES[cur.styleIdx].id}) · ${cur.dyeId ? L46.dyeById(cur.dyeId).name : '염색 없음'}`);
     v44Kv(kv, '미리보기', `${L46.SALON_STYLES[p.styleIdx].name} · ${p.dyeId ? L46.dyeById(p.dyeId).name : '염색 없음'}`, 'ok');
     v44Kv(kv, '성별', cur.gender === 'f' ? '여성 (롱 · 포니테일)' : '남성 (숏 컷 · 슬릭 숏)');
-    v44Kv(kv, '결제 예정', `${fmtNum(q.total)}코인 (스타일 ${fmtNum(q.styleCost)} + 염색 ${fmtNum(q.dyeCost)}) · 보유 ${fmtNum(save.coins)}코인`, q.total > save.coins ? 'warn' : '');
+    v44Kv(kv, '결제 예정', `${formatKRW(q.total)} (스타일 ${formatKRW(q.styleCost)} + 염색 ${formatKRW(q.dyeCost)}) · 보유 ${formatKRW(save.coins)}`, q.total > save.coins ? 'warn' : '');
     sec.appendChild(kv);
     const row = v46El('div', 'v4-row');
-    row.appendChild(v45Btn(`시술 확정 · 결제 (${fmtNum(q.total)}코인)`, 'v4-btn', () => { v46SalonConfirm(); }, 'v46SalonConfirm'));
+    row.appendChild(v45Btn(`시술 확정 · 결제 (${formatKRW(q.total)})`, 'v4-btn', () => { v46SalonConfirm(); }, 'v46SalonConfirm'));
     row.appendChild(v45Btn('미리보기 되돌리기', 'v4-chip', () => { v46State.salon.pv = { styleIdx: null, dyeTouched: false, dyeId: null }; v46SalonApplyPreview(); v46RenderSalonPanel(); }, 'v46SalonReset'));
     sec.appendChild(row);
     sec.appendChild(v46El('div', 'v44-note', '보유 CC0 헤어 4종(short02 · short04 · long01 · ponytail01 — 실존 메쉬만) + 염색 12종. 염색은 실제 헤어 머티리얼 틴트(sRGB × 2.0)와 _CCEDGE 하이라이트 셰이더로 들어갑니다. 없는 헤어 품목은 만들지 않았습니다.'));
     elV46SalonBody.appendChild(sec); }
   { const sec = v44Sec('HAIR STYLE — CC0 헤어 4종', cur.gender === 'f' ? '여성 스타일 2종 표시 (롱 · 포니테일)' : '남성 스타일 2종 표시 (숏 컷 · 슬릭 숏)');
     const row = v46El('div', 'v4-row');
-    for (const st of styles) { const b = v45Btn(`${st.name} · ${fmtNum(st.price)}코인`, 'v4-chip' + (p.styleIdx === st.idx ? ' on' : ''), () => v46SalonPickStyle(st.idx), 'v46Style_' + st.id); b.dataset.style = st.idx; row.appendChild(b); }
+    for (const st of styles) { const b = v45Btn(`${st.name} · ${formatKRW(st.price)}`, 'v4-chip' + (p.styleIdx === st.idx ? ' on' : ''), () => v46SalonPickStyle(st.idx), 'v46Style_' + st.id); b.dataset.style = st.idx; row.appendChild(b); }
     sec.appendChild(row);
     sec.appendChild(v46El('div', 'v44-note', `모델 파일: ${styles.map((x) => x.file).join(' · ')} (assets/character/cc/) — 모두 CC0-1.0`));
     elV46SalonBody.appendChild(sec); }
@@ -10630,13 +10633,13 @@ function v46RenderSalonPanel() {
     const row = v46El('div', 'v4-row');
     const nb = v45Btn('염색 없음 (자연 헤어컬러)', 'v4-chip' + (!p.dyeId ? ' on' : ''), () => v46SalonPickDye(null), 'v46DyeNone'); row.appendChild(nb);
     for (const d of L46.HAIR_DYES) {
-      const b = v45Btn(`${d.name} · ${fmtNum(d.price)}`, 'v4-chip' + (p.dyeId === d.id ? ' on' : ''), () => v46SalonPickDye(d.id), 'v46Dye_' + d.id);
+      const b = v45Btn(`${d.name} · ${formatKRW(d.price)}`, 'v4-chip' + (p.dyeId === d.id ? ' on' : ''), () => v46SalonPickDye(d.id), 'v46Dye_' + d.id);
       b.dataset.dye = d.id;
       const sw = v46El('i', 'w46-swatch'); sw.style.background = '#' + d.color.toString(16).padStart(6, '0'); b.insertBefore(sw, b.firstChild);
       row.appendChild(b);
     }
     sec.appendChild(row);
-    for (const d of L46.HAIR_DYES) { const c = v46El('div', 'v44-card' + (p.dyeId === d.id ? ' me' : '')); const top = v46El('div', 'c-top'); const bb = v46El('b', null, d.name); bb.appendChild(v46El('i', 'v44-tag ' + (s.owned.includes('dye:' + d.id) ? 'owned' : 'local'), s.owned.includes('dye:' + d.id) ? '보유' : `${fmtNum(d.price)}코인`)); top.appendChild(bb); top.appendChild(v46El('span', null, `${d.en} · 주색 #${d.color.toString(16).padStart(6, '0').toUpperCase()} · 하이라이트 #${d.highlight.toString(16).padStart(6, '0').toUpperCase()}`)); c.appendChild(top); sec.appendChild(c); }
+    for (const d of L46.HAIR_DYES) { const c = v46El('div', 'v44-card' + (p.dyeId === d.id ? ' me' : '')); const top = v46El('div', 'c-top'); const bb = v46El('b', null, d.name); bb.appendChild(v46El('i', 'v44-tag ' + (s.owned.includes('dye:' + d.id) ? 'owned' : 'local'), s.owned.includes('dye:' + d.id) ? '보유' : `${formatKRW(d.price)}`)); top.appendChild(bb); top.appendChild(v46El('span', null, `${d.en} · 주색 #${d.color.toString(16).padStart(6, '0').toUpperCase()} · 하이라이트 #${d.highlight.toString(16).padStart(6, '0').toUpperCase()}`)); c.appendChild(top); sec.appendChild(c); }
     elV46SalonBody.appendChild(sec); }
 }
 // ---- fashion ----
@@ -10669,9 +10672,9 @@ function v46FashionBuy(itemId) {
   const it = L46.wardrobeById(itemId); if (!it) return { ok: false, reason: 'unknown' };
   const w = save.v46.wardrobe;
   if (!w.owned.includes(itemId)) {
-    if (save.coins < it.price) { toast(`코인이 부족해요 — ${it.name} ${fmtNum(it.price)}코인 필요`, 1.6); return { ok: false, reason: 'coins', need: it.price }; }
+    if (save.coins < it.price) { toast(`잔액이 부족해요 — ${it.name} ${formatKRW(it.price)} 필요`, 1.6); return { ok: false, reason: 'coins', need: it.price }; }
     spendCoins(save, it.price); w.owned.push(itemId); w.spent = (w.spent || 0) + it.price;
-    toast(`구매 완료 — ${it.name} (-${fmtNum(it.price)} 코인)`, 1.6);
+    toast(`구매 완료 — ${it.name} (-${formatKRW(it.price)})`, 1.6);
   }
   return v46FashionEquip(itemId);
 }
@@ -10737,7 +10740,7 @@ function v46RenderFashionPanel() {
     v44Kv(kv, '매장', `${store.name} · ${store.en} — ${venue === 'boutique' ? '명품 부티크 (고가)' : '보세 · 스트리트 캐주얼 (저가)'}`);
     v44Kv(kv, '장착', `상의 ${w.equipped.top ? L46.wardrobeById(w.equipped.top).name : '기본'} · 하의 ${w.equipped.bottom ? L46.wardrobeById(w.equipped.bottom).name : '기본'} · 슈즈 ${w.equipped.shoes ? L46.wardrobeById(w.equipped.shoes).name : '기본'}`);
     v44Kv(kv, '미리보기', v46State.fashion.tryId ? L46.wardrobeById(v46State.fashion.tryId).name : '없음 — [피팅]을 누르면 즉시 3D 착용', v46State.fashion.tryId ? 'ok' : '');
-    v44Kv(kv, '지갑', `${fmtNum(save.coins)}코인 · 보유 의류 ${w.owned.length}/${L46.WARDROBE.length}`);
+    v44Kv(kv, '지갑', `${formatKRW(save.coins)} · 보유 의류 ${w.owned.length}/${L46.WARDROBE.length}`);
     sec.appendChild(kv);
     const row = v46El('div', 'v4-row');
     const other = venue === 'boutique' ? 'street' : 'boutique';
@@ -10751,12 +10754,12 @@ function v46RenderFashionPanel() {
       const owned = w.owned.includes(it.id); const equipped = w.equipped[slot] === it.id; const trying = v46State.fashion.tryId === it.id;
       const card = v46El('div', 'v44-card' + (equipped ? ' me' : ''));
       const top = v46El('div', 'c-top');
-      const bb = v46El('b', null, it.name); bb.appendChild(v46El('i', 'v44-tag ' + (equipped ? 'owned' : owned ? 'local' : 'gold'), equipped ? '착용 중' : owned ? '보유' : `${fmtNum(it.price)}코인`)); top.appendChild(bb);
+      const bb = v46El('b', null, it.name); bb.appendChild(v46El('i', 'v44-tag ' + (equipped ? 'owned' : owned ? 'local' : 'gold'), equipped ? '착용 중' : owned ? '보유' : `${formatKRW(it.price)}`)); top.appendChild(bb);
       top.appendChild(v46El('span', null, it.en)); card.appendChild(top);
       card.appendChild(v46El('div', 'c-desc', `${it.desc} · 패턴 ${it.pattern} · 광택 roughness ${it.roughness} / metalness ${it.metalness} · 주색 ${it.primary}${it.secondary ? ` · 보조 ${it.secondary}` : ''}`));
       const row = v46El('div', 'v4-row');
       const bTry = v45Btn(trying ? '피팅 중' : '피팅', 'v4-chip' + (trying ? ' on' : ''), () => v46FashionTryOn(it.id), 'v46Try_' + it.id); bTry.dataset.try = it.id; row.appendChild(bTry);
-      if (!owned) row.appendChild(v45Btn(`구매 ${fmtNum(it.price)}코인`, 'v4-btn', () => v46FashionBuy(it.id), 'v46Buy_' + it.id));
+      if (!owned) row.appendChild(v45Btn(`구매 ${formatKRW(it.price)}`, 'v4-btn', () => v46FashionBuy(it.id), 'v46Buy_' + it.id));
       if (owned && !equipped) row.appendChild(v45Btn('착용', 'v4-chip', () => v46FashionEquip(it.id), 'v46Equip_' + it.id));
       if (equipped) row.appendChild(v45Btn('해제', 'v4-chip', () => v46FashionUnequip(slot), 'v46Unequip_' + slot));
       card.appendChild(row); sec.appendChild(card);
@@ -10989,7 +10992,7 @@ const v47State = {
 
 // ------------------------------------------------------------------ ① plate auction
 const V47_PLATE_REASON = {
-  bid_too_low: '입찰가가 최소 입찰가보다 낮습니다', insufficient_coins: '코인이 부족합니다', own_listing: '내 매물에는 입찰할 수 없습니다', ended: '경매가 종료되었습니다',
+  bid_too_low: '입찰가가 최소 입찰가보다 낮습니다', insufficient_coins: '잔액이 부족합니다', own_listing: '내 매물에는 입찰할 수 없습니다', ended: '경매가 종료되었습니다',
   already_owned: '이미 보유한 번호판입니다', online_listing: '온라인 경매 — 서버를 통해 처리됩니다', unknown_listing: '매물을 찾을 수 없습니다', listing_closed: '닫힌 경매입니다',
   not_owned: '보유하지 않은 번호판입니다', equipped: '장착 중인 번호판은 먼저 장착 해제하세요', already_listed: '이미 경매에 등록된 번호판입니다', has_bids: '입찰이 있는 경매는 취소할 수 없습니다',
   not_owner: '내 매물만 취소할 수 있습니다', buy_now_too_low: '즉시구매가는 시작가보다 높아야 합니다', no_buy_now: '즉시구매가 없는 경매입니다', max_customs: '커스텀 번호판은 최대 12장까지 발급할 수 있습니다', already_top_bidder: '이미 최고 입찰자입니다',
@@ -11037,7 +11040,7 @@ function v47PlateUnequip() {
 function v47PlateIssue() {
   const r = v47Plate.registerCustom(v47State.plateCustom || '');
   if (r.ok) {
-    v47State.customMsg = `발급 완료 — ${r.text} (${r.fee}코인) · '내 번호판'에서 장착하세요`; v47State.customErr = false; v47State.plateCustom = '';
+    v47State.customMsg = `발급 완료 — ${r.text} (${formatKRW(r.fee)}) · '내 번호판'에서 장착하세요`; v47State.customErr = false; v47State.plateCustom = '';
     // auto-equip the freshly issued plate (real 3D plate texture reflects it immediately)
     const eq = v47Plate.equip(r.id); if (eq.ok) { garage.plate = eq.text; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } }
     toast(`커스텀 번호판 발급 — ${r.text}`, 1.6); audio.chime();
@@ -11052,13 +11055,13 @@ function v47PlateBid(listingId, amount) {
   if (l.source === 'online') {
     const c = v47MpClient();
     if (!c || !c.joined) { toast('온라인 경매 — 멀티 서버 연결이 필요합니다', 1.5); return { ok: false, reason: 'offline' }; }
-    if (save.coins < amt) { toast('코인이 부족합니다', 1.3); return { ok: false, reason: 'insufficient_coins' }; }
+    if (save.coins < amt) { toast('잔액이 부족합니다', 1.3); return { ok: false, reason: 'insufficient_coins' }; }
     const sent = c.sendPlateBid(l.id, amt);
-    toast(sent ? `입찰 전송 — ${fmtNum(amt)}코인` : '입찰 전송 실패', 1.3);
+    toast(sent ? `입찰 전송 — ${formatKRW(amt)}` : '입찰 전송 실패', 1.3);
     return { ok: !!sent, online: true, amount: amt };
   }
   const r = v47Plate.bid(listingId, amt);
-  if (r.ok) { toast(`입찰 — ${fmtNum(r.amount)}코인 (최소 다음 ${fmtNum(r.min)}코인)`, 1.5); audio.click(560); v47AfterPlateChange(); }
+  if (r.ok) { toast(`입찰 — ${formatKRW(r.amount)} (최소 다음 ${formatKRW(r.min)})`, 1.5); audio.click(560); v47AfterPlateChange(); }
   else toast(v47PlateMsg(r), 1.5);
   return r;
 }
@@ -11069,13 +11072,13 @@ function v47PlateBuy(listingId) {
     const c = v47MpClient();
     if (!c || !c.joined) { toast('온라인 경매 — 멀티 서버 연결이 필요합니다', 1.5); return { ok: false, reason: 'offline' }; }
     if (l.buyNow == null) { toast('즉시구매가 없는 경매입니다', 1.3); return { ok: false, reason: 'no_buy_now' }; }
-    if (save.coins < l.buyNow) { toast('코인이 부족합니다', 1.3); return { ok: false, reason: 'insufficient_coins' }; }
+    if (save.coins < l.buyNow) { toast('잔액이 부족합니다', 1.3); return { ok: false, reason: 'insufficient_coins' }; }
     const sent = c.sendPlateBuy(l.id);
-    toast(sent ? `즉시구매 전송 — ${fmtNum(l.buyNow)}코인` : '즉시구매 전송 실패', 1.3);
+    toast(sent ? `즉시구매 전송 — ${formatKRW(l.buyNow)}` : '즉시구매 전송 실패', 1.3);
     return { ok: !!sent, online: true, price: l.buyNow };
   }
   const r = v47Plate.buyNow(listingId);
-  if (r.ok) { garage.plate = r.text; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } toast(`번호판 즉시구매 — ${r.text} (${fmtNum(r.paid)}코인) · 장착 완료`, 1.8); audio.chime(); v47AfterPlateChange(); }
+  if (r.ok) { garage.plate = r.text; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } toast(`번호판 즉시구매 — ${r.text} (${formatKRW(r.paid)}) · 장착 완료`, 1.8); audio.chime(); v47AfterPlateChange(); }
   else toast(v47PlateMsg(r), 1.5);
   return r;
 }
@@ -11083,7 +11086,7 @@ function v47PlateList(plateId, cfg) {
   const def = v47Plate.def(plateId); const rare = RARE_PLATES.find((p) => p.id === plateId);
   const use = cfg || (rare ? { startPrice: rare.basePrice, bidStep: rare.bidStep, buyNow: rare.buyNow, durationMs: PLATE_RULES.DEFAULT_DURATION_MS } : { startPrice: 300, bidStep: 50, buyNow: null, durationMs: PLATE_RULES.DEFAULT_DURATION_MS });
   const r = v47Plate.listPlate(plateId, use);
-  if (r.ok) { toast(r.online ? `경매 등록 전송 — ${def ? def.text : plateId}` : `로컬 경매 등록 — ${def ? def.text : plateId} (시작 ${fmtNum(use.startPrice)}코인 · ${Math.round(use.durationMs / 1000)}초)`, 1.6); audio.click(480); v47AfterPlateChange(); }
+  if (r.ok) { toast(r.online ? `경매 등록 전송 — ${def ? def.text : plateId}` : `로컬 경매 등록 — ${def ? def.text : plateId} (시작 ${formatKRW(use.startPrice)} · ${Math.round(use.durationMs / 1000)}초)`, 1.6); audio.click(480); v47AfterPlateChange(); }
   else toast(v47PlateMsg(r), 1.5);
   return r;
 }
@@ -11104,11 +11107,11 @@ function v47RenderPlatePanel() {
   const online = snap.onlineActive;
   if (elV47PlateNote) { elV47PlateNote.textContent = online ? '온라인 경매' : '로컬 경매'; elV47PlateNote.dataset.state = online ? 'ok' : 'off'; }
   // summary
-  { const sec = v44Sec('번호판 경매장', `보유 ${snap.owned.length}장 · 장착 ${snap.equippedDef ? snap.equippedDef.text : PLATE_RULES.DEFAULT_TEXT} · 지갑 ${fmtNum(save.coins)}코인`);
+  { const sec = v44Sec('번호판 경매장', `보유 ${snap.owned.length}장 · 장착 ${snap.equippedDef ? snap.equippedDef.text : PLATE_RULES.DEFAULT_TEXT} · 지갑 ${formatKRW(save.coins)}`);
     const kv = v46El('div', 'v4-kv');
     v44Kv(kv, '모드', online ? '온라인 경매 — 같은 방 실제 플레이어와 입찰 · 즉시구매' : '로컬 경매 — 오프라인 (가짜 입찰자 없음) · 경매장 4종 입찰/즉시구매 + 커스텀 발급', online ? 'ok' : '');
     v44Kv(kv, '장착 중', snap.equippedDef ? `${snap.equippedDef.text} · ${snap.equippedDef.name} (${v47PlateRarityName(snap.equippedDef.rarity)})` : `기본 · ${PLATE_RULES.DEFAULT_TEXT}`, snap.equippedDef ? 'ok' : '');
-    v44Kv(kv, '누적', `입찰 ${snap.stats.bids} · 낙찰 ${snap.stats.won} · 판매 ${snap.stats.sold} · 지출 ${fmtNum(snap.stats.spent)} · 수익 ${fmtNum(snap.stats.earned)} · 만료 ${snap.stats.expired}`);
+    v44Kv(kv, '누적', `입찰 ${snap.stats.bids} · 낙찰 ${snap.stats.won} · 판매 ${snap.stats.sold} · 지출 ${formatKRW(snap.stats.spent)} · 수익 ${formatKRW(snap.stats.earned)} · 만료 ${snap.stats.expired}`);
     sec.appendChild(kv); elV47PlateBody.appendChild(sec); }
   // house stock — 4 rare plates
   { const sec = v44Sec('경매장 매물 — 희귀 번호판 4종', '0001 · 7777 · 0404 · 1004 · 입찰(최고가 낙찰) 또는 즉시구매');
@@ -11118,34 +11121,34 @@ function v47RenderPlatePanel() {
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
       bb.appendChild(v46El('span', 'v47-plate-chip ' + p.style, p.text)); bb.appendChild(document.createTextNode(p.name));
       bb.appendChild(v46El('i', 'v44-tag ' + (equipped ? 'owned' : owned ? 'local' : 'gold'), equipped ? '장착 중' : owned ? '보유' : v47PlateRarityName(p.rarity)));
-      top.appendChild(bb); top.appendChild(v46El('span', null, `즉시 ${fmtNum(p.buyNow)}`)); card.appendChild(top);
+      top.appendChild(bb); top.appendChild(v46El('span', null, `즉시 ${formatKRW(p.buyNow)}`)); card.appendChild(top);
       const h = v47Plate.houseOffer(p.id);
       let desc = p.desc;
       if (owned) desc = `${p.desc} — 보유 중${equipped ? ' · 내 차량 3D 번호판에 장착됨' : ''}`;
-      else if (h && h.activeBid) desc = `진행 중 — 최고 입찰 ${fmtNum(h.topBid)}코인 · ${h.topBidderId === 'me' ? '나' : h.topBidderName} · 남은 ${v47PlateFmtLeft(h.endsAt - now)} · 다음 최소 ${fmtNum(h.topBid + h.bidStep)}코인`;
-      else desc = `${p.desc} — 시작가 ${fmtNum(p.basePrice)}코인 · 입찰 단위 ${fmtNum(p.bidStep)}코인`;   // V4.8 fix: RARE_PLATES carry basePrice (the old p.startPrice rendered '시작가 NaN코인' on 1004/0404)
+      else if (h && h.activeBid) desc = `진행 중 — 최고 입찰 ${formatKRW(h.topBid)} · ${h.topBidderId === 'me' ? '나' : h.topBidderName} · 남은 ${v47PlateFmtLeft(h.endsAt - now)} · 다음 최소 ${formatKRW(h.topBid + h.bidStep)}`;
+      else desc = `${p.desc} — 시작가 ${formatKRW(p.basePrice)} · 입찰 단위 ${formatKRW(p.bidStep)}`;   // V4.8 fix: RARE_PLATES carry basePrice (the old p.startPrice rendered '시작가 NaN' on 1004/0404)
       card.appendChild(v46El('div', 'c-desc', desc));
       const row = v46El('div', 'v4-row');
       if (!owned) {
         const min = h.activeBid ? h.topBid + h.bidStep : h.startPrice;
         const iAmTop = h.activeBid && h.topBidderId === 'me';
-        const bBid = v45Btn(iAmTop ? `최고 입찰자 · ${fmtNum(h.topBid)}코인` : `${h.activeBid ? '입찰' : '입찰 시작'} ${fmtNum(min)}코인`, 'v4-chip' + (iAmTop ? ' on' : ''), () => v47PlateBid('house:' + p.id), 'v47BidH_' + p.id);
+        const bBid = v45Btn(iAmTop ? `최고 입찰자 · ${formatKRW(h.topBid)}` : `${h.activeBid ? '입찰' : '입찰 시작'} ${formatKRW(min)}`, 'v4-chip' + (iAmTop ? ' on' : ''), () => v47PlateBid('house:' + p.id), 'v47BidH_' + p.id);
         if (iAmTop) { bBid.disabled = true; bBid.style.opacity = '0.55'; }
         row.appendChild(bBid);
-        row.appendChild(v45Btn(`즉시구매 ${fmtNum(p.buyNow)}코인`, 'v4-btn', () => v47PlateBuy('house:' + p.id), 'v47BuyH_' + p.id));
+        row.appendChild(v45Btn(`즉시구매 ${formatKRW(p.buyNow)}`, 'v4-btn', () => v47PlateBuy('house:' + p.id), 'v47BuyH_' + p.id));
       } else if (equipped) row.appendChild(v45Btn('장착 해제', 'v4-chip', () => v47PlateUnequip(), 'v47UnequipH_' + p.id));
       else row.appendChild(v45Btn('장착', 'v4-btn', () => v47PlateEquip(p.id), 'v47EquipH_' + p.id));
       card.appendChild(row); sec.appendChild(card);
     }
     elV47PlateBody.appendChild(sec); }
   // custom text issue
-  { const sec = v44Sec('커스텀 문구 번호판 발급', `2~8자 한글·영문·숫자·공백 · 욕설/중복 차단 · 발급비 ${PLATE_RULES.CUSTOM_FEE}코인`);
+  { const sec = v44Sec('커스텀 문구 번호판 발급', `2~8자 한글·영문·숫자·공백 · 욕설/중복 차단 · 발급비 ${formatKRW(PLATE_RULES.CUSTOM_FEE)}`);
     const inp = v46El('input', null, null); inp.id = 'v47PlateCustomInput'; inp.maxLength = 8; inp.placeholder = '원하는 번호판 문구 (예: SUNNY7)'; inp.value = v47State.plateCustom || ''; inp.spellcheck = false; inp.autocomplete = 'off';
     inp.addEventListener('input', () => { v47State.plateCustom = inp.value; });
     inp.addEventListener('pointerdown', (e) => e.stopPropagation());
     sec.appendChild(inp);
     const row = v46El('div', 'v4-row');
-    row.appendChild(v45Btn(`발급 · ${PLATE_RULES.CUSTOM_FEE}코인`, 'v4-btn', () => v47PlateIssue(), 'v47PlateIssueBtn'));
+    row.appendChild(v45Btn(`발급 · ${formatKRW(PLATE_RULES.CUSTOM_FEE)}`, 'v4-btn', () => v47PlateIssue(), 'v47PlateIssueBtn'));
     if (v47State.customMsg) row.appendChild(v46El('span', 'v47-tag ' + (v47State.customErr ? 'warn' : 'ok'), v47State.customMsg));
     sec.appendChild(row);
     elV47PlateBody.appendChild(sec); }
@@ -11178,13 +11181,13 @@ function v47RenderPlatePanel() {
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
       bb.appendChild(v46El('span', 'v47-plate-chip ' + (l.style || 'none'), l.text)); bb.appendChild(document.createTextNode(mine ? '내 경매' : `${l.sellerName}${l.source === 'online' ? ' · 온라인' : l.source === 'house' ? ' · 경매장' : ' · 로컬'}`));
       top.appendChild(bb); top.appendChild(v46El('span', null, `남은 ${v47PlateFmtLeft(l.endsAt - now)}`)); card.appendChild(top);
-      const bidTxt = l.topBid == null ? `입찰 없음 · 시작 ${fmtNum(l.startPrice)}` : `최고 입찰 ${fmtNum(l.topBid)}코인 (${(l.topBidderId === 'me' || (online && l.topBidderId === snap.selfId)) ? '나' : l.topBidderName}) · ${l.bidCount}회`;
-      card.appendChild(v46El('div', 'c-desc', `${bidTxt} · 입찰 단위 ${fmtNum(l.bidStep)}${l.buyNow != null ? ` · 즉시구매 ${fmtNum(l.buyNow)}` : ''} · 최소 다음 ${fmtNum(v47Plate.minBid(l))}`));
+      const bidTxt = l.topBid == null ? `입찰 없음 · 시작 ${formatKRW(l.startPrice)}` : `최고 입찰 ${formatKRW(l.topBid)} (${(l.topBidderId === 'me' || (online && l.topBidderId === snap.selfId)) ? '나' : l.topBidderName}) · ${l.bidCount}회`;
+      card.appendChild(v46El('div', 'c-desc', `${bidTxt} · 입찰 단위 ${formatKRW(l.bidStep)}${l.buyNow != null ? ` · 즉시구매 ${formatKRW(l.buyNow)}` : ''} · 최소 다음 ${formatKRW(v47Plate.minBid(l))}`));
       const row = v46El('div', 'v4-row');
       if (mine) row.appendChild(v45Btn('경매 취소', 'v4-chip', () => v47PlateCancel(l.id), 'v47Cancel_' + l.id));
       else {
-        if (!(l.topBidderId === 'me')) row.appendChild(v45Btn(`입찰 ${fmtNum(v47Plate.minBid(l))}코인`, 'v4-chip', () => v47PlateBid(l.id), 'v47Bid_' + l.id));
-        if (l.buyNow != null) row.appendChild(v45Btn(`즉시구매 ${fmtNum(l.buyNow)}코인`, 'v4-btn', () => v47PlateBuy(l.id), 'v47Buy_' + l.id));
+        if (!(l.topBidderId === 'me')) row.appendChild(v45Btn(`입찰 ${formatKRW(v47Plate.minBid(l))}`, 'v4-chip', () => v47PlateBid(l.id), 'v47Bid_' + l.id));
+        if (l.buyNow != null) row.appendChild(v45Btn(`즉시구매 ${formatKRW(l.buyNow)}`, 'v4-btn', () => v47PlateBuy(l.id), 'v47Buy_' + l.id));
       }
       card.appendChild(row); sec.appendChild(card);
     }
@@ -11276,7 +11279,7 @@ function v47EventInteract() {
   }
   const res = v47Guerrilla.claim(ev, ctx);
   if (res.ok) {
-    const r = res.reward; const parts = [`+${fmtNum(r.coins)}코인`];
+    const r = res.reward; const parts = [`+${formatKRW(r.coins)}`];
     if (r.part) parts.push(r.part.new ? `부품 ${r.part.name}` : `${r.part.name} (보유 중)`);
     if (r.wrap) parts.push(r.wrap.new ? `랩 ${r.wrap.name}` : `${r.wrap.name} (보유 중)`);
     if (r.stamp) parts.push(`스탬프 ${r.stamp.name}${r.stamp.new ? '' : ' (중복)'}`);
@@ -11354,14 +11357,14 @@ function v47RenderEventPanel() {
       v44Kv(kv, '현재 이벤트', '없음 — 다음 일정을 기다리는 중');
       v44Kv(kv, '다음 일정', `${Math.max(1, Math.ceil(snap.next.inMs / 60000))}분 후 (${new Date(snap.next.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })})`);
     }
-    v44Kv(kv, '누적 보상', `코인 ${fmtNum(snap.coins)} · 보물상자 ${snap.crates} · 랩 차량 ${snap.cars} · 번개 모임 ${snap.meets}`);
+    v44Kv(kv, '누적 보상', `${formatKRW(snap.coins)} · 보물상자 ${snap.crates} · 랩 차량 ${snap.cars} · 번개 모임 ${snap.meets}`);
     v44Kv(kv, '수집', `스탬프 ${snap.stamps.length}/3${snap.parts.length ? ` · 부품 ${snap.parts.join(', ')}` : ''}${snap.wraps.length ? ` · 랩 ${snap.wraps.join(', ')}` : ''}`);
     sec.appendChild(kv); elV47EventBody.appendChild(sec); }
   { const sec = v44Sec('이벤트 3종 — 실제 3D 스폰', '보물상자 · 히든 스페셜 랩 차량 · 야간 번개 모임 스팟');
     for (const t of GUERRILLA_TYPES) {
       const got = snap.stamps.includes(t.stamp);
       const card = v46El('div', 'v44-card' + (ev && ev.typeId === t.id ? ' me' : ''));
-      const top = v46El('div', 'c-top'); const bb = v46El('b', null, t.name); bb.appendChild(v46El('i', 'v44-tag ' + (got ? 'owned' : 'gold'), got ? '스탬프 획득' : t.en)); top.appendChild(bb); top.appendChild(v46El('span', null, `+${fmtNum(t.coins)}코인`)); card.appendChild(top);
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, t.name); bb.appendChild(v46El('i', 'v44-tag ' + (got ? 'owned' : 'gold'), got ? '스탬프 획득' : t.en)); top.appendChild(bb); top.appendChild(v46El('span', null, `+${formatKRW(t.coins)}`)); card.appendChild(top);
       card.appendChild(v46El('div', 'c-desc', `${t.desc}${t.part ? ` · 부품: ${t.partName}` : ''}${t.wrap ? ` · 랩: ${t.wrapName}` : ''}`));
       sec.appendChild(card);
     }
@@ -11377,7 +11380,7 @@ function v47RenderEventPanel() {
     elV47EventBody.appendChild(sec); }
   if (snap.log && snap.log.length) {
     const sec = v44Sec('최근 수령 기록', `${snap.log.length}건`);
-    for (const e of snap.log.slice().reverse()) sec.appendChild(v46El('div', 'c-desc', `${e.typeName} · +${fmtNum(e.coins)}코인${e.part ? ` · ${e.part}` : ''}${e.stamp ? ` · ${e.stamp}` : ''} (${Math.round(e.dist)} m)`));
+    for (const e of snap.log.slice().reverse()) sec.appendChild(v46El('div', 'c-desc', `${e.typeName} · +${formatKRW(e.coins)}${e.part ? ` · ${e.part}` : ''}${e.stamp ? ` · ${e.stamp}` : ''} (${Math.round(e.dist)} m)`));
     elV47EventBody.appendChild(sec);
   }
 }
@@ -11591,17 +11594,17 @@ function v47OnPlateBid(msg) {
   const r = v47Plate.applyServerBid(msg);
   if (r && r.ok) {
     const last = v47Plate.save.last;
-    if (last && last.type === 'online_bid_me') toast(`입찰 성공 — ${fmtNum(last.amount)}코인 · 다음 최소 ${fmtNum(last.min)}코인`, 1.5);
-    else if (last && last.type === 'outbid') toast(`다른 입찰자에게 밀렸습니다 — ${fmtNum(last.amount)}코인 (${last.by})`, 1.6);
+    if (last && last.type === 'online_bid_me') toast(`입찰 성공 — ${formatKRW(last.amount)} · 다음 최소 ${formatKRW(last.min)}`, 1.5);
+    else if (last && last.type === 'outbid') toast(`다른 입찰자에게 밀렸습니다 — ${formatKRW(last.amount)} (${last.by})`, 1.6);
   }
   if (v47State.panels.plate) v47RenderPlatePanel();
 }
 function v47OnPlateSold(msg) {
   const r = v47Plate.applyServerSold(msg || {});
   const last = v47Plate.save.last;
-  if (last && last.type === 'won_online') { garage.plate = (v47Plate.equippedDef() || {}).text || garage.plate; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } toast(`온라인 낙찰 — ${last.text} · ${fmtNum(last.price)}코인 · 장착 완료`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
-  else if (last && last.type === 'sold_online') toast(`내 번호판 판매 — ${last.text} · +${fmtNum(last.price)}코인 (${last.buyerName})`, 2.0);
-  else if (last && last.type === 'failed_funds') toast('낙찰했지만 코인이 부족해 번호판을 받지 못했습니다', 1.8);
+  if (last && last.type === 'won_online') { garage.plate = (v47Plate.equippedDef() || {}).text || garage.plate; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } toast(`온라인 낙찰 — ${last.text} · ${formatKRW(last.price)} · 장착 완료`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+  else if (last && last.type === 'sold_online') toast(`내 번호판 판매 — ${last.text} · +${formatKRW(last.price)} (${last.buyerName})`, 2.0);
+  else if (last && last.type === 'failed_funds') toast('낙찰했지만 잔액이 부족해 번호판을 받지 못했습니다', 1.8);
   v47AfterPlateChange();
   return r;
 }
@@ -12060,8 +12063,8 @@ function v48BoardNear() {
 }
 function v48PromptLabel(hit) {
   if (!hit) return '';
-  if (hit.kind === 'marina') return v48.ownsVehicle('yacht') ? '요트 승선 / 데크 투어' : `선셋 마리나 · 요트 ${fmtNum(YACHT_DEF.price)}코인`;
-  return v48.ownsVehicle('heli') ? '헬리콥터 탑승' : `헬리패드 · 헬기 ${fmtNum(HELI_DEF.price)}코인`;
+  if (hit.kind === 'marina') return v48.ownsVehicle('yacht') ? '요트 승선 / 데크 투어' : `선셋 마리나 · 요트 ${formatKRW(YACHT_DEF.price)}`;
+  return v48.ownsVehicle('heli') ? '헬리콥터 탑승' : `헬리패드 · 헬기 ${formatKRW(HELI_DEF.price)}`;
 }
 function v48PromptInteract() {
   const hit = v48BoardNear();
@@ -12426,21 +12429,21 @@ function v48AfterAssetChange() {
 }
 function v48BuyBiz(id) {
   const r = v48.buyCommercial(id);
-  if (r.ok) { toast(`인수 완료 — ${r.name} (${fmtNum(r.price)}코인) · 1분마다 매출이 쌓입니다`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
-  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_owned' ? '이미 보유한 사업장입니다' : '인수할 수 없습니다', 1.6);
+  if (r.ok) { toast(`인수 완료 — ${r.name} (${formatKRW(r.price)}) · 1분마다 매출이 쌓입니다`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : r.reason === 'already_owned' ? '이미 보유한 사업장입니다' : '인수할 수 없습니다', 1.6);
   v48AfterAssetChange();
   return r;
 }
 function v48SellBiz(id) {
   const r = v48.sellCommercial(id);
-  if (r.ok) { toast(`매각 완료 — 환급 ${fmtNum(r.refund)} + 미수령 ${fmtNum(r.unpaid)} = ${fmtNum(r.payout)}코인`, 2.0); try { audio.click(420); } catch (e) { /* */ } }
+  if (r.ok) { toast(`매각 완료 — 환급 ${formatKRW(r.refund)} + 미수령 ${formatKRW(r.unpaid)} = ${formatKRW(r.payout)}`, 2.0); try { audio.click(420); } catch (e) { /* */ } }
   else toast('매각할 수 없습니다', 1.4);
   v48AfterAssetChange();
   return r;
 }
 function v48ClaimBiz(id) {
   const r = v48.claim(id || null);
-  if (r.ok) { toast(`임대료 수령 — +${fmtNum(r.amount)}코인`, 1.6); try { audio.chime(); } catch (e) { /* */ } }
+  if (r.ok) { toast(`임대료 수령 — +${formatKRW(r.amount)}`, 1.6); try { audio.chime(); } catch (e) { /* */ } }
   else toast('수령할 금액이 아직 없습니다', 1.2);
   v48AfterAssetChange();
   return r;
@@ -12448,14 +12451,14 @@ function v48ClaimBiz(id) {
 function v48ClaimAll() { return v48ClaimBiz(null); }
 function v48BuyVehicle(kind) {
   const r = v48.buyVehicle(kind);
-  if (r.ok) { toast(`인수 완료 — ${r.name} (${fmtNum(r.price)}코인)`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
-  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : '이미 보유 중입니다', 1.6);
+  if (r.ok) { toast(`인수 완료 — ${r.name} (${formatKRW(r.price)})`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : '이미 보유 중입니다', 1.6);
   v48AfterAssetChange();
   return r;
 }
 function v48SellVehicle(kind) {
   const r = v48.sellVehicle(kind);
-  if (r.ok) toast(`매각 완료 — 환급 ${fmtNum(r.refund)}코인`, 1.8); else toast('매각할 수 없습니다', 1.4);
+  if (r.ok) toast(`매각 완료 — 환급 ${formatKRW(r.refund)}`, 1.8); else toast('매각할 수 없습니다', 1.4);
   v48AfterAssetChange();
   return r;
 }
@@ -12465,9 +12468,9 @@ function v48LimitedBuySerial(modelId) {
   const r = v48.buySerial(modelId, n);
   if (r.ok) {
     const def = limitedDef(modelId);
-    toast(`시리얼 구매 완료 — ${def.name} ${fmtSerial(n)}/${V48_RULES.SERIAL_MAX} (${fmtNum(r.price)}코인) · 차고 편입`, 2.2); try { audio.chime(); } catch (e) { /* */ }
+    toast(`시리얼 구매 완료 — ${def.name} ${fmtSerial(n)}/${V48_RULES.SERIAL_MAX} (${formatKRW(r.price)}) · 차고 편입`, 2.2); try { audio.chime(); } catch (e) { /* */ }
     v48EquipLimited(modelId, n);
-  } else toast(r.reason === 'serial_taken' ? `#${fmtSerial(n)} 는 이미 보유 중입니다` : r.reason === 'invalid_serial' ? '시리얼은 1~100 사이의 번호입니다' : r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : '구매할 수 없습니다', 1.7);
+  } else toast(r.reason === 'serial_taken' ? `#${fmtSerial(n)} 는 이미 보유 중입니다` : r.reason === 'invalid_serial' ? '시리얼은 1~100 사이의 번호입니다' : r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : '구매할 수 없습니다', 1.7);
   v48AfterAssetChange();
   return r;
 }
@@ -12475,8 +12478,8 @@ function v48LimitedBid(modelId, amount) {
   const offer = v48.houseListing(modelId, Date.now());
   const amt = amount != null ? amount : (offer ? (offer.topBid != null ? offer.topBid + offer.bidStep : offer.startPrice) : 0);
   const r = v48.bidLimited(modelId, amt);
-  if (r.ok) { toast(`입찰 — ${limitedDef(modelId).name} ${fmtSerial(r.serial)} ${fmtNum(r.amount)}코인 (타이머 ${Math.round(V48_RULES.HOUSE_AUCTION_MS / 1000)}초 · 다음 최소 ${fmtNum(r.min)}코인)`, 2.2); try { audio.click(560); } catch (e) { /* */ } }
-  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.min)}코인 필요` : r.reason === 'bid_too_low' ? `최소 입찰가보다 낮습니다 — ${fmtNum(r.min)}코인` : r.reason === 'already_top_bidder' ? '이미 최고 입찰자입니다 — 타이머 후 낙찰' : '입찰할 수 없습니다', 1.7);
+  if (r.ok) { toast(`입찰 — ${limitedDef(modelId).name} ${fmtSerial(r.serial)} ${formatKRW(r.amount)} (타이머 ${Math.round(V48_RULES.HOUSE_AUCTION_MS / 1000)}초 · 다음 최소 ${formatKRW(r.min)})`, 2.2); try { audio.click(560); } catch (e) { /* */ } }
+  else toast(r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.min)} 필요` : r.reason === 'bid_too_low' ? `최소 입찰가보다 낮습니다 — ${formatKRW(r.min)}` : r.reason === 'already_top_bidder' ? '이미 최고 입찰자입니다 — 타이머 후 낙찰' : '입찰할 수 없습니다', 1.7);
   v48AfterAssetChange();
   return r;
 }
@@ -12484,9 +12487,9 @@ function v48LimitedBuyNow(modelId) {
   const r = v48.buyNowLimited(modelId);
   if (r.ok) {
     const def = limitedDef(modelId);
-    toast(`즉시구매 완료 — ${def.name} ${fmtSerial(r.record.serial)}/${V48_RULES.SERIAL_MAX} (${fmtNum(r.price)}코인) · 차고 편입`, 2.2); try { audio.chime(); } catch (e) { /* */ }
+    toast(`즉시구매 완료 — ${def.name} ${fmtSerial(r.record.serial)}/${V48_RULES.SERIAL_MAX} (${formatKRW(r.price)}) · 차고 편입`, 2.2); try { audio.chime(); } catch (e) { /* */ }
     v48EquipLimited(modelId, r.record.serial);
-  } else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : '즉시구매할 수 없습니다', 1.6);
+  } else toast(r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : '즉시구매할 수 없습니다', 1.6);
   v48AfterAssetChange();
   return r;
 }
@@ -12494,8 +12497,8 @@ function v48SettleLimited(nowMs) {
   const r = v48.tickLimited(nowMs == null ? Date.now() : nowMs);
   const last = v48.save.limited.last;
   if (r.changed && last) {
-    if (last.type === 'limited_won') { const def = limitedDef(last.model); toast(`한정판 낙찰 — ${def ? def.name : last.model} ${fmtSerial(last.serial)} (${fmtNum(last.price)}코인) · 차고 편입`, 2.4); try { audio.chime(); } catch (e) { /* */ } if (def) v48EquipLimited(last.model, last.serial); }
-    else if (last.type === 'limited_failed_funds') toast(`낙찰 실패 — 코인 부족 (${fmtNum(last.need)}코인 필요)`, 2.0);
+    if (last.type === 'limited_won') { const def = limitedDef(last.model); toast(`한정판 낙찰 — ${def ? def.name : last.model} ${fmtSerial(last.serial)} (${formatKRW(last.price)}) · 차고 편입`, 2.4); try { audio.chime(); } catch (e) { /* */ } if (def) v48EquipLimited(last.model, last.serial); }
+    else if (last.type === 'limited_failed_funds') toast(`낙찰 실패 — 잔액 부족 (${formatKRW(last.need)} 필요)`, 2.0);
     v48AfterAssetChange();
   }
   return r;
@@ -12523,7 +12526,7 @@ function v48Step(dt) {
     const lastLim = v48.save.limited.last ? `${v48.save.limited.last.type}|${v48.save.limited.last.t}` : '';
     const r = v48.tick(t);
     const lastLim2 = v48.save.limited.last ? `${v48.save.limited.last.type}|${v48.save.limited.last.t}` : '';
-    if (r.autoPaid > 0) { toast(`자동 적립 — 상업 빌딩 매출 +${fmtNum(r.autoPaid)}코인`, 1.6); refreshWalletUI(); if (v48State.panels.asset) v48RenderAssetPanel(); }
+    if (r.autoPaid > 0) { toast(`자동 적립 — 상업 빌딩 매출 +${formatKRW(r.autoPaid)}`, 1.6); refreshWalletUI(); if (v48State.panels.asset) v48RenderAssetPanel(); }
     if (lastLim2 !== lastLim) v48SettleLimited(t);
     v48UpdateMenus();
   }
@@ -12558,7 +12561,7 @@ function v48UpdateMenus() {
   }
   if (elV48BoardMenuVal) {
     const m = v48.membership();
-    elV48BoardMenuVal.textContent = `${m.tierName} · ${fmtNum(m.total)}`;
+    elV48BoardMenuVal.textContent = `${m.tierName} · ${formatKRW(m.total)}`;
   }
 }
 
@@ -12597,10 +12600,10 @@ function v48RenderAssetPanel() {
   const m = snap.membership;
   if (elV48AssetNote) { elV48AssetNote.textContent = online ? '온라인' : '로컬 자산'; elV48AssetNote.dataset.state = online ? 'ok' : 'off'; }
   // 1) portfolio summary
-  { const sec = v44Sec('하이엔드 포트폴리오', `총자산 ${fmtNum(m.total)}코인 · ${m.tierName} 멤버십 · 지갑 ${fmtNum(save.coins)}코인`);
+  { const sec = v44Sec('하이엔드 포트폴리오', `총자산 ${formatKRW(m.total)} · ${m.tierName} 멤버십 · 지갑 ${formatKRW(save.coins)}`);
     const kv = v46El('div', 'v4-kv');
-    v44Kv(kv, '총자산', `${fmtNum(m.total)}코인 → ${m.tierName} (${m.tierKo}) · ${m.next ? `다음 ${m.nextName} 까지 ${fmtNum(m.toNext)}코인` : '최상위 BLACK 등급'}`, 'ok');
-    v44Kv(kv, '구성', `현금 ${fmtNum(m.breakdown.cash)} · 차량 ${fmtNum(m.breakdown.cars)} · 부동산 ${fmtNum(m.breakdown.properties)} · 상업 ${fmtNum(m.breakdown.commercial)} · 한정판 ${fmtNum(m.breakdown.limited)} · 요트 ${fmtNum(m.breakdown.yacht)} · 헬기 ${fmtNum(m.breakdown.heli)}`);
+    v44Kv(kv, '총자산', `${formatKRW(m.total)} → ${m.tierName} (${m.tierKo}) · ${m.next ? `다음 ${m.nextName} 까지 ${formatKRW(m.toNext)}` : '최상위 BLACK 등급'}`, 'ok');
+    v44Kv(kv, '구성', `현금 ${formatKRW(m.breakdown.cash)} · 차량 ${formatKRW(m.breakdown.cars)} · 부동산 ${formatKRW(m.breakdown.properties)} · 상업 ${formatKRW(m.breakdown.commercial)} · 한정판 ${formatKRW(m.breakdown.limited)} · 요트 ${formatKRW(m.breakdown.yacht)} · 헬기 ${formatKRW(m.breakdown.heli)}`);
     v44Kv(kv, '매출 자동 적립', snap.commercial.auto ? 'ON — 1분마다 매출이 지갑으로 자동 입금' : 'OFF — [수령] 버튼으로 직접 받기', snap.commercial.auto ? 'ok' : '');
     sec.appendChild(kv); elV48AssetBody.appendChild(sec); }
   // 2) commercial buildings
@@ -12613,17 +12616,17 @@ function v48RenderAssetPanel() {
       const card = v46El('div', 'v44-card' + (b.owned ? ' me' : ''));
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
       bb.appendChild(document.createTextNode(b.name)); bb.appendChild(v46El('i', 'v44-tag ' + (b.owned ? 'owned' : 'gold'), b.owned ? '보유' : b.kind));
-      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(b.price)}코인`)); card.appendChild(top);
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${formatKRW(b.price)}`)); card.appendChild(top);
       const desc = b.owned
-        ? `매출 ${fmtNum(b.incomePerMin)}코인/분 · 미수령 ${fmtNum(b.unclaimed)}코인 · 누적 수익 ${fmtNum(b.total)}코인 (회수율 ${b.paybackPct}% · ${b.cycles}회 정산) · 회수까지 ${b.paybackLeftMin}분`
-        : `${b.desc} — 매출 ${fmtNum(b.incomePerMin)}코인/분 · 회수 ${b.paybackLeftMin}분`;
+        ? `매출 ${formatKRW(b.incomePerMin)}/분 · 미수령 ${formatKRW(b.unclaimed)} · 누적 수익 ${formatKRW(b.total)} (회수율 ${b.paybackPct}% · ${b.cycles}회 정산) · 회수까지 ${b.paybackLeftMin}분`
+        : `${b.desc} — 매출 ${formatKRW(b.incomePerMin)}/분 · 회수 ${b.paybackLeftMin}분`;
       card.appendChild(v46El('div', 'c-desc', desc));
       const row = v46El('div', 'v4-row');
       if (!b.owned) {
-        row.appendChild(v45Btn(`인수 ${fmtNum(b.price)}코인`, 'v4-btn', () => v48BuyBiz(b.id), 'v48BizBuy_' + b.id));
+        row.appendChild(v45Btn(`인수 ${formatKRW(b.price)}`, 'v4-btn', () => v48BuyBiz(b.id), 'v48BizBuy_' + b.id));
       } else {
-        row.appendChild(v45Btn(`수령 +${fmtNum(b.unclaimed)}`, 'v4-btn', () => v48ClaimBiz(b.id), 'v48BizClaim_' + b.id));
-        row.appendChild(v45Btn(`매각 +${fmtNum(b.refund + b.unclaimed)}`, 'v4-chip', () => v48SellBiz(b.id), 'v48BizSell_' + b.id));
+        row.appendChild(v45Btn(`수령 +${formatKRW(b.unclaimed)}`, 'v4-btn', () => v48ClaimBiz(b.id), 'v48BizClaim_' + b.id));
+        row.appendChild(v45Btn(`매각 +${formatKRW(b.refund + b.unclaimed)}`, 'v4-chip', () => v48SellBiz(b.id), 'v48BizSell_' + b.id));
       }
       card.appendChild(row); sec.appendChild(card);
     }
@@ -12634,27 +12637,27 @@ function v48RenderAssetPanel() {
     { // yacht
       const card = v46El('div', 'v44-card' + (vy.owned ? ' me' : ''));
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, ''); bb.appendChild(document.createTextNode(YACHT_DEF.name)); bb.appendChild(v46El('i', 'v44-tag ' + (vy.owned ? 'owned' : 'gold'), vy.owned ? '보유' : '요트'));
-      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(YACHT_DEF.price)}코인`)); card.appendChild(top);
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${formatKRW(YACHT_DEF.price)}`)); card.appendChild(top);
       card.appendChild(v46El('div', 'c-desc', vy.owned ? `${YACHT_DEF.desc} — 누적 ${vy.trips}회 항해 · ${fmtNum(Math.round(vy.km * 1000))} m · 최고 ${vy.topKmh.toFixed(0)} km/h` : `${YACHT_DEF.desc} — 해안 선착장(s 19,000) 정박`));
       const row = v46El('div', 'v4-row');
-      if (!vy.owned) row.appendChild(v45Btn(`요트 인수 ${fmtNum(YACHT_DEF.price)}코인`, 'v4-btn', () => v48BuyVehicle('yacht'), 'v48YachtBuy'));
+      if (!vy.owned) row.appendChild(v45Btn(`요트 인수 ${formatKRW(YACHT_DEF.price)}`, 'v4-btn', () => v48BuyVehicle('yacht'), 'v48YachtBuy'));
       else {
         row.appendChild(v45Btn('데크 투어', 'v4-chip', () => { v48CloseAllPanels(); v48BoardYacht('deck'); }, 'v48YachtTour'));
         row.appendChild(v45Btn('수상 조종', 'v4-btn', () => { v48CloseAllPanels(); if (state.appMode === 'drive') v48BoardYacht('helm'); else toast('도로에서 승선하세요 — 선착장으로 이동', 1.4); }, 'v48YachtHelm'));
-        row.appendChild(v45Btn(`매각 +${fmtNum(Math.floor(YACHT_DEF.price * V48_RULES.SELL_REFUND))}`, 'v4-chip', () => v48SellVehicle('yacht'), 'v48YachtSell'));
+        row.appendChild(v45Btn(`매각 +${formatKRW(Math.floor(YACHT_DEF.price * V48_RULES.SELL_REFUND))}`, 'v4-chip', () => v48SellVehicle('yacht'), 'v48YachtSell'));
       }
       card.appendChild(row); sec.appendChild(card);
     }
     { // helicopter
       const card = v46El('div', 'v44-card' + (vh.owned ? ' me' : ''));
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, ''); bb.appendChild(document.createTextNode(HELI_DEF.name)); bb.appendChild(v46El('i', 'v44-tag ' + (vh.owned ? 'owned' : 'gold'), vh.owned ? '보유' : '헬기'));
-      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(HELI_DEF.price)}코인`)); card.appendChild(top);
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${formatKRW(HELI_DEF.price)}`)); card.appendChild(top);
       card.appendChild(v46El('div', 'c-desc', vh.owned ? `${HELI_DEF.desc} — 누적 ${vh.flights}회 비행 · 최고 고도 ${vh.maxAlt.toFixed(0)} m · 최고 ${vh.maxKmh.toFixed(0)} km/h · 착륙 ${vh.landings}회` : `${HELI_DEF.desc} — 도심 외곽 헬리패드`));
       const row = v46El('div', 'v4-row');
-      if (!vh.owned) row.appendChild(v45Btn(`헬기 인수 ${fmtNum(HELI_DEF.price)}코인`, 'v4-btn', () => v48BuyVehicle('heli'), 'v48HeliBuy'));
+      if (!vh.owned) row.appendChild(v45Btn(`헬기 인수 ${formatKRW(HELI_DEF.price)}`, 'v4-btn', () => v48BuyVehicle('heli'), 'v48HeliBuy'));
       else {
         row.appendChild(v45Btn('탑승 · 비행', 'v4-btn', () => { v48CloseAllPanels(); if (state.appMode === 'drive') v48BoardHeli(); else toast('도로에서 탑승하세요 — 헬리패드로 이동', 1.4); }, 'v48HeliBoardBtn'));
-        row.appendChild(v45Btn(`매각 +${fmtNum(Math.floor(HELI_DEF.price * V48_RULES.SELL_REFUND))}`, 'v4-chip', () => v48SellVehicle('heli'), 'v48HeliSell'));
+        row.appendChild(v45Btn(`매각 +${formatKRW(Math.floor(HELI_DEF.price * V48_RULES.SELL_REFUND))}`, 'v4-chip', () => v48SellVehicle('heli'), 'v48HeliSell'));
       }
       card.appendChild(row); sec.appendChild(card);
     }
@@ -12666,21 +12669,21 @@ function v48RenderAssetPanel() {
       const card = v46El('div', 'v44-card' + (owned.length ? ' me' : ''));
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
       bb.appendChild(document.createTextNode(def.name)); bb.appendChild(v46El('i', 'v44-tag ' + (owned.length ? 'owned' : 'gold'), owned.length ? `보유 ${owned.length}/100` : `#001~#100`));
-      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(def.basePrice)}~`)); card.appendChild(top);
-      card.appendChild(v46El('div', 'c-desc', `${def.desc} · 베이스 ${def.baseCarName} · #001 ${fmtNum(serialPrice(def, 1))} · #002~010 ${fmtNum(serialPrice(def, 2))} · #011~050 ${fmtNum(serialPrice(def, 11))} · #051~100 ${fmtNum(serialPrice(def, 51))}코인`));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${formatKRW(def.basePrice)}~`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', `${def.desc} · 베이스 ${def.baseCarName} · #001 ${formatKRW(serialPrice(def, 1))} · #002~010 ${formatKRW(serialPrice(def, 2))} · #011~050 ${formatKRW(serialPrice(def, 11))} · #051~100 ${formatKRW(serialPrice(def, 51))}`));
       // house auction
       const offer = v48.houseListing(def.id, now);
       if (offer) {
         const aDesc = offer.topBid != null
-          ? `경매 진행 중 — ${fmtSerial(offer.serial)} 최고 입찰 ${fmtNum(offer.topBid)}코인 (나) · 남은 ${v47PlateFmtLeft(offer.endsAt - now)} · 다음 최소 ${fmtNum(offer.topBid + offer.bidStep)}코인`
-          : `오늘의 경매 — ${fmtSerial(offer.serial)} / ${V48_RULES.SERIAL_MAX} · 시작가 ${fmtNum(offer.startPrice)}코인 · 입찰 단위 ${fmtNum(offer.bidStep)}코인 · 즉시구매 ${fmtNum(offer.buyNow)}코인`;
+          ? `경매 진행 중 — ${fmtSerial(offer.serial)} 최고 입찰 ${formatKRW(offer.topBid)} (나) · 남은 ${v47PlateFmtLeft(offer.endsAt - now)} · 다음 최소 ${formatKRW(offer.topBid + offer.bidStep)}`
+          : `오늘의 경매 — ${fmtSerial(offer.serial)} / ${V48_RULES.SERIAL_MAX} · 시작가 ${formatKRW(offer.startPrice)} · 입찰 단위 ${formatKRW(offer.bidStep)} · 즉시구매 ${formatKRW(offer.buyNow)}`;
         card.appendChild(v46El('div', 'c-desc', aDesc));
         const rowA = v46El('div', 'v4-row');
         const iAmTop = offer.topBid != null && offer.topBidder === 'me';
-        const bBid = v45Btn(iAmTop ? `최고 입찰자 · ${fmtNum(offer.topBid)}코인` : `${offer.topBid != null ? '입찰' : '입찰 시작'} ${fmtNum(offer.topBid != null ? offer.topBid + offer.bidStep : offer.startPrice)}코인`, 'v4-chip' + (iAmTop ? ' on' : ''), () => v48LimitedBid(def.id, null), 'v48LimBid_' + def.id);
+        const bBid = v45Btn(iAmTop ? `최고 입찰자 · ${formatKRW(offer.topBid)}` : `${offer.topBid != null ? '입찰' : '입찰 시작'} ${formatKRW(offer.topBid != null ? offer.topBid + offer.bidStep : offer.startPrice)}`, 'v4-chip' + (iAmTop ? ' on' : ''), () => v48LimitedBid(def.id, null), 'v48LimBid_' + def.id);
         if (iAmTop) { bBid.disabled = true; bBid.style.opacity = '0.55'; }
         rowA.appendChild(bBid);
-        rowA.appendChild(v45Btn(`즉시구매 ${fmtNum(offer.buyNow)}코인`, 'v4-btn', () => v48LimitedBuyNow(def.id), 'v48LimBuyNow_' + def.id));
+        rowA.appendChild(v45Btn(`즉시구매 ${formatKRW(offer.buyNow)}`, 'v4-btn', () => v48LimitedBuyNow(def.id), 'v48LimBuyNow_' + def.id));
         card.appendChild(rowA);
       } else card.appendChild(v46El('div', 'c-desc', '100대 모두 보유 — 한정판 컬렉션 완성'));
       // direct serial pick
@@ -12688,12 +12691,12 @@ function v48RenderAssetPanel() {
       const inp = v46El('input', null, null); inp.id = 'v48LimSerialInput_' + def.id; inp.type = 'number'; inp.min = '1'; inp.max = '100'; inp.placeholder = '시리얼 1~100';
       inp.value = v48State.serialInput[def.id] != null ? v48State.serialInput[def.id] : '7';
       inp.style.cssText = 'width:96px;padding:6px 8px;background:rgba(255,255,255,0.05);border:1px solid var(--line);color:#F1EFEA;font-family:var(--sans);font-size:12px;border-radius:2px;';
-      inp.addEventListener('input', () => { v48State.serialInput[def.id] = inp.value; const pv = $(`v48LimSerialBuy_${def.id}`); if (pv) { const n = parseInt(String(inp.value).replace(/[^0-9]/g, ''), 10); const pr = serialPrice(def, n); pv.textContent = pr ? `시리얼 구매 ${fmtRound(pr)}코인` : '시리얼 1~100'; } });
+      inp.addEventListener('input', () => { v48State.serialInput[def.id] = inp.value; const pv = $(`v48LimSerialBuy_${def.id}`); if (pv) { const n = parseInt(String(inp.value).replace(/[^0-9]/g, ''), 10); const pr = serialPrice(def, n); pv.textContent = pr ? `시리얼 구매 ${formatKRW(pr)}` : '시리얼 1~100'; } });
       inp.addEventListener('pointerdown', (e) => e.stopPropagation());
       inpRow.appendChild(inp);
       const cur = parseInt(String(v48State.serialInput[def.id] != null ? v48State.serialInput[def.id] : '7').replace(/[^0-9]/g, ''), 10);
       const curP = serialPrice(def, cur);
-      inpRow.appendChild(v45Btn(curP ? `시리얼 구매 ${fmtRound(curP)}코인` : '시리얼 1~100', 'v4-btn', () => v48LimitedBuySerial(def.id), 'v48LimSerialBuy_' + def.id));
+      inpRow.appendChild(v45Btn(curP ? `시리얼 구매 ${formatKRW(curP)}` : '시리얼 1~100', 'v4-btn', () => v48LimitedBuySerial(def.id), 'v48LimSerialBuy_' + def.id));
       card.appendChild(inpRow);
       // owned serials with equip / unequip
       for (const rec of owned) {
@@ -12708,8 +12711,8 @@ function v48RenderAssetPanel() {
     }
     elV48AssetBody.appendChild(sec); }
   // 5) link to the billionaire board
-  { const sec = v44Sec('억만장자 리더보드 · 멤버십 카드', `${m.tierName} 멤버십 · 총자산 ${fmtNum(m.total)}코인`);
-    sec.appendChild(v46El('div', 'c-desc', `현재 등급 ${m.tierName} (${m.tierKo}) · ${m.next ? `다음 ${m.nextName} 까지 ${fmtNum(m.toNext)}코인 (${Math.round(m.progress * 100)}%)` : '최상위 BLACK 등급 달성'} — [억만장자 랭킹]에서 카드와 리더보드를 확인하세요.`));
+  { const sec = v44Sec('억만장자 리더보드 · 멤버십 카드', `${m.tierName} 멤버십 · 총자산 ${formatKRW(m.total)}`);
+    sec.appendChild(v46El('div', 'c-desc', `현재 등급 ${m.tierName} (${m.tierKo}) · ${m.next ? `다음 ${m.nextName} 까지 ${formatKRW(m.toNext)} (${Math.round(m.progress * 100)}%)` : '최상위 BLACK 등급 달성'} — [억만장자 랭킹]에서 카드와 리더보드를 확인하세요.`));
     const row = v46El('div', 'v4-row');
     row.appendChild(v45Btn('억만장자 랭킹 열기', 'v4-btn', () => v48OpenPanel('board'), 'v48OpenBoardBtn'));
     sec.appendChild(row); elV48AssetBody.appendChild(sec); }
@@ -12727,29 +12730,29 @@ function v48RenderBoardPanel() {
   const c = v46El('div', 'v48-card tier-' + card.tier); c.id = 'v48Card'; c.dataset.tier = card.tier;
   c.appendChild(v46El('div', 'vc-top', 'SNOW DRIFT 3D · BILLIONAIRE MEMBERSHIP · 자동 승급'));
   const tierEl = v46El('div', 'vc-tier', `${card.tierName} · ${card.tierKo}`); tierEl.id = 'v48CardTier'; c.appendChild(tierEl);
-  const totEl = v46El('div', 'vc-total', `${fmtNum(card.total)} 코인`); totEl.id = 'v48CardTotal'; c.appendChild(totEl);
+  const totEl = v46El('div', 'vc-total', `${formatKRW(card.total)}`); totEl.id = 'v48CardTotal'; c.appendChild(totEl);
   const noEl = v46El('div', 'vc-no', card.number); noEl.id = 'v48CardNo'; c.appendChild(noEl);
   const bar = v46El('div', 'vc-bar'); const fill = v46El('i'); fill.id = 'v48CardProgress'; fill.style.width = `${Math.round(card.progress * 100)}%`; bar.appendChild(fill); c.appendChild(bar);
-  const nextEl = v46El('div', 'vc-progress-txt', card.next ? `다음 등급 ${card.nextName} 까지 ${fmtNum(card.toNext)}코인 · ${Math.round(card.progress * 100)}%` : '최상위 BLACK 등급 — 총자산 200,000코인 이상'); nextEl.id = 'v48CardNext'; c.appendChild(nextEl);
+  const nextEl = v46El('div', 'vc-progress-txt', card.next ? `다음 등급 ${card.nextName} 까지 ${formatKRW(card.toNext)} · ${Math.round(card.progress * 100)}%` : '최상위 BLACK 등급 — 총자산 20억 원 이상'); nextEl.id = 'v48CardNext'; c.appendChild(nextEl);
   const holder = v46El('div', 'vc-holder'); holder.appendChild(v46El('span', null, `MEMBER · ${card.holder}`)); holder.appendChild(v46El('span', null, 'V4.8 · NON-TRANSFERABLE')); c.appendChild(holder);
   elV48BoardBody.appendChild(c);
   // breakdown
-  { const sec = v44Sec('총자산 실시간 계산', `현금 + 보유 차량 + 부동산 + 상업 빌딩 + 한정판 + 요트 + 헬기 = ${fmtNum(m.total)}코인`);
+  { const sec = v44Sec('총자산 실시간 계산', `현금 + 보유 차량 + 부동산 + 상업 빌딩 + 한정판 + 요트 + 헬기 = ${formatKRW(m.total)}`);
     const kv = v46El('div', 'v4-kv');
-    v44Kv(kv, '현금', `${fmtNum(m.breakdown.cash)}코인`);
-    v44Kv(kv, '보유 차량', `${fmtNum(m.breakdown.cars)}코인 (${(save.ownedCars || []).length}대)`);
-    v44Kv(kv, '부동산', `${fmtNum(m.breakdown.properties)}코인 (${(save.ownedProperties || []).length}채)`);
-    v44Kv(kv, '상업 빌딩', `${fmtNum(m.breakdown.commercial)}코인 (${v48.save.commercial.owned.length}/4)`);
-    v44Kv(kv, '한정판 슈퍼카', `${fmtNum(m.breakdown.limited)}코인 (${v48.save.limited.owned.length}대)`);
-    v44Kv(kv, '요트 · 헬기', `${fmtNum(m.breakdown.yacht)} + ${fmtNum(m.breakdown.heli)}코인`);
-    v44Kv(kv, '총자산', `${fmtNum(m.total)}코인 → ${m.tierName}`, 'ok');
+    v44Kv(kv, '현금', `${formatKRW(m.breakdown.cash)}`);
+    v44Kv(kv, '보유 차량', `${formatKRW(m.breakdown.cars)} (${(save.ownedCars || []).length}대)`);
+    v44Kv(kv, '부동산', `${formatKRW(m.breakdown.properties)} (${(save.ownedProperties || []).length}채)`);
+    v44Kv(kv, '상업 빌딩', `${formatKRW(m.breakdown.commercial)} (${v48.save.commercial.owned.length}/4)`);
+    v44Kv(kv, '한정판 슈퍼카', `${formatKRW(m.breakdown.limited)} (${v48.save.limited.owned.length}대)`);
+    v44Kv(kv, '요트 · 헬기', `${formatKRW(m.breakdown.yacht)} + ${formatKRW(m.breakdown.heli)}`);
+    v44Kv(kv, '총자산', `${formatKRW(m.total)} → ${m.tierName}`, 'ok');
     sec.appendChild(kv); elV48BoardBody.appendChild(sec); }
   // tiers
   { const sec = v44Sec('멤버십 등급 — SILVER → GOLD → BLACK', '총자산이 기준을 넘으면 카드가 자동으로 승급됩니다');
     for (const t of MEMBERSHIP_TIERS) {
       const cur = t.id === card.tier;
       const row = v46El('div', 'v44-card' + (cur ? ' me' : ''));
-      const top = v46El('div', 'c-top'); const bb = v46El('b', null, ''); bb.appendChild(document.createTextNode(`${t.name} · ${t.ko}`)); bb.appendChild(v46El('i', 'v44-tag ' + (cur ? 'owned' : 'gold'), cur ? '현재 등급' : `총자산 ${fmtNum(t.min)}코인~`)); top.appendChild(bb);
+      const top = v46El('div', 'c-top'); const bb = v46El('b', null, ''); bb.appendChild(document.createTextNode(`${t.name} · ${t.ko}`)); bb.appendChild(v46El('i', 'v44-tag ' + (cur ? 'owned' : 'gold'), cur ? '현재 등급' : `총자산 ${formatKRW(t.min)}~`)); top.appendChild(bb);
       row.appendChild(top); row.appendChild(v46El('div', 'c-desc', t.desc)); sec.appendChild(row);
     }
     elV48BoardBody.appendChild(sec); }
@@ -12761,14 +12764,14 @@ function v48RenderBoardPanel() {
       row.appendChild(v46El('span', 'lb-rank', `#${e.rank}`));
       row.appendChild(v46El('span', 'lb-name', e.isMe ? `${e.name} (나)` : e.name));
       row.appendChild(v46El('span', 'lb-tier t-' + e.tier, String(e.tier).toUpperCase()));
-      row.appendChild(v46El('span', 'lb-total', `${fmtNum(e.total)}코인`));
+      row.appendChild(v46El('span', 'lb-total', `${formatKRW(e.total)}`));
       list.appendChild(row);
     }
     sec.appendChild(list);
     const row = v46El('div', 'v4-row');
     row.appendChild(v45Btn(view.online ? '자산 보고 · 리더보드 갱신' : '총자산 갱신', 'v4-btn', () => { const r = v48RefreshBoard(true); toast(r.ok ? '자산 보고 전송 — 같은 방 실제 플레이어와 순위 비교' : (view.online ? '잠시 후 다시 시도하세요' : '로컬 기록 갱신 — 온라인 방에 접속하면 실제 플레이어와 비교됩니다'), 1.6); }, 'v48BoardRefresh'));
     sec.appendChild(row);
-    sec.appendChild(v46El('div', 'c-desc', `역대 최고 총자산 ${fmtNum(view.best)}코인${view.bestAt ? ` · ${new Date(view.bestAt).toLocaleString('ko-KR', { hour12: false })}` : ''} · 온라인 보고 ${v48.save.board.reports}회 · ${view.online ? '온라인 방 접속 중 — asset_report → asset_board (실제 플레이어만)' : '오프라인 — 다른 플레이어 순위는 표시하지 않습니다'}`));
+    sec.appendChild(v46El('div', 'c-desc', `역대 최고 총자산 ${formatKRW(view.best)}${view.bestAt ? ` · ${new Date(view.bestAt).toLocaleString('ko-KR', { hour12: false })}` : ''} · 온라인 보고 ${v48.save.board.reports}회 · ${view.online ? '온라인 방 접속 중 — asset_report → asset_board (실제 플레이어만)' : '오프라인 — 다른 플레이어 순위는 표시하지 않습니다'}`));
     if (view.online && view.myRank) sec.appendChild(v46El('div', 'c-desc', `내 순위 #${view.myRank} / ${view.entries.length}명`));
     elV48BoardBody.appendChild(sec); }
 }
@@ -12949,7 +12952,7 @@ function v49DrawBranchSign(id) {
     x.fillStyle = '#F6F2EA'; const fs = v49FitFont(x, b.name, 520, 96, 800); x.fillText(b.name, 256, 118);
     x.fillStyle = accent; x.font = '700 30px sans-serif'; x.fillText(`${def.name} · ${def.en}`, 258, 166);
     x.fillStyle = 'rgba(241,239,234,0.72)'; x.font = '600 22px sans-serif';
-    const stateTxt = fr.open ? `OPEN · Lv ${fr.level} · ${fr.incomePerMin}코인/분` : 'BRAND FRANCHISE · 개점 가능';
+    const stateTxt = fr.open ? `OPEN · Lv ${fr.level} · ${formatKRW(fr.incomePerMin)}/분` : 'BRAND FRANCHISE · 개점 가능';
     x.fillText(stateTxt, 258, 206);
     x.textAlign = 'right'; x.fillStyle = fr.open ? '#7CFFB2' : 'rgba(241,239,234,0.5)'; x.font = '800 30px sans-serif';
     x.fillText(fr.open ? '● OPEN' : '○ CLOSED', w - 34, 78);
@@ -12961,7 +12964,7 @@ function v49DrawBranchSign(id) {
     x.fillStyle = '#F6F2EA'; const fs = v49FitFont(x, def.name, 620, 84, 800); x.fillText(def.name, 40, 144);
     x.fillStyle = 'rgba(241,239,234,0.66)'; x.font = '600 24px sans-serif'; x.fillText(`${def.en} — 브랜드 창업 후 이 간판에 내 로고가 송출됩니다`, 42, 190);
     x.textAlign = 'right'; x.fillStyle = accent; x.font = '800 26px sans-serif'; x.fillText('BRAND LOGO REQUIRED', w - 36, 76);
-    x.fillStyle = 'rgba(241,239,234,0.5)'; x.font = '700 20px sans-serif'; x.fillText(`개점 ${fmtNum(def.price)}코인 · 매출 ${def.income[0]}코인/분~`, w - 36, 118);
+    x.fillStyle = 'rgba(241,239,234,0.5)'; x.font = '700 20px sans-serif'; x.fillText(`개점 ${formatKRW(def.price)} · 매출 ${formatKRW(def.income[0])}/분~`, w - 36, 118);
     lines.push('TUNING FRANCHISE', def.name, def.en);
   }
   H.tex.needsUpdate = true; H.lines = lines; H.draws = (H.draws || 0) + 1; v49State.counts.signDraws += 1;
@@ -13014,7 +13017,7 @@ function v49DrawBillboard(id) {
     x.fillStyle = '#E3C98E'; v49FitFont(x, 'AD SPACE · LED 광고판 임대', w * 0.86, Math.round(h * 0.3), 800); x.fillText('AD SPACE · LED 광고판 임대', w / 2, h * 0.4);
     x.fillStyle = '#F1EFEA'; x.font = `700 ${Math.round(h * 0.085)}px sans-serif`; x.fillText(`${def.name} · ${def.en}`, w / 2, h * 0.6);
     x.fillStyle = 'rgba(241,239,234,0.72)'; x.font = `600 ${Math.round(h * 0.068)}px sans-serif`;
-    x.fillText('단기 30분 2,400코인 · 장기 24시간 12,000코인 — 오너십 패널에서 임대', w / 2, h * 0.78);
+    x.fillText('단기 30분 2,400만 원 · 장기 24시간 1억 2,000만 원 — 오너십 패널에서 임대', w / 2, h * 0.78);
     lines.push('AD SPACE', def.name, def.en, '광고판 임대');
   } else {
     const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#0b0d12'); g.addColorStop(0.55, '#12151d'); g.addColorStop(1, '#0b0d12');
@@ -13496,14 +13499,14 @@ function v49VehiclePromptTick() {
   if (v49State.island.active) return;
   if (v49State.prompt && v49State.prompt.kind === 'island_road') return;
   const owned = v49.save.island.owned;
-  if (v49DockNear()) { v49SetPrompt('island_dock', owned ? '프라이빗 아일랜드 상륙 (전용 선착장)' : `프라이빗 아일랜드 ${fmtNum(ISLAND_DEF.price)}코인 · 패널에서 인수`); return; }
-  if (v49PadNear()) { v49SetPrompt('island_pad', owned ? '프라이빗 아일랜드 별장 입장 (헬리패드 착륙)' : `프라이빗 아일랜드 ${fmtNum(ISLAND_DEF.price)}코인 · 패널에서 인수`); return; }
+  if (v49DockNear()) { v49SetPrompt('island_dock', owned ? '프라이빗 아일랜드 상륙 (전용 선착장)' : `프라이빗 아일랜드 ${formatKRW(ISLAND_DEF.price)} · 패널에서 인수`); return; }
+  if (v49PadNear()) { v49SetPrompt('island_pad', owned ? '프라이빗 아일랜드 별장 입장 (헬리패드 착륙)' : `프라이빗 아일랜드 ${formatKRW(ISLAND_DEF.price)} · 패널에서 인수`); return; }
   if (v49State.prompt && (v49State.prompt.kind === 'island_dock' || v49State.prompt.kind === 'island_pad')) v49SetPrompt(null);
 }
 function v49PromptInteract() {
   const pr = v49State.prompt; if (!pr) return { ok: false, reason: 'no_prompt' };
   if (pr.kind === 'island_road') return v49RoadInteract();
-  if (!v49.save.island.owned) { v49OpenPanel('own'); toast(`프라이빗 아일랜드 — ${fmtNum(ISLAND_DEF.price)}코인에 인수하세요`, 1.8); return { ok: false, reason: 'not_owned', opened: true }; }
+  if (!v49.save.island.owned) { v49OpenPanel('own'); toast(`프라이빗 아일랜드 — ${formatKRW(ISLAND_DEF.price)}에 인수하세요`, 1.8); return { ok: false, reason: 'not_owned', opened: true }; }
   if (pr.kind === 'island_dock') return v49EnterIsland('yacht');
   if (pr.kind === 'island_pad') return v49EnterIsland('heli');
   return { ok: false, reason: 'unknown' };
@@ -13786,8 +13789,8 @@ function v49RefreshBrandDecal() {
 // ------------------------------------------------------------------ brand / billboard actions (UI)
 function v49BrandCreate(input) {
   const r = v49.createBrand(input || v49State.brandDraft);
-  if (r.ok) { v49RefreshBranchVisual(); toast(`브랜드 창업 — ${r.brand.name} (${fmtNum(V49_RULES.BRAND_FEE)}코인) · 로고 생성 완료`, 2.2); try { audio.chime(); } catch (e) { /* */ } }
-  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'profanity' ? '브랜드 이름에 사용할 수 없는 단어가 포함되어 있습니다' : r.reason === 'too_short' ? `이름은 ${V49_RULES.BRAND_NAME_MIN}자 이상이어야 합니다` : r.reason === 'too_long' ? `이름은 ${V49_RULES.BRAND_NAME_MAX}자 이하여야 합니다` : r.reason === 'invalid_chars' ? '한글·영문·숫자와 . & _ - + ! 만 사용할 수 있습니다' : r.reason === 'already_created' ? '이미 브랜드가 있습니다' : '브랜드를 만들 수 없습니다', 1.9);
+  if (r.ok) { v49RefreshBranchVisual(); toast(`브랜드 창업 — ${r.brand.name} (${formatKRW(V49_RULES.BRAND_FEE)}) · 로고 생성 완료`, 2.2); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : r.reason === 'profanity' ? '브랜드 이름에 사용할 수 없는 단어가 포함되어 있습니다' : r.reason === 'too_short' ? `이름은 ${V49_RULES.BRAND_NAME_MIN}자 이상이어야 합니다` : r.reason === 'too_long' ? `이름은 ${V49_RULES.BRAND_NAME_MAX}자 이하여야 합니다` : r.reason === 'invalid_chars' ? '한글·영문·숫자와 . & _ - + ! 만 사용할 수 있습니다' : r.reason === 'already_created' ? '이미 브랜드가 있습니다' : '브랜드를 만들 수 없습니다', 1.9);
   v49AfterOwnChange();
   return r;
 }
@@ -13800,29 +13803,29 @@ function v49BrandUpdate(patch) {
 }
 function v49BuyFranchise(id) {
   const r = v49.buyFranchise(id);
-  if (r.ok) { v49RefreshBranchVisual(); toast(`프랜차이즈 개점 — ${r.name} (${fmtNum(r.price)}코인) · 1분마다 매출이 쌓입니다`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
-  else toast(r.reason === 'brand_required' ? '먼저 커스텀 브랜드를 창업하세요' : r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_open' ? '이미 개점한 지점입니다' : '개점할 수 없습니다', 1.7);
+  if (r.ok) { v49RefreshBranchVisual(); toast(`프랜차이즈 개점 — ${r.name} (${formatKRW(r.price)}) · 1분마다 매출이 쌓입니다`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'brand_required' ? '먼저 커스텀 브랜드를 창업하세요' : r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : r.reason === 'already_open' ? '이미 개점한 지점입니다' : '개점할 수 없습니다', 1.7);
   v49AfterOwnChange();
   return r;
 }
 function v49UpgradeFranchise(id) {
   const r = v49.upgradeFranchise(id);
-  if (r.ok) { v49RefreshBranchVisual(); toast(`프랜차이즈 업그레이드 — Lv ${r.level} · 매출 ${r.incomePerMin}코인/분`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
-  else toast(r.reason === 'max_level' ? '이미 최고 레벨입니다' : r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'not_open' ? '먼저 지점을 개점하세요' : '업그레이드할 수 없습니다', 1.7);
+  if (r.ok) { v49RefreshBranchVisual(); toast(`프랜차이즈 업그레이드 — Lv ${r.level} · 매출 ${formatKRW(r.incomePerMin)}/분`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'max_level' ? '이미 최고 레벨입니다' : r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : r.reason === 'not_open' ? '먼저 지점을 개점하세요' : '업그레이드할 수 없습니다', 1.7);
   v49AfterOwnChange();
   return r;
 }
 function v49ClaimFranchise(id) {
   const r = v49.claimFranchise(id || null);
-  if (r.ok) { toast(`프랜차이즈 매출 수령 — +${fmtNum(r.amount)}코인`, 1.6); try { audio.chime(); } catch (e) { /* */ } }
+  if (r.ok) { toast(`프랜차이즈 매출 수령 — +${formatKRW(r.amount)}`, 1.6); try { audio.chime(); } catch (e) { /* */ } }
   else toast('수령할 매출이 아직 없습니다', 1.2);
   v49AfterOwnChange();
   return r;
 }
 function v49BuyIsland() {
   const r = v49.buyIsland();
-  if (r.ok) { v49ApplyIslandMood('day'); toast(`프라이빗 아일랜드 인수 — ${fmtNum(r.price)}코인 · 요트/헬기로만 입장`, 2.4); try { audio.chime(); } catch (e) { /* */ } }
-  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_owned' ? '이미 보유한 아일랜드입니다' : '인수할 수 없습니다', 1.7);
+  if (r.ok) { v49ApplyIslandMood('day'); toast(`프라이빗 아일랜드 인수 — ${formatKRW(r.price)} · 요트/헬기로만 입장`, 2.4); try { audio.chime(); } catch (e) { /* */ } }
+  else toast(r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : r.reason === 'already_owned' ? '이미 보유한 아일랜드입니다' : '인수할 수 없습니다', 1.7);
   v49AfterOwnChange();
   return r;
 }
@@ -13837,8 +13840,8 @@ function v49RentBillboard(id, slotId) {
   if (r.ok) {
     v49State.adDraft = { ...r.content };
     v49RefreshAllBillboards(); v49RefreshBrandDecal();
-    toast(`전광판 임대 — ${billboardDef(id).name} · ${billboardSlotDef(r.slot).name} (${fmtNum(r.price)}코인) · 송출 시작`, 2.2); try { audio.chime(); } catch (e) { /* */ }
-  } else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_active' ? '이미 임대 중인 전광판입니다 (만료 후 재임대)' : '임대할 수 없습니다', 1.7);
+    toast(`전광판 임대 — ${billboardDef(id).name} · ${billboardSlotDef(r.slot).name} (${formatKRW(r.price)}) · 송출 시작`, 2.2); try { audio.chime(); } catch (e) { /* */ }
+  } else toast(r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : r.reason === 'already_active' ? '이미 임대 중인 전광판입니다 (만료 후 재임대)' : '임대할 수 없습니다', 1.7);
   v49AfterOwnChange();
   return r;
 }
@@ -13880,7 +13883,7 @@ function v49Step(dt) {
     v49State.tickT = 0;
     const t = Date.now();
     const r = v49.tick(t);
-    if (r.autoPaid > 0) { toast(`프랜차이즈 자동 적립 +${fmtNum(r.autoPaid)}코인`, 1.6); refreshWalletUI(); if (v49State.panels.own) v49RenderOwnPanel(); }
+    if (r.autoPaid > 0) { toast(`프랜차이즈 자동 적립 +${formatKRW(r.autoPaid)}`, 1.6); refreshWalletUI(); if (v49State.panels.own) v49RenderOwnPanel(); }
     if (r.expired > 0) { v49RefreshAllBillboards(); if (v49State.panels.own) v49RenderOwnPanel(); }
     v49UpdateMenus();
   }
@@ -13978,12 +13981,12 @@ function v49RenderOwnPanel() {
   if (elV49OwnNote) { elV49OwnNote.textContent = '로컬 자산'; elV49OwnNote.dataset.state = 'off'; }
   // 1) portfolio summary
   { const a = snap.assets;
-    const sec = v44Sec('오너십 포트폴리오', `총자산 가산 ${fmtNum(a.total)}코인 · 아일랜드 ${a.island ? '보유' : '미보유'} · 브랜드 ${b.created ? b.name : '—'} · 전광판 ${snap.billboards.list.filter((x) => x.active).length}/3 임대 중`);
+    const sec = v44Sec('오너십 포트폴리오', `총자산 가산 ${formatKRW(a.total)} · 아일랜드 ${a.island ? '보유' : '미보유'} · 브랜드 ${b.created ? b.name : '—'} · 전광판 ${snap.billboards.list.filter((x) => x.active).length}/3 임대 중`);
     const kv = v46El('div', 'v4-kv');
-    v44Kv(kv, '프라이빗 아일랜드', a.island ? `보유 · 장부가 ${fmtNum(a.island)}코인 · 조명 ${snap.island.moodName}` : `미보유 — 인수 ${fmtNum(ISLAND_DEF.price)}코인 (요트·헬기 전용)`, a.island ? 'ok' : '');
-    v44Kv(kv, '브랜드 · 프랜차이즈', b.created ? `${b.name} (${b.emblemName} · ${b.color}) · 프랜차이즈 장부가 ${fmtNum(a.franchise)}코인` : `미창업 — 창업비 ${fmtNum(V49_RULES.BRAND_FEE)}코인 + 프랜차이즈 3지점`);
-    v44Kv(kv, '도심 전광판', a.billboard ? `임대 중 ${snap.billboards.list.filter((x) => x.active).length}/3 · 임대 장부가 ${fmtNum(a.billboard)}코인` : '3곳 모두 유휴 — 단기 30분 2,400 / 장기 24시간 12,000코인');
-    v44Kv(kv, 'V4.8 총자산 합산', `아일랜드 + 브랜드 + 전광판 = +${fmtNum(a.total)}코인 (억만장자 리더보드에 실시간 반영)`, 'ok');
+    v44Kv(kv, '프라이빗 아일랜드', a.island ? `보유 · 장부가 ${formatKRW(a.island)} · 조명 ${snap.island.moodName}` : `미보유 — 인수 ${formatKRW(ISLAND_DEF.price)} (요트·헬기 전용)`, a.island ? 'ok' : '');
+    v44Kv(kv, '브랜드 · 프랜차이즈', b.created ? `${b.name} (${b.emblemName} · ${b.color}) · 프랜차이즈 장부가 ${formatKRW(a.franchise)}` : `미창업 — 창업비 ${formatKRW(V49_RULES.BRAND_FEE)} + 프랜차이즈 3지점`);
+    v44Kv(kv, '도심 전광판', a.billboard ? `임대 중 ${snap.billboards.list.filter((x) => x.active).length}/3 · 임대 장부가 ${formatKRW(a.billboard)}` : '3곳 모두 유휴 — 단기 30분 2,400만 원 / 장기 24시간 1억 2,000만 원');
+    v44Kv(kv, 'V4.8 총자산 합산', `아일랜드 + 브랜드 + 전광판 = +${formatKRW(a.total)} (억만장자 리더보드에 실시간 반영)`, 'ok');
     sec.appendChild(kv); elV49OwnBody.appendChild(sec); }
 
   // 2) private island
@@ -13992,10 +13995,10 @@ function v49RenderOwnPanel() {
     const card = v46El('div', 'v44-card' + (isl.owned ? ' me' : ''));
     const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
     bb.appendChild(document.createTextNode('AURORA CAY · 프라이빗 아일랜드')); bb.appendChild(v46El('i', 'v44-tag ' + (isl.owned ? 'owned' : 'gold'), isl.owned ? '보유' : '매물'));
-    top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(isl.price)}코인`)); card.appendChild(top);
+    top.appendChild(bb); top.appendChild(v46El('span', null, `${formatKRW(isl.price)}`)); card.appendChild(top);
     card.appendChild(v46El('div', 'c-desc', isl.owned ? `${isl.desc} — 방문 거실 ${isl.views.find((v) => v.id === 'living').visits} · 침실 ${isl.views.find((v) => v.id === 'bedroom').visits} · 풀 ${isl.views.find((v) => v.id === 'pool').visits}회 · 휴식 ${isl.rests}회 · 현재 조명 ${isl.moodName}` : `${isl.desc} — 섬 인수 후 요트로 선착장에 접안하거나 헬리콥터로 앞마당 H 패드에 착륙하면 별장에 입장할 수 있습니다.`));
     const row = v46El('div', 'v4-row');
-    if (!isl.owned) row.appendChild(v45Btn(`아일랜드 인수 ${fmtNum(isl.price)}코인`, 'v4-btn', () => v49BuyIsland(), 'v49IslandBuy'));
+    if (!isl.owned) row.appendChild(v45Btn(`아일랜드 인수 ${formatKRW(isl.price)}`, 'v4-btn', () => v49BuyIsland(), 'v49IslandBuy'));
     else {
       for (const m of ISLAND_DEF.moods) row.appendChild(v45Btn(`${isl.mood === m.id ? '● ' : ''}조명 ${m.name}`, 'v4-chip' + (isl.mood === m.id ? ' on' : ''), () => v49SetIslandMood(m.id), 'v49Mood_' + m.id));
     }
@@ -14018,7 +14021,7 @@ function v49RenderOwnPanel() {
       for (const c of BRAND_COLORS) { const bt = v45Btn(`${v49State.brandDraft.color === c.hex ? '● ' : ''}${c.name}`, 'v4-chip' + (v49State.brandDraft.color === c.hex ? ' on' : ''), () => { v49State.brandDraft.color = c.hex; v49RenderOwnPanel(); }, 'v49Color_' + c.id); bt.style.borderColor = c.hex; coRow.appendChild(bt); }
       card.appendChild(coRow);
       const goRow = v46El('div', 'v4-row');
-      goRow.appendChild(v45Btn(`브랜드 창업 ${fmtNum(V49_RULES.BRAND_FEE)}코인`, 'v4-btn', () => v49BrandCreate(v49State.brandDraft), 'v49BrandCreateBtn'));
+      goRow.appendChild(v45Btn(`브랜드 창업 ${formatKRW(V49_RULES.BRAND_FEE)}`, 'v4-btn', () => v49BrandCreate(v49State.brandDraft), 'v49BrandCreateBtn'));
       card.appendChild(goRow);
       v49DrawBrandPreview(pv, 600, 144);
       card.appendChild(v46El('div', 'c-desc', `이름 검증: 2~${V49_RULES.BRAND_NAME_MAX}자 · 한글/영문/숫자/. & _ - + ! · 욕설 필터 적용`));
@@ -14040,7 +14043,7 @@ function v49RenderOwnPanel() {
       card.appendChild(goRow);
       v49DrawBrandPreview(pv, 600, 144);
       const dec = v49State.brandDecal;
-      card.appendChild(v46El('div', 'c-desc', `로고 캔버스 ${v49State.counts.decalDraws}회 생성 · 간판 ${v49State.counts.signDraws}회 갱신 · 내 차량 데칼 ${dec.meshes.length ? dec.meshes.length + '면 송출 중' : '장착 대기'} · 브랜드 장부가 ${fmtNum(V49_RULES.BRAND_FEE)}코인`));
+      card.appendChild(v46El('div', 'c-desc', `로고 캔버스 ${v49State.counts.decalDraws}회 생성 · 간판 ${v49State.counts.signDraws}회 갱신 · 내 차량 데칼 ${dec.meshes.length ? dec.meshes.length + '면 송출 중' : '장착 대기'} · 브랜드 장부가 ${formatKRW(V49_RULES.BRAND_FEE)}`));
     }
     sec.appendChild(card); elV49OwnBody.appendChild(sec); }
 
@@ -14056,15 +14059,15 @@ function v49RenderOwnPanel() {
       const card = v46El('div', 'v44-card' + (f.open ? ' me' : ''));
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
       bb.appendChild(document.createTextNode(f.name)); bb.appendChild(v46El('i', 'v44-tag ' + (f.open ? 'owned' : 'gold'), f.open ? `Lv ${f.level}` : (f.zone === 'inje' ? '인제 패독' : f.zone === 'coast' ? '해안' : '도심')));
-      top.appendChild(bb); top.appendChild(v46El('span', null, f.open ? `${fmtNum(f.incomePerMin)}코인/분` : `${fmtNum(f.price)}코인`)); card.appendChild(top);
+      top.appendChild(bb); top.appendChild(v46El('span', null, f.open ? `${formatKRW(f.incomePerMin)}/분` : `${formatKRW(f.price)}`)); card.appendChild(top);
       card.appendChild(v46El('div', 'c-desc', f.open
-        ? `${f.desc} — 미수령 ${fmtNum(f.unclaimed)}코인 · 누적 수익 ${fmtNum(f.total)}코인 (회수율 ${f.paybackPct}% · ${f.cycles}회) · 회수까지 ${f.paybackLeftMin}분 · 장부가 ${fmtNum(f.bookValue)}코인${f.nextCost != null ? ` · 다음 Lv ${f.level + 1} ${fmtNum(f.nextCost)}코인 → ${f.nextIncome}코인/분` : ' · 최고 레벨'}`
-        : `${f.desc} — 매출 ${def.income[0]}코인/분 · 회수 ${f.paybackLeftMin}분`));
+        ? `${f.desc} — 미수령 ${formatKRW(f.unclaimed)} · 누적 수익 ${formatKRW(f.total)} (회수율 ${f.paybackPct}% · ${f.cycles}회) · 회수까지 ${f.paybackLeftMin}분 · 장부가 ${formatKRW(f.bookValue)}${f.nextCost != null ? ` · 다음 Lv ${f.level + 1} ${formatKRW(f.nextCost)} → ${formatKRW(f.nextIncome)}/분` : ' · 최고 레벨'}`
+        : `${f.desc} — 매출 ${formatKRW(def.income[0])}/분 · 회수 ${f.paybackLeftMin}분`));
       const row = v46El('div', 'v4-row');
-      if (!f.open) row.appendChild(v45Btn(`개점 ${fmtNum(f.price)}코인`, 'v4-btn', () => v49BuyFranchise(f.id), 'v49FrBuy_' + f.id));
+      if (!f.open) row.appendChild(v45Btn(`개점 ${formatKRW(f.price)}`, 'v4-btn', () => v49BuyFranchise(f.id), 'v49FrBuy_' + f.id));
       else {
-        row.appendChild(v45Btn(`수령 +${fmtNum(f.unclaimed)}`, 'v4-btn', () => v49ClaimFranchise(f.id), 'v49FrClaim_' + f.id));
-        if (f.nextCost != null) row.appendChild(v45Btn(`업그레이드 Lv ${f.level + 1} · ${fmtNum(f.nextCost)}코인`, 'v4-chip', () => v49UpgradeFranchise(f.id), 'v49FrUp_' + f.id));
+        row.appendChild(v45Btn(`수령 +${formatKRW(f.unclaimed)}`, 'v4-btn', () => v49ClaimFranchise(f.id), 'v49FrClaim_' + f.id));
+        if (f.nextCost != null) row.appendChild(v45Btn(`업그레이드 Lv ${f.level + 1} · ${formatKRW(f.nextCost)}`, 'v4-chip', () => v49UpgradeFranchise(f.id), 'v49FrUp_' + f.id));
       }
       card.appendChild(row); sec.appendChild(card);
     }
@@ -14072,7 +14075,7 @@ function v49RenderOwnPanel() {
 
   // 5) city LED billboards (3)
   { const bl = snap.billboards.list; const ad = v49State.adDraft || v49AdDefaults();
-    const sec = v44Sec('도심 대형 LED 전광판 — 3곳 임대', '타워 월 · 스카이 게이트(고가) · 시티 파일론 · 단기 30분 2,400코인 / 장기 24시간 12,000코인 · 내 이름 · 차/시리얼 · 브랜드 로고 · 크루 태그 · 한줄 문구 실시간 송출');
+    const sec = v44Sec('도심 대형 LED 전광판 — 3곳 임대', '타워 월 · 스카이 게이트(고가) · 시티 파일론 · 단기 30분 2,400만 원 / 장기 24시간 1억 2,000만 원 · 내 이름 · 차/시리얼 · 브랜드 로고 · 크루 태그 · 한줄 문구 실시간 송출');
     const form = v46El('div', 'v44-card');
     form.appendChild(v46El('div', 'c-desc', '광고 문구 (전광판 3곳에 실시간 캔버스 텍스처로 크게 송출 + 하단 스크롤 티커)'));
     const fr1 = v46El('div', 'v4-row'); fr1.appendChild(v49Input('한줄 문구 (헤드라인)', ad.headline, (v) => { v49State.adDraft = { ...ad, headline: v }; v49SetAdContent({ headline: v }); }, 'v49AdHeadline', V49_RULES.AD_TEXT_MAX.headline)); form.appendChild(fr1);
@@ -14084,12 +14087,12 @@ function v49RenderOwnPanel() {
       const card = v46El('div', 'v44-card' + (x.active ? ' me' : ''));
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
       bb.appendChild(document.createTextNode(x.name)); bb.appendChild(v46El('i', 'v44-tag ' + (x.active ? 'owned' : 'gold'), x.active ? `${billboardSlotDef(x.slot).name} · ${x.remainMin}분 남음` : x.kind === 'gantry' ? '고가' : x.kind === 'tower' ? '빌딩 외벽' : '로드사이드'));
-      top.appendChild(bb); top.appendChild(v46El('span', null, x.active ? `${fmtNum(x.price)}코인` : `${x.screenW}×${x.screenH} m`)); card.appendChild(top);
+      top.appendChild(bb); top.appendChild(v46El('span', null, x.active ? `${formatKRW(x.price)}` : `${x.screenW}×${x.screenH} m`)); card.appendChild(top);
       card.appendChild(v46El('div', 'c-desc', `${x.desc}${x.active ? ` — 만료 ${new Date(x.endsAt).toLocaleTimeString('ko-KR', { hour12: false })} · 누적 ${x.rented}회 임대` : ''}`));
       const row = v46El('div', 'v4-row');
       if (!x.active) {
-        row.appendChild(v45Btn(`단기 30분 · ${fmtNum(V49_RULES.BILLBOARD_SHORT_PRICE)}코인`, 'v4-btn', () => v49RentBillboard(x.id, 'short'), 'v49BbShort_' + x.id));
-        row.appendChild(v45Btn(`장기 24시간 · ${fmtNum(V49_RULES.BILLBOARD_LONG_PRICE)}코인`, 'v4-chip', () => v49RentBillboard(x.id, 'long'), 'v49BbLong_' + x.id));
+        row.appendChild(v45Btn(`단기 30분 · ${formatKRW(V49_RULES.BILLBOARD_SHORT_PRICE)}`, 'v4-btn', () => v49RentBillboard(x.id, 'short'), 'v49BbShort_' + x.id));
+        row.appendChild(v45Btn(`장기 24시간 · ${formatKRW(V49_RULES.BILLBOARD_LONG_PRICE)}`, 'v4-chip', () => v49RentBillboard(x.id, 'long'), 'v49BbLong_' + x.id));
       } else {
         row.appendChild(v46El('span', 'v47-plate-chip gold', `송출 중 · ${x.content.headline || x.content.ownerName}`));
       }
@@ -14858,7 +14861,7 @@ function v410PromptLabel(hit) {
   }
   if (hit.kind === 'chop') {
     const l = v410.chopList(Date.now()).find((c) => c.id === hit.id);
-    if (l && l.ready) return `챕샵 부품 회수 (견인) · 부품 ${fmtNum(l.value)}코인`;
+    if (l && l.ready) return `챕샵 부품 회수 (견인) · 부품 ${formatKRW(l.value)}`;
     return `챕샵 — 회수 완료 (${Math.ceil((l ? l.cooldownRemainMs : 0) / 1000)}초 후 재등장)`;
   }
   return '';
@@ -14907,13 +14910,13 @@ function v410ChopTick(dt) {
   v410State.chop.active = null;
   const r = v410.recoverChop(a, Date.now());
   if (r.ok) {
-    toast(`챕샵 부품 회수 완료 — ${r.name} · 부품 +${fmtNum(r.value)}코인 (미현금화 ${fmtNum(r.pendingTotal)}코인)`, 2.2);
+    toast(`챕샵 부품 회수 완료 — ${r.name} · 부품 +${formatKRW(r.value)} (미현금화 ${formatKRW(r.pendingTotal)})`, 2.2);
     audio.chime(); v410SyncChopVisual(); v410AfterChange();
   } else toast('회수할 수 없습니다', 1.3);
 }
 function v410SellChop() {
   const r = v410.sellChopParts(Date.now());
-  if (r.ok) { refreshWalletUI(); toast(`부품 현금화 — ${r.count}개 · +${fmtNum(r.total)}코인`, 1.9); audio.chime(); }
+  if (r.ok) { refreshWalletUI(); toast(`부품 현금화 — ${r.count}개 · +${formatKRW(r.total)}`, 1.9); audio.chime(); }
   else toast('현금화할 부품이 없습니다', 1.3);
   v410AfterChange();
   return r;
@@ -14924,15 +14927,15 @@ function v410EraseRecord() {
   const r = v410.eraseRecord(Date.now());
   if (r.ok) {
     state.wanted = 0; state.fine = 0; state.wantedEscape = 0; state.lastCrime = null; clearPolice(); updateWantedUI();
-    refreshWalletUI(); toast(`수배 기록 삭제 완료 — ${fmtNum(r.cost)}코인 · 블랙리스트 열기 ${r.heatBefore} → 0 · 수배 해제`, 2.2); audio.chime();
-  } else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : '삭제할 수 없습니다', 1.7);
+    refreshWalletUI(); toast(`수배 기록 삭제 완료 — ${formatKRW(r.cost)} · 블랙리스트 열기 ${r.heatBefore} → 0 · 수배 해제`, 2.2); audio.chime();
+  } else toast(r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : '삭제할 수 없습니다', 1.7);
   v410AfterChange();
   return r;
 }
 function v410DisableCams() {
   const r = v410.disableCams(Date.now());
-  if (r.ok) { refreshWalletUI(); toast(`단속 카메라 90초 무력화 — ${fmtNum(r.cost)}코인 · 90초간 과속 단속 무효`, 2.2); audio.chime(); }
-  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : '실행할 수 없습니다', 1.7);
+  if (r.ok) { refreshWalletUI(); toast(`단속 카메라 90초 무력화 — ${formatKRW(r.cost)} · 90초간 과속 단속 무효`, 2.2); audio.chime(); }
+  else toast(r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : '실행할 수 없습니다', 1.7);
   v410AfterChange();
   return r;
 }
@@ -14976,8 +14979,8 @@ function v410RestorePlate() {
 // ------------------------------------------------------------------ hidden items / stage 3 wrappers
 function v410BuyItem(id) {
   const r = v410.buyItem(id);
-  if (r.ok) { refreshWalletUI(); toast(`암시장 구매 — ${r.name} (${fmtNum(r.price)}코인) · 장착 완료`, 2.1); audio.chime(); }
-  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_owned' ? '이미 보유한 아이템입니다' : '구매할 수 없습니다', 1.7);
+  if (r.ok) { refreshWalletUI(); toast(`암시장 구매 — ${r.name} (${formatKRW(r.price)}) · 장착 완료`, 2.1); audio.chime(); }
+  else toast(r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : r.reason === 'already_owned' ? '이미 보유한 아이템입니다' : '구매할 수 없습니다', 1.7);
   v410AfterChange();
   return r;
 }
@@ -14990,8 +14993,8 @@ function v410ToggleItem(id) {
 }
 function v410BuyStage3(id) {
   const r = v410.buyStage3(id, Date.now());
-  if (r.ok) { refreshWalletUI(); resetTuningCaches(); toast(`히든 Stage 3 해금 — ${r.name} (${fmtNum(r.price)}코인) · 현재 차량에 장착하세요`, 2.2); audio.chime(); }
-  else toast(r.reason === 'not_night' ? '심야 폐공장 — 밤에만 Stage 3 파츠를 해금할 수 있습니다 (시간대 밤 또는 자동 밤)' : r.reason === 'insufficient_coins' ? `코인이 부족합니다 — ${fmtNum(r.need)}코인 필요` : r.reason === 'already_owned' ? '이미 보유한 파츠입니다' : '해금할 수 없습니다', 2.0);
+  if (r.ok) { refreshWalletUI(); resetTuningCaches(); toast(`히든 Stage 3 해금 — ${r.name} (${formatKRW(r.price)}) · 현재 차량에 장착하세요`, 2.2); audio.chime(); }
+  else toast(r.reason === 'not_night' ? '심야 폐공장 — 밤에만 Stage 3 파츠를 해금할 수 있습니다 (시간대 밤 또는 자동 밤)' : r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — ${formatKRW(r.need)} 필요` : r.reason === 'already_owned' ? '이미 보유한 파츠입니다' : '해금할 수 없습니다', 2.0);
   v410AfterChange();
   return r;
 }
@@ -15020,7 +15023,7 @@ function v410SmuggleHudSync() {
   if (elV410SmCargoFill) { elV410SmCargoFill.style.width = pct + '%'; elV410SmCargoFill.classList.toggle('low', pct <= 35); }
   v410SetText(elV410SmCargoTxt, `적재 내구도 ${pct}%`);
   const rm = v410.camsDisableRemainMs(Date.now());
-  v410SetText(elV410SmInfo, `위험도 ${r.risk || '—'} · 수배 ${state.wanted}★ (2★ 이상 단속 시 압류) · 벌금 ${fmtNum(r.fine || 0)}코인${rm > 0 ? ` · 카메라 무력화 ${Math.ceil(rm / 1000)}s` : ''} · 충돌·단속 시 내구도 하락`);
+  v410SetText(elV410SmInfo, `위험도 ${r.risk || '—'} · 수배 ${state.wanted}★ (2★ 이상 단속 시 압류) · 벌금 ${formatKRW(r.fine || 0)}${rm > 0 ? ` · 카메라 무력화 ${Math.ceil(rm / 1000)}s` : ''} · 충돌·단속 시 내구도 하락`);
 }
 function v410StartSmuggle(routeId, opts = {}) {
   const now = opts.now != null ? opts.now : Date.now();
@@ -15043,7 +15046,7 @@ function v410StartSmuggle(routeId, opts = {}) {
 }
 function v410CompleteSmuggle() {
   const r = v410.completeSmuggle(Date.now());
-  if (r.ok) { refreshWalletUI(); toast(`극비 화물 인도 완료 — +${fmtNum(r.reward)}코인 (화물 ${r.record.cargoPct}% · 남은 시간 ${r.record.timeLeft}s)`, 2.6); audio.chime(); }
+  if (r.ok) { refreshWalletUI(); toast(`극비 화물 인도 완료 — +${formatKRW(r.reward)} (화물 ${r.record.cargoPct}% · 남은 시간 ${r.record.timeLeft}s)`, 2.6); audio.chime(); }
   v410SmuggleHudSync(); v410AfterChange();
   return r;
 }
@@ -15051,7 +15054,7 @@ function v410FailSmuggle(reason) {
   const r = v410.failSmuggle(reason, state.wanted, Date.now());
   if (r.ok) {
     refreshWalletUI();
-    toast(reason === 'timeout' ? `시간 초과 — 화물 압수 · 벌금 ${fmtNum(r.paid)}코인` : reason === 'abort' ? `운송 포기 — 벌금 ${fmtNum(r.paid)}코인` : `단속 적발 — 화물 압수 · 벌금 ${fmtNum(r.paid)}코인${r.impound ? ' · 차량 압류!' : ''}`, 2.5);
+    toast(reason === 'timeout' ? `시간 초과 — 화물 압수 · 벌금 ${formatKRW(r.paid)}` : reason === 'abort' ? `운송 포기 — 벌금 ${formatKRW(r.paid)}` : `단속 적발 — 화물 압수 · 벌금 ${formatKRW(r.paid)}${r.impound ? ' · 차량 압류!' : ''}`, 2.5);
     audio.click(200);
     if (r.impound) v410State.pendingImpound = 'smuggling';
   }
@@ -15156,7 +15159,7 @@ function v410AcceptBounty(id) {
   v410State.bounty.timeLeft = v410State.bounty.active.timeLeft;
   v410UpdateRivalMesh(0.016);
   v410ClosePanel('under');
-  toast(`현상금 추격 — ${t.name} (${fmtNum(t.bounty)}코인) · 9 m 안에 1.2초 유지하세요!`, 2.2); audio.click(560);
+  toast(`현상금 추격 — ${t.name} (${formatKRW(t.bounty)}) · 9 m 안에 1.2초 유지하세요!`, 2.2); audio.click(560);
   v410AfterChange();
   return { ok: true, target: t, spawnS: Math.round(spawnS) };
 }
@@ -15165,7 +15168,7 @@ function v410EndBounty(success) {
   const r = v410.endBounty(a.id, success, Date.now());
   v410RemoveRival();
   v410State.bounty.active = null;
-  if (success) { refreshWalletUI(); toast(`현상금 회수! ${a.target.name} — +${fmtNum(r.reward)}코인`, 2.4); audio.chime(); }
+  if (success) { refreshWalletUI(); toast(`현상금 회수! ${a.target.name} — +${formatKRW(r.reward)}`, 2.4); audio.chime(); }
   else toast(`현상금 추격 실패 — ${a.target.name}를 놓쳤습니다`, 1.8);
   v410AfterChange();
   return r;
@@ -15411,11 +15414,11 @@ function v410LaserFinish(success, reason) {
   v410LaserExitScene();
   refreshWalletUI(); updateWantedUI();
   if (success) {
-    toast(`금고 탈출 성공 — +${fmtNum(res.reward)}코인 (경보 ${res.alarms}회 감점 ${fmtNum(V410_RULES.VAULT_ALARM_PENALTY * res.alarms)}코인) · 다음 입장 ${Math.round(res.cooldownMs / 60000)}분 후`, 2.8);
+    toast(`금고 탈출 성공 — +${formatKRW(res.reward)} (경보 ${res.alarms}회 감점 ${formatKRW(V410_RULES.VAULT_ALARM_PENALTY * res.alarms)}) · 다음 입장 ${Math.round(res.cooldownMs / 60000)}분 후`, 2.8);
     audio.chime();
   } else {
     addWanted(1, '금고 경보');
-    toast(`금고 경보 발동 — 검거! 벌금 ${fmtNum(res.paid)}코인 · 수배 +1 · 재시도 ${Math.round(res.cooldownMs / 1000)}초 후`, 2.6);
+    toast(`금고 경보 발동 — 검거! 벌금 ${formatKRW(res.paid)} · 수배 +1 · 재시도 ${Math.round(res.cooldownMs / 1000)}초 후`, 2.6);
     audio.click(200);
   }
   L.lastResult = { success, reason, alarms: L.alarms, ...res };
@@ -15449,10 +15452,10 @@ function v410ImpoundHudSync() {
     v410SetText(elV410ImTitle, `차량 압류 — ${im.carName || '내 차량'}`);
     v410SetText(elV410ImTag, '압류 중');
     const cd = Math.max(0, L.cooldownUntil - Date.now());
-    v410SetText(elV410ImInfo, `보증금 ${fmtNum(im.fee)}코인 납부 또는 잠입 회수(30초 · 조명 회피) · 차량까지 ${(state.walk.carDist || 0).toFixed(1)} m${cd > 0 ? ` · 경비 교대 ${Math.ceil(cd / 1000)}s` : ''}`);
+    v410SetText(elV410ImInfo, `보증금 ${formatKRW(im.fee)} 납부 또는 잠입 회수(30초 · 조명 회피) · 차량까지 ${(state.walk.carDist || 0).toFixed(1)} m${cd > 0 ? ` · 경비 교대 ${Math.ceil(cd / 1000)}s` : ''}`);
     if (elV410ImDetectFill) elV410ImDetectFill.style.width = '0%';
     if (elV410ImSneak) elV410ImSneak.textContent = cd > 0 ? `잠입 회수 (${Math.ceil(cd / 1000)}s)` : '잠입 회수 시작';
-    if (elV410ImPay) { elV410ImPay.disabled = false; elV410ImPay.textContent = `보증금 납부 ${fmtNum(im.fee)}코인`; }
+    if (elV410ImPay) { elV410ImPay.disabled = false; elV410ImPay.textContent = `보증금 납부 ${formatKRW(im.fee)}`; }
   }
 }
 function v410ImpoundCar(reason) {
@@ -15464,7 +15467,7 @@ function v410ImpoundCar(reason) {
   v410State.impound.sneak = false; v410State.impound.detect = 0; v410State.impound.cooldownUntil = 0;
   v410ApplyImpoundPosition();
   v410SetPrompt(null);
-  toast(`차량 압류! 경찰 압류 보관소 — 보증금 ${fmtNum(r.fee)}코인 납부 또는 잠입 회수로 되찾으세요`, 2.8);
+  toast(`차량 압류! 경찰 압류 보관소 — 보증금 ${formatKRW(r.fee)} 납부 또는 잠입 회수로 되찾으세요`, 2.8);
   audio.click(220);
   v410AfterChange();
   return r;
@@ -15491,8 +15494,8 @@ function v410ApplyImpoundPosition() {
 }
 function v410PayImpound() {
   const r = v410.payImpound(Date.now());
-  if (r.ok) { refreshWalletUI(); toast(`보증금 ${fmtNum(r.paid)}코인 납부 — 압류 해제! 차량으로 걸어가 E 로 탑승`, 2.4); audio.chime(); v410AfterChange(); }
-  else toast(r.reason === 'insufficient_coins' ? `코인이 부족합니다 — 보증금 ${fmtNum(r.need)}코인 필요` : '압류된 차량이 없습니다', 1.8);
+  if (r.ok) { refreshWalletUI(); toast(`보증금 ${formatKRW(r.paid)} 납부 — 압류 해제! 차량으로 걸어가 E 로 탑승`, 2.4); audio.chime(); v410AfterChange(); }
+  else toast(r.reason === 'insufficient_coins' ? `잔액이 부족합니다 — 보증금 ${formatKRW(r.need)} 필요` : '압류된 차량이 없습니다', 1.8);
   v410ImpoundHudSync();
   return r;
 }
@@ -15513,7 +15516,7 @@ function v410SneakFail(reason) {
   v410.noteImpoundSneakFail(Date.now());
   const fine = Math.min(save.coins, V410_RULES.IMPOUND_CAUGHT_FINE);
   if (fine > 0) { spendCoins(save, fine); persist(); refreshWalletUI(); }
-  toast(reason === 'timeout' ? `시간 초과 — 경비에게 발각! 잠입 회수 실패 · 벌금 ${fmtNum(fine)}코인` : `경비에게 발각! 잠입 회수 실패 · 벌금 ${fmtNum(fine)}코인`, 2.4);
+  toast(reason === 'timeout' ? `시간 초과 — 경비에게 발각! 잠입 회수 실패 · 벌금 ${formatKRW(fine)}` : `경비에게 발각! 잠입 회수 실패 · 벌금 ${formatKRW(fine)}`, 2.4);
   audio.click(200);
   v410AfterChange(); v410ImpoundHudSync();
 }
@@ -15646,13 +15649,13 @@ function v410RenderPanel() {
   // 1) summary
   {
     const a = snap.assets; const sm = st.smuggle.stats;
-    const sec = v44Sec('언더그라운드 포트폴리오', `히든 파츠·아이템 장부가 ${fmtNum(a.total)}코인 (V4.8 총자산 합산) · ${v410IsNight() ? '심야' : '주간'} · ${v410.impoundActive() ? '차량 압류 중' : '차량 정상'}`);
+    const sec = v44Sec('언더그라운드 포트폴리오', `히든 파츠·아이템 장부가 ${formatKRW(a.total)} (V4.8 총자산 합산) · ${v410IsNight() ? '심야' : '주간'} · ${v410.impoundActive() ? '차량 압류 중' : '차량 정상'}`);
     const kv = v46El('div', 'v4-kv');
-    v44Kv(kv, '히든 아이템', `${snap.items.list.filter((i) => i.owned).length}/4 보유 · ${snap.items.list.filter((i) => i.equipped).length} 장착 · 장부가 ${fmtNum(a.items)}코인`);
-    v44Kv(kv, 'Stage 3 히든 튜닝', `${st.stage3.stats.unlocked}/4 해금 · 현재 차량 ${v410.stage3EquippedIds(state.carId).length}/4 장착 · 장부가 ${fmtNum(a.hiddenParts)}코인`);
-    v44Kv(kv, '극비 화물 운송', `성공 ${sm.success} / 실패 ${sm.failed} · 수익 ${fmtNum(sm.earned)}코인 · 벌금 ${fmtNum(sm.fines)}코인`);
+    v44Kv(kv, '히든 아이템', `${snap.items.list.filter((i) => i.owned).length}/4 보유 · ${snap.items.list.filter((i) => i.equipped).length} 장착 · 장부가 ${formatKRW(a.items)}`);
+    v44Kv(kv, 'Stage 3 히든 튜닝', `${st.stage3.stats.unlocked}/4 해금 · 현재 차량 ${v410.stage3EquippedIds(state.carId).length}/4 장착 · 장부가 ${formatKRW(a.hiddenParts)}`);
+    v44Kv(kv, '극비 화물 운송', `성공 ${sm.success} / 실패 ${sm.failed} · 수익 ${formatKRW(sm.earned)} · 벌금 ${formatKRW(sm.fines)}`);
     v44Kv(kv, '수배 · 블랙리스트', `수배 ${state.wanted}★ · 블랙리스트 열기 ${snap.heat} · 카메라 무력화 ${snap.hideout.camsRemainMs > 0 ? Math.ceil(snap.hideout.camsRemainMs / 1000) + 's' : '대기'}${snap.disguise.active ? ` · 위장 번호판 ${snap.disguise.plate}` : ''}`, snap.heat > 0 ? '' : 'ok');
-    v44Kv(kv, 'V4.8 총자산 합산', `+${fmtNum(a.total)}코인 (차량 버킷에 실시간 합산 → 억만장자 리더보드)`, 'ok');
+    v44Kv(kv, 'V4.8 총자산 합산', `+${formatKRW(a.total)} (차량 버킷에 실시간 합산 → 억만장자 리더보드)`, 'ok');
     sec.appendChild(kv); pushSec(sec);
   }
   // 2) black market
@@ -15662,9 +15665,9 @@ function v410RenderPanel() {
       const card = v46El('div', 'v44-card' + (it.owned ? ' me' : ''));
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
       bb.appendChild(document.createTextNode(it.name)); bb.appendChild(v46El('i', 'v44-tag ' + (it.equipped ? 'owned' : 'gold'), it.equipped ? '장착 중' : (it.owned ? '보유' : '매물')));
-      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(it.price)}코인`)); card.appendChild(top);
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${formatKRW(it.price)}`)); card.appendChild(top);
       card.appendChild(v46El('div', 'c-desc', `${it.desc} — 효과: ${it.effect}`));
-      if (!it.owned) cardRow(card, [v45Btn(`구매 ${fmtNum(it.price)}코인`, 'v4-btn', () => v410BuyItem(it.id), 'v410ItemBuy_' + it.id)]);
+      if (!it.owned) cardRow(card, [v45Btn(`구매 ${formatKRW(it.price)}`, 'v4-btn', () => v410BuyItem(it.id), 'v410ItemBuy_' + it.id)]);
       else cardRow(card, [v45Btn(it.equipped ? '장착 해제' : '장착', 'v4-chip' + (it.equipped ? ' on' : ''), () => v410ToggleItem(it.id), 'v410ItemEq_' + it.id)]);
       sec.appendChild(card);
     }
@@ -15684,11 +15687,11 @@ function v410RenderPanel() {
       const card = v46El('div', 'v44-card');
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
       bb.appendChild(document.createTextNode(r.name)); bb.appendChild(v46El('i', 'v44-tag ' + (r.riskStars >= 4 ? 'warn' : 'gold'), r.risk));
-      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(r.reward)}코인`)); card.appendChild(top);
-      card.appendChild(v46El('div', 'c-desc', `${r.desc} — ${r.fromName} → ${r.toName} · 제한 ${Math.floor(r.timeSec / 60)}분 ${r.timeSec % 60 ? (r.timeSec % 60) + '초' : ''} · 실패 벌금 ${fmtNum(r.fine)}코인 · 수배 ${r.riskStars}★ 압박`));
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${formatKRW(r.reward)}`)); card.appendChild(top);
+      card.appendChild(v46El('div', 'c-desc', `${r.desc} — ${r.fromName} → ${r.toName} · 제한 ${Math.floor(r.timeSec / 60)}분 ${r.timeSec % 60 ? (r.timeSec % 60) + '초' : ''} · 실패 벌금 ${formatKRW(r.fine)} · 수배 ${r.riskStars}★ 압박`));
       cardRow(card, [
         v45Btn('출발지로 이동', 'v4-chip', () => v410TravelTo(r.fromS, r.fromName), 'v410SmGo_' + r.id),
-        v45Btn(`운송 시작 ${fmtNum(r.reward)}코인`, 'v4-btn', () => { v410StartSmuggle(r.id); }, 'v410SmStart_' + r.id),
+        v45Btn(`운송 시작 ${formatKRW(r.reward)}`, 'v4-btn', () => { v410StartSmuggle(r.id); }, 'v410SmStart_' + r.id),
       ]);
       sec.appendChild(card);
     }
@@ -15701,8 +15704,8 @@ function v410RenderPanel() {
     const card = v46El('div', 'v44-card' + (snap.heat > 0 || state.wanted > 0 ? ' me' : ''));
     card.appendChild(v46El('div', 'c-desc', `수배 ${state.wanted}★ · 블랙리스트 열기 ${snap.heat} · 기록 삭제 ${h.erases}회 · 카메라 무력화 ${h.camDisables}회${h.camsRemainMs > 0 ? ` (남은 ${Math.ceil(h.camsRemainMs / 1000)}s)` : ''}`));
     cardRow(card, [
-      v45Btn(`수배 기록 삭제 ${fmtNum(V410_RULES.HIDEOUT_ERASE_COST)}코인`, 'v4-btn', () => v410EraseRecord(), 'v410HideErase'),
-      v45Btn(`카메라 90초 무력화 ${fmtNum(V410_RULES.HIDEOUT_CAM_DISABLE_COST)}코인`, 'v4-chip', () => v410DisableCams(), 'v410HideCams'),
+      v45Btn(`수배 기록 삭제 ${formatKRW(V410_RULES.HIDEOUT_ERASE_COST)}`, 'v4-btn', () => v410EraseRecord(), 'v410HideErase'),
+      v45Btn(`카메라 90초 무력화 ${formatKRW(V410_RULES.HIDEOUT_CAM_DISABLE_COST)}`, 'v4-chip', () => v410DisableCams(), 'v410HideCams'),
     ]);
     sec.appendChild(card);
     const dc = v46El('div', 'v44-card' + (d.active ? ' me' : ''));
@@ -15722,13 +15725,13 @@ function v410RenderPanel() {
       const card = v46El('div', 'v44-card' + (c.ready ? '' : ' me'));
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
       bb.appendChild(document.createTextNode(c.name)); bb.appendChild(v46El('i', 'v44-tag ' + (c.ready ? 'gold' : 'owned'), c.ready ? '회수 가능' : `재등장 ${Math.ceil(c.cooldownRemainMs / 1000)}s`));
-      top.appendChild(bb); top.appendChild(v46El('span', null, `부품 ${fmtNum(c.value)}코인`)); card.appendChild(top);
+      top.appendChild(bb); top.appendChild(v46El('span', null, `부품 ${formatKRW(c.value)}`)); card.appendChild(top);
       card.appendChild(v46El('div', 'c-desc', `${c.desc} — 누적 회수 ${c.recoveredCount}회 · ${(() => { const cs = v410Place.chop.find((x) => x.id === c.id); return cs && Number.isFinite(cs.s) ? `s ${fmtNum(Math.round(cs.s))}` : '월드 야드'; })()} · ${c.ready ? '정차 후 E 로 견인 회수' : '회수 완료 — 곧 새 차량 등장'}`));
       sec.appendChild(card);
     }
     const card = v46El('div', 'v44-card');
-    card.appendChild(v46El('div', 'c-desc', `미현금화 부품 ${ch.pending.length}개 · ${fmtNum(ch.pendingTotal)}코인 · 누적 회수 ${ch.stats.recovered} · 판매 ${ch.stats.sold} · 수익 ${fmtNum(ch.stats.earned)}코인`));
-    cardRow(card, [v45Btn(`부품 현금화 +${fmtNum(ch.pendingTotal)}코인`, 'v4-btn', () => v410SellChop(), 'v410ChopSell')]);
+    card.appendChild(v46El('div', 'c-desc', `미현금화 부품 ${ch.pending.length}개 · ${formatKRW(ch.pendingTotal)} · 누적 회수 ${ch.stats.recovered} · 판매 ${ch.stats.sold} · 수익 ${formatKRW(ch.stats.earned)}`));
+    cardRow(card, [v45Btn(`부품 현금화 +${formatKRW(ch.pendingTotal)}`, 'v4-btn', () => v410SellChop(), 'v410ChopSell')]);
     sec.appendChild(card);
     pushSec(sec);
   }
@@ -15741,9 +15744,9 @@ function v410RenderPanel() {
       const card = v46El('div', 'v44-card' + (p.equipped ? ' me' : ''));
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
       bb.appendChild(document.createTextNode(p.name)); bb.appendChild(v46El('i', 'v44-tag ' + (p.equipped ? 'owned' : (p.owned ? 'gold' : 'gold')), `${p.slotName} · ${p.owned ? (eq ? '장착 중' : '보유') : '미해금'}`));
-      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(p.price)}코인`)); card.appendChild(top);
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${formatKRW(p.price)}`)); card.appendChild(top);
       card.appendChild(v46El('div', 'c-desc', `${p.desc} — ${p.effect}${p.owned ? (eq ? ` · 장착 중 (${(p.mods.top).toFixed(3)}× / ${(p.mods.accel).toFixed(3)}× / ${(p.mods.grip).toFixed(3)}× / ${(p.mods.brake).toFixed(3)}×)` : '') : ''}`));
-      if (!p.owned) cardRow(card, [v45Btn(s3.night ? `해금 ${fmtNum(p.price)}코인` : '심야(밤)에만 해금', 'v4-btn', () => v410BuyStage3(p.id), 'v410S3Buy_' + p.id)]);
+      if (!p.owned) cardRow(card, [v45Btn(s3.night ? `해금 ${formatKRW(p.price)}` : '심야(밤)에만 해금', 'v4-btn', () => v410BuyStage3(p.id), 'v410S3Buy_' + p.id)]);
       else cardRow(card, [v45Btn(eq ? '장착 해제' : '현재 차량에 장착', 'v4-chip' + (eq ? ' on' : ''), () => v410ToggleStage3(p.id), 'v410S3Eq_' + p.id)]);
       sec.appendChild(card);
     }
@@ -15754,9 +15757,9 @@ function v410RenderPanel() {
   // 7) vault
   {
     const v = snap.vault; const vs = v410Place.spots.vault;
-    const sec = v44Sec('지하 금고 잠입 — 3D 레이저 그리드', `도심 시티 금고(s ${Math.round(vs ? vs.s : 0)}) · 5겹 왕복 레이저 빔 · 경보 3회 실패 · 금고 코어 → 24초 탈출 · 성공 ${fmtNum(V410_RULES.VAULT_REWARD)}코인(경보 1회당 -${fmtNum(V410_RULES.VAULT_ALARM_PENALTY)}) · 발각 벌금 ${fmtNum(V410_RULES.VAULT_CAUGHT_FINE)}코인+수배`);
+    const sec = v44Sec('지하 금고 잠입 — 3D 레이저 그리드', `도심 시티 금고(s ${Math.round(vs ? vs.s : 0)}) · 5겹 왕복 레이저 빔 · 경보 3회 실패 · 금고 코어 → 24초 탈출 · 성공 ${formatKRW(V410_RULES.VAULT_REWARD)}(경보 1회당 -${formatKRW(V410_RULES.VAULT_ALARM_PENALTY)}) · 발각 벌금 ${formatKRW(V410_RULES.VAULT_CAUGHT_FINE)}+수배`);
     const card = v46El('div', 'v44-card');
-    card.appendChild(v46El('div', 'c-desc', `시도 ${v.runs} · 성공 ${v.success} · 발각 ${v.caught} · 누적 ${fmtNum(v.earned)}코인 · 최고 보상 ${v.best ? fmtNum(v.best) + '코인' : '—'} · ${v.ready ? '입장 가능' : `보안 재충전 ${Math.ceil(v.cooldownRemainMs / 1000)}초`}`));
+    card.appendChild(v46El('div', 'c-desc', `시도 ${v.runs} · 성공 ${v.success} · 발각 ${v.caught} · 누적 ${formatKRW(v.earned)} · 최고 보상 ${v.best ? formatKRW(v.best) : '—'} · ${v.ready ? '입장 가능' : `보안 재충전 ${Math.ceil(v.cooldownRemainMs / 1000)}초`}`));
     cardRow(card, [
       v45Btn('금고로 이동', 'v4-chip', () => v410TravelTo(vs.s - 6, '시티 금고'), 'v410VaultGo'),
       v45Btn(v.ready ? '잠입 시작' : `재충전 ${Math.ceil(v.cooldownRemainMs / 1000)}s`, 'v4-btn', () => { v410ClosePanel(); v410TravelTo(vs.s, '시티 금고'); setTimeout(() => { try { v410VaultInteract(); } catch (e) { /* */ } }, 60); }, 'v410VaultStart'),
@@ -15767,11 +15770,11 @@ function v410RenderPanel() {
   // 8) impound
   {
     const im = snap.impound; const isp = v410Place.spots.impound;
-    const sec = v44Sec('경찰 압류 보관소 — 압류 차량 회수', `도심 외곽 철망 야드(s ${Math.round(isp ? isp.s : 0)}) · 보증금 ${fmtNum(V410_RULES.IMPOUND_FEE)}코인 납부 또는 잠입 회수(경비 조명 회피 30초) · 수배 2★ 이상 단속 실패 시 압류`);
+    const sec = v44Sec('경찰 압류 보관소 — 압류 차량 회수', `도심 외곽 철망 야드(s ${Math.round(isp ? isp.s : 0)}) · 보증금 ${formatKRW(V410_RULES.IMPOUND_FEE)} 납부 또는 잠입 회수(경비 조명 회피 30초) · 수배 2★ 이상 단속 실패 시 압류`);
     const card = v46El('div', 'v44-card' + (im.active ? ' me' : ''));
-    card.appendChild(v46El('div', 'c-desc', im.active ? `압류 중 — ${im.carName} · 보증금 ${fmtNum(im.fee)}코인 · 사유 ${im.reason} · 누적 압류 ${im.count}회 · 보증금 납부 ${im.paidCount}회 · 잠입 구조 ${im.rescueCount}회` : `압류 차량 없음 · 누적 압류 ${im.count}회 · 보증금 납부 ${im.paidCount}회 · 잠입 구조 ${im.rescueCount}회`));
+    card.appendChild(v46El('div', 'c-desc', im.active ? `압류 중 — ${im.carName} · 보증금 ${formatKRW(im.fee)} · 사유 ${im.reason} · 누적 압류 ${im.count}회 · 보증금 납부 ${im.paidCount}회 · 잠입 구조 ${im.rescueCount}회` : `압류 차량 없음 · 누적 압류 ${im.count}회 · 보증금 납부 ${im.paidCount}회 · 잠입 구조 ${im.rescueCount}회`));
     if (im.active) cardRow(card, [
-      v45Btn(`보증금 납부 ${fmtNum(im.fee)}코인`, 'v4-btn', () => v410PayImpound(), 'v410ImPayBtn'),
+      v45Btn(`보증금 납부 ${formatKRW(im.fee)}`, 'v4-btn', () => v410PayImpound(), 'v410ImPayBtn'),
       v45Btn('잠입 회수 시작 (보관소 도보)', 'v4-chip', () => { v410ClosePanel(); if (state.appMode !== 'walk') v410ApplyImpoundPosition(); v410StartSneak(); }, 'v410ImSneakBtn'),
     ]);
     sec.appendChild(card);
@@ -15781,15 +15784,15 @@ function v410RenderPanel() {
   {
     const bn = snap.bounty; const active = v410State.bounty.active;
     const sec = v44Sec('정보상 · 블랙리스트 — 현상금 보드', BOUNTY_HONEST_LABEL);
-    sec.appendChild(v46El('div', 'c-desc', `${BOUNTY_HONEST_LABEL} · 누적 의뢰 ${bn.accepted} · 성공 ${bn.caught} · 실패 ${bn.failed} · 수익 ${fmtNum(bn.earned)}코인 · 내 수배 현상금 ${fmtNum(state.wanted * FINE_PER_STAR)}코인 (${state.wanted}★)`));
+    sec.appendChild(v46El('div', 'c-desc', `${BOUNTY_HONEST_LABEL} · 누적 의뢰 ${bn.accepted} · 성공 ${bn.caught} · 실패 ${bn.failed} · 수익 ${formatKRW(bn.earned)} · 내 수배 현상금 ${formatKRW(state.wanted * FINE_PER_STAR)} (${state.wanted}★)`));
     for (const t of bn.list) {
       const card = v46El('div', 'v44-card' + (active && active.id === t.id ? ' me' : ''));
       const top = v46El('div', 'c-top'); const bb = v46El('b', null, '');
       bb.appendChild(document.createTextNode(`${t.name} · ${t.carName}`)); bb.appendChild(v46El('i', 'v44-tag ' + (t.heat >= 4 ? 'warn' : 'gold'), `${'★'.repeat(t.heat)}`));
-      top.appendChild(bb); top.appendChild(v46El('span', null, `${fmtNum(t.bounty)}코인`)); card.appendChild(top);
+      top.appendChild(bb); top.appendChild(v46El('span', null, `${formatKRW(t.bounty)}`)); card.appendChild(top);
       card.appendChild(v46El('div', 'c-desc', `${t.desc} — 최고 ${t.speedKmh} km/h · 성공 ${t.caught} / 실패 ${t.failed} · ${t.ready ? '의뢰 가능' : `재정비 ${Math.ceil(t.cooldownRemainMs / 1000)}s`}`));
       if (active && active.id === t.id) cardRow(card, [v46El('span', 'v47-plate-chip gold', `추격 중 · 남은 ${Math.ceil(active.timeLeft)}s · ${active.holdT.toFixed(1)}/${V410_RULES.BOUNTY_HOLD_SEC}s`), v45Btn('추격 포기', 'v4-chip', () => v410EndBounty(false), 'v410BountyDrop')]);
-      else cardRow(card, [v45Btn(t.ready ? `현상금 추격 의뢰 ${fmtNum(t.bounty)}코인` : `재정비 ${Math.ceil(t.cooldownRemainMs / 1000)}s`, 'v4-btn', () => v410AcceptBounty(t.id), 'v410Bounty_' + t.id)]);
+      else cardRow(card, [v45Btn(t.ready ? `현상금 추격 의뢰 ${formatKRW(t.bounty)}` : `재정비 ${Math.ceil(t.cooldownRemainMs / 1000)}s`, 'v4-btn', () => v410AcceptBounty(t.id), 'v410Bounty_' + t.id)]);
       sec.appendChild(card);
     }
     pushSec(sec);
@@ -16085,11 +16088,11 @@ function v47Step(dt) {
     const after = v47Plate.save.last ? `${v47Plate.save.last.type}|${v47Plate.save.last.t}` : '';
     if (after !== before) {
       const last = v47Plate.save.last;
-      if (last.type === 'won') { garage.plate = (v47Plate.equippedDef() || {}).text || garage.plate; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } toast(`낙찰 — ${last.text} · ${fmtNum(last.price)}코인 · 장착 완료`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
-      else if (last.type === 'failed_funds') toast(`낙찰 실패 — 코인 부족 (${fmtNum(last.need)}코인 필요) · 번호판이 경매장으로 돌아갑니다`, 2.0);
+      if (last.type === 'won') { garage.plate = (v47Plate.equippedDef() || {}).text || garage.plate; saveGarage(); try { syncGarageUI(); } catch (e) { /* */ } toast(`낙찰 — ${last.text} · ${formatKRW(last.price)} · 장착 완료`, 2.0); try { audio.chime(); } catch (e) { /* */ } }
+      else if (last.type === 'failed_funds') toast(`낙찰 실패 — 잔액 부족 (${formatKRW(last.need)} 필요) · 번호판이 경매장으로 돌아갑니다`, 2.0);
       else if (last.type === 'expired') toast(`경매 만료 — ${last.source === 'house' ? '경매장 매물' : '내 번호판'} (입찰자 없음)`, 1.6);
-      else if (last.type === 'won_remote') toast(`경매 낙찰 — ${last.buyerName} (${fmtNum(last.price)}코인)`, 1.6);
-      else if (last.type === 'sold') toast(`판매 완료 — ${fmtNum(last.price)}코인 · ${last.buyerName}`, 1.8);
+      else if (last.type === 'won_remote') toast(`경매 낙찰 — ${last.buyerName} (${formatKRW(last.price)})`, 1.6);
+      else if (last.type === 'sold') toast(`판매 완료 — ${formatKRW(last.price)} · ${last.buyerName}`, 1.8);
       v47AfterPlateChange();
     }
     if (v47State.panels.plate) { const now = Date.now(); v47State.panelRefresh = (v47State.panelRefresh || 0) + 1; if (v47State.panelRefresh % 2 === 0) v47RenderPlatePanel(); }

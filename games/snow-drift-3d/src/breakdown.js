@@ -24,10 +24,10 @@ export const BREAKDOWN = Object.freeze({
     overheat: { id: 'overheat', label: '엔진 과열', en: 'OVERHEAT', hint: '손상된 엔진을 고회전으로 몰아 과열됐습니다.' },
   }),
   tow: Object.freeze({
-    base: 140, fuelSurcharge: 50, perMissingHullPct: 1.2, min: 120,
+    base: 90000, fuelSurcharge: 30000, perMissingHullPct: 900, min: 80000,
     localLabel: '로컬 긴급 출동', onlineLabel: '온라인 견인 요청', acceptWindowMs: 12000,
     repairFuelPct: 40, repairHealth: 100,
-    rewardAccept: 60,             // coins an online helper earns for accepting a real tow call
+    rewardAccept: 60000,          // won an online helper earns for accepting a real tow call
     garage: { name: '정비소 · 튜닝샵', en: 'TUNING GARAGE' },
   }),
 });
@@ -45,7 +45,7 @@ export function quoteTow(reason, car = {}) {
   const missing = 100 - health;
   let cost = BREAKDOWN.tow.base + missing * BREAKDOWN.tow.perMissingHullPct;
   if (reason === 'fuel') cost += BREAKDOWN.tow.fuelSurcharge;
-  if (reason === 'overheat') cost += Math.round(20 + k * 0.2);
+  if (reason === 'overheat') cost += Math.round(20000 + k * 150);
   cost = Math.max(BREAKDOWN.tow.min, Math.round(cost));
   const info = reasonInfo(reason);
   return {

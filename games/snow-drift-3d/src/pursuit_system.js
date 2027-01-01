@@ -4,10 +4,10 @@
 //    · 'civilian' (도주/시민): the player drives normally. Speeding through a police checkpoint (검문소 돌파) or
 //      smashing its barrier raises the 5-star heat (수배도 0~5). While heat > 0 an AI patrol car ('AI 순찰차', solo)
 //      or a remote patroller (multiplayer) chases. Staying inside the patrol's catch radius at a boxed-in speed
-//      fills the bust gauge (4 s) → BUSTED (fine = heat × 250 coins, heat cleared, patrol reward). Breaking line of
+//      fills the bust gauge (4 s) → BUSTED (fine = heat × 250,000 원, heat cleared, patrol reward). Breaking line of
 //      sight (patrol > 75 m away, tunnel bore, Inje circuit) for 8 s → ESCAPED (heat cleared, escape reward 120).
 //    · 'patrol' (순찰/경찰): the player is the chaser. In solo an 'AI 도주차' with heat 2 flees ahead; closing within
-//      16 m slows it down and the same 4 s bust gauge fills → BUSTED (patrol reward 220 coins, target heat cleared).
+//      16 m slows it down and the same 4 s bust gauge fills → BUSTED (patrol reward 220,000 원, target heat cleared).
 //      In multiplayer the server arbitrates pursuit_role / pursuit_state / pursuit_checkpoint / pursuit_bust.
 //
 //  Checkpoints (3 on the 30 km loop): cones + barrier arm + siren pole + spike/slow zone.
@@ -20,7 +20,7 @@
 
 export const PURSUIT = {
   MAX_HEAT: 5,
-  FINE_PER_STAR: 250,
+  FINE_PER_STAR: 250000,
   CATCH_RADIUS: 16,          // m — patrol within this radius builds the bust gauge
   CATCH_SPEED_KMH: 70,       // runner must be slower than this to be boxed in (or within CATCH_TIGHT m)
   CATCH_TIGHT: 5,
@@ -37,8 +37,8 @@ export const PURSUIT = {
   SPIKE_LAT_MIN: 3.2,
   SPIKE_LAT_MAX: 5.6,
   SPIKE_KMH: 18,
-  ARREST_REWARD: 220,
-  ESCAPE_REWARD: 120,
+  ARREST_REWARD: 220000,
+  ESCAPE_REWARD: 120000,
   SIREN_LEVEL: 0.10,
 };
 

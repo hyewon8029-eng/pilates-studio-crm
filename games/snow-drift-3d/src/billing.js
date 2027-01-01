@@ -12,7 +12,8 @@ import { defaultV48Save, migrateV48 } from './luxury_assets.js';
 import { defaultV49Save, migrateV49 } from './ownership_v49.js';
 import { defaultV410Save, migrateV410 } from './underground_v410.js';
 export const SAVE_VERSION = 1;
-export const STARTER_COINS = 1500;
+// V4.10.2: KRW economy — start wallet 15,000,000 원 (1,500만 원) + the first biome stamp 3,000,000 원 = 18,000,000 원 (1,800만 원) at first boot.
+export const STARTER_COINS = 15000000;
 // V3.6: starter pair upgraded from the boxy Kenney k_sedan to realistic vinish models
 // (executive sedan + hot hatchback — both already bundled for traffic, instant load)
 export const STARTER_CARS = ['sedan', 'hatch'];
@@ -28,6 +29,7 @@ export function starterParts() {
 export function defaultSave() {
   return {
     v: SAVE_VERSION,
+    krwMigrated: true,        // V4.10.2: this save is already denominated in Korean won (원)
     coins: STARTER_COINS,
     diamonds: 0,
     ownedCars: STARTER_CARS.slice(),
@@ -92,11 +94,38 @@ function num(v, fallback = 0) {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
 }
 
+// V4.10.2 one-time legacy coin → Korean won migration (×10,000).
+// Runs ONLY when the stored save predates the KRW economy (`krwMigrated !== true`), and marks the save
+// `krwMigrated: true` so a second load never multiplies twice.
+const KRW_MONEY_KEYS = new Set([
+  'coins', 'price', 'cost', 'fee', 'total', 'spent', 'earned', 'paid', 'reward', 'fines', 'unclaimed', 'amount',
+  'startPrice', 'buyNow', 'bidStep', 'topBid', 'soldPrice', 'refund', 'payout', 'value', 'best',
+  'distCoins', 'driftCoins', 'jobCoins', 'stampCoins', 'styleCost', 'dyeCost',
+]);
+const LEGACY_KRW_X = 10000;
+function scaleLegacyMoney(node) {
+  if (Array.isArray(node)) { for (let i = 0; i < node.length; i++) node[i] = scaleLegacyMoney(node[i]); return node; }
+  if (!node || typeof node !== 'object') return node;
+  for (const k of Object.keys(node)) {
+    const v = node[k];
+    if (KRW_MONEY_KEYS.has(k) && typeof v === 'number' && Number.isFinite(v)) node[k] = Math.round(v * LEGACY_KRW_X);
+    else if (v && typeof v === 'object') node[k] = scaleLegacyMoney(v);
+  }
+  return node;
+}
+export function migrateLegacyKrw(raw) {
+  const copy = JSON.parse(JSON.stringify(raw));
+  scaleLegacyMoney(copy);
+  return copy;
+}
+
 // Merge whatever was stored with a clean default save — missing / broken fields fall back safely.
 export function migrateSave(raw) {
   const base = defaultSave();
   if (!raw || typeof raw !== 'object') return base;
+  if (raw.krwMigrated !== true) raw = migrateLegacyKrw(raw);
   const out = base;
+  out.krwMigrated = true;
   out.coins = num(raw.coins, base.coins);
   out.diamonds = num(raw.diamonds, 0);
   if (Array.isArray(raw.ownedCars)) {

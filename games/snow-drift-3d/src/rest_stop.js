@@ -3,7 +3,7 @@
 //  · 2 rest stops on the 30 km loop: 숲속 휴게소 (forest rest stop, by the existing reststop landmark) and
 //    해안 전망 휴게소 (coast overlook rest stop, new pad + warm tungsten lamps + menu board).
 //    Slow down (≤ 20 km/h) inside the rest_stop_zone to register the stop; only then can you order food.
-//  · 4 real foods with real effects (coins deducted, eating animation 2.2–3 s, then the buff is applied):
+//  · 4 real foods with real effects (원 deducted, eating animation 2.2–3 s, then the buff is applied):
 //      소떡소떡 120   수배 진정 — pursuit heat −1, vehicle health +10
 //      휴게소 우동 180  든든한 한 끼 — vehicle health +35, fuel tank +15 %
 //      얼큰 라면 150   드리프트 집중 — 45 s lateral grip ×1.10 (applies to real & arcade handling)
@@ -12,10 +12,10 @@
 //  · 3 photo spots (2 rest stops + 인제 전망대): press P or the button at the spot → the live WebGL frame is
 //    composited on a Canvas 2D frame (gold border · place · date · car name · stamp seal) → real PNG data URL
 //    (download / preview). First photo at a spot collects its stamp (save.v44.stamps, persisted by the game) and
-//    pays a one-time +200 coin reward. Taking the photo again refreshes the picture without paying twice.
+//    pays a one-time +200,000 원 reward. Taking the photo again refreshes the picture without paying twice.
 
 export const REST_STOP_DEFAULTS = {
-  ZONE_RADIUS: 14, ZONE_SPEED_KMH: 20, PHOTO_RADIUS: 12, STAMP_REWARD: 200,
+  ZONE_RADIUS: 14, ZONE_SPEED_KMH: 20, PHOTO_RADIUS: 12, STAMP_REWARD: 200000,
   PHOTO_SIZE: { w: 1280, h: 800 },
 };
 
@@ -34,19 +34,19 @@ export const PHOTO_SPOT_IDS = PHOTO_SPOTS.map((p) => p.id);
 
 export const FOOD_MENU = [
   {
-    id: 'sotteok', name: '소떡소떡', en: 'SAUSAGE & RICE CAKE SKEWER', price: 120, eatSec: 2.2, cooldownSec: 40,
+    id: 'sotteok', name: '소떡소떡', en: 'SAUSAGE & RICE CAKE SKEWER', price: 8000, eatSec: 2.2, cooldownSec: 40,
     buff: { id: 'calm', label: '수배 진정', desc: '수배도 −1 · 차량 체력 +10', timed: false }, phrase: '뜨끈한 소떡소떡 — 속이 풀린다',
   },
   {
-    id: 'udon', name: '휴게소 우동', en: 'REST STOP UDON', price: 180, eatSec: 3.0, cooldownSec: 60,
+    id: 'udon', name: '휴게소 우동', en: 'REST STOP UDON', price: 15000, eatSec: 3.0, cooldownSec: 60,
     buff: { id: 'meal', label: '든든한 한 끼', desc: '차량 체력 +35 · 연료 +15%', timed: false }, phrase: '가쓰오 향이 퍼진다 — 기운이 난다',
   },
   {
-    id: 'ramen', name: '얼큰 라면', en: 'SPICY RAMEN', price: 150, eatSec: 2.6, cooldownSec: 60,
+    id: 'ramen', name: '얼큰 라면', en: 'SPICY RAMEN', price: 6500, eatSec: 2.6, cooldownSec: 60,
     buff: { id: 'drift_focus', label: '드리프트 집중', desc: '45초간 횡방향 그립 ×1.10', timed: true, durationSec: 45 }, phrase: '얼큰하다 — 손이 바짝 달라붙는다',
   },
   {
-    id: 'americano', name: '따뜻한 아메리카노', en: 'HOT AMERICANO', price: 90, eatSec: 2.0, cooldownSec: 30,
+    id: 'americano', name: '따뜻한 아메리카노', en: 'HOT AMERICANO', price: 4000, eatSec: 2.0, cooldownSec: 30,
     buff: { id: 'night_vision', label: '야간 시야', desc: '60초간 실내 앰비언트 ×1.35 · 전조등 강제 점등', timed: true, durationSec: 60 }, phrase: '쌉싸름한 커피 — 눈이 번쩍 뜬다',
   },
 ];
@@ -298,7 +298,7 @@ export async function buildPhotoDataUrl({ frameDataUrl, frameCanvas = null, spot
   // caption strip
   if (newStamp) {
     x.fillStyle = '#E3C98E'; x.font = '700 16px "Inter", "Noto Sans KR", system-ui, sans-serif'; x.textAlign = 'left';
-    x.fillText('NEW STAMP  ·  +200 COINS', 58, 118);
+    x.fillText('NEW STAMP  ·  +200,000 WON', 58, 118);
   }
   // PNG encode: a small in-JS encoder (CompressionStream deflate + CRC32) first — canvas.toDataURL('image/png') is fine in
   // real browsers but on software-GL headless environments its very first call blocks ~18 s; the JS path takes ~0.2 s.

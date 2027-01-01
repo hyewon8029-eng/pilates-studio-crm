@@ -5,7 +5,7 @@
 //     Bidding locks the plate to the top bidder; when the timer runs out the top bidder WINS and pays their bid
 //     (실제 코인 차감 → 보유 목록 → 장착 → 차량 3D plateMesh 텍스처까지 main.js가 반영). 즉시구매 is instant.
 //   · Custom text plates: validate (Hangul / Latin / digits / space, 2–8 chars) + profanity filter + duplicate check
-//     against rare plates, owned customs and plates currently on sale → issued for a 150 coin fee → owned & equippable.
+//     against rare plates, owned customs and plates currently on sale → issued for a 150,000 원 fee → owned & equippable.
 //   · Any owned plate can be put up for auction (start price · bid step · optional buy-now · duration). While listed and
 //     equipped it must be unequipped first. Offline these are honest '로컬 경매' listings (no fake bidders ever) — only real
 //     players in the same multiplayer room can bid when the online protocol is connected (plate_list / plate_bid /
@@ -18,11 +18,11 @@
 export const PLATE_RULES = Object.freeze({
   MIN_CUSTOM_LEN: 2,
   MAX_CUSTOM_LEN: 8,
-  CUSTOM_FEE: 150,
-  MIN_START: 100,
-  MAX_PRICE: 9_999_999,
-  MIN_BID_STEP: 50,
-  MAX_BID_STEP: 500_000,
+  CUSTOM_FEE: 150000,
+  MIN_START: 1000000,
+  MAX_PRICE: 9_999_999_999,
+  MIN_BID_STEP: 100000,
+  MAX_BID_STEP: 500000000,
   MIN_DURATION_MS: 30_000,
   MAX_DURATION_MS: 3_600_000,
   DEFAULT_DURATION_MS: 300_000,
@@ -35,10 +35,10 @@ export const PLATE_RULES = Object.freeze({
 
 // The four rare plates. style drives the 3D plate texture (drawPlate style argument): 'gold' = black plate · gold frame & digits.
 export const RARE_PLATES = Object.freeze([
-  Object.freeze({ id: '0001', text: '0001', name: '국회 제1호', rarity: 'legendary', tier: 3, style: 'gold', basePrice: 2400, buyNow: 4200, bidStep: 100, desc: '가장 먼저 부르는 번호 — 0001. 경매장 단 1장, 즉시구매 4,200코인.' }),
-  Object.freeze({ id: '7777', text: '7777', name: '럭키 세븐', rarity: 'epic', tier: 2, style: 'gold', basePrice: 1900, buyNow: 3300, bidStep: 100, desc: '네 개의 7 — 잭팟 번호. 즉시구매 3,300코인.' }),
-  Object.freeze({ id: '1004', text: '1004', name: '천사', rarity: 'rare', tier: 2, style: 'pearl', basePrice: 1200, buyNow: 2100, bidStep: 50, desc: '천사(1004) 번호 — 하늘빛 펄 번호판. 즉시구매 2,100코인.' }),
-  Object.freeze({ id: '0404', text: '0404', name: '비밀번호 404', rarity: 'rare', tier: 1, style: 'pearl', basePrice: 900, buyNow: 1600, bidStep: 50, desc: '찾을 수 없는 번호 404 — 모든 차가 쳐다봅니다. 즉시구매 1,600코인.' }),
+  Object.freeze({ id: '0001', text: '0001', name: '국회 제1호', rarity: 'legendary', tier: 3, style: 'gold', basePrice: 24000000, buyNow: 42000000, bidStep: 1000000, desc: '가장 먼저 부르는 번호 — 0001. 경매장 단 1장, 시작가 2,400만 원 · 즉시구매 4,200만 원.' }),
+  Object.freeze({ id: '7777', text: '7777', name: '럭키 세븐', rarity: 'epic', tier: 2, style: 'gold', basePrice: 19000000, buyNow: 33000000, bidStep: 1000000, desc: '네 개의 7 — 잭팟 번호. 시작가 1,900만 원 · 즉시구매 3,300만 원.' }),
+  Object.freeze({ id: '1004', text: '1004', name: '천사', rarity: 'rare', tier: 2, style: 'pearl', basePrice: 12000000, buyNow: 21000000, bidStep: 500000, desc: '천사(1004) 번호 — 하늘빛 펄 번호판. 시작가 1,200만 원 · 즉시구매 2,100만 원.' }),
+  Object.freeze({ id: '0404', text: '0404', name: '비밀번호 404', rarity: 'rare', tier: 1, style: 'pearl', basePrice: 9000000, buyNow: 16000000, bidStep: 500000, desc: '찾을 수 없는 번호 404 — 모든 차가 쳐다봅니다. 시작가 900만 원 · 즉시구매 1,600만 원.' }),
 ]);
 export const RARE_IDS = Object.freeze(RARE_PLATES.map((p) => p.id));
 
@@ -73,7 +73,7 @@ export function migrateV47Plates(raw) {
       const t = String(c.text || '').trim();
       const id = 'c:' + t;
       if (!isPlateId(id) || out.customs.some((x) => x.id === id) || out.customs.length >= PLATE_RULES.MAX_CUSTOMS) continue;
-      out.customs.push({ id, text: t, fee: int(c.fee, 0, 100000, PLATE_RULES.CUSTOM_FEE), at: num(c.at, 0) });
+      out.customs.push({ id, text: t, fee: int(c.fee, 0, 1e12, PLATE_RULES.CUSTOM_FEE), at: num(c.at, 0) });
     }
   }
   const customIds = new Set(out.customs.map((c) => c.id));
@@ -93,7 +93,7 @@ export function migrateV47Plates(raw) {
       const m = /^l(\d+)$/.exec(String(l.id || '')); if (m) out.seq = Math.max(out.seq, +m[1] + 1);
     }
   }
-  if (raw.stats && typeof raw.stats === 'object') for (const k of Object.keys(out.stats)) out.stats[k] = int(raw.stats[k], 0, 1e9, 0);
+  if (raw.stats && typeof raw.stats === 'object') for (const k of Object.keys(out.stats)) out.stats[k] = int(raw.stats[k], 0, 1e17, 0);
   out.last = raw.last && typeof raw.last === 'object' ? clone(raw.last) : null;
   out.seq = int(raw.seq, 1, 1e9, 1);
   out.updatedAt = num(raw.updatedAt, 0);

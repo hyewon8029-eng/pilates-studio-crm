@@ -7,7 +7,7 @@
 //  · HYDROPLANING: on a wet road above 85 km/h the front tyre loses grip progressively (grip ×1.00 at 85 km/h →
 //    ×0.42 at 132 km/h+). It multiplies the live lateral grip used by the 2D bicycle model / arcade rail, so the
 //    car really understeers, and raises the HUD warning.
-//  · SNOW CHAINS: one-time purchase (480 coins), fitted per save. On snow ×1.55 and on ice ×1.78 grip recovery; on
+//  · SNOW CHAINS: one-time purchase (4,800,000 원), fitted per save. On snow ×1.55 and on ice ×1.78 grip recovery; on
 //    dry asphalt the top speed drops ×0.96 and road noise rises (noiseMul 1.6). Saved in save.v45.
 
 export const SEASONS = [
@@ -33,7 +33,7 @@ export const ROAD_IDS = ROAD_STATES.map((r) => r.id);
 export const roadById = (id) => ROAD_STATES.find((r) => r.id === id) || ROAD_STATES[0];
 
 export const CHAINS = {
-  price: 480, label: '스노우체인', en: 'SNOW CHAINS',
+  price: 4800000, label: '스노우체인', en: 'SNOW CHAINS',
   grip: { dry: 0.96, wet: 1.02, snow: 1.55, ice: 1.78 },   // grip multiplier by road state while fitted
   topSpeedDryMul: 0.96, noiseMul: 1.6,
 };

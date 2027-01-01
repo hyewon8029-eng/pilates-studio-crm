@@ -28,9 +28,9 @@ export const V48_RULES = Object.freeze({
   HOUSE_AUCTION_MS: 180_000,        // limited-car house auction: 3 minutes from the first bid
   AUCTION_SLOT_MS: 600_000,         // the house 'today's drop' serial rotates every 10 minutes (deterministic)
   SERIAL_MAX: 100,
-  MAX_PRICE: 9_999_999,
+  MAX_PRICE: 9_999_999_999,
   REPORT_MIN_MS: 8_000,             // online asset_report rate limit (client side)
-  MIN_BID_STEP: 100,
+  MIN_BID_STEP: 1_000_000,
 });
 
 // =====================================================================================
@@ -38,25 +38,25 @@ export const V48_RULES = Object.freeze({
 // =====================================================================================
 export const COMMERCIAL_DEFS = Object.freeze([
   Object.freeze({
-    id: 'biz_cafe', name: '카페 아틀리에', en: 'ATELIER COFFEE', kind: '카페', price: 2400, incomePerMin: 36,
+    id: 'biz_cafe', name: '카페 아틀리에', en: 'ATELIER COFFEE', kind: '카페', price: 24000000, incomePerMin: 360000,
     tpl: 'cafe', len: 16, depth: 10, h: 6.2, color: 0x26211d, accent: 0xD9B877,
     desc: '네온 도심 모퉁이 카페 — 스페셜티 원두와 디저트 매출이 1분마다 들어옵니다.',
     cands: [{ ci: 73, off: 120, side: 1 }, { ci: 73, off: 280, side: -1 }, { ci: 72, off: 240, side: 1 }, { ci: 74, off: 140, side: -1 }, { ci: 69, off: 260, side: 1 }],
   }),
   Object.freeze({
-    id: 'biz_mart', name: '나이트 마트 24', en: 'NIGHT MART 24', kind: '편의점', price: 3600, incomePerMin: 58,
+    id: 'biz_mart', name: '나이트 마트 24', en: 'NIGHT MART 24', kind: '편의점', price: 36000000, incomePerMin: 580000,
     tpl: 'mart', len: 16, depth: 10, h: 5.6, color: 0x1d232a, accent: 0x5FD4FF,
     desc: '24시간 편의점 — 밤낮없는 유동 인구와 즉석식품 매출.',
     cands: [{ ci: 73, off: 280, side: -1 }, { ci: 72, off: 80, side: 1 }, { ci: 74, off: 80, side: 1 }, { ci: 70, off: 240, side: -1 }, { ci: 68, off: 260, side: 1 }],
   }),
   Object.freeze({
-    id: 'biz_wash', name: '스파 클린 세차 체인', en: 'SPA CLEAN WASH CHAIN', kind: '세차 체인', price: 5800, incomePerMin: 98,
+    id: 'biz_wash', name: '스파 클린 세차 체인', en: 'SPA CLEAN WASH CHAIN', kind: '세차 체인', price: 58000000, incomePerMin: 980000,
     tpl: 'garage', len: 20, depth: 12, h: 6.8, color: 0x1c2026, accent: 0x4FC3D9,
     desc: '자동 세차 베이 6기 · 손세차 스튜디오 체인 — 동호회 단체 예약까지 돌아갑니다.',
     cands: [{ ci: 74, off: 100, side: 1 }, { ci: 73, off: 140, side: -1 }, { ci: 72, off: 260, side: 1 }, { ci: 70, off: 200, side: 1 }, { ci: 66, off: 240, side: -1 }],
   }),
   Object.freeze({
-    id: 'biz_hotel', name: '오로라 그랜드 호텔', en: 'AURORA GRAND HOTEL', kind: '호텔', price: 12000, incomePerMin: 215,
+    id: 'biz_hotel', name: '오로라 그랜드 호텔', en: 'AURORA GRAND HOTEL', kind: '호텔', price: 120000000, incomePerMin: 2150000,
     tpl: 'public', len: 22, depth: 14, h: 13.5, color: 0x16181f, accent: 0xC8A96A,
     desc: '스카이라인 랜드마크 호텔 — 스위트 · 연회장 · 루프탑 바. 도심 최고 객단가.',
     cands: [{ ci: 74, off: 240, side: 1 }, { ci: 73, off: 300, side: 1 }, { ci: 71, off: 200, side: -1 }, { ci: 67, off: 240, side: 1 }, { ci: 64, off: 220, side: 1 }],
@@ -69,7 +69,7 @@ export const commercialDef = (id) => COMMERCIAL_DEFS.find((d) => d.id === id) ||
 // ② YACHT — moored at the coast pier (s 19,000 · seaward +lat) · water steering / deck tour
 // =====================================================================================
 export const YACHT_DEF = Object.freeze({
-  id: 'yacht', name: 'SUNSET 62 요트', en: 'SUNSET 62 FLYBRIDGE', price: 18000,
+  id: 'yacht', name: 'SUNSET 62 요트', en: 'SUNSET 62 FLYBRIDGE', price: 2500000000,
   len: 21.5, beam: 5.4, hullH: 2.6,
   // the pier landmark sits at s = 47*400 + 200 = 19,000 · deck reaches lat 57 on the seaward (+lat) side, deck top y ≈ 0.41
   marina: Object.freeze({ s: 19000, side: 1, pierLen: 26, pierDepth: 46, latFront: 11.0, deckTopY: 0.41, seaY: -2.55 }),
@@ -85,7 +85,7 @@ export const YACHT_DEF = Object.freeze({
 // ③ HELIPAD + HELICOPTER — city outskirts 24×24 m pad · real take-off / climb / turn / cruise / land
 // =====================================================================================
 export const HELI_DEF = Object.freeze({
-  id: 'heli', name: 'AEROX X1 헬리콥터', en: 'AEROX X1 LIGHT HELI', price: 32000,
+  id: 'heli', name: 'AEROX X1 헬리콥터', en: 'AEROX X1 LIGHT HELI', price: 4800000000,
   pad: Object.freeze({ len: 24, depth: 24, front: 15.0 }),
   // candidates for the 24×24 m pad (city outskirts — checked against every world footprint by OBB SAT)
   cands: [{ ci: 74, off: 180, side: 1 }, { ci: 73, off: 60, side: 1 }, { ci: 59, off: 300, side: -1 }, { ci: 60, off: 200, side: -1 }],
@@ -102,24 +102,24 @@ export const HELI_DEF = Object.freeze({
 export const LIMITED_DEFS = Object.freeze([
   Object.freeze({
     id: 'lim_aurora', name: 'MARVELLA AURORA V12', en: 'MARVELLA AURORA V12', baseCarId: 'supercar', baseCarName: '미드엔진 슈퍼카',
-    basePrice: 9800, paint: 0x10304f, caliper: 0xC8A96A, rim: 0xC8A96A, accent: '#C8A96A',
+    basePrice: 650000000, paint: 0x10304f, caliper: 0xC8A96A, rim: 0xC8A96A, accent: '#C8A96A',
     desc: 'V12 미드엔진 · 미드나이트 사파이어 한정 마감 · 골드 단조 휠 · 100대 한정.',
   }),
   Object.freeze({
     id: 'lim_onyx', name: 'AEROX ONYX RS', en: 'AEROX ONYX RS', baseCarId: 'lamborghini_centenario', baseCarName: 'VALENTE V-10 Fiamma',
-    basePrice: 14800, paint: 0x0B0C10, caliper: 0xD9B877, rim: 0xD9B877, accent: '#D9B877',
+    basePrice: 1400000000, paint: 0x0B0C10, caliper: 0xD9B877, rim: 0xD9B877, accent: '#D9B877',
     desc: '온픽스 블랙 + 골드 리무진 휠 · 카본 에어로 · 100대 한정.',
   }),
   Object.freeze({
     id: 'lim_phoenix', name: 'KORSEN PHOENIX GT', en: 'KORSEN PHOENIX GT', baseCarId: 'ferrari_288_gto', baseCarName: 'MARVELLA M-8 Lampo',
-    basePrice: 19800, paint: 0x8E1420, caliper: 0xE8C46A, rim: 0xE8C46A, accent: '#E8C46A',
+    basePrice: 500000000, paint: 0x8E1420, caliper: 0xE8C46A, rim: 0xE8C46A, accent: '#E8C46A',
     desc: '클래식 슈퍼카 레스토모드 · 피닉스 크림슨 + 골드 트림 · 100대 한정.',
   }),
 ]);
 export const LIMITED_IDS = Object.freeze(LIMITED_DEFS.map((d) => d.id));
 export const limitedDef = (id) => LIMITED_DEFS.find((d) => d.id === id) || null;
 
-/** Serial price multiplier: #001 = 3.0× · #002–#010 = 1.6× · #011–#050 = 1.2× · #051–#100 = 1.0× (rounded to 10 coins). */
+/** Serial price multiplier: #001 = 3.0× · #002–#010 = 1.6× · #011–#050 = 1.2× · #051–#100 = 1.0× (rounded to 만 원 = 10,000). */
 export function serialTier(serial) {
   const n = Math.round(Number(serial));
   if (n === 1) return { id: 'one', mult: 3.0, label: '넘버 원' };
@@ -132,7 +132,7 @@ export function serialPrice(def, serial) {
   if (!d) return 0;
   const s = Math.round(Number(serial));
   if (!Number.isFinite(s) || s < 1 || s > V48_RULES.SERIAL_MAX) return 0;
-  return Math.round(d.basePrice * serialTier(s).mult / 10) * 10;
+  return Math.round(d.basePrice * serialTier(s).mult / 10000) * 10000;
 }
 export function fmtSerial(serial) { return '#' + String(Math.max(0, Math.round(Number(serial) || 0))).padStart(3, '0'); }
 export function serialKey(modelId, serial) { return modelId + ':' + Math.round(Number(serial)); }
@@ -141,9 +141,9 @@ export function serialKey(modelId, serial) { return modelId + ':' + Math.round(N
 // ⑤ MEMBERSHIP TIERS — SILVER → GOLD → BLACK (auto promotion from live total assets)
 // =====================================================================================
 export const MEMBERSHIP_TIERS = Object.freeze([
-  Object.freeze({ id: 'silver', name: 'SILVER', ko: '실버', min: 0, accent: '#C9D1DB', desc: '모든 드라이버의 기본 멤버십 — 총자산 0코인 이상' }),
-  Object.freeze({ id: 'gold', name: 'GOLD', ko: '골드', min: 60000, accent: '#E3C98E', desc: '총자산 60,000코인 이상 — 골드 멤버십 카드 자동 발급' }),
-  Object.freeze({ id: 'black', name: 'BLACK', ko: '블랙', min: 200000, accent: '#C8A96A', desc: '총자산 200,000코인 이상 — 블랙 카드 · 최상위 등급' }),
+  Object.freeze({ id: 'silver', name: 'SILVER', ko: '실버', min: 0, accent: '#C9D1DB', desc: '모든 드라이버의 기본 멤버십 — 총자산 0원 이상' }),
+  Object.freeze({ id: 'gold', name: 'GOLD', ko: '골드', min: 600000000, accent: '#E3C98E', desc: '총자산 6억 원 이상 — 골드 멤버십 카드 자동 발급' }),
+  Object.freeze({ id: 'black', name: 'BLACK', ko: '블랙', min: 2000000000, accent: '#C8A96A', desc: '총자산 20억 원 이상 — 블랙 카드 · 최상위 등급' }),
 ]);
 export function tierForTotal(total) {
   const t = num(total, 0);
@@ -256,11 +256,11 @@ export function migrateV48(raw) {
   if (c.acc && typeof c.acc === 'object') {
     for (const id of out.commercial.owned) {
       const a = c.acc[id]; if (!a || typeof a !== 'object') continue;
-      out.commercial.acc[id] = { unclaimed: clamp(num(a.unclaimed, 0), 0, 1e9), total: int(a.total, 0, 1e12, 0), lastAt: int(a.lastAt, 0, 4e12, 0), ownedAt: int(a.ownedAt, 0, 4e12, 0), cycles: int(a.cycles, 0, 1e9, 0) };
+      out.commercial.acc[id] = { unclaimed: clamp(num(a.unclaimed, 0), 0, 1e17), total: int(a.total, 0, 1e17, 0), lastAt: int(a.lastAt, 0, 4e12, 0), ownedAt: int(a.ownedAt, 0, 4e12, 0), cycles: int(a.cycles, 0, 1e9, 0) };
     }
   }
   out.commercial.auto = !!c.auto;
-  if (c.stats && typeof c.stats === 'object') for (const k of Object.keys(out.commercial.stats)) out.commercial.stats[k] = int(c.stats[k], 0, 1e12, 0);
+  if (c.stats && typeof c.stats === 'object') for (const k of Object.keys(out.commercial.stats)) out.commercial.stats[k] = int(c.stats[k], 0, 1e17, 0);
   out.commercial.last = c.last && typeof c.last === 'object' ? clone(c.last) : null;
   // vehicles
   const v = raw.vehicles && typeof raw.vehicles === 'object' ? raw.vehicles : {};
@@ -289,18 +289,18 @@ export function migrateV48(raw) {
       const def = limitedDef(a.model); const serial = int(a.serial, 0, V48_RULES.SERIAL_MAX + 1, 0);
       if (!def || serial < 1 || serial > V48_RULES.SERIAL_MAX || seen.has(serialKey(def.id, serial))) continue;
       out.limited.auctions.push({
-        model: def.id, serial, startPrice: int(a.startPrice, 1, V48_RULES.MAX_PRICE, serialPrice(def, serial)), bidStep: int(a.bidStep, V48_RULES.MIN_BID_STEP, 500000, V48_RULES.MIN_BID_STEP),
+        model: def.id, serial, startPrice: int(a.startPrice, 1, V48_RULES.MAX_PRICE, serialPrice(def, serial)), bidStep: int(a.bidStep, V48_RULES.MIN_BID_STEP, 1e9, V48_RULES.MIN_BID_STEP),
         buyNow: a.buyNow == null ? null : int(a.buyNow, 2, V48_RULES.MAX_PRICE, 0), topBid: a.topBid == null ? null : int(a.topBid, 1, V48_RULES.MAX_PRICE, 0),
         topBidder: a.topBidder === 'me' ? 'me' : null, bidCount: int(a.bidCount, 0, 9999, 0), status: 'active', createdAt: int(a.createdAt, 0, 4e12, 0), endsAt: int(a.endsAt, 0, 4e12, 0),
       });
     }
   }
-  if (l.stats && typeof l.stats === 'object') for (const k of Object.keys(out.limited.stats)) out.limited.stats[k] = int(l.stats[k], 0, 1e12, 0);
+  if (l.stats && typeof l.stats === 'object') for (const k of Object.keys(out.limited.stats)) out.limited.stats[k] = int(l.stats[k], 0, 1e17, 0);
   out.limited.last = l.last && typeof l.last === 'object' ? clone(l.last) : null;
   out.limited.seq = int(l.seq, 1, 1e9, 1);
   // board
   const b = raw.board && typeof raw.board === 'object' ? raw.board : {};
-  out.board.best = int(b.best, 0, 1e12, 0); out.board.bestAt = int(b.bestAt, 0, 4e12, 0);
+  out.board.best = int(b.best, 0, 1e17, 0); out.board.bestAt = int(b.bestAt, 0, 4e12, 0);
   out.board.tier = ['silver', 'gold', 'black'].includes(b.tier) ? b.tier : 'silver';
   out.board.reports = int(b.reports, 0, 1e9, 0); out.board.lastReportAt = int(b.lastReportAt, 0, 4e12, 0);
   out.updatedAt = int(raw.updatedAt, 0, 4e12, 0);
@@ -517,7 +517,7 @@ export function createLuxurySystem(opts = {}) {
     const { slot, serial } = slotSerial(modelId, nowMs == null ? now() : nowMs);
     if (serial == null) return null;
     const base = serialPrice(def, serial);
-    return { model: modelId, serial, startPrice: base, bidStep: Math.max(V48_RULES.MIN_BID_STEP, Math.round(base * 0.05 / 50) * 50), buyNow: Math.round(base * 1.35 / 50) * 50, topBid: null, topBidder: null, bidCount: 0, activeBid: false, endsAt: null, createdAt: 0, slot, persisted: false };
+    return { model: modelId, serial, startPrice: base, bidStep: Math.max(V48_RULES.MIN_BID_STEP, Math.round(base * 0.05 / 10000) * 10000), buyNow: Math.round(base * 1.35 / 10000) * 10000, topBid: null, topBidder: null, bidCount: 0, activeBid: false, endsAt: null, createdAt: 0, slot, persisted: false };
   }
   function pushRecord(def, serial, price, via) {
     const id = serialKey(def.id, serial);

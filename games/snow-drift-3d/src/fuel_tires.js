@@ -22,7 +22,7 @@ const r4 = (v) => Math.round(v * 10000) / 10000;
 // 1) FUEL — 3 pump fuels + EV electricity
 // =====================================================================================
 
-// pricePerLitre = 원/L (게임 코인 환산: 1 코인 = 1,000원 → cost = ceil(원 / 1000))
+// pricePerLitre = 원/L (V4.10.2: wallet is KRW → cost = ceil(원))
 // economyMul    = 연소량 배수(1 미만이면 연비 좋음)
 // powerPotential= 옥탄 여유가 충분할 때 ECU 고옥탄 맵이 낼 수 있는 최대 출력 이득(비율)
 export const FUEL_TYPES = [
@@ -51,7 +51,7 @@ export const EV_FUEL = {
 };
 
 export const FUEL_IDS = FUEL_TYPES.map((f) => f.id);
-export const COINS_PER_WON = 0.001;   // 1 코인 = 1,000원 (기존 게임 주유 0.8 코인/% ≈ 80 코인/만탱크와 같은 스케일)
+export const COINS_PER_WON = 1;       // V4.10.2: the wallet is denominated in Korean won — refuel costs the real pump price (원/L).
 
 export function getFuelType(id) {
   if (id === EV_FUEL.id) return EV_FUEL;
@@ -227,8 +227,8 @@ export function fuelQuote(q = {}) {
     tankLitres, unit: spec.unit, pct, unitNeeded: r3(unitNeeded),
     pricePerUnit: fuel.pricePerLitre, rawWon: Math.round(rawWon), cost,
     description: electric
-      ? `전력 ${r3(unitNeeded)} kWh x ${fuel.pricePerLitre}원 = ${cost} 코인`
-      : `${fuel.code} ${r3(unitNeeded)} L x ${fuel.pricePerLitre}원 = ${cost} 코인`,
+      ? `전력 ${r3(unitNeeded)} kWh x ${fuel.pricePerLitre}원 = ${cost.toLocaleString('ko-KR')}원`
+      : `${fuel.code} ${r3(unitNeeded)} L x ${fuel.pricePerLitre}원 = ${cost.toLocaleString('ko-KR')}원`,
   };
 }
 
@@ -313,25 +313,25 @@ export const TIRE_TYPES = [
   {
     id: 'all', code: 'ALL', name: '사계절', nameEn: 'ALL-SEASON TOURING', compound: 'touring',
     surf: { asphalt: 1.00, wet: 1.00, snow: 0.72, gravel: 0.84 },
-    wearRate: 0.085, aquaFactor: 1.00, pricePerTire: 420, color: '#9AA3AD',
+    wearRate: 0.085, aquaFactor: 1.00, pricePerTire: 4200000, color: '#9AA3AD',
     desc: '아스팔트·젖은 길 모두 무난한 사계절 컴파운드. 눈·그래블에서는 약하다.',
   },
   {
     id: 'snow', code: 'SNOW', name: '스노우', nameEn: 'SNOW & ICE', compound: 'winter',
     surf: { asphalt: 0.97, wet: 0.93, snow: 1.22, gravel: 0.76 },
-    wearRate: 0.115, aquaFactor: 1.05, pricePerTire: 520, color: '#DCE8F5',
+    wearRate: 0.115, aquaFactor: 1.05, pricePerTire: 5200000, color: '#DCE8F5',
     desc: '소프트 컴파운드 + 눈 홈. 눈·빙판에서 그립이 가장 높지만 아스팔트에서 빨리 닳는다.',
   },
   {
     id: 'slick', code: 'SLICK', name: '슬릭', nameEn: 'RACE SLICK', compound: 'race',
     surf: { asphalt: 1.17, wet: 0.58, snow: 0.30, gravel: 0.55 },
-    wearRate: 0.190, aquaFactor: 0.62, pricePerTire: 890, color: '#E0684A',
+    wearRate: 0.190, aquaFactor: 0.62, pricePerTire: 8900000, color: '#E0684A',
     desc: '트랙 전용 무늬 슬릭. 마른 아스팔트 그립이 압도적이지만 수막·눈·그래블에는 치명적.',
   },
   {
     id: 'offroad', code: 'OFFROAD', name: 'AT · MT', nameEn: 'ALL-TERRAIN / MUD-TERRAIN', compound: 'all-terrain',
     surf: { asphalt: 0.93, wet: 0.90, snow: 0.95, gravel: 1.28 },
-    wearRate: 0.062, aquaFactor: 0.90, pricePerTire: 640, color: '#C8A96A',
+    wearRate: 0.062, aquaFactor: 0.90, pricePerTire: 6400000, color: '#C8A96A',
     desc: '깊은 블록 패턴. 그래블·비포장에서 최강, 마른 아스팔트에서는 약간 미끄럽고 내구성이 길다.',
   },
 ];

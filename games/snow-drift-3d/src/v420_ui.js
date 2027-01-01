@@ -9,6 +9,7 @@
 import * as FUEL from './fuel_tires.js';
 import * as LIV from './livery_editor.js';
 import * as CW from './carwash_dyno.js';
+import { formatKRW } from './currency.js';
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -77,20 +78,20 @@ export function createV420UI(ctx) {
     const kv1 = el('div', 'v4-kv');
     if (electric) {
       kv(kv1, '배터리', `${pct.toFixed(1)}% · ${(spec.tankLitres * pct / 100).toFixed(1)} / ${spec.tankLitres} kg… kWh`); // unit shown below
-      kv(kv1, '충전 견적', `${quote.unitNeeded} kWh × ${fmtWon(quote.pricePerUnit)}원 = ${quote.cost} 코인`);
+      kv(kv1, '충전 견적', `${quote.unitNeeded} kWh × ${fmtWon(quote.pricePerUnit)}원 = ${formatKRW(quote.cost)}`);
     } else {
       kv(kv1, '필요 옥탄', `RON ${req.ron.toFixed(1)} (압축비 ${req.compressionRatio}:1 · 부스트 ${req.boostBar} bar · 민감도 ${spec.octaneSensitivity})`, comb.knock ? 'warn' : 'ok');
       kv(kv1, '노크 마진', comb.knock ? `${comb.knockMargin} RON — 노킹! 점화 지연 ${comb.timingRetardDeg}° · ${comb.knockEventRateHz} Hz` : `+${comb.knockMargin} RON — 노킹 없음`, comb.knock ? 'warn' : 'ok');
       kv(kv1, '출력 배수', `×${comb.powerMul.toFixed(3)} (${comb.powerMul >= 1 ? '+' : ''}${((comb.powerMul - 1) * 100).toFixed(1)}%)${comb.knock ? ` · 손실 ${comb.powerLossPct}%` : comb.powerGainPct > 0 ? ` · 고옥탄 이득 +${comb.powerGainPct}%` : ''}`, comb.knock ? 'warn' : 'ok');
       kv(kv1, '연비 배수', `×${comb.consumptionMul.toFixed(3)} · ${curFuel.energyMJPerL} MJ/L`);
-      kv(kv1, '주유 견적', `${quote.unitNeeded} L × ${fmtWon(quote.pricePerUnit)}원 = ${quote.cost} 코인`);
+      kv(kv1, '주유 견적', `${quote.unitNeeded} L × ${fmtWon(quote.pricePerUnit)}원 = ${formatKRW(quote.cost)}`);
     }
     s1.appendChild(kv1);
     const tankRow = el('div', 'v4-numrow');
     tankRow.appendChild(el('span', 'v4-sub', `탱크 ${pct.toFixed(1)}%`)); tankRow.appendChild(bar('', pct));
     s1.appendChild(tankRow);
     const row1 = el('div', 'v4-row');
-    const rfBtn = el('button', 'v4-btn', electric ? `충전 — ${quote.cost} 코인` : `${curFuel.code} 가득 주유 — ${quote.cost} 코인`);
+    const rfBtn = el('button', 'v4-btn', electric ? `충전 — ${formatKRW(quote.cost)}` : `${curFuel.code} 가득 주유 — ${formatKRW(quote.cost)}`);
     rfBtn.type = 'button'; rfBtn.id = 'fuelRefuelBtn'; rfBtn.disabled = pct >= 99.5;
     rfBtn.addEventListener('click', () => { ctx.fuel.refuel(curFuel.id); refreshFuel(); });
     row1.appendChild(rfBtn);
@@ -120,7 +121,7 @@ export function createV420UI(ctx) {
     for (const t of FUEL.TIRE_TYPES) {
       const q = FUEL.tireQuote(t.id, FUEL.TIRE_CORNERS);
       const b = el('button', 'v4-chip' + (t.id === tset.tireId ? ' on' : ''));
-      b.type = 'button'; b.id = 'tireChip_' + t.id; b.textContent = `${t.code} ${t.name} · ${q.total}코인`;
+      b.type = 'button'; b.id = 'tireChip_' + t.id; b.textContent = `${t.code} ${t.name} · ${formatKRW(q.total)}`;
       b.title = t.desc;
       b.addEventListener('click', () => { ctx.audio.click(520); ctx.tires.setCompound(t.id); refreshFuel(); });
       chips2.appendChild(b);
@@ -141,7 +142,7 @@ export function createV420UI(ctx) {
     s2.appendChild(mx);
     fuelBody.appendChild(s2);
 
-    if (fuelWallet) fuelWallet.textContent = `COINS ${Math.floor(save.coins).toLocaleString('ko-KR')}`;
+    if (fuelWallet) fuelWallet.textContent = `잔액 ${formatKRW(save.coins)}`;
     ctx.updateMenuVals();
   }
 
@@ -258,24 +259,24 @@ export function createV420UI(ctx) {
     CW.WASH_STAGES.forEach((sg, i) => {
       const d = el('div', 'v4-stage'); d.id = 'washStage_' + sg.id;
       d.appendChild(el('b', null, `${sg.order}. ${sg.name.split(' ')[0]}`));
-      d.appendChild(el('span', null, `${sg.duration}s · ${sg.coin}코인`));
+      d.appendChild(el('span', null, `${sg.duration}s · ${formatKRW(sg.coin)}`));
       stages.appendChild(d); st.washStageNodes.push(d);
     });
     s1.appendChild(stages);
     const ov = el('div', 'v4-numrow'); ov.appendChild(el('span', 'v4-sub', '진행')); const ovb = bar('', 0); ovb.id = 'washProgressBar'; ov.appendChild(ovb); s1.appendChild(ov);
     st.washText.prog = ovb.firstChild;
     const row = el('div', 'v4-row');
-    const autoBtn = el('button', 'v4-btn', '셀프 세차 시작 — 5단계 · 110코인'); autoBtn.type = 'button'; autoBtn.id = 'washAutoBtn';
+    const autoBtn = el('button', 'v4-btn', `셀프 세차 시작 — 5단계 · ${formatKRW(CW.WASH_TOTAL_COIN)}`); autoBtn.type = 'button'; autoBtn.id = 'washAutoBtn';
     autoBtn.addEventListener('click', () => { ctx.wash.toggleAuto(); refreshWash(); });
     row.appendChild(autoBtn);
-    const rfBtn = el('button', 'v4-btn dim', '물·거품 재충전 — 42코인'); rfBtn.type = 'button'; rfBtn.id = 'washRefillBtn';
+    const rfBtn = el('button', 'v4-btn dim', `물·거품 재충전 — ${formatKRW(CW.WASH_REFILL_COIN.water + CW.WASH_REFILL_COIN.foam)}`); rfBtn.type = 'button'; rfBtn.id = 'washRefillBtn';
     rfBtn.addEventListener('click', () => { ctx.wash.refill(); refreshWash(); });
     row.appendChild(rfBtn);
     s1.appendChild(row);
     const res = el('div', 'v4-sub', ''); res.id = 'washResult'; st.washText.result = res;
     s1.appendChild(res);
     bayBody.appendChild(s1);
-    if (bayWallet) bayWallet.textContent = `COINS ${Math.floor(save.coins).toLocaleString('ko-KR')}`;
+    if (bayWallet) bayWallet.textContent = `잔액 ${formatKRW(save.coins)}`;
     tickWash();
   }
 
@@ -296,9 +297,9 @@ export function createV420UI(ctx) {
       if (st.washText.gloss) st.washText.gloss.textContent = `${p.gloss.toFixed(1)}% (오염 ${p.dirt.toFixed(1)}%)`;
       if (st.washText.dirt) st.washText.dirt.textContent = `먼지 ${session.dust.toFixed(1)}% · 흙탕물 ${session.mud.toFixed(1)}% · 잔기스 ${session.scratch.toFixed(1)}% · 물자국 ${session.spots.toFixed(1)}%`;
       if (st.washText.tank) st.washText.tank.textContent = `물 ${session.waterLeft.toFixed(1)} L / 240 L · 거품 ${session.foamLeft.toFixed(1)} L / 18 L`;
-      if (st.washText.result) st.washText.result.textContent = session.finished ? `세차 완료 · ${p.stageName} · 총 ${session.coins}코인 · 물 ${session.waterUsed.toFixed(1)} L · 거품 ${session.foamUsed.toFixed(1)} L` : (session.running ? `${p.stageName} · ${(p.stageProgress * 100).toFixed(0)}%` : (session.stageIndex > 0 ? `다음 단계: ${p.stageName}` : '대기 — 세차 시작을 누르세요'));
+      if (st.washText.result) st.washText.result.textContent = session.finished ? `세차 완료 · ${p.stageName} · 총 ${formatKRW(session.coins)} · 물 ${session.waterUsed.toFixed(1)} L · 거품 ${session.foamUsed.toFixed(1)} L` : (session.running ? `${p.stageName} · ${(p.stageProgress * 100).toFixed(0)}%` : (session.stageIndex > 0 ? `다음 단계: ${p.stageName}` : '대기 — 세차 시작을 누르세요'));
       const b = $('washAutoBtn');
-      if (b) { b.disabled = session.running; b.textContent = session.running ? '세차 중…' : session.finished ? '세차 완료 — 다시 세차 (110코인)' : (session.stageIndex > 0 ? '세차 계속 — 다음 단계 (110코인)' : '셀프 세차 시작 — 5단계 · 110코인'); }
+      if (b) { b.disabled = session.running; b.textContent = session.running ? '세차 중…' : session.finished ? `세차 완료 — 다시 세차 (${formatKRW(CW.WASH_TOTAL_COIN)})` : (session.stageIndex > 0 ? `세차 계속 — 다음 단계 (${formatKRW(CW.WASH_TOTAL_COIN)})` : `셀프 세차 시작 — 5단계 · ${formatKRW(CW.WASH_TOTAL_COIN)}`); }
     }
   }
 
@@ -338,7 +339,7 @@ export function createV420UI(ctx) {
     row.appendChild(run);
     s1.appendChild(row);
     bayBody.appendChild(s1);
-    if (bayWallet) bayWallet.textContent = `COINS ${Math.floor(save.coins).toLocaleString('ko-KR')}`;
+    if (bayWallet) bayWallet.textContent = `잔액 ${formatKRW(save.coins)}`;
     ctx.updateMenuVals();
   }
 

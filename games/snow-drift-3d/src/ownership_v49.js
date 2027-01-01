@@ -2,7 +2,7 @@
 //
 //   ① 프라이빗 아일랜드 별장 (AURORA CAY) — 노을 해안도로 외해(s 22400 · lat 104)에 떠 있는 실제 3D 섬.
 //      야자수 · 모래사장 · 인피니티 풀 · 2층 화이트 모던 별장 · 전용 선착장 + 앞마당 H 헬리패드.
-//      육상 차량 진입 불가 — 요트(선착장 접안) 또는 헬기(헬리패드 착륙)로만 입장. 45,000코인 인수.
+//      육상 차량 진입 불가 — 요트(선착장 접안) 또는 헬기(헬리패드 착륙)로만 입장. 80억 원 인수.
 //      별장 실내(거실 · 2층 침실) / 인피니티 풀 뷰 / 조명 무드(낮 · 노을 · 파티) / 휴식(정비·연료·수배 해제·저장).
 //   ② 커스텀 브랜드 창업 (내 로고 · 튜닝샵 프랜차이즈 3지점) — 브랜드 이름(욕설 필터) · 대표 색상 · 기하학 엠블럼 6종
 //      → 실제 캔버스 로고(brandLogoTex). 프랜차이즈 지점 3곳(도심 · 해안 · 인제 패독) 개점(Lv1) / 업그레이드(Lv2·3)
@@ -27,15 +27,15 @@ export const V49_RULES = Object.freeze({
   FRANCHISE_CYCLE_MS: 60_000,            // one franchise income cycle = 60 s of play / wall-clock time
   FRANCHISE_OFFLINE_CAP_MS: 12 * 3600_000, // offline accrual cap per gap (honest, same as V4.8 commercial)
   MAX_LEVEL: 3,
-  BRAND_FEE: 2000,                        // brand registration fee (paid once when the brand is created)
+  BRAND_FEE: 20000000,                    // brand registration fee 2,000만 원 (paid once when the brand is created)
   BRAND_NAME_MIN: 2,
   BRAND_NAME_MAX: 14,
   BILLBOARD_SHORT_MS: 30 * 60_000,        // 30-minute short slot
   BILLBOARD_LONG_MS: 24 * 3600_000,       // 24-hour long slot
-  BILLBOARD_SHORT_PRICE: 2400,
-  BILLBOARD_LONG_PRICE: 12000,
+  BILLBOARD_SHORT_PRICE: 24000000,
+  BILLBOARD_LONG_PRICE: 120000000,
   AD_TEXT_MAX: { ownerName: 16, carLabel: 30, crewTag: 12, headline: 40 },
-  MAX_PRICE: 9_999_999,
+  MAX_PRICE: 9_999_999_999,
 });
 
 // =====================================================================================
@@ -43,7 +43,7 @@ export const V49_RULES = Object.freeze({
 // =====================================================================================
 export const ISLAND_DEF = Object.freeze({
   id: 'island', name: '프라이빗 아일랜드', en: 'AURORA CAY', ko: '오로라 케이',
-  price: 45000,
+  price: 8000000000,
   // island centre in track coords: s 22400 (coast zone chunk 56) · lat 104 (open sea, yacht bounds lat 15.5~140 · s 16080~23520)
   s: 22400, lat: 104,
   sandR: 24, plateauR: 17, seaY: -2.55, sandY: 0.45, plateauY: 0.55,
@@ -101,19 +101,19 @@ export const brandColorDef = (hex) => BRAND_COLORS.find((c) => c.hex.toUpperCase
 
 export const FRANCHISE_DEFS = Object.freeze([
   Object.freeze({
-    id: 'fr_city', name: '도심 튜닝샵', en: 'CITY TUNING HOUSE', zone: 'city', price: 6000, income: Object.freeze([52, 96, 170]), upgrades: Object.freeze([4500, 9000]),
+    id: 'fr_city', name: '도심 튜닝샵', en: 'CITY TUNING HOUSE', zone: 'city', price: 60000000, income: Object.freeze([520000, 960000, 1700000]), upgrades: Object.freeze([45000000, 90000000]),
     len: 18, depth: 11, h: 7.4, accent: 0x4C8DFF,
     desc: '네온 도심 한복판 대형 튜닝샵 — 3베이 리프트 · 다이노 · 도색 부스. 유동 인구 최고.',
     cands: Object.freeze([{ ci: 72, off: 120, side: 1 }, { ci: 71, off: 220, side: -1 }, { ci: 70, off: 160, side: 1 }, { ci: 73, off: 60, side: -1 }, { ci: 69, off: 240, side: 1 }, { ci: 74, off: 320, side: -1 }]),
   }),
   Object.freeze({
-    id: 'fr_coast', name: '해안 튜닝샵', en: 'SUNSET COAST TUNING', zone: 'coast', price: 4200, income: Object.freeze([34, 62, 110]), upgrades: Object.freeze([3200, 6400]),
+    id: 'fr_coast', name: '해안 튜닝샵', en: 'SUNSET COAST TUNING', zone: 'coast', price: 42000000, income: Object.freeze([340000, 620000, 1100000]), upgrades: Object.freeze([32000000, 64000000]),
     len: 18, depth: 11, h: 6.8, accent: 0x2AD0E8,
     desc: '노을 해안도로 드라이브 스루 튜닝샵 — 바다 전망 베이 · 서스펜션 특화.',
     cands: Object.freeze([{ ci: 48, off: 160, side: -1 }, { ci: 47, off: 260, side: -1 }, { ci: 49, off: 120, side: -1 }, { ci: 46, off: 200, side: -1 }, { ci: 50, off: 80, side: -1 }]),
   }),
   Object.freeze({
-    id: 'fr_inje', name: '인제 패독 튜닝샵', en: 'INJE PADDOCK GARAGE', zone: 'inje', price: 8000, income: Object.freeze([68, 122, 210]), upgrades: Object.freeze([6000, 12000]),
+    id: 'fr_inje', name: '인제 패독 튜닝샵', en: 'INJE PADDOCK GARAGE', zone: 'inje', price: 80000000, income: Object.freeze([680000, 1220000, 2100000]), upgrades: Object.freeze([60000000, 120000000]),
     len: 20, depth: 12, h: 7.2, accent: 0xE0503F, inje: Object.freeze({ s: 300, lat: -25, groundOffset: -0.5 }),
     desc: '인제 마운틴 서킷 패독 피트 차고 — 서킷 머신 세팅 · 슬릭 타이어 창고. 인제 서킷에서만 간판이 켜집니다.',
   }),
@@ -162,8 +162,8 @@ function profanityHit(n) { return hasProfanity(n); }
 // ③ CITY LED BILLBOARDS — 3 large 3D screens (tower wall · overpass gantry · roadside pylon)
 // =====================================================================================
 export const BILLBOARD_SLOTS = Object.freeze([
-  Object.freeze({ id: 'short', name: '단기', en: 'SHORT', ms: V49_RULES.BILLBOARD_SHORT_MS, price: V49_RULES.BILLBOARD_SHORT_PRICE, desc: '30분 · 2,400코인' }),
-  Object.freeze({ id: 'long', name: '장기', en: 'LONG', ms: V49_RULES.BILLBOARD_LONG_MS, price: V49_RULES.BILLBOARD_LONG_PRICE, desc: '24시간 · 12,000코인' }),
+  Object.freeze({ id: 'short', name: '단기', en: 'SHORT', ms: V49_RULES.BILLBOARD_SHORT_MS, price: V49_RULES.BILLBOARD_SHORT_PRICE, desc: '30분 · 2,400만 원' }),
+  Object.freeze({ id: 'long', name: '장기', en: 'LONG', ms: V49_RULES.BILLBOARD_LONG_MS, price: V49_RULES.BILLBOARD_LONG_PRICE, desc: '24시간 · 1억 2,000만 원' }),
 ]);
 export const billboardSlotDef = (id) => BILLBOARD_SLOTS.find((s) => s.id === id) || null;
 
@@ -325,12 +325,12 @@ export function migrateV49(raw) {
       const a = r.acc && typeof r.acc === 'object' ? r.acc : {};
       out.brand.branches[def.id] = {
         level, at: int(r.at, 0, 4e12, 0),
-        acc: { unclaimed: clamp(num(a.unclaimed, 0), 0, 1e9), total: int(a.total, 0, 1e12, 0), lastAt: int(a.lastAt, 0, 4e12, 0), cycles: int(a.cycles, 0, 1e9, 0) },
+        acc: { unclaimed: clamp(num(a.unclaimed, 0), 0, 1e17), total: int(a.total, 0, 1e17, 0), lastAt: int(a.lastAt, 0, 4e12, 0), cycles: int(a.cycles, 0, 1e9, 0) },
       };
     }
   }
   out.brand.auto = !!b.auto;
-  if (b.stats && typeof b.stats === 'object') for (const k of Object.keys(out.brand.stats)) out.brand.stats[k] = int(b.stats[k], 0, 1e12, 0);
+  if (b.stats && typeof b.stats === 'object') for (const k of Object.keys(out.brand.stats)) out.brand.stats[k] = int(b.stats[k], 0, 1e17, 0);
   out.brand.last = b.last && typeof b.last === 'object' ? clone(b.last) : null;
   // ---- billboard
   const bb = raw.billboard && typeof raw.billboard === 'object' ? raw.billboard : {};
@@ -344,7 +344,7 @@ export function migrateV49(raw) {
     }
   }
   if (bb.content && typeof bb.content === 'object') for (const k of Object.keys(out.billboard.content)) out.billboard.content[k] = sanitizeAdText(bb.content[k], V49_RULES.AD_TEXT_MAX[k]);
-  if (bb.stats && typeof bb.stats === 'object') for (const k of Object.keys(out.billboard.stats)) out.billboard.stats[k] = int(bb.stats[k], 0, 1e12, 0);
+  if (bb.stats && typeof bb.stats === 'object') for (const k of Object.keys(out.billboard.stats)) out.billboard.stats[k] = int(bb.stats[k], 0, 1e17, 0);
   out.billboard.last = bb.last && typeof bb.last === 'object' ? clone(bb.last) : null;
   out.updatedAt = int(raw.updatedAt, 0, 4e12, 0);
   return out;

@@ -5,6 +5,7 @@
 // bonus / penalty settled into the job reward when the mission completes. Nothing here is decoration-only:
 // each mechanic is driven by update(dt) while the job is active and fully disposed on abort / completion.
 import * as THREE from 'three';
+import { formatKRW } from './currency.js';
 
 // id → { type, label, tag } — the registration table the job panel and functest read.
 export const JOB_MECHANICS = {
@@ -192,7 +193,7 @@ export function createJobMechanics(env) {
           if (dist >= 14 || Math.abs(state.speed) >= 1.5) return false;
           tip = Math.round(fare * 0.12 * (sat / 100) / 10) * 10;
           M.final = { bonus: tip, penalty: 0, grade: sat >= 90 ? 'S' : sat >= 75 ? 'A' : sat >= 55 ? 'B' : 'C', notes: `미터기 ${fmtNum(Math.round(fare))}원 · 만족도 ${Math.round(sat)}% · 팁 ${fmtNum(tip)}원` };
-          E.toast(`하차 완료 — 미터기 ${fmtNum(Math.round(fare))}원 · 팁 +${fmtNum(tip)}코인`, 1.8); audio.chime();
+          E.toast(`하차 완료 — 미터기 ${fmtNum(Math.round(fare))}원 · 팁 +${formatKRW(tip)}`, 1.8); audio.chime();
           M.legDone = true; return true;
         }
         return false;
@@ -257,9 +258,9 @@ export function createJobMechanics(env) {
           if (dist >= 14 || Math.abs(state.speed) >= 1.5) return false;
           comfort = Math.min(100, comfort + 0.01);
           grade = comfort >= 90 ? 'S' : comfort >= 75 ? 'A' : comfort >= 55 ? 'B' : 'C';
-          tip = { S: 220, A: 140, B: 70, C: 0 }[grade];
-          M.final = { bonus: tip, penalty: 0, grade, notes: `승차감 ${Math.round(comfort)} · 등급 ${grade} · 팁 ${fmtNum(tip)}코인` };
-          E.toast(`VIP 배웅 — 등급 ${grade} · 팁 +${fmtNum(tip)}코인`, 1.8); audio.chime();
+          tip = { S: 220000, A: 140000, B: 70000, C: 0 }[grade];
+          M.final = { bonus: tip, penalty: 0, grade, notes: `승차감 ${Math.round(comfort)} · 등급 ${grade} · 팁 ${formatKRW(tip)}` };
+          E.toast(`VIP 배웅 — 등급 ${grade} · 팁 +${formatKRW(tip)}`, 1.8); audio.chime();
           M.legDone = true; return true;
         }
         return false;
@@ -303,10 +304,10 @@ export function createJobMechanics(env) {
           ui.setBtn({ label: '화물 적재 (홀드)', mode: arrived && !loaded ? 'hold' : 'hide', enabled: arrived, active: holding && arrived });
         } else {
           const elapsed = M.legTime;
-          const timely = Math.max(0, Math.round(80 - Math.max(0, elapsed - 22) * 4));
+          const timely = Math.max(0, Math.round((80 - Math.max(0, elapsed - 22) * 4) * 1000));
           ui.setVal('화물 무결성', `${Math.round(integrity)}%`);
           ui.setGauge({ label: '파손 방지', text: `${Math.round(integrity)}%`, value: integrity / 100, tone: integrity < 60 ? 'red' : 'cyan' });
-          ui.setSub(arrived ? '납품처 도착 — 정차 후 Q 전달' : `경과 ${elapsed.toFixed(1)}초 · 신속 보너스 ${timely}코인 · 충돌 시 파손`);
+          ui.setSub(arrived ? '납품처 도착 — 정차 후 Q 전달' : `경과 ${elapsed.toFixed(1)}초 · 신속 보너스 ${formatKRW(timely)} · 충돌 시 파손`);
           ui.setBtn({ label: '화물 전달', mode: arrived ? 'press' : 'hide', enabled: arrived && Math.abs(state.speed) < 1.5 });
         }
       },
@@ -315,10 +316,10 @@ export function createJobMechanics(env) {
         if (M.leg !== 1) return false;
         const t = M.targets[1]; const dist = Math.hypot(E.wrapDelta(state.s, t.s), state.lat - t.lat);
         if (dist >= 14 || Math.abs(state.speed) >= 1.5) return false;
-        const timely = Math.max(0, Math.round(80 - Math.max(0, M.legTime - 22) * 4));
-        const intact = Math.round(integrity / 100 * 60);
-        M.final = { bonus: timely + intact, penalty: 0, grade: integrity >= 100 ? 'S' : integrity >= 60 ? 'B' : 'C', notes: `신속 +${timely} · 무결성 +${intact} (${Math.round(integrity)}%)` };
-        E.toast(`배달 완료 — 신속 +${timely} · 무결성 +${intact}코인`, 1.8); audio.chime();
+        const timely = Math.max(0, Math.round((80 - Math.max(0, M.legTime - 22) * 4) * 1000));
+        const intact = Math.round(integrity / 100 * 60000);
+        M.final = { bonus: timely + intact, penalty: 0, grade: integrity >= 100 ? 'S' : integrity >= 60 ? 'B' : 'C', notes: `신속 +${formatKRW(timely)} · 무결성 +${formatKRW(intact)} (${Math.round(integrity)}%)` };
+        E.toast(`배달 완료 — 신속 +${formatKRW(timely)} · 무결성 +${formatKRW(intact)}`, 1.8); audio.chime();
         carrier.visible = false;
         M.legDone = true; return true;
       },
@@ -409,7 +410,7 @@ export function createJobMechanics(env) {
             boarding = false; passengers += st.total; st.used = true; st.waiters.forEach((w) => { w.visible = false; });
             if (Math.abs(ds) <= 1.2) perfectStops++;
             E.toast(`승객 ${st.total}명 탑승 (누적 ${passengers}명) — 출발!`, 1.5); audio.chime();
-            if (M.leg === M.targets.length - 1) M.final = { bonus: perfectStops * 30, penalty: 0, grade: perfectStops === 3 ? 'S' : 'A', notes: `정류장 3곳 · 탑승 ${passengers}명 · 정확 정차 ${perfectStops}/3 (+${perfectStops * 30})` };
+            if (M.leg === M.targets.length - 1) M.final = { bonus: perfectStops * 30000, penalty: 0, grade: perfectStops === 3 ? 'S' : 'A', notes: `정류장 3곳 · 탑승 ${passengers}명 · 정확 정차 ${perfectStops}/3 (+${formatKRW(perfectStops * 30000)})` };
             M.legDone = true;
           }
         }
@@ -455,7 +456,7 @@ export function createJobMechanics(env) {
           if (cd > 0) { cd -= dt; if (cd <= 0) { cd = 0; if (!departed) { onTime = false; E.toast('출발 지연 — 정시 보너스 상실', 1.4); audio.click(220); } } }
           if (cd >= 0 && arrived && stopped) visited = true;
           if (holding && arrived && stopped && cd > 0) { bag = Math.min(100, bag + dt * 67); if (bag >= 100 && !bagLoaded) { bagLoaded = true; bags.visible = true; E.toast('수하물 적재 완료 — 출발하세요!', 1.4); audio.chime(); } }
-          if (visited && sp > 6) { departed = true; M.legDone = true; E.toast(onTime ? '정시 출발 달성! +120코인' : '출발 — 터미널 게이트로', 1.5); }
+          if (visited && sp > 6) { departed = true; M.legDone = true; E.toast(onTime ? '정시 출발 달성! +12만 원' : '출발 — 터미널 게이트로', 1.5); }
           ui.setVal('수하물 적재', `${Math.round(bag)}%`);
           ui.setGauge({ label: cd >= 0 ? '정시 출발 카운트다운' : '수하물 적재', text: cd >= 0 ? `${cd.toFixed(1)}초` : `${Math.round(bag)}%`, value: cd >= 0 ? cd / 12 : bag / 100, tone: cd >= 0 && cd < 4 ? 'red' : 'cyan' });
           ui.setSub(cd > 0 && arrived ? 'Q 길게 눌러 수하물 적재 → 가속해 출발' : (arrived && cd === 0 ? '지연 출발 — 바로 출발하세요' : `${t.label} (${Math.round(dist)}m)`));
@@ -472,9 +473,9 @@ export function createJobMechanics(env) {
         if (M.leg !== 1) return false;
         const t = M.targets[1]; const dist = Math.hypot(E.wrapDelta(state.s, t.s), state.lat - t.lat);
         if (dist >= 14 || Math.abs(state.speed) >= 1.5) return false;
-        const bonus = (onTime ? 120 : 0) + (bagLoaded ? 30 : 0);
-        M.final = { bonus, penalty: 0, grade: onTime ? 'S' : 'B', notes: `${pax}명 하차 · ${onTime ? '정시 출발 +120' : '지연'}${bagLoaded ? ' · 수하물 +30' : ''}` };
-        E.toast(`승객 ${pax}명 하차 완료 — 보너스 +${fmtNum(bonus)}코인`, 1.8); audio.chime(); bags.visible = false;
+        const bonus = (onTime ? 120000 : 0) + (bagLoaded ? 30000 : 0);
+        M.final = { bonus, penalty: 0, grade: onTime ? 'S' : 'B', notes: `${pax}명 하차 · ${onTime ? '정시 출발 +12만 원' : '지연'}${bagLoaded ? ' · 수하물 +3만 원' : ''}` };
+        E.toast(`승객 ${pax}명 하차 완료 — 보너스 +${formatKRW(bonus)}`, 1.8); audio.chime(); bags.visible = false;
         M.legDone = true; return true;
       },
       state() { return { cd: +Math.max(0, cd).toFixed(2), bag: Math.round(bag), bagLoaded, onTime, departed, pax }; },
@@ -555,9 +556,9 @@ export function createJobMechanics(env) {
           const dist = Math.hypot(E.wrapDelta(state.s, t.s), state.lat - t.lat);
           if (dist >= 16 || Math.abs(state.speed) >= 1.5) return false;
           hitched = false; wire.visible = false; const drop = at(state.s + 3.2, 4.6, 0.02); bs = wrapS(state.s + 3.2); bl = 4.6; placeBroken();
-          towBonus = (M.collisions <= collisionsAtHitch ? 40 : 0) + 30;
-          M.final = { bonus: towBonus, penalty: 0, grade: M.collisions <= collisionsAtHitch ? 'S' : 'B', notes: `견인 인계 · 무사고 ${M.collisions <= collisionsAtHitch ? '+40' : '충돌'} · 기본 +30` };
-          E.toast(`분리 인계 완료 — 견인 보너스 +${fmtNum(towBonus)}코인`, 1.8); audio.chime();
+          towBonus = (M.collisions <= collisionsAtHitch ? 40000 : 0) + 30000;
+          M.final = { bonus: towBonus, penalty: 0, grade: M.collisions <= collisionsAtHitch ? 'S' : 'B', notes: `견인 인계 · 무사고 ${M.collisions <= collisionsAtHitch ? '+4만 원' : '충돌'} · 기본 +3만 원` };
+          E.toast(`분리 인계 완료 — 견인 보너스 +${formatKRW(towBonus)}`, 1.8); audio.chime();
           M.legDone = true; return true;
         }
         return false;
@@ -634,9 +635,9 @@ export function createJobMechanics(env) {
         const t = M.targets[1]; const dist = Math.hypot(E.wrapDelta(state.s, t.s), state.lat - t.lat);
         if (dist >= 14 || Math.abs(state.speed) >= 1.2) return false;
         deployed = true; deployT = 0; campG.visible = true; audio.click(520);
-        const bonus = Math.round(scenic);
+        const bonus = Math.round(scenic * 1000);
         M.final = { bonus, penalty: 0, grade: scenic >= 80 ? 'S' : scenic >= 55 ? 'A' : scenic >= 30 ? 'B' : 'C', notes: `경관 스코어 ${Math.round(scenic)} · 어닝·캠프파이어 전개` };
-        E.toast(`캠프 전개 완료 — 어닝·캠프파이어 · 경관 +${bonus}코인`, 1.8); audio.chime();
+        E.toast(`캠프 전개 완료 — 어닝·캠프파이어 · 경관 +${formatKRW(bonus)}`, 1.8); audio.chime();
         return true;
       },
       state() { return { gear: Math.round(gear), scenic: Math.round(scenic), inZone, deployed, deployT: +deployT.toFixed(2), fireIntensity: +fireGlow.toFixed(1), campVisible: campG.visible }; },
@@ -678,11 +679,11 @@ export function createJobMechanics(env) {
           ui.setChips(arrived && !inspected ? ids.map((id) => ({ id, label: names[id], done: checks[id] })) : []);
           ui.setBtn({ label: '다음 방향 점검', mode: arrived && !inspected ? 'press' : 'hide', enabled: arrived && !inspected });
         } else {
-          const dmg = Math.max(0, startHealth - state.health); const fee = Math.round(dmg * 2.5);
-          ui.setVal('차량 손상', `${dmg.toFixed(0)}% · 수리비 ${fmtNum(fee)}코인`);
+          const dmg = Math.max(0, startHealth - state.health); const fee = Math.round(dmg * 2500);
+          ui.setVal('차량 손상', `${dmg.toFixed(0)}% · 수리비 ${formatKRW(fee)}`);
           ui.setGauge({ label: '무흠결(Damage-Free) 인도', text: `차체 ${Math.round(state.health)}%`, value: state.health / 100, tone: dmg > 0.5 ? 'red' : 'cyan' });
           ui.setChips([]);
-          ui.setSub(arrived ? (stopped ? '고객 도착 — Q 차량 인도' : '정차 후 차량 인도') : `고객까지 ${Math.round(dist)}m · 긁히면 수리비 ${fmtNum(fee)}코인 실시간 차감`);
+          ui.setSub(arrived ? (stopped ? '고객 도착 — Q 차량 인도' : '정차 후 차량 인도') : `고객까지 ${Math.round(dist)}m · 긁히면 수리비 ${formatKRW(fee)} 실시간 차감`);
           ui.setBtn({ label: '차량 인도', mode: arrived ? 'press' : 'hide', enabled: arrived && stopped });
         }
       },
@@ -701,14 +702,14 @@ export function createJobMechanics(env) {
         }
         const t = M.targets[1]; const dist = Math.hypot(E.wrapDelta(state.s, t.s), state.lat - t.lat);
         if (dist >= 14 || Math.abs(state.speed) >= 1.5) return false;
-        const dmg = Math.max(0, startHealth - state.health); const fee = Math.round(dmg * 2.5);
-        const bonus = dmg < 0.5 ? 90 : 0;
-        M.final = { bonus, penalty: fee, grade: dmg < 0.5 ? 'S' : dmg < 8 ? 'B' : 'C', notes: `무흠결 ${dmg < 0.5 ? '인도 +90' : `손상 ${dmg.toFixed(0)}% 수리비 -${fmtNum(fee)}`}` };
-        E.toast(dmg < 0.5 ? `무흠결 인도 완료! +90코인` : `인도 완료 — 수리비 ${fmtNum(fee)}코인 차감`, 1.8); audio.chime();
+        const dmg = Math.max(0, startHealth - state.health); const fee = Math.round(dmg * 2500);
+        const bonus = dmg < 0.5 ? 90000 : 0;
+        M.final = { bonus, penalty: fee, grade: dmg < 0.5 ? 'S' : dmg < 8 ? 'B' : 'C', notes: `무흠결 ${dmg < 0.5 ? '인도 +9만 원' : `손상 ${dmg.toFixed(0)}% 수리비 -${formatKRW(fee)}`}` };
+        E.toast(dmg < 0.5 ? `무흠결 인도 완료! +9만 원` : `인도 완료 — 수리비 ${formatKRW(fee)} 차감`, 1.8); audio.chime();
         carrier.visible = false;
         M.legDone = true; return true;
       },
-      state() { return { checks: { ...checks }, inspected, startHealth: +startHealth.toFixed(1), health: +state.health.toFixed(1), dmg: +Math.max(0, startHealth - state.health).toFixed(1), fee: Math.round(Math.max(0, startHealth - state.health) * 2.5) }; },
+      state() { return { checks: { ...checks }, inspected, startHealth: +startHealth.toFixed(1), health: +state.health.toFixed(1), dmg: +Math.max(0, startHealth - state.health).toFixed(1), fee: Math.round(Math.max(0, startHealth - state.health) * 2500) }; },
       solve() {
         const t = M.targets[M.leg];
         state.s = wrapS(t.s); state.lat = t.lat; state.speed = 0; state.latVel = 0; E.advance(0.08);
@@ -819,7 +820,7 @@ export function createJobMechanics(env) {
         if (dist >= 14) { E.toast('위반 차량에 더 가까이', 1.2); return false; }
         viol.caught = true; caught = true; tickets++; copSirenT = 1.3; state.jobSiren = true; audio.click(720);
         E.toast(`정지 신호 — 딱지 발부 (${tickets}/3)`, 1.6);
-        if (M.leg === M.targets.length - 1) M.final = { bonus: tickets * 30, penalty: 0, grade: tickets >= 3 ? 'S' : 'A', notes: `과속 단속 ${tickets}건 · 딱지 발부 (+${tickets * 30})` };
+        if (M.leg === M.targets.length - 1) M.final = { bonus: tickets * 30000, penalty: 0, grade: tickets >= 3 ? 'S' : 'A', notes: `과속 단속 ${tickets}건 · 딱지 발부 (+${formatKRW(tickets * 30000)})` };
         M.legDone = true; return true;
       },
       dispose() { state.jobSiren = false; },
@@ -868,7 +869,7 @@ export function createJobMechanics(env) {
         } else {
           sus.v = Math.max(0, sus.v - 26 * dt);
           sus.s = wrapS(sus.s + sus.v * dt);
-          if (sus.v < 0.4 && !stopped) { stopped = true; if (Math.random() < 0.6) { const p = at(sus.s, sus.lat, 0.8); emit(p.x, p.y, p.z, (Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2, 0.9, 0.4, 0.5, 0.52, 0.56, 2.2, 1.4, 0.7); } if (M.leg === 1) { M.final = { bonus: 120, penalty: 0, grade: M.legTime <= 34 ? 'S' : M.legTime <= 48 ? 'A' : 'B', notes: `측면 차단 체포 · ${M.legTime.toFixed(1)}초` }; M.legDone = true; } }
+          if (sus.v < 0.4 && !stopped) { stopped = true; if (Math.random() < 0.6) { const p = at(sus.s, sus.lat, 0.8); emit(p.x, p.y, p.z, (Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2, 0.9, 0.4, 0.5, 0.52, 0.56, 2.2, 1.4, 0.7); } if (M.leg === 1) { M.final = { bonus: 120000, penalty: 0, grade: M.legTime <= 34 ? 'S' : M.legTime <= 48 ? 'A' : 'B', notes: `측면 차단 체포 · ${M.legTime.toFixed(1)}초` }; M.legDone = true; } }
           else if (M.leg === 1) { const p = at(sus.s, sus.lat, 0.6); emit(p.x, p.y, p.z, (Math.random() - 0.5), 0.6, (Math.random() - 0.5), 0.8, 0.45, 0.35, 0.36, 0.4, 2.2, 1.4, 0.8); }
         }
         const p = at(sus.s, sus.lat, 0.02); g.position.set(p.x, 0.02, p.z); g.rotation.y = p.yaw + (caught ? 0 : Math.sin(M.time * 0.9) * 0.06);
@@ -950,8 +951,8 @@ export function createJobMechanics(env) {
         if (dist >= 14 || Math.abs(state.speed) >= 1.5) return false;
         if (M.leg === 0) { onboard = true; patient.visible = false; E.toast('환자 인수 — 병원으로 긴급 이송!', 1.6); audio.click(620); M.legDone = true; return true; }
         const golden = Math.max(0, GOLDEN - M.time);
-        const bonus = (vitals >= 70 ? 120 : vitals >= 40 ? 60 : 0) + (golden > 10 ? 60 : 0);
-        const penalty = vitals < 40 ? 40 : 0;
+        const bonus = (vitals >= 70 ? 120000 : vitals >= 40 ? 60000 : 0) + (golden > 10 ? 60000 : 0);
+        const penalty = vitals < 40 ? 40000 : 0;
         M.final = { bonus, penalty, grade: vitals >= 85 ? 'S' : vitals >= 70 ? 'A' : vitals >= 40 ? 'B' : 'C', notes: `바이탈 ${Math.round(vitals)}% · 골든타임 ${golden.toFixed(0)}초 남음` };
         sirenOn = false; state.jobSiren = false; E.setSiren(false);
         E.toast(`응급실 인계 완료 — 바이탈 ${Math.round(vitals)}%`, 1.8); audio.chime();
@@ -1014,7 +1015,7 @@ export function createJobMechanics(env) {
             }
             if (Math.random() < 0.7) emit(fp.x + (Math.random() - 0.5) * 1.2, 1.4 + Math.random() * 0.8, fp.z + (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.8, 1.8 + Math.random(), (Math.random() - 0.5) * 0.8, 0.9 + Math.random() * 0.4, 0.42 + Math.random() * 0.2, 0.55, 0.68, 0.8, 2.4, 1.3, 0.6);
             if (hp <= 0) { out = true; for (const c of flames) c.visible = false; glowBall.visible = false; poolMat.opacity = 0.05; fireGlow = 0; glow.material.opacity = 0.12; E.toast('화재 진압 완료!', 1.6); audio.chime();
-              M.final = { bonus: 80, penalty: 0, grade: 'S', notes: '화재 잔존 0% · 물대포 진압' }; M.legDone = true; }
+              M.final = { bonus: 80000, penalty: 0, grade: 'S', notes: '화재 잔존 0% · 물대포 진압' }; M.legDone = true; }
           }
         } else { fireGlow = 0; }
         ui.setVal('화재 잔존율', `${Math.round(hp)}%`);
@@ -1067,7 +1068,7 @@ export function createJobMechanics(env) {
             emit(p.x, 0.6, p.z, (Math.random() - 0.5) * 1.6, 1.3 + Math.random(), (Math.random() - 0.5) * 1.6, 0.8, 0.34, 0.42, 0.45, 0.48, 2.2, 1.3, 0.7);
             audio.click(520 + collected * 30); E.toast(`수거 완료 ${collected}/9 — 압착 적재`, 1.1);
             const left = piles.filter((q) => q.leg === M.leg && !q.cleared).length;
-            if (left === 0) { if (M.leg === M.targets.length - 1) M.final = { bonus: collected >= 9 ? 60 : 0, penalty: 0, grade: collected >= 9 ? 'S' : 'A', notes: `쓰레기 ${collected}/9 수거` }; M.legDone = true; E.toast('구간 정비 완료 — 도로 청결!', 1.5); }
+            if (left === 0) { if (M.leg === M.targets.length - 1) M.final = { bonus: collected >= 9 ? 60000 : 0, penalty: 0, grade: collected >= 9 ? 'S' : 'A', notes: `쓰레기 ${collected}/9 수거` }; M.legDone = true; E.toast('구간 정비 완료 — 도로 청결!', 1.5); }
           }
         } else if (!holding) pileProg = 0;
         const legLeft = piles.filter((q) => q.leg === M.leg && !q.cleared).length;
@@ -1090,7 +1091,7 @@ export function createJobMechanics(env) {
         const t = M.targets[M.leg]; const dist = Math.hypot(E.wrapDelta(state.s, t.s), state.lat - t.lat);
         if (dist >= 12) return false; const left = piles.filter((q) => q.leg === M.leg && !q.cleared).length;
         if (left <= 0) return false;
-        if (M.leg === M.targets.length - 1) M.final = { bonus: collected >= 9 ? 60 : 0, penalty: 0, grade: collected >= 9 ? 'S' : 'B', notes: `쓰레기 ${collected}/9 수거 · 미수거 ${left}개` };
+        if (M.leg === M.targets.length - 1) M.final = { bonus: collected >= 9 ? 60000 : 0, penalty: 0, grade: collected >= 9 ? 'S' : 'B', notes: `쓰레기 ${collected}/9 수거 · 미수거 ${left}개` };
         E.toast(`구간 마감 — 남은 쓰레기 ${left}개는 미수거`, 1.4); M.legDone = true; return true;
       },
       state() { return { piles: piles.length, collected, cleanPct: Math.round(collected / 9 * 100), pileProg: +pileProg.toFixed(2), holding, candidate: candidate ? piles.indexOf(candidate) : -1, pilesVisible: piles.filter((p) => !p.cleared).length, pileList: piles.map((p) => ({ leg: p.leg, s: Math.round(p.s), lat: +p.lat.toFixed(2), cleared: p.cleared, visible: p.g.visible })) }; },
@@ -1135,7 +1136,7 @@ export function createJobMechanics(env) {
             p.cleared = true; p.anim = 0; cleared++;
             for (let i = 0; i < 14; i++) emit(p.x + (Math.random() - 0.5) * 1.6, 0.35 + Math.random() * 0.4, p.z + (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 3.5, 1.2 + Math.random() * 2.6, (Math.random() - 0.5) * 3.5, 0.5 + Math.random() * 0.45, 0.3 + Math.random() * 0.28, 0.95, 0.97, 1.0, 2.4, 1.3, 0.85);
             audio.click(340 + (cleared % 6) * 35); E.toast(`눈더미 제거 ${cleared}/12 — 도로 청결 ${Math.round(cleared / 12 * 100)}%`, 1.0);
-            if (cleared >= 12) { if (M.leg === M.targets.length - 1) M.final = { bonus: 100, penalty: 0, grade: 'S', notes: '도로 청결 100% · 눈더미 12/12 제거' }; M.legDone = true; E.toast('제설 구간 완료!', 1.4); }
+            if (cleared >= 12) { if (M.leg === M.targets.length - 1) M.final = { bonus: 100000, penalty: 0, grade: 'S', notes: '도로 청결 100% · 눈더미 12/12 제거' }; M.legDone = true; E.toast('제설 구간 완료!', 1.4); }
             else if (piles.filter((q) => q.leg === M.leg && !q.cleared).length === 0) { M.legDone = true; E.toast('구간 도로 확보 완료!', 1.4); }
           }
         }
@@ -1149,7 +1150,7 @@ export function createJobMechanics(env) {
       action() {
         const t = M.targets[M.leg]; if (Math.hypot(E.wrapDelta(state.s, t.s), state.lat - t.lat) >= 12) return false;
         const left = piles.filter((q) => q.leg === M.leg && !q.cleared).length; if (left <= 0) return false;
-        if (M.leg === M.targets.length - 1) M.final = { bonus: Math.round(cleared / 12 * 100), penalty: 0, grade: cleared >= 10 ? 'A' : 'B', notes: `도로 청결 ${Math.round(cleared / 12 * 100)}% · 남은 눈더미 ${left}개` };
+        if (M.leg === M.targets.length - 1) M.final = { bonus: Math.round(cleared / 12 * 100000), penalty: 0, grade: cleared >= 10 ? 'A' : 'B', notes: `도로 청결 ${Math.round(cleared / 12 * 100)}% · 남은 눈더미 ${left}개` };
         E.toast(`구간 마감 — 남은 눈더미 ${left}개`, 1.3); M.legDone = true; return true;
       },
       state() { return { piles: piles.length, cleared, cleanPct: Math.round(cleared / 12 * 100), pilesLeft: piles.filter((p) => !p.cleared).length, pilesVisible: piles.filter((p) => !p.cleared).length, pileList: piles.map((p) => ({ leg: p.leg, s: Math.round(p.s), lat: +p.lat.toFixed(2), cleared: p.cleared, visible: p.g.visible })) }; },
@@ -1216,7 +1217,7 @@ export function createJobMechanics(env) {
         if (!(Math.abs(bds) < 12 && state.lat < -1.0)) { E.toast('조난 신호 위치로 해안 쪽 접근하세요', 1.3); return false; }
         found = true; foundCount++; correct.lamp.material.color.setHex(0x58ff9a); beam.material.color.setHex(0x58ff9a);
         E.toast(`구조 신호 포착 (${foundCount}/3) — 구조 요청 전송`, 1.7); audio.chime();
-        if (M.leg === M.targets.length - 1) M.final = { bonus: foundCount * 20, penalty: 0, grade: 'S', notes: `해안 초소 3곳 예찰 · 조난 신호 ${foundCount}건 포착` };
+        if (M.leg === M.targets.length - 1) M.final = { bonus: foundCount * 20000, penalty: 0, grade: 'S', notes: `해안 초소 3곳 예찰 · 조난 신호 ${foundCount}건 포착` };
         M.legDone = true; return true;
       },
       dispose() { if (legG) { disposeObj(legG); legG = null; } },
@@ -1267,7 +1268,7 @@ export function createJobMechanics(env) {
         if (needle >= band[0] && needle <= band[1]) {
           hits++; audio.click(640 + hits * 50);
           const bp = at(t.s + 1.5, t.lat + 2.2, 0.9); E.sparks(bp.x, bp.y, bp.z, 8, 0.7);
-          if (hits >= 3) { repaired = true; E.toast('수리 완료 — 엔진 정상 복구!', 1.6); audio.chime(); if (M.leg === M.targets.length - 1) M.final = { bonus: totalMisses === 0 ? 60 : 0, penalty: 0, grade: totalMisses === 0 ? 'S' : 'A', notes: `출장 수리 2곳 · 렌치 토크 성공 ${hits}/3 · 빗나감 ${totalMisses}` }; M.legDone = true; }
+          if (hits >= 3) { repaired = true; E.toast('수리 완료 — 엔진 정상 복구!', 1.6); audio.chime(); if (M.leg === M.targets.length - 1) M.final = { bonus: totalMisses === 0 ? 60000 : 0, penalty: 0, grade: totalMisses === 0 ? 'S' : 'A', notes: `출장 수리 2곳 · 렌치 토크 성공 ${hits}/3 · 빗나감 ${totalMisses}` }; M.legDone = true; }
           else E.toast(`토크 체결 성공 (${hits}/3)`, 1.0);
         } else { misses++; totalMisses++; audio.click(220); E.toast('빗나감 — 타이밍 재시도', 1.0); }
         return true;
@@ -1315,9 +1316,9 @@ export function createJobMechanics(env) {
       action() {
         const t = M.targets[0]; const dist = Math.hypot(E.wrapDelta(state.s, t.s), state.lat - t.lat); if (dist >= 14 || Math.abs(state.speed) >= 1.2) return false;
         grade = appeal >= 90 ? 'S' : appeal >= 75 ? 'A' : appeal >= 60 ? 'B' : 'C';
-        bonus = { S: 200, A: 130, B: 70, C: 0 }[grade];
+        bonus = { S: 200000, A: 130000, B: 70000, C: 0 }[grade];
         M.final = { bonus, penalty: 0, grade, notes: `시승 어필 ${Math.round(appeal)} · 등급 ${grade}` };
-        E.toast(`시승 인도 완료 — 등급 ${grade} · 보너스 +${fmtNum(bonus)}코인`, 1.8); audio.chime(); M.legDone = true; return true;
+        E.toast(`시승 인도 완료 — 등급 ${grade} · 보너스 +${formatKRW(bonus)}`, 1.8); audio.chime(); M.legDone = true; return true;
       },
       state() { return { appeal: Math.round(appeal), accelDone, cornerDone, cornerT: +cornerT.toFixed(2), cruiseDone, grade, bonus }; },
       solve() {
@@ -1365,7 +1366,7 @@ export function createJobMechanics(env) {
           if (shots >= M.leg + 1) {
             if (M.leg === M.targets.length - 1) {
               const temp = Math.max(0, 100 - 0.5 * M.time);
-              const bonus = perfects * 30 + (temp >= 50 ? 70 : 0);
+              const bonus = perfects * 30000 + (temp >= 50 ? 70000 : 0);
               M.final = { bonus, penalty: 0, grade: perfects === shots ? 'S' : 'A', notes: `퍼펙트 ${perfects}/${shots} · 온도 ${Math.round(temp)}%` };
             }
             M.legDone = true;
@@ -1415,7 +1416,7 @@ export function createJobMechanics(env) {
         if (arrived) ui.setChips(ids.map((id) => ({ id, label: names[id], done: checked[id] }))); else ui.setChips([]);
         ui.setVal('매물 투어', `${M.leg + 1}/3 · ${legPropName}`);
         ui.setGauge({ label: '가치 포인트', text: `${done} / 3`, value: done / 3, tone: done === 3 ? 'cyan' : 'gold' });
-        ui.setSub(arrived ? (done === 3 ? '가치 포인트 3/3 — Q 계약 클로징' : `매물 하이라이트를 체크하세요 (${prop ? prop.templateName : ''} · 시세 ${prop ? fmtNum(prop.price) : '-'}코인)`) : `매물 ${prop ? prop.name : ''} · ${Math.round(dist)}m`);
+        ui.setSub(arrived ? (done === 3 ? '가치 포인트 3/3 — Q 계약 클로징' : `매물 하이라이트를 체크하세요 (${prop ? prop.templateName : ''} · 시세 ${prop ? formatKRW(prop.price) : '-'})`) : `매물 ${prop ? prop.name : ''} · ${Math.round(dist)}m`);
         ui.setBtn({ label: '계약 클로징', mode: arrived && done === 3 ? 'press' : 'hide', enabled: arrived && done === 3 });
       },
       chip(id) {
@@ -1426,8 +1427,8 @@ export function createJobMechanics(env) {
       action() {
         const t = M.targets[M.leg]; if (Math.hypot(E.wrapDelta(state.s, t.s), state.lat - t.lat) >= 14) return false;
         if (!ids.every((id) => checked[id])) { E.toast('가치 포인트 3개를 먼저 체크하세요', 1.2); return false; }
-        closed++; E.toast(`계약 클로징! ${legPropName} — 커미션 +15코인`, 1.6); audio.chime();
-        if (M.leg === M.targets.length - 1) M.final = { bonus: closed * 15, penalty: 0, grade: closed === 3 ? 'S' : 'A', notes: `매물 3곳 투어 · 클로징 ${closed}건` };
+        closed++; E.toast(`계약 클로징! ${legPropName} — 커미션 +${formatKRW(15000)}`, 1.6); audio.chime();
+        if (M.leg === M.targets.length - 1) M.final = { bonus: closed * 15000, penalty: 0, grade: closed === 3 ? 'S' : 'A', notes: `매물 3곳 투어 · 클로징 ${closed}건` };
         M.legDone = true; return true;
       },
       dispose() { for (const tt of totems) disposeObj(tt.g); totems = []; },
@@ -1488,7 +1489,7 @@ export function createJobMechanics(env) {
         ui.flash(); audio.shutter(); vfOn = false; ui.setViewfinder(null);
         E.toast(`셔터! 프레이밍 ${score}점`, 1.4);
         if (shots.length >= M.leg + 1) {
-          if (M.leg === M.targets.length - 1) { const total = shots.reduce((a, b) => a + b.score, 0); M.final = { bonus: Math.round(total * 0.2), penalty: 0, grade: total >= 250 ? 'S' : total >= 180 ? 'A' : 'B', notes: `프레이밍 ${shots.map((s2) => s2.score).join('/')} · 스냅샷 ${shots[shots.length - 1].bytes}B` }; }
+          if (M.leg === M.targets.length - 1) { const total = shots.reduce((a, b) => a + b.score, 0); M.final = { bonus: Math.round(total * 200), penalty: 0, grade: total >= 250 ? 'S' : total >= 180 ? 'A' : 'B', notes: `프레이밍 ${shots.map((s2) => s2.score).join('/')} · 스냅샷 ${shots[shots.length - 1].bytes}B` }; }
           M.legDone = true;
         }
         return true;
@@ -1530,8 +1531,8 @@ export function createJobMechanics(env) {
         const need = orders[orderIdx][step];
         if (id === need) {
           step++; audio.click(600 + step * 50);
-          if (step >= 3) { orderIdx++; doneOrders++; sales += 800; step = 0; E.toast(`주문 완료 — 매출 +800원 (${orderIdx}/3)`, 1.1); audio.chime();
-            if (orderIdx >= 3) { if (M.leg === M.targets.length - 1) M.final = { bonus: doneOrders * 20, penalty: 0, grade: 'S', notes: `야시장 2곳 · 주문 ${doneOrders}건 · 매출 ${fmtNum(sales)}원` }; M.legDone = true; E.toast('주문 큐 완료!', 1.4); } }
+          if (step >= 3) { orderIdx++; doneOrders++; sales += 8000; step = 0; E.toast(`주문 완료 — 매출 +8,000원 (${orderIdx}/3)`, 1.1); audio.chime();
+            if (orderIdx >= 3) { if (M.leg === M.targets.length - 1) M.final = { bonus: doneOrders * 20000, penalty: 0, grade: 'S', notes: `야시장 2곳 · 주문 ${doneOrders}건 · 매출 ${fmtNum(sales)}원` }; M.legDone = true; E.toast('주문 큐 완료!', 1.4); } }
         } else { errors++; step = 0; audio.click(220); E.toast('주문 오류 — 처음부터 다시', 1.1); }
         return true;
       },
@@ -1567,8 +1568,8 @@ export function createJobMechanics(env) {
     buildLeg(0);
     function finishLeg() {
       if (stage === 3) return;
-      const b = response >= 80 ? 100 : response >= 55 ? 60 : response >= 30 ? 30 : 0; bonusSum += b; stage = 3;
-      E.toast(`공연 완료 — 관중 호응 ${Math.round(response)}% (+${b}코인)`, 1.6); audio.chime();
+      const b = response >= 80 ? 100000 : response >= 55 ? 60000 : response >= 30 ? 30000 : 0; bonusSum += b; stage = 3;
+      E.toast(`공연 완료 — 관중 호응 ${Math.round(response)}% (+${formatKRW(b)})`, 1.6); audio.chime();
       if (M.leg === M.targets.length - 1) M.final = { bonus: bonusSum, penalty: 0, grade: response >= 80 ? 'S' : response >= 55 ? 'A' : response >= 30 ? 'B' : 'C', notes: `퍼펙트 ${perfect} · 굿 ${good} · 미스 ${miss}` };
       M.legDone = true;
     }
@@ -1665,7 +1666,7 @@ export function createJobMechanics(env) {
             const total = raceT; const avgKph = DIST / total * 3.6;
             const grade = total <= 36 ? 'S' : total <= 40 ? 'A' : total <= 45 ? 'B' : 'C';
             const record = !best || total < best.lap;
-            const bonus = { S: 200, A: 120, B: 60, C: 0 }[grade];
+            const bonus = { S: 200000, A: 120000, B: 60000, C: 0 }[grade];
             if (record) { try { localStorage.setItem(RACER_BEST_KEY, JSON.stringify({ lap: +total.toFixed(3), splits: splits.map((x) => (x == null ? null : +x.toFixed(3))), avgKph: +avgKph.toFixed(1), maxKmh: +maxKmh.toFixed(1), grade, at: Date.now() })); } catch (e) { /* storage may be unavailable */ } }
             finish = { total, avgKph, maxKmh, grade, bonus, record };
             M.final = { bonus, penalty: 0, grade, notes: `랩 ${fmtLap(total)} · 평속 ${avgKph.toFixed(0)} km/h · 최고 ${maxKmh.toFixed(0)} km/h${record ? ' · 신기록!' : ''}` };

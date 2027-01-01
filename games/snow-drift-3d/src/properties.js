@@ -132,13 +132,13 @@ export function buildPropertyDefs(track, chunkLen, L) {
       placed++;
     }
   }
-  // ---- unique price curve (cheapest studio = 1,000 coins, top penthouse near 20,000); every home has its own price
+  // ---- unique price curve in Korean won (cheapest studio = 1,000만 원 = 10,000,000, top penthouse near 2억); every home has its own price
   const used = new Set();
   defs.forEach((p, i) => {
     const f = 0.82 + 0.42 * (i / defs.length);
-    let price = Math.round((p.priceBase * f + p.garage * 240 + p.floors * 180) / 10) * 10;
-    if (p.template === 'studio' && i === 0) price = 1000;
-    while (used.has(price)) price += 10;
+    let price = (Math.round((p.priceBase * f + p.garage * 240 + p.floors * 180) / 10) * 10) * 10000;
+    if (p.template === 'studio' && i === 0) price = 10000000;
+    while (used.has(price)) price += 100000;
     used.add(price);
     p.price = price;
   });
@@ -714,7 +714,7 @@ function buildInterior(def, world) {
     { id: 'bed', label: '침대 — 수면 / 휴식', x: bx, z: bz + 1.35, r: 1.5 },
     { id: 'sofa', label: '소파 — 앉기 / 일어서기', x: sxc - 0.95, z: sz, r: 1.5 },
     { id: 'tv', label: 'TV — 전원 / 채널 변경', x: tvX + 1.05, z: tvZ, r: 1.5 },
-    { id: 'coffee', label: '커피머신 — 에스프레소 (+30 코인)', x: kx, z: kz - 0.95, r: 1.5 },
+    { id: 'coffee', label: '커피머신 — 에스프레소 (+3만 원)', x: kx, z: kz - 0.95, r: 1.5 },
     { id: 'light', label: '조명 스위치 — 전체 / 무드등 / OFF', x: doorX + 0.85, z: hd - 0.55, r: 1.4 },
     { id: 'curtain', label: '커튼 — 열기 / 닫기', x: winX, z: -hd + 1.0, r: 1.8 },
   ];
@@ -1046,7 +1046,7 @@ function buildMultiRoomInterior(def, world) {
     { id: 'bed', label: '침대 — 수면 / 휴식', x: bx, z: bz + 1.35, r: 1.5 },
     { id: 'sofa', label: '소파 — 앉기 / 일어서기', x: sxc + 0.95, z: sz, r: 1.5 },
     { id: 'tv', label: 'TV — 전원 / 채널 변경', x: tvX - 0.95, z: tvZ, r: 1.5 },
-    { id: 'coffee', label: '커피머신 — 에스프레소 (+30 코인)', x: cmX, z: kz - 0.95, r: 1.5 },
+    { id: 'coffee', label: '커피머신 — 에스프레소 (+3만 원)', x: cmX, z: kz - 0.95, r: 1.5 },
     { id: 'shower', label: '샤워 — 물소리 + 컨디션 회복', x: shX - 0.15, z: shZ + 1.25, r: 1.5 },
     { id: 'light', label: '조명 스위치 — 전체 / 무드등 / OFF', x: swX, z: swZ - 0.55, r: 1.5 },
     { id: 'curtain', label: '커튼 — 열기 / 닫기', x: winCx, z: -hd + 1.0, r: 1.9 },

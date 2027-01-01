@@ -33,8 +33,8 @@ export const V410_RULES = Object.freeze({
   BASE_DETECT_RADIUS_M: 40,
   BASE_WANTED_ESCAPE_SEC: 22,
   // hideout
-  HIDEOUT_ERASE_COST: 2000,
-  HIDEOUT_CAM_DISABLE_COST: 2500,
+  HIDEOUT_ERASE_COST: 20000000,
+  HIDEOUT_CAM_DISABLE_COST: 25000000,
   CAM_DISABLE_MS: 90_000,
   DISGUISE_CD_MS: 3000,
   DISGUISE_WANTED_DROP: 1,
@@ -56,9 +56,9 @@ export const V410_RULES = Object.freeze({
   STAGE3_NIGHT_ONLY: true,
   // underground vault laser minigame
   VAULT_GATES: 5,
-  VAULT_REWARD: 6000,
-  VAULT_ALARM_PENALTY: 800,
-  VAULT_CAUGHT_FINE: 800,
+  VAULT_REWARD: 60000000,
+  VAULT_ALARM_PENALTY: 8000000,
+  VAULT_CAUGHT_FINE: 8000000,
   VAULT_MAX_ALARMS: 3,
   VAULT_ESCAPE_SEC: 24,
   VAULT_COOLDOWN_MS: 180_000,
@@ -66,10 +66,10 @@ export const V410_RULES = Object.freeze({
   VAULT_ABORT_COOLDOWN_MS: 15_000,
   VAULT_APPROACH_M: 24,
   // impound lot
-  IMPOUND_FEE: 1200,
+  IMPOUND_FEE: 12000000,
   IMPOUND_SNEAK_SEC: 30,
   IMPOUND_SNEAK_COOLDOWN_MS: 5000,
-  IMPOUND_CAUGHT_FINE: 400,
+  IMPOUND_CAUGHT_FINE: 4000000,
   IMPOUND_GRAB_M: 3.3,
   // informant / blacklist
   BOUNTY_HOLD_SEC: 1.2,
@@ -77,7 +77,7 @@ export const V410_RULES = Object.freeze({
   BOUNTY_CATCH_M: 9.0,
   BOUNTY_COOLDOWN_MS: 180_000,
   BOUNTY_FAIL_COOLDOWN_MS: 30_000,
-  MAX_PRICE: 9_999_999,
+  MAX_PRICE: 9_999_999_999,
 });
 
 // =====================================================================================
@@ -85,19 +85,19 @@ export const V410_RULES = Object.freeze({
 // =====================================================================================
 export const ITEM_DEFS = Object.freeze([
   Object.freeze({
-    id: 'nitro_overdrive', name: '부스트 오버드라이브 니트로', en: 'BOOST OVERDRIVE NITRO', price: 6500, accent: '#FF7A3A',
+    id: 'nitro_overdrive', name: '부스트 오버드라이브 니트로', en: 'BOOST OVERDRIVE NITRO', price: 65000000, accent: '#FF7A3A',
     effect: '니트로 순간 출력 +35%', desc: '개조 니트로 솔레노이드 — 니트로 분사 시 가속력이 1.45× → 1.9575×로 뛴다. 지속 시간은 그대로.',
   }),
   Object.freeze({
-    id: 'stealth_muffler', name: '스텔스 머플러', en: 'STEALTH MUFFLER', price: 4800, accent: '#7FC6C0',
+    id: 'stealth_muffler', name: '스텔스 머플러', en: 'STEALTH MUFFLER', price: 48000000, accent: '#7FC6C0',
     effect: '단속 감지 반경 −40% (40 m → 24 m)', desc: '흡음재 3겹 머플러 — 경찰 추격 시 탈출 판정 반경과 검문소 스캔 반경이 40% 줄어 빨리 따돌릴 수 있다.',
   }),
   Object.freeze({
-    id: 'disguise_plate', name: '임시 위장 플레이트', en: 'TEMP DISGUISE PLATE', price: 3800, accent: '#E3C98E',
+    id: 'disguise_plate', name: '임시 위장 플레이트', en: 'TEMP DISGUISE PLATE', price: 38000000, accent: '#E3C98E',
     effect: '수배 쿨다운 −40% (22 s → 13.2 s)', desc: '이중 레이어 번호판 — 수배 등급이 22초 → 13.2초마다 한 단계씩 떨어진다.',
   }),
   Object.freeze({
-    id: 'police_scanner', name: '경찰 무전 도청기', en: 'POLICE RADIO SCANNER', price: 5200, accent: '#5FD4FF',
+    id: 'police_scanner', name: '경찰 무전 도청기', en: 'POLICE RADIO SCANNER', price: 52000000, accent: '#5FD4FF',
     effect: '미니맵·HUD에 검문소 / 단속 카메라 위치 · 남은 거리 표시', desc: '개조 무전 수신기 — 미니맵과 상단 HUD에 가까운 검문소·단속 카메라와 남은 거리를 실시간 표시한다.',
   }),
 ]);
@@ -138,9 +138,9 @@ export const SPOT_IDS = SPOT_DEFS.map((s) => s.id);
 export const spotDef = (id) => SPOT_DEFS.find((s) => s.id === id) || null;
 
 export const CHOP_DEFS = Object.freeze([
-  Object.freeze({ id: 'chop_a', name: '방치 세단', en: 'ABANDONED SEDAN', value: 460, carK: 'sedan', seed: 3, desc: '도심 외곽 갓길에 버려진 세단 — 부품 회수 가능.' }),
-  Object.freeze({ id: 'chop_b', name: '폐차 해치백', en: 'WRECKED HATCH', value: 580, carK: 'hatch', seed: 5, desc: '골목 뒤 폐차 해치백 — 엔진·변속기 부품 상태 양호.' }),
-  Object.freeze({ id: 'chop_c', name: '사고 SUV', en: 'CRASHED SUV', value: 700, carK: 'suv', seed: 7, desc: '도심 외곽 사고 SUV — 대형 부품으로 값이 가장 높다.' }),
+  Object.freeze({ id: 'chop_a', name: '방치 세단', en: 'ABANDONED SEDAN', value: 4600000, carK: 'sedan', seed: 3, desc: '도심 외곽 갓길에 버려진 세단 — 부품 회수 가능.' }),
+  Object.freeze({ id: 'chop_b', name: '폐차 해치백', en: 'WRECKED HATCH', value: 5800000, carK: 'hatch', seed: 5, desc: '골목 뒤 폐차 해치백 — 엔진·변속기 부품 상태 양호.' }),
+  Object.freeze({ id: 'chop_c', name: '사고 SUV', en: 'CRASHED SUV', value: 7000000, carK: 'suv', seed: 7, desc: '도심 외곽 사고 SUV — 대형 부품으로 값이 가장 높다.' }),
 ]);
 export const CHOP_IDS = CHOP_DEFS.map((c) => c.id);
 export const chopDef = (id) => CHOP_DEFS.find((c) => c.id === id) || null;
@@ -150,9 +150,9 @@ export const chopDef = (id) => CHOP_DEFS.find((c) => c.id === id) || null;
 // =====================================================================================
 export const INJE_PASS_S = 4800;   // alpine pass on the way to Inje (main-world destination)
 export const SMUGGLE_ROUTE_DEFS = Object.freeze([
-  Object.freeze({ id: 'sm_dock_city', name: '부두 → 도심', en: 'DOCK → CITY', from: 'market', toKind: 'spot', to: 'hideout', timeSec: 300, reward: 1800, fine: 500, cargo: 100, risk: '보통', riskStars: 2, desc: '가장 짧은 부두→도심 배달 — 단속 압박이 낮고 회전이 빠르다.' }),
-  Object.freeze({ id: 'sm_city_inje', name: '도심 → 인제 산악', en: 'CITY → INJE PASS', from: 'hideout', toKind: 'pass', timeSec: 360, reward: 3200, fine: 800, cargo: 100, risk: '어려움', riskStars: 3, desc: '도심에서 인제 방면 산악 고개까지 — 긴 거리와 검문소 스캔을 뚫어야 한다.' }),
-  Object.freeze({ id: 'sm_dock_inje', name: '부두 → 인제 산악', en: 'DOCK → INJE PASS', from: 'market', toKind: 'pass', timeSec: 600, reward: 5000, fine: 1200, cargo: 100, risk: '극난도', riskStars: 4, desc: '해안 부두에서 산악 고개까지 최장 구간 — 고수익, 대신 단속·압류 위험이 가장 크다.' }),
+  Object.freeze({ id: 'sm_dock_city', name: '부두 → 도심', en: 'DOCK → CITY', from: 'market', toKind: 'spot', to: 'hideout', timeSec: 300, reward: 18000000, fine: 5000000, cargo: 100, risk: '보통', riskStars: 2, desc: '가장 짧은 부두→도심 배달 — 단속 압박이 낮고 회전이 빠르다.' }),
+  Object.freeze({ id: 'sm_city_inje', name: '도심 → 인제 산악', en: 'CITY → INJE PASS', from: 'hideout', toKind: 'pass', timeSec: 360, reward: 32000000, fine: 8000000, cargo: 100, risk: '어려움', riskStars: 3, desc: '도심에서 인제 방면 산악 고개까지 — 긴 거리와 검문소 스캔을 뚫어야 한다.' }),
+  Object.freeze({ id: 'sm_dock_inje', name: '부두 → 인제 산악', en: 'DOCK → INJE PASS', from: 'market', toKind: 'pass', timeSec: 600, reward: 50000000, fine: 12000000, cargo: 100, risk: '극난도', riskStars: 4, desc: '해안 부두에서 산악 고개까지 최장 구간 — 고수익, 대신 단속·압류 위험이 가장 크다.' }),
 ]);
 export const SMUGGLE_ROUTE_IDS = SMUGGLE_ROUTE_DEFS.map((r) => r.id);
 
@@ -175,22 +175,22 @@ export function buildSmuggleRoutes(spots) {
 // =====================================================================================
 export const STAGE3_PARTS = Object.freeze([
   Object.freeze({
-    id: 's3_engine', slot: 'engine', name: 'Stage3 빌렛 엔진', en: 'STAGE 3 BILLET ENGINE', price: 6000,
+    id: 's3_engine', slot: 'engine', name: 'Stage3 빌렛 엔진', en: 'STAGE 3 BILLET ENGINE', price: 60000000,
     mods: Object.freeze({ top: 1.02, accel: 1.06, grip: 1.0, weight: 1.0, brake: 1.0 }),
     desc: '단조 빌렛 크랭크 + 포팅 헤드 — 최고속 +2% · 가속 +6%.', effect: '최고속 +2% · 가속 +6%',
   }),
   Object.freeze({
-    id: 's3_turbo', slot: 'turbo', name: 'Stage3 트윈 터보 키트', en: 'STAGE 3 TWIN TURBO KIT', price: 7500,
+    id: 's3_turbo', slot: 'turbo', name: 'Stage3 트윈 터보 키트', en: 'STAGE 3 TWIN TURBO KIT', price: 75000000,
     mods: Object.freeze({ top: 1.03, accel: 1.08, grip: 1.0, weight: 1.02, brake: 1.0 }),
     desc: '트윈 스크롤 터보 + 인터쿨러 — 최고속 +3% · 가속 +8% (무게 +2%).', effect: '최고속 +3% · 가속 +8%',
   }),
   Object.freeze({
-    id: 's3_brakes', slot: 'brakes', name: 'Stage3 카본 세라믹 브레이크', en: 'STAGE 3 CARBON CERAMIC BRAKES', price: 5500,
+    id: 's3_brakes', slot: 'brakes', name: 'Stage3 카본 세라믹 브레이크', en: 'STAGE 3 CARBON CERAMIC BRAKES', price: 55000000,
     mods: Object.freeze({ top: 1.0, accel: 1.0, grip: 1.01, weight: 0.98, brake: 1.14 }),
     desc: '6피스톤 모노블록 + 카본 세라믹 디스크 — 제동 +14% · 경량 −2%.', effect: '제동 +14% · 무게 −2%',
   }),
   Object.freeze({
-    id: 's3_aero', slot: 'aero', name: 'Stage3 액티브 에어로', en: 'STAGE 3 ACTIVE AERO', price: 6500,
+    id: 's3_aero', slot: 'aero', name: 'Stage3 액티브 에어로', en: 'STAGE 3 ACTIVE AERO', price: 65000000,
     mods: Object.freeze({ top: 1.015, accel: 1.0, grip: 1.08, weight: 1.0, brake: 1.0 }),
     desc: '가변 DRS 윙 + 플로어 디퓨저 — 그립 +8% · 최고속 +1.5%.', effect: '그립 +8% · 최고속 +1.5%',
   }),
@@ -249,10 +249,10 @@ export function beamYAt(i, t) {
 // =====================================================================================
 export const BOUNTY_HONEST_LABEL = '로컬 정보상 — 오프라인 (AI 라이벌 타깃 · 다른 플레이어 없음 · 가짜 온라인 유저 없음)';
 export const BOUNTY_TARGETS = Object.freeze([
-  Object.freeze({ id: 'rival_viper', name: '바이퍼', en: 'VIPER', car: 'sedan', carName: 'IRONCREST V8 머슬', bounty: 1500, heat: 3, speedKmh: 84, startS: 5200, desc: '알파인 고개를 장악한 로컬 머슬 라이벌.' }),
-  Object.freeze({ id: 'rival_noct', name: '녹트', en: 'NOCT', car: 'sport', carName: 'KORSEN GT 쿠페', bounty: 2400, heat: 4, speedKmh: 96, startS: 8300, desc: '숲속 구간을 도는 야간 스트리트 레이서.' }),
-  Object.freeze({ id: 'rival_mako', name: '마코', en: 'MAKO', car: 'suv', carName: 'VALKEN SUV', bounty: 1800, heat: 3, speedKmh: 88, startS: 17500, desc: '해안도로 정찰을 돌 수색하는 라이벌.' }),
-  Object.freeze({ id: 'rival_ghost', name: '고스트', en: 'GHOST', car: 'sport', carName: 'MARVELLA GT', bounty: 3000, heat: 5, speedKmh: 104, startS: 26500, desc: '도심 고속로를 점령한 최고 현상금 타깃.' }),
+  Object.freeze({ id: 'rival_viper', name: '바이퍼', en: 'VIPER', car: 'sedan', carName: 'IRONCREST V8 머슬', bounty: 15000000, heat: 3, speedKmh: 84, startS: 5200, desc: '알파인 고개를 장악한 로컬 머슬 라이벌.' }),
+  Object.freeze({ id: 'rival_noct', name: '녹트', en: 'NOCT', car: 'sport', carName: 'KORSEN GT 쿠페', bounty: 24000000, heat: 4, speedKmh: 96, startS: 8300, desc: '숲속 구간을 도는 야간 스트리트 레이서.' }),
+  Object.freeze({ id: 'rival_mako', name: '마코', en: 'MAKO', car: 'suv', carName: 'VALKEN SUV', bounty: 18000000, heat: 3, speedKmh: 88, startS: 17500, desc: '해안도로 정찰을 돌 수색하는 라이벌.' }),
+  Object.freeze({ id: 'rival_ghost', name: '고스트', en: 'GHOST', car: 'sport', carName: 'MARVELLA GT', bounty: 30000000, heat: 5, speedKmh: 104, startS: 26500, desc: '도심 고속로를 점령한 최고 현상금 타깃.' }),
 ]);
 export const BOUNTY_IDS = BOUNTY_TARGETS.map((t) => t.id);
 export const bountyDef = (id) => BOUNTY_TARGETS.find((t) => t.id === id) || null;
@@ -353,7 +353,7 @@ export function defaultV410Save() {
     chop: { cars: {}, pending: [], stats: { recovered: 0, sold: 0, earned: 0 }, last: null },
     stage3: { owned: {}, equipped: {}, stats: { unlocked: 0, toggles: 0, spent: 0 }, unlockedAt: 0, last: null },
     vault: { runs: 0, success: 0, caught: 0, earned: 0, fines: 0, alarmsTotal: 0, best: null, cooldownUntil: 0, last: null },
-    impound: { active: false, carId: null, carName: '', fee: 1200, since: 0, reason: '', count: 0, rescueCount: 0, paidCount: 0, spent: 0, sneakFail: 0, last: null },
+    impound: { active: false, carId: null, carName: '', fee: 12000000, since: 0, reason: '', count: 0, rescueCount: 0, paidCount: 0, spent: 0, sneakFail: 0, last: null },
     bounty: { accepted: 0, caught: 0, failed: 0, earned: 0, targets: {}, last: null },
     heat: 0,
     stats: { spent: 0, earned: 0, fines: 0, wantedEvents: 0 },
@@ -373,7 +373,7 @@ export function migrateV410(raw) {
   out.items.spent = int(it.spent, 0, V410_RULES.MAX_PRICE, 0);
   // hideout
   const ho = raw.hideout && typeof raw.hideout === 'object' ? raw.hideout : {};
-  out.hideout.erases = int(ho.erases, 0, 1e9, 0); out.hideout.camDisables = int(ho.camDisables, 0, 1e9, 0); out.hideout.spent = int(ho.spent, 0, 1e12, 0);
+  out.hideout.erases = int(ho.erases, 0, 1e9, 0); out.hideout.camDisables = int(ho.camDisables, 0, 1e9, 0); out.hideout.spent = int(ho.spent, 0, 1e17, 0);
   out.hideout.camsDisabledUntil = int(ho.camsDisabledUntil, 0, 4e12, 0);
   out.hideout.last = ho.last && typeof ho.last === 'object' ? clone(ho.last) : null;
   // disguise
@@ -394,9 +394,9 @@ export function migrateV410(raw) {
   out.smuggle.stats.runs = int(sm.stats && sm.stats.runs, 0, 1e9, 0);
   out.smuggle.stats.success = int(sm.stats && sm.stats.success, 0, 1e9, 0);
   out.smuggle.stats.failed = int(sm.stats && sm.stats.failed, 0, 1e9, 0);
-  out.smuggle.stats.earned = int(sm.stats && sm.stats.earned, 0, 1e12, 0);
-  out.smuggle.stats.fines = int(sm.stats && sm.stats.fines, 0, 1e12, 0);
-  out.smuggle.stats.cargoDamaged = int(sm.stats && sm.stats.cargoDamaged, 0, 1e12, 0);
+  out.smuggle.stats.earned = int(sm.stats && sm.stats.earned, 0, 1e17, 0);
+  out.smuggle.stats.fines = int(sm.stats && sm.stats.fines, 0, 1e17, 0);
+  out.smuggle.stats.cargoDamaged = int(sm.stats && sm.stats.cargoDamaged, 0, 1e17, 0);
   out.smuggle.best = sm.best && typeof sm.best === 'object' ? clone(sm.best) : null;
   out.smuggle.last = sm.last && typeof sm.last === 'object' ? clone(sm.last) : null;
   out.smuggle.active = null;
@@ -409,12 +409,12 @@ export function migrateV410(raw) {
   if (Array.isArray(ch.pending)) for (const p of ch.pending) {
     if (!p || typeof p !== 'object') continue;
     const def = chopDef(p.carId); if (!def) continue;
-    out.chop.pending.push({ carId: def.id, value: int(p.value, 0, 100000, def.value), at: int(p.at, 0, 4e12, 0) });
+    out.chop.pending.push({ carId: def.id, value: int(p.value, 0, 1e12, def.value), at: int(p.at, 0, 4e12, 0) });
     if (out.chop.pending.length >= 60) break;
   }
   out.chop.stats.recovered = int(ch.stats && ch.stats.recovered, 0, 1e9, 0);
   out.chop.stats.sold = int(ch.stats && ch.stats.sold, 0, 1e9, 0);
-  out.chop.stats.earned = int(ch.stats && ch.stats.earned, 0, 1e12, 0);
+  out.chop.stats.earned = int(ch.stats && ch.stats.earned, 0, 1e17, 0);
   out.chop.last = ch.last && typeof ch.last === 'object' ? clone(ch.last) : null;
   // stage3
   const s3 = raw.stage3 && typeof raw.stage3 === 'object' ? raw.stage3 : {};
@@ -427,14 +427,14 @@ export function migrateV410(raw) {
   }
   out.stage3.stats.unlocked = int(s3.stats && s3.stats.unlocked, 0, 1e9, 0);
   out.stage3.stats.toggles = int(s3.stats && s3.stats.toggles, 0, 1e9, 0);
-  out.stage3.stats.spent = int(s3.stats && s3.stats.spent, 0, 1e12, 0);
+  out.stage3.stats.spent = int(s3.stats && s3.stats.spent, 0, 1e17, 0);
   out.stage3.unlockedAt = int(s3.unlockedAt, 0, 4e12, 0);
   out.stage3.last = s3.last && typeof s3.last === 'object' ? clone(s3.last) : null;
   // vault
   const vt = raw.vault && typeof raw.vault === 'object' ? raw.vault : {};
   out.vault.runs = int(vt.runs, 0, 1e9, 0); out.vault.success = int(vt.success, 0, 1e9, 0); out.vault.caught = int(vt.caught, 0, 1e9, 0);
-  out.vault.earned = int(vt.earned, 0, 1e12, 0); out.vault.fines = int(vt.fines, 0, 1e12, 0); out.vault.alarmsTotal = int(vt.alarmsTotal, 0, 1e12, 0);
-  out.vault.best = int(vt.best, 0, 1e9, 0) || null;
+  out.vault.earned = int(vt.earned, 0, 1e17, 0); out.vault.fines = int(vt.fines, 0, 1e17, 0); out.vault.alarmsTotal = int(vt.alarmsTotal, 0, 1e17, 0);
+  out.vault.best = int(vt.best, 0, 1e17, 0) || null;
   out.vault.cooldownUntil = int(vt.cooldownUntil, 0, 4e12, 0);
   out.vault.last = vt.last && typeof vt.last === 'object' ? clone(vt.last) : null;
   // impound
@@ -445,18 +445,18 @@ export function migrateV410(raw) {
   out.impound.fee = int(im.fee, 0, V410_RULES.MAX_PRICE, V410_RULES.IMPOUND_FEE);
   out.impound.since = int(im.since, 0, 4e12, 0); out.impound.reason = sanitizeText(im.reason, 48);
   out.impound.count = int(im.count, 0, 1e9, 0); out.impound.rescueCount = int(im.rescueCount, 0, 1e9, 0);
-  out.impound.paidCount = int(im.paidCount, 0, 1e9, 0); out.impound.spent = int(im.spent, 0, 1e12, 0); out.impound.sneakFail = int(im.sneakFail, 0, 1e9, 0);
+  out.impound.paidCount = int(im.paidCount, 0, 1e9, 0); out.impound.spent = int(im.spent, 0, 1e17, 0); out.impound.sneakFail = int(im.sneakFail, 0, 1e9, 0);
   out.impound.last = im.last && typeof im.last === 'object' ? clone(im.last) : null;
   // bounty
   const bn = raw.bounty && typeof raw.bounty === 'object' ? raw.bounty : {};
-  out.bounty.accepted = int(bn.accepted, 0, 1e9, 0); out.bounty.caught = int(bn.caught, 0, 1e9, 0); out.bounty.failed = int(bn.failed, 0, 1e9, 0); out.bounty.earned = int(bn.earned, 0, 1e12, 0);
+  out.bounty.accepted = int(bn.accepted, 0, 1e9, 0); out.bounty.caught = int(bn.caught, 0, 1e9, 0); out.bounty.failed = int(bn.failed, 0, 1e9, 0); out.bounty.earned = int(bn.earned, 0, 1e17, 0);
   if (bn.targets && typeof bn.targets === 'object') for (const id of BOUNTY_IDS) {
     const r = bn.targets[id]; if (!r || typeof r !== 'object') continue;
     out.bounty.targets[id] = { caught: int(r.caught, 0, 1e9, 0), failed: int(r.failed, 0, 1e9, 0), cooldownUntil: int(r.cooldownUntil, 0, 4e12, 0) };
   }
   out.bounty.last = bn.last && typeof bn.last === 'object' ? clone(bn.last) : null;
   out.heat = int(raw.heat, 0, 1e9, 0);
-  if (raw.stats && typeof raw.stats === 'object') for (const k of Object.keys(out.stats)) out.stats[k] = int(raw.stats[k], 0, 1e12, 0);
+  if (raw.stats && typeof raw.stats === 'object') for (const k of Object.keys(out.stats)) out.stats[k] = int(raw.stats[k], 0, 1e17, 0);
   out.updatedAt = int(raw.updatedAt, 0, 4e12, 0);
   return out;
 }
@@ -619,7 +619,7 @@ export function createUndergroundSystem(opts = {}) {
     const a = S.smuggle.active; if (!a) return { ok: false, reason: 'no_mission' };
     const r = routeById(a.id);
     const full = r ? r.fine : a.fine;
-    const fine = reason === 'timeout' || reason === 'abort' ? Math.max(100, Math.round(full / 2)) : full;
+    const fine = reason === 'timeout' || reason === 'abort' ? Math.max(1000000, Math.round(full / 2)) : full;
     const paid = Math.min(coins(), fine);
     if (paid > 0) spend(paid);
     S.smuggle.stats.failed += 1; S.smuggle.stats.fines += paid; S.stats.fines += paid;

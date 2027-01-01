@@ -42,38 +42,38 @@ export const WEATHER_DIRT_MUL = {
 };
 
 export const WASH_TANKS = { waterL: 240, foamL: 18 };
-export const WASH_REFILL_COIN = { water: 24, foam: 18 };
+export const WASH_REFILL_COIN = { water: 9000, foam: 7000 };
 export const WASH_GRADES = ['S', 'A', 'B', 'C'];
 
 export const WASH_STAGES = [
   {
     id: 'prewash', order: 1, name: '고압수 프리워시', nameEn: 'HIGH-PRESSURE PRE-WASH', duration: 6,
-    waterLps: 3.8, foamLps: 0, coin: 22, removeDust: 0.55, removeMud: 0.35,
+    waterLps: 3.8, foamLps: 0, coin: 7000, removeDust: 0.55, removeMud: 0.35,
     desc: '고압수로 느슨한 먼지와 흙탕물을 불려 떼어낸다.',
   },
   {
     id: 'foam', order: 2, name: '폼건 거품', nameEn: 'SNOW FOAM CANNON', duration: 8,
-    waterLps: 0.4, foamLps: 0.9, coin: 32, foamGain: 100,
+    waterLps: 0.4, foamLps: 0.9, coin: 15000, foamGain: 100,
     desc: '폼 커튼이 오염 입자를 감싸 도장면에서 분리시킨다.',
   },
   {
     id: 'brush', order: 3, name: '브러시 · 미트', nameEn: 'BRUSH & MITT', duration: 10,
-    waterLps: 1.2, foamLps: 0, coin: 26, removeDirt: 0.88, scrub: true, foamUse: 0.35,
+    waterLps: 1.2, foamLps: 0, coin: 11000, removeDirt: 0.88, scrub: true, foamUse: 0.35,
     desc: '거품 위를 부드럽게 밀어 남은 오염을 제거. 거품이 부족하면 잔기스가 생긴다.',
   },
   {
     id: 'rinse', order: 4, name: '고압수 헹굼', nameEn: 'HIGH-PRESSURE RINSE', duration: 5,
-    waterLps: 4.2, foamLps: 0, coin: 16, foamRemove: 1.0, removeDust: 0.50, removeMud: 0.40,
+    waterLps: 4.2, foamLps: 0, coin: 8000, foamRemove: 1.0, removeDust: 0.50, removeMud: 0.40,
     desc: '거품과 남은 오염을 씻어내고 물막을 만든다.',
   },
   {
     id: 'dry', order: 5, name: '에어 건조', nameEn: 'AIR DRY', duration: 4,
-    waterLps: 0, foamLps: 0, coin: 14,
+    waterLps: 0, foamLps: 0, coin: 6000,
     desc: '고압 에어로 물기를 날려 물자국 없는 광택을 살린다.',
   },
 ];
 export const WASH_STAGE_IDS = WASH_STAGES.map((s) => s.id);
-export const WASH_TOTAL_COIN = WASH_STAGES.reduce((s, x) => s + x.coin, 0);        // 110
+export const WASH_TOTAL_COIN = WASH_STAGES.reduce((s, x) => s + x.coin, 0);        // 47,000
 export const WASH_TOTAL_WATER_L = r2(WASH_STAGES.reduce((s, x) => s + x.waterLps * x.duration, 0)); // 59 L
 export const WASH_TOTAL_FOAM_L = r2(WASH_STAGES.reduce((s, x) => s + x.foamLps * x.duration, 0));  // 7.2 L
 export const WASH_SCRATCH_FOAM_MIN = 35;   // 브러시 단계에서 이 밀도 미만이면 잔기스 발생

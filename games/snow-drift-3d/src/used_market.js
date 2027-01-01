@@ -21,7 +21,7 @@
 
 export const MARKET_STORAGE_KEY = 'snowdrift3d.market.v1';
 export const MARKET_LIMITS = {
-  MIN_PRICE: 100, MAX_PRICE: 9999999, MIN_BID_STEP: 50, MAX_BID_STEP: 500000,
+  MIN_PRICE: 1000000, MAX_PRICE: 9999999999, MIN_BID_STEP: 100000, MAX_BID_STEP: 500000000,
   MIN_DURATION_SEC: 30, MAX_DURATION_SEC: 3600, DEFAULT_DURATION_SEC: 300,
   BID_COOLDOWN_MS: 600, MAX_HISTORY: 30, MAX_BIDS: 40,
 };
@@ -102,20 +102,28 @@ export function createUsedMarket(opts = {}) {
       const raw = storage.getItem(storageKey);
       if (!raw) return;
       const data = JSON.parse(raw);
+      // V4.10.2: listings saved before the Korean-won economy are scaled ×10,000 once (no `krw` flag on old data).
+      const legacy = !(data && typeof data === 'object' && !Array.isArray(data) && data.krw === true);
       const list = Array.isArray(data) ? data : (data && Array.isArray(data.listings) ? data.listings : []);
-      for (const l of list) {
+      for (const l0 of list) {
+        let l = l0;
+        if (legacy && l && typeof l === 'object') {
+          const x = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v * 10000) : v);
+          l = { ...l, price: x(l.price), bidStep: x(l.bidStep), topBid: x(l.topBid), soldPrice: x(l.soldPrice), bids: Array.isArray(l.bids) ? l.bids.map((b) => ({ ...b, amount: x(b.amount) })) : l.bids };
+        }
         const c = cleanListing(l);
         if (!c || c.source !== 'local') continue;      // test / online listings are never restored from storage
         st.listings.push(c);
         const m = /^lst_(\d+)$/.exec(c.id); if (m) st.seq = Math.max(st.seq, +m[1] + 1);
       }
+      if (legacy) writeLS();
     } catch (e) { /* corrupt storage → start empty (honest) */ }
   }
   function writeLS() {
     if (!storage) return;
     try {
       const local = st.listings.filter((l) => l.source === 'local' && l.status === 'active');
-      storage.setItem(storageKey, JSON.stringify({ v: 1, listings: local }));
+      storage.setItem(storageKey, JSON.stringify({ v: 2, krw: true, listings: local }));
     } catch (e) { /* quota */ }
   }
   function cleanListing(l) {
@@ -321,7 +329,7 @@ export function createUsedMarket(opts = {}) {
     const carId = typeof payload.carId === 'string' && payload.carId ? payload.carId : 'k_sedan';
     const lab = labels(carId) || {};
     const mode = payload.mode === 'auction' ? 'auction' : 'buy';
-    const price = int(payload.price, MARKET_LIMITS.MIN_PRICE, MARKET_LIMITS.MAX_PRICE, mode === 'auction' ? 900 : 1200);
+    const price = int(payload.price, MARKET_LIMITS.MIN_PRICE, MARKET_LIMITS.MAX_PRICE, mode === 'auction' ? 9000000 : 12000000);
     const bidStep = mode === 'auction' ? int(payload.bidStep, MARKET_LIMITS.MIN_BID_STEP, MARKET_LIMITS.MAX_BID_STEP, 100) : 0;
     const dur = int(payload.durationSec, MARKET_LIMITS.MIN_DURATION_SEC, MARKET_LIMITS.MAX_DURATION_SEC, 120);
     const id = 'lst_' + (st.seq++);

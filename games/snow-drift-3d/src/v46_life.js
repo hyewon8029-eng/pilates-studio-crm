@@ -119,28 +119,28 @@ export function realtimeEnvState(nowMs, forecast, opts = {}) {
 // Dye colours are applied to the real hair material (sRGB swatch × gain 2.0, same pipeline as hairColor) and the
 // `_CCEDGE` vertex stream blends a lighter highlight toward the hair tips (no fake items — the 4 meshes exist).
 export const HAIR_DYES = Object.freeze([
-  { id: 'noir', name: '시크 블랙', en: 'NOIR BLACK', color: 0x14110f, highlight: 0x3a3430, price: 120 },
-  { id: 'espresso', name: '에스프레소', en: 'ESPRESSO', color: 0x2a1d16, highlight: 0x5a4332, price: 120 },
-  { id: 'ash', name: '애쉬 그레이', en: 'ASH GREY', color: 0x55565c, highlight: 0x9a9da6, price: 180 },
-  { id: 'honey', name: '허니 블론드', en: 'HONEY BLONDE', color: 0xd9a441, highlight: 0xf3d58a, price: 200 },
-  { id: 'platinum', name: '플래티넘', en: 'PLATINUM SILVER', color: 0xc9ced6, highlight: 0xf2f5fa, price: 220 },
-  { id: 'wine', name: '와인 버건디', en: 'WINE BURGUNDY', color: 0x5c1f2a, highlight: 0x9a3a4a, price: 200 },
-  { id: 'rose', name: '로즈 핑크', en: 'ROSE PINK', color: 0xc96b8a, highlight: 0xf0a6bd, price: 220 },
-  { id: 'copper', name: '코퍼 오렌지', en: 'COPPER', color: 0xb4552a, highlight: 0xe58a55, price: 200 },
-  { id: 'emerald', name: '딥 에메랄드', en: 'EMERALD', color: 0x1f6b4f, highlight: 0x45b085, price: 240 },
-  { id: 'violet', name: '울트라 바이올렛', en: 'VIOLET', color: 0x5b3b8c, highlight: 0x9a76d6, price: 240 },
-  { id: 'cobalt', name: '코발트 블루', en: 'COBALT BLUE', color: 0x24457f, highlight: 0x5b86c9, price: 240 },
-  { id: 'mint', name: '민트 실버', en: 'MINT SILVER', color: 0x7fb8aa, highlight: 0xd0f0e6, price: 220 },
+  { id: 'noir', name: '시크 블랙', en: 'NOIR BLACK', color: 0x14110f, highlight: 0x3a3430, price: 60000 },
+  { id: 'espresso', name: '에스프레소', en: 'ESPRESSO', color: 0x2a1d16, highlight: 0x5a4332, price: 60000 },
+  { id: 'ash', name: '애쉬 그레이', en: 'ASH GREY', color: 0x55565c, highlight: 0x9a9da6, price: 90000 },
+  { id: 'honey', name: '허니 블론드', en: 'HONEY BLONDE', color: 0xd9a441, highlight: 0xf3d58a, price: 100000 },
+  { id: 'platinum', name: '플래티넘', en: 'PLATINUM SILVER', color: 0xc9ced6, highlight: 0xf2f5fa, price: 110000 },
+  { id: 'wine', name: '와인 버건디', en: 'WINE BURGUNDY', color: 0x5c1f2a, highlight: 0x9a3a4a, price: 100000 },
+  { id: 'rose', name: '로즈 핑크', en: 'ROSE PINK', color: 0xc96b8a, highlight: 0xf0a6bd, price: 110000 },
+  { id: 'copper', name: '코퍼 오렌지', en: 'COPPER', color: 0xb4552a, highlight: 0xe58a55, price: 100000 },
+  { id: 'emerald', name: '딥 에메랄드', en: 'EMERALD', color: 0x1f6b4f, highlight: 0x45b085, price: 120000 },
+  { id: 'violet', name: '울트라 바이올렛', en: 'VIOLET', color: 0x5b3b8c, highlight: 0x9a76d6, price: 120000 },
+  { id: 'cobalt', name: '코발트 블루', en: 'COBALT BLUE', color: 0x24457f, highlight: 0x5b86c9, price: 120000 },
+  { id: 'mint', name: '민트 실버', en: 'MINT SILVER', color: 0x7fb8aa, highlight: 0xd0f0e6, price: 110000 },
 ]);
 export const HAIR_DYE_IDS = HAIR_DYES.map((d) => d.id);
 export const HAIR_DYE_GAIN = 2.0;
 
 // The 4 CC0 hair styles already in assets/character/cc/ (index = CHARACTER_OPTIONS.hairStyle index).
 export const SALON_STYLES = Object.freeze([
-  { idx: 0, id: 'short02', name: '숏 컷', en: 'SHORT CUT', sex: 'm', file: 'hair_short02.glb', price: 150 },
-  { idx: 1, id: 'short04', name: '슬릭 숏', en: 'SLEEK SHORT', sex: 'm', file: 'hair_short04.glb', price: 180 },
-  { idx: 2, id: 'long01', name: '롱', en: 'LONG', sex: 'f', file: 'hair_long01.glb', price: 200 },
-  { idx: 3, id: 'ponytail01', name: '포니테일', en: 'PONYTAIL', sex: 'f', file: 'hair_ponytail01.glb', price: 220 },
+  { idx: 0, id: 'short02', name: '숏 컷', en: 'SHORT CUT', sex: 'm', file: 'hair_short02.glb', price: 150000 },
+  { idx: 1, id: 'short04', name: '슬릭 숏', en: 'SLEEK SHORT', sex: 'm', file: 'hair_short04.glb', price: 180000 },
+  { idx: 2, id: 'long01', name: '롱', en: 'LONG', sex: 'f', file: 'hair_long01.glb', price: 200000 },
+  { idx: 3, id: 'ponytail01', name: '포니테일', en: 'PONYTAIL', sex: 'f', file: 'hair_ponytail01.glb', price: 220000 },
 ]);
 export const salonStyleBySex = (sex) => SALON_STYLES.filter((s) => s.sex === (sex === 'f' ? 'f' : 'm'));
 export const dyeById = (id) => HAIR_DYES.find((d) => d.id === id) || null;
@@ -175,31 +175,31 @@ export const WARDROBE_STORES = Object.freeze({
 
 export const WARDROBE = Object.freeze([
   // ---------------- STREET (저가 · 12종) ----------------
-  { id: 'st_tee_white', store: 'street', slot: 'top', mesh: 'tshirt', name: '베이직 화이트 티', en: 'BASIC WHITE TEE', price: 90, primary: '#e8e6e1', secondary: '#c9c5bc', pattern: 'solid', patColor: '#ffffff', patScale: 1, patAmt: 0, roughness: 0.92, metalness: 0.0, desc: '무지 코튼 티 — 오프화이트 톤' },
-  { id: 'st_tee_racing', store: 'street', slot: 'top', mesh: 'tshirt', name: '레이싱 그래픽 티', en: 'RACING GRAPHIC TEE', price: 140, primary: '#15171c', secondary: '#d93a2a', pattern: 'racing', patColor: '#d93a2a', patScale: 3, patAmt: 0.92, roughness: 0.86, metalness: 0.02, desc: '가슴 레이싱 스트라이프 + 레드 포인트' },
-  { id: 'st_tee_stripe', store: 'street', slot: 'top', mesh: 'tshirt', name: '브레톤 스트라이프 티', en: 'BRETON STRIPE TEE', price: 120, primary: '#1e2a40', secondary: '#e8e6e1', pattern: 'stripes', patColor: '#e8e6e1', patScale: 6, patAmt: 0.9, roughness: 0.9, metalness: 0.0, desc: '네이비 × 화이트 가로 스트라이프' },
-  { id: 'st_hood_olive', store: 'street', slot: 'top', mesh: 'hoodie', name: '올리브 카고 후디', en: 'OLIVE CARGO HOODIE', price: 210, primary: '#39402f', secondary: '#23261d', pattern: 'camo', patColor: '#2a2f22', patScale: 5, patAmt: 0.55, roughness: 0.95, metalness: 0.0, desc: '카모 패턴 올리브 후디' },
-  { id: 'st_hood_checker', store: 'street', slot: 'top', mesh: 'hoodie', name: '체커보드 후디', en: 'CHECKER HOODIE', price: 230, primary: '#24272d', secondary: '#8a8f98', pattern: 'checker', patColor: '#8a8f98', patScale: 8, patAmt: 0.8, roughness: 0.93, metalness: 0.0, desc: '차콜 × 그레이 체커보드' },
-  { id: 'st_jeans_blue', store: 'street', slot: 'bottom', mesh: 'jeans', name: '워시드 데님 진', en: 'WASHED DENIM', price: 160, primary: '#3d5f8c', secondary: null, pattern: 'pinstripe', patColor: '#5b7eab', patScale: 10, patAmt: 0.28, roughness: 0.88, metalness: 0.0, desc: '워시드 인디고 데님' },
-  { id: 'st_jeans_black', store: 'street', slot: 'bottom', mesh: 'jeans', name: '블랙 스키니 진', en: 'BLACK SKINNY JEANS', price: 170, primary: '#17181c', secondary: null, pattern: 'solid', patColor: '#000000', patScale: 1, patAmt: 0, roughness: 0.82, metalness: 0.02, desc: '블랙 데님 — 살짝 광택' },
-  { id: 'st_jeans_khaki', store: 'street', slot: 'bottom', mesh: 'jeans', name: '카키 워크 팬츠', en: 'KHAKI WORK PANTS', price: 150, primary: '#59523f', secondary: null, pattern: 'camo', patColor: '#433e30', patScale: 4, patAmt: 0.45, roughness: 0.94, metalness: 0.0, desc: '카키 카모 워크 팬츠' },
-  { id: 'st_shoes_canvas', store: 'street', slot: 'shoes', mesh: 'shoes', name: '캔버스 스니커즈', en: 'CANVAS SNEAKERS', price: 110, primary: '#e3e0d8', secondary: '#2a2e35', pattern: 'solid', patColor: '#ffffff', patScale: 1, patAmt: 0, roughness: 0.8, metalness: 0.0, desc: '오프화이트 캔버스 + 블랙 스트라이프' },
-  { id: 'st_shoes_running', store: 'street', slot: 'shoes', mesh: 'shoes', name: '러닝 스니커즈', en: 'RUNNING SNEAKERS', price: 130, primary: '#2a6bff', secondary: '#e8e6e1', pattern: 'stripes', patColor: '#e8e6e1', patScale: 6, patAmt: 0.7, roughness: 0.68, metalness: 0.05, desc: '블루 러너 — 사이드 스트라이프' },
-  { id: 'st_shoes_boot', store: 'street', slot: 'shoes', mesh: 'shoes', name: '워크 부츠', en: 'WORK BOOTS', price: 180, primary: '#3b2a1e', secondary: '#1f1710', pattern: 'solid', patColor: '#000000', patScale: 1, patAmt: 0, roughness: 0.62, metalness: 0.08, desc: '브라운 레더 워크 부츠' },
-  { id: 'st_hood_embers', store: 'street', slot: 'top', mesh: 'hoodie', name: '엠버 그라데이션 후디', en: 'EMBER GRADIENT HOODIE', price: 250, primary: '#3a1c14', secondary: '#ff6b35', pattern: 'gradient', patColor: '#ff6b35', patScale: 2, patAmt: 0.72, roughness: 0.9, metalness: 0.0, desc: '밑단으로 번지는 엠버 그라데이션' },
+  { id: 'st_tee_white', store: 'street', slot: 'top', mesh: 'tshirt', name: '베이직 화이트 티', en: 'BASIC WHITE TEE', price: 30000, primary: '#e8e6e1', secondary: '#c9c5bc', pattern: 'solid', patColor: '#ffffff', patScale: 1, patAmt: 0, roughness: 0.92, metalness: 0.0, desc: '무지 코튼 티 — 오프화이트 톤' },
+  { id: 'st_tee_racing', store: 'street', slot: 'top', mesh: 'tshirt', name: '레이싱 그래픽 티', en: 'RACING GRAPHIC TEE', price: 70000, primary: '#15171c', secondary: '#d93a2a', pattern: 'racing', patColor: '#d93a2a', patScale: 3, patAmt: 0.92, roughness: 0.86, metalness: 0.02, desc: '가슴 레이싱 스트라이프 + 레드 포인트' },
+  { id: 'st_tee_stripe', store: 'street', slot: 'top', mesh: 'tshirt', name: '브레톤 스트라이프 티', en: 'BRETON STRIPE TEE', price: 60000, primary: '#1e2a40', secondary: '#e8e6e1', pattern: 'stripes', patColor: '#e8e6e1', patScale: 6, patAmt: 0.9, roughness: 0.9, metalness: 0.0, desc: '네이비 × 화이트 가로 스트라이프' },
+  { id: 'st_hood_olive', store: 'street', slot: 'top', mesh: 'hoodie', name: '올리브 카고 후디', en: 'OLIVE CARGO HOODIE', price: 105000, primary: '#39402f', secondary: '#23261d', pattern: 'camo', patColor: '#2a2f22', patScale: 5, patAmt: 0.55, roughness: 0.95, metalness: 0.0, desc: '카모 패턴 올리브 후디' },
+  { id: 'st_hood_checker', store: 'street', slot: 'top', mesh: 'hoodie', name: '체커보드 후디', en: 'CHECKER HOODIE', price: 115000, primary: '#24272d', secondary: '#8a8f98', pattern: 'checker', patColor: '#8a8f98', patScale: 8, patAmt: 0.8, roughness: 0.93, metalness: 0.0, desc: '차콜 × 그레이 체커보드' },
+  { id: 'st_jeans_blue', store: 'street', slot: 'bottom', mesh: 'jeans', name: '워시드 데님 진', en: 'WASHED DENIM', price: 80000, primary: '#3d5f8c', secondary: null, pattern: 'pinstripe', patColor: '#5b7eab', patScale: 10, patAmt: 0.28, roughness: 0.88, metalness: 0.0, desc: '워시드 인디고 데님' },
+  { id: 'st_jeans_black', store: 'street', slot: 'bottom', mesh: 'jeans', name: '블랙 스키니 진', en: 'BLACK SKINNY JEANS', price: 85000, primary: '#17181c', secondary: null, pattern: 'solid', patColor: '#000000', patScale: 1, patAmt: 0, roughness: 0.82, metalness: 0.02, desc: '블랙 데님 — 살짝 광택' },
+  { id: 'st_jeans_khaki', store: 'street', slot: 'bottom', mesh: 'jeans', name: '카키 워크 팬츠', en: 'KHAKI WORK PANTS', price: 75000, primary: '#59523f', secondary: null, pattern: 'camo', patColor: '#433e30', patScale: 4, patAmt: 0.45, roughness: 0.94, metalness: 0.0, desc: '카키 카모 워크 팬츠' },
+  { id: 'st_shoes_canvas', store: 'street', slot: 'shoes', mesh: 'shoes', name: '캔버스 스니커즈', en: 'CANVAS SNEAKERS', price: 55000, primary: '#e3e0d8', secondary: '#2a2e35', pattern: 'solid', patColor: '#ffffff', patScale: 1, patAmt: 0, roughness: 0.8, metalness: 0.0, desc: '오프화이트 캔버스 + 블랙 스트라이프' },
+  { id: 'st_shoes_running', store: 'street', slot: 'shoes', mesh: 'shoes', name: '러닝 스니커즈', en: 'RUNNING SNEAKERS', price: 65000, primary: '#2a6bff', secondary: '#e8e6e1', pattern: 'stripes', patColor: '#e8e6e1', patScale: 6, patAmt: 0.7, roughness: 0.68, metalness: 0.05, desc: '블루 러너 — 사이드 스트라이프' },
+  { id: 'st_shoes_boot', store: 'street', slot: 'shoes', mesh: 'shoes', name: '워크 부츠', en: 'WORK BOOTS', price: 90000, primary: '#3b2a1e', secondary: '#1f1710', pattern: 'solid', patColor: '#000000', patScale: 1, patAmt: 0, roughness: 0.62, metalness: 0.08, desc: '브라운 레더 워크 부츠' },
+  { id: 'st_hood_embers', store: 'street', slot: 'top', mesh: 'hoodie', name: '엠버 그라데이션 후디', en: 'EMBER GRADIENT HOODIE', price: 125000, primary: '#3a1c14', secondary: '#ff6b35', pattern: 'gradient', patColor: '#ff6b35', patScale: 2, patAmt: 0.72, roughness: 0.9, metalness: 0.0, desc: '밑단으로 번지는 엠버 그라데이션' },
   // ---------------- BOUTIQUE (고가 · 12종) ----------------
-  { id: 'bt_tee_tux', store: 'boutique', slot: 'top', mesh: 'tshirt', name: '턱시도 스트라이프 티', en: 'TUXEDO STRIPE TEE', price: 480, primary: '#101216', secondary: '#C8A96A', pattern: 'pinstripe', patColor: '#C8A96A', patScale: 12, patAmt: 0.5, roughness: 0.55, metalness: 0.12, desc: '블랙 × 골드 핀스트라이프 — 새틴 광택' },
-  { id: 'bt_tee_mono', store: 'boutique', slot: 'top', mesh: 'tshirt', name: '모노그램 실크 티', en: 'MONOGRAM SILK TEE', price: 520, primary: '#1b1d24', secondary: '#d9c08a', pattern: 'goldtrim', patColor: '#d9c08a', patScale: 4, patAmt: 0.62, roughness: 0.42, metalness: 0.25, desc: '실크 터치 + 골드 트림 패턴' },
-  { id: 'bt_hood_noir', store: 'boutique', slot: 'top', mesh: 'hoodie', name: '누아르 골드 후디', en: 'NOIR GOLD HOODIE', price: 690, primary: '#0d0e12', secondary: '#C8A96A', pattern: 'goldtrim', patColor: '#C8A96A', patScale: 5, patAmt: 0.7, roughness: 0.5, metalness: 0.2, desc: '옵시디언 블랙 + 골드 파이핑 후디' },
-  { id: 'bt_hood_carbon', store: 'boutique', slot: 'top', mesh: 'hoodie', name: '카본 다이아몬드 후디', en: 'CARBON DIAMOND HOODIE', price: 740, primary: '#15181e', secondary: '#3a3f47', pattern: 'carbon', patColor: '#5a6068', patScale: 14, patAmt: 0.65, roughness: 0.36, metalness: 0.42, desc: '카본 위브 텍스처 — 하이테크 광택' },
-  { id: 'bt_jeans_tailor', store: 'boutique', slot: 'bottom', mesh: 'jeans', name: '테일러드 울 진', en: 'TAILORED WOOL TROUSER', price: 560, primary: '#191b21', secondary: null, pattern: 'pinstripe', patColor: '#7a7f8c', patScale: 14, patAmt: 0.42, roughness: 0.46, metalness: 0.14, desc: '울 트라우저 — 핀스트라이프 · 드레이프 광택' },
-  { id: 'bt_jeans_charcoal', store: 'boutique', slot: 'bottom', mesh: 'jeans', name: '다크 체크 트라우저', en: 'DARK CHECK TROUSER', price: 540, primary: '#20232b', secondary: null, pattern: 'checker', patColor: '#4a4f5c', patScale: 12, patAmt: 0.5, roughness: 0.5, metalness: 0.1, desc: '다크 글렌체크 트라우저' },
-  { id: 'bt_jeans_midnight', store: 'boutique', slot: 'bottom', mesh: 'jeans', name: '미드나이트 실크 진', en: 'MIDNIGHT SILK DENIM', price: 590, primary: '#101826', secondary: null, pattern: 'gradient', patColor: '#2a4a7a', patScale: 2, patAmt: 0.5, roughness: 0.34, metalness: 0.28, desc: '미드나이트 블루 그라데이션 — 실키 광택' },
-  { id: 'bt_shoes_oxford', store: 'boutique', slot: 'shoes', mesh: 'shoes', name: '블랙 옥스퍼드', en: 'BLACK OXFORD', price: 620, primary: '#0e0f13', secondary: '#C8A96A', pattern: 'solid', patColor: '#000000', patScale: 1, patAmt: 0, roughness: 0.28, metalness: 0.35, desc: '블랙 폴리시드 레더 옥스퍼드 — 골드 아이릿' },
-  { id: 'bt_shoes_gold', store: 'boutique', slot: 'shoes', mesh: 'shoes', name: '골드 악센트 로퍼', en: 'GOLD ACCENT LOAFER', price: 660, primary: '#1a1410', secondary: '#d9b45c', pattern: 'goldtrim', patColor: '#d9b45c', patScale: 5, patAmt: 0.72, roughness: 0.3, metalness: 0.4, desc: '다크 브라운 로퍼 + 골드 트림' },
-  { id: 'bt_shoes_runner', store: 'boutique', slot: 'shoes', mesh: 'shoes', name: '카본 러너', en: 'CARBON RUNNER', price: 580, primary: '#111318', secondary: '#9aa0a8', pattern: 'carbon', patColor: '#6a7078', patScale: 12, patAmt: 0.6, roughness: 0.5, metalness: 0.3, desc: '카본 위브 러너 — 테크니컬' },
-  { id: 'bt_tee_gold', store: 'boutique', slot: 'top', mesh: 'tshirt', name: '골드 셰브런 티', en: 'GOLD CHEVRON TEE', price: 500, primary: '#12141a', secondary: '#C8A96A', pattern: 'racing', patColor: '#C8A96A', patScale: 3, patAmt: 0.8, roughness: 0.5, metalness: 0.18, desc: '골드 셰브런 레이싱 테이프' },
-  { id: 'bt_hood_checker', store: 'boutique', slot: 'top', mesh: 'hoodie', name: '모노크롬 체커 후디', en: 'MONOCHROME CHECKER HOODIE', price: 710, primary: '#0f1116', secondary: '#c9ccd2', pattern: 'checker', patColor: '#c9ccd2', patScale: 10, patAmt: 0.6, roughness: 0.48, metalness: 0.18, desc: '모노크롬 체크 — 테일러드 후디' },
+  { id: 'bt_tee_tux', store: 'boutique', slot: 'top', mesh: 'tshirt', name: '턱시도 스트라이프 티', en: 'TUXEDO STRIPE TEE', price: 2160000, primary: '#101216', secondary: '#C8A96A', pattern: 'pinstripe', patColor: '#C8A96A', patScale: 12, patAmt: 0.5, roughness: 0.55, metalness: 0.12, desc: '블랙 × 골드 핀스트라이프 — 새틴 광택' },
+  { id: 'bt_tee_mono', store: 'boutique', slot: 'top', mesh: 'tshirt', name: '모노그램 실크 티', en: 'MONOGRAM SILK TEE', price: 2340000, primary: '#1b1d24', secondary: '#d9c08a', pattern: 'goldtrim', patColor: '#d9c08a', patScale: 4, patAmt: 0.62, roughness: 0.42, metalness: 0.25, desc: '실크 터치 + 골드 트림 패턴' },
+  { id: 'bt_hood_noir', store: 'boutique', slot: 'top', mesh: 'hoodie', name: '누아르 골드 후디', en: 'NOIR GOLD HOODIE', price: 3105000, primary: '#0d0e12', secondary: '#C8A96A', pattern: 'goldtrim', patColor: '#C8A96A', patScale: 5, patAmt: 0.7, roughness: 0.5, metalness: 0.2, desc: '옵시디언 블랙 + 골드 파이핑 후디' },
+  { id: 'bt_hood_carbon', store: 'boutique', slot: 'top', mesh: 'hoodie', name: '카본 다이아몬드 후디', en: 'CARBON DIAMOND HOODIE', price: 3330000, primary: '#15181e', secondary: '#3a3f47', pattern: 'carbon', patColor: '#5a6068', patScale: 14, patAmt: 0.65, roughness: 0.36, metalness: 0.42, desc: '카본 위브 텍스처 — 하이테크 광택' },
+  { id: 'bt_jeans_tailor', store: 'boutique', slot: 'bottom', mesh: 'jeans', name: '테일러드 울 진', en: 'TAILORED WOOL TROUSER', price: 2520000, primary: '#191b21', secondary: null, pattern: 'pinstripe', patColor: '#7a7f8c', patScale: 14, patAmt: 0.42, roughness: 0.46, metalness: 0.14, desc: '울 트라우저 — 핀스트라이프 · 드레이프 광택' },
+  { id: 'bt_jeans_charcoal', store: 'boutique', slot: 'bottom', mesh: 'jeans', name: '다크 체크 트라우저', en: 'DARK CHECK TROUSER', price: 2430000, primary: '#20232b', secondary: null, pattern: 'checker', patColor: '#4a4f5c', patScale: 12, patAmt: 0.5, roughness: 0.5, metalness: 0.1, desc: '다크 글렌체크 트라우저' },
+  { id: 'bt_jeans_midnight', store: 'boutique', slot: 'bottom', mesh: 'jeans', name: '미드나이트 실크 진', en: 'MIDNIGHT SILK DENIM', price: 2655000, primary: '#101826', secondary: null, pattern: 'gradient', patColor: '#2a4a7a', patScale: 2, patAmt: 0.5, roughness: 0.34, metalness: 0.28, desc: '미드나이트 블루 그라데이션 — 실키 광택' },
+  { id: 'bt_shoes_oxford', store: 'boutique', slot: 'shoes', mesh: 'shoes', name: '블랙 옥스퍼드', en: 'BLACK OXFORD', price: 2790000, primary: '#0e0f13', secondary: '#C8A96A', pattern: 'solid', patColor: '#000000', patScale: 1, patAmt: 0, roughness: 0.28, metalness: 0.35, desc: '블랙 폴리시드 레더 옥스퍼드 — 골드 아이릿' },
+  { id: 'bt_shoes_gold', store: 'boutique', slot: 'shoes', mesh: 'shoes', name: '골드 악센트 로퍼', en: 'GOLD ACCENT LOAFER', price: 2970000, primary: '#1a1410', secondary: '#d9b45c', pattern: 'goldtrim', patColor: '#d9b45c', patScale: 5, patAmt: 0.72, roughness: 0.3, metalness: 0.4, desc: '다크 브라운 로퍼 + 골드 트림' },
+  { id: 'bt_shoes_runner', store: 'boutique', slot: 'shoes', mesh: 'shoes', name: '카본 러너', en: 'CARBON RUNNER', price: 2610000, primary: '#111318', secondary: '#9aa0a8', pattern: 'carbon', patColor: '#6a7078', patScale: 12, patAmt: 0.6, roughness: 0.5, metalness: 0.3, desc: '카본 위브 러너 — 테크니컬' },
+  { id: 'bt_tee_gold', store: 'boutique', slot: 'top', mesh: 'tshirt', name: '골드 셰브런 티', en: 'GOLD CHEVRON TEE', price: 2250000, primary: '#12141a', secondary: '#C8A96A', pattern: 'racing', patColor: '#C8A96A', patScale: 3, patAmt: 0.8, roughness: 0.5, metalness: 0.18, desc: '골드 셰브런 레이싱 테이프' },
+  { id: 'bt_hood_checker', store: 'boutique', slot: 'top', mesh: 'hoodie', name: '모노크롬 체커 후디', en: 'MONOCHROME CHECKER HOODIE', price: 3195000, primary: '#0f1116', secondary: '#c9ccd2', pattern: 'checker', patColor: '#c9ccd2', patScale: 10, patAmt: 0.6, roughness: 0.48, metalness: 0.18, desc: '모노크롬 체크 — 테일러드 후디' },
 ]);
 export const WARDROBE_IDS = WARDROBE.map((w) => w.id);
 export const wardrobeById = (id) => WARDROBE.find((w) => w.id === id) || null;

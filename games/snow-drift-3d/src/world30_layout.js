@@ -357,8 +357,8 @@ export const FUEL_REQUESTS = Object.freeze([
 ]);
 
 export const TOLL_REQUESTS = Object.freeze([
-  { id: 'toll-tunnel', s: 11700, name: '산악 터널 톨게이트', en: 'TUNNEL TOLL · HI-PASS', fee: 120, accent: 0xffb347 },
-  { id: 'toll-coast',  s: 16030, name: '해안도로 톨게이트', en: 'COAST TOLL · HI-PASS',  fee: 150, accent: 0x5fd4ff },
+  { id: 'toll-tunnel', s: 11700, name: '산악 터널 톨게이트', en: 'TUNNEL TOLL · HI-PASS', fee: 3000, accent: 0xffb347 },
+  { id: 'toll-coast',  s: 16030, name: '해안도로 톨게이트', en: 'COAST TOLL · HI-PASS',  fee: 5000, accent: 0x5fd4ff },
 ]);
 
 export const CAMERA_REQUESTS = Object.freeze([
@@ -549,9 +549,9 @@ export function generateWorld30Layout(opts = {}) {
     const used = new Set();
     properties.forEach((p, i) => {
       const f = 0.82 + 0.42 * (i / properties.length);
-      let price = Math.round((p.priceBase * f + p.garage * 240 + p.floors * 180) / 10) * 10;
-      if (p.template === 'studio' && i === 0) price = 1000;
-      while (used.has(price)) price += 10;
+      let price = (Math.round((p.priceBase * f + p.garage * 240 + p.floors * 180) / 10) * 10) * 10000;   // V4.10.2: Korean won (studio 1,000만 원 · penthouse ~2억)
+      if (p.template === 'studio' && i === 0) price = 10000000;
+      while (used.has(price)) price += 100000;
       used.add(price);
       p.price = price;
     });

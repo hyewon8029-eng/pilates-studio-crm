@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#07080b">
-<title>SNOW DRIFT 3D — V4.10.1</title>
+<title>SNOW DRIFT 3D — V4.10.2</title>
 <style>
   :root {
     --obsidian: #0D0F14;
@@ -483,7 +483,7 @@
     #garagePanel, #shopPanel, #jobsPanel, #stampsPanel, #propPanel, #charPanel, #fuelPanel, #liveryPanel, #bayPanel, #mpPanel, #physPanel, #meetPanel, #boardPanel, #pursuitPanel, #marketPanel, #audioPanel, #restPanel, #seasonPanel, #showroomPanel, #windingPanel, #crewPanel, #campPanel, #v47PlatePanel, #v47EventPanel, #v47PartyPanel, #v48AssetPanel, #v48BoardPanel, #v49OwnPanel { width: 100vw; border-left: none; }
     .mbtn { height: 42px; padding: 0 13px; }
     #fxPanel, #envPanel { top: calc(max(12px, env(safe-area-inset-top)) + 40px); right: 10px; left: 10px; width: auto; max-height: 60vh; }
-    #radarWrap { width: 104px; height: 104px; top: calc(max(12px, env(safe-area-inset-top)) + 48px); right: max(10px, env(safe-area-inset-right)); }
+    #radarWrap { width: 104px; height: 104px; top: calc(max(12px, env(safe-area-inset-top)) + 48px); right: max(10px, env(safe-area-inset-right)); transition: none; }   /* V4.10.2: no width tween on phones — the radar snaps to its 104 px size */
     #radarWrap.expanded { width: 250px; height: 250px; }
     #radarRange { font-size: 7.5px; bottom: 5px; letter-spacing: 0.1em; }
     #wanted { top: calc(max(12px, env(safe-area-inset-top)) + 170px); right: max(10px, env(safe-area-inset-right)); font-size: 9.5px; padding: 5px 8px; }
@@ -1455,7 +1455,7 @@
     </div>
 
     <button id="wallet" title="지갑 · 바이옴 스탬프" aria-label="지갑 · 바이옴 스탬프">
-      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3.6"/></svg><b id="coinTxt">1,500</b>
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3.6"/></svg><b id="coinTxt">1,500만 원</b>
       <span class="w-sep"></span>
       <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M6.5 5h11L21 10l-9 10L3 10z"/></svg><b id="gemTxt">0</b>
       <span class="w-sep"></span>
@@ -1740,8 +1740,8 @@
       <div class="ch-bar"><i id="v46WashFill"></i></div>
       <div id="v46WashInfo2">—</div>
       <div class="ch-row">
-        <button id="v46WashAuto" class="mh-btn" type="button">자동 세차 (5단계 · 110코인)</button>
-        <button id="v46WashRefill" class="mh-btn" type="button">물·거품 재충전 (42코인)</button>
+        <button id="v46WashAuto" class="mh-btn" type="button">자동 세차 (5단계 · 47,000원)</button>
+        <button id="v46WashRefill" class="mh-btn" type="button">물·거품 재충전 (16,000원)</button>
         <button id="v46WashLeave" class="mh-btn" type="button">나가기</button>
       </div>
     </div>
@@ -1782,21 +1782,21 @@
       <button class="s-tab" data-tab="packs">팩</button>
     </div>
     <div id="shopBody"></div>
-    <div class="garage-foot">코인은 주행·드리프트·회피·스탬프·직업 미션으로 적립 · 젬 프리미엄은 Play Store 출시 시 활성화</div>
+    <div class="garage-foot">원화(원)는 주행·드리프트·회피·스탬프·직업 미션으로 적립 · 젬 프리미엄은 Play Store 출시 시 활성화</div>
   </div>
 
   <!-- jobs panel -->
   <div id="jobsPanel">
     <div class="garage-head"><span>JOBS — 직업 (25)</span><button id="jobsClose" aria-label="닫기">✕</button></div>
     <div id="jobsBody"></div>
-    <div class="garage-foot">미션 차량은 미보유 차종도 무료 대여 · 완료 시 코인 + 첫 완료 젬</div>
+    <div class="garage-foot">미션 차량은 미보유 차종도 무료 대여 · 완료 시 원화 + 첫 완료 젬</div>
   </div>
 
   <!-- biome stamps panel -->
   <div id="stampsPanel">
     <div class="garage-head"><span>BIOME STAMPS — 5</span><button id="stampsClose" aria-label="닫기">✕</button></div>
     <div id="stampsBody"></div>
-    <div class="garage-foot">5개 바이옴 첫 방문마다 +300 코인 · +1 젬</div>
+    <div class="garage-foot">5개 바이옴 첫 방문마다 +300만 원 · +1 젬</div>
   </div>
 
   <!-- V4.1.1 character customisation panel -->
@@ -1867,7 +1867,7 @@
   <div id="marketPanel">
     <div class="garage-head"><span>USED CAR MARKET — 중고차 거래소</span><span id="marketNote" data-state="local">로컬 매물</span><button id="marketClose" aria-label="닫기">✕</button></div>
     <div id="marketBody"></div>
-    <div class="garage-foot">등록 시 차고 잠금(중복 판매 방지) · 구매/낙찰 시 코인 정산 + 튜닝·리버리·주행거리·세차 상태 승계 · 등록 취소 시 차고 복귀 · 공개 서버 미배포(오프라인)</div>
+    <div class="garage-foot">등록 시 차고 잠금(중복 판매 방지) · 구매/낙찰 시 원화 정산 + 튜닝·리버리·주행거리·세차 상태 승계 · 등록 취소 시 차고 복귀 · 공개 서버 미배포(오프라인)</div>
   </div>
 
   <!-- V4.4 in-car audio rhythm panel -->
@@ -1881,7 +1881,7 @@
   <div id="restPanel">
     <div class="garage-head"><span>REST STOP — 새벽 휴게소</span><span id="restNote" data-state="off">스탬프 0/3</span><button id="restClose" aria-label="닫기">✕</button></div>
     <div id="restBody"></div>
-    <div class="garage-foot">정차 존(20 km/h 이하)에서 먹거리 구매 · 섭취 연출 후 실제 버프 · 포토스팟에서 P → Canvas 2D 합성 PNG(장소·날짜·차종·도장) + 첫 스탬프 +200 코인</div>
+    <div class="garage-foot">정차 존(20 km/h 이하)에서 먹거리 구매 · 섭취 연출 후 실제 버프 · 포토스팟에서 P → Canvas 2D 합성 PNG(장소·날짜·차종·도장) + 첫 스탬프 +20만 원</div>
   </div>
 
   <!-- V4.5 season / road / chains panel -->
@@ -1923,7 +1923,7 @@
   <div id="v46SalonPanel">
     <div class="garage-head"><span>HAIR SALON — 헤어 살롱</span><span id="v46SalonNote" data-state="off">시술 없음</span><button id="v46SalonClose" aria-label="닫기">✕</button></div>
     <div id="v46SalonBody"></div>
-    <div class="garage-foot">3D 살롱 실내 · 360° 프리뷰 — 보유 CC0 헤어 4종(성별 일치) + 염색 컬러 12종(실제 헤어 머티리얼 틴트 + _CCEDGE 하이라이트) · 코인 결제 → 저장 → 멀티 아바타 스펙 동기화</div>
+    <div class="garage-foot">3D 살롱 실내 · 360° 프리뷰 — 보유 CC0 헤어 4종(성별 일치) + 염색 컬러 12종(실제 헤어 머티리얼 틴트 + _CCEDGE 하이라이트) · 원화 결제 → 저장 → 멀티 아바타 스펙 동기화</div>
   </div>
 
   <!-- V4.6 3D fashion panel (street casual shop + luxury boutique · fitting room 360° try-on) -->
@@ -1937,14 +1937,14 @@
   <div id="v47PlatePanel">
     <div class="garage-head"><span>PLATE AUCTION — 희귀 번호판 경매</span><span id="v47PlateNote" data-state="off">로컬 경매</span><button id="v47PlateClose" aria-label="닫기">✕</button></div>
     <div id="v47PlateBody"></div>
-    <div class="garage-foot">희귀 번호판 4종(0001 · 7777 · 0404 · 1004) + 커스텀 문구 발급(150코인 · 욕설/중복 필터) · 입찰 · 즉시구매 · 낙찰 정산 → 보유·장착 → 차량 3D 번호판 텍스처 즉시 반영 · localStorage 영속 · 오프라인 '로컬 경매'(가짜 입찰자 없음) · 온라인 plate_* 프로토콜</div>
+    <div class="garage-foot">희귀 번호판 4종(0001 · 7777 · 0404 · 1004) + 커스텀 문구 발급(15만 원 · 욕설/중복 필터) · 입찰 · 즉시구매 · 낙찰 정산 → 보유·장착 → 차량 3D 번호판 텍스처 즉시 반영 · localStorage 영속 · 오프라인 '로컬 경매'(가짜 입찰자 없음) · 온라인 plate_* 프로토콜</div>
   </div>
 
   <!-- V4.7 ② guerrilla flash event panel -->
   <div id="v47EventPanel">
     <div class="garage-head"><span>GUERRILLA — 게릴라 번개 이벤트</span><span id="v47EventNote" data-state="off">대기</span><button id="v47EventClose" aria-label="닫기">✕</button></div>
     <div id="v47EventBody"></div>
-    <div class="garage-foot">30분마다 정시(:00 · :30) 월드 랜덤 3D 스팟에 보물상자 · 히든 스페셜 랩 차량 · 야간 번개 모임 스팟 스폰 · 실제 주행 접근 후 E 상호작용 → 코인 · 부품 · 랩 · 스탬프 지급 · 중복 수령 차단 · 영속</div>
+    <div class="garage-foot">30분마다 정시(:00 · :30) 월드 랜덤 3D 스팟에 보물상자 · 히든 스페셜 랩 차량 · 야간 번개 모임 스팟 스폰 · 실제 주행 접근 후 E 상호작용 → 원화 · 부품 · 랩 · 스탬프 지급 · 중복 수령 차단 · 영속</div>
   </div>
 
   <!-- V4.7 home party HUD (outside #hud: #hud is hidden in interior mode) -->
@@ -2048,7 +2048,7 @@
     <div class="v48h-info" id="v410ImInfo">—</div>
     <div class="v410bar"><i id="v410ImDetectFill"></i></div>
     <div class="v48h-btns">
-      <button id="v410ImPay" type="button">보증금 납부 1,200코인</button>
+      <button id="v410ImPay" type="button">보증금 납부 1,200만 원</button>
       <button id="v410ImSneak" type="button">잠입 회수 시작</button>
     </div>
   </div>
@@ -2077,7 +2077,7 @@
       <button class="v4-tab" id="bayTabDyno" type="button">다이노</button>
     </div>
     <div id="bayBody"></div>
-    <div class="garage-foot">세차 5단계 110코인 · 다이노 = 현재 차량 + 장착 튜닝 + 옥탄가 · 최고 기록 자동 저장</div>
+    <div class="garage-foot">세차 5단계 47,000원 · 다이노 = 현재 차량 + 장착 튜닝 + 옥탄가 · 최고 기록 자동 저장</div>
   </div>
 
   <div id="propPanel">
@@ -2129,7 +2129,7 @@
         <button id="legalClose" class="legal-close" type="button" aria-label="닫기">×</button>
       </div>
       <div class="legal-body" id="legalBody"></div>
-      <div class="legal-foot" id="legalFoot">SNOW DRIFT 3D · V4.10.1</div>
+      <div class="legal-foot" id="legalFoot">SNOW DRIFT 3D · V4.10.2</div>
     </div>
   </div>
 

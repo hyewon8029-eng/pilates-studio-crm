@@ -10,11 +10,13 @@
 export const LB_STORAGE_KEY = 'snowdrift3d.leaderboard.v1';
 export const LB_MAX = 10;
 
+import { formatKRWShort } from './currency.js';
+
 export const LB_BOARDS = [
   { id: 'inje_lap', name: '인제 서킷 랩타임', en: 'INJE LAP TIME', unit: 's', dir: 'low', decimals: 2, hint: '실제 완주 기록 · 낮을수록 상위' },
   { id: 'inje_drift', name: '인제 드리프트 점수', en: 'INJE DRIFT SCORE', unit: 'pt', dir: 'high', decimals: 0, hint: '드리프트 존 런 점수 · 높을수록 상위' },
   { id: 'top_speed', name: '30 km 최고속도', en: 'TOP SPEED', unit: 'km/h', dir: 'high', decimals: 1, hint: '실제 주행 최고속도 · 높을수록 상위' },
-  { id: 'job_income', name: '직업 누적 수익', en: 'JOB INCOME', unit: '코인', dir: 'high', decimals: 0, hint: '직업 완료 누적 코인 · 높을수록 상위' },
+  { id: 'job_income', name: '직업 누적 수익', en: 'JOB INCOME', unit: '원', dir: 'high', decimals: 0, hint: '직업 완료 누적 수익(원) · 높을수록 상위' },
 ];
 export const LB_BOARD_IDS = LB_BOARDS.map((b) => b.id);
 export const boardDef = (id) => LB_BOARDS.find((b) => b.id === id) || null;
@@ -27,6 +29,7 @@ export function fmtLbValue(boardId, v) {
     return `${m}:${r < 10 ? '0' : ''}${r.toFixed(2)}`;
   }
   if (boardId === 'top_speed') return v.toFixed(1);
+  if (boardId === 'job_income') return formatKRWShort(v);   // V4.10.2: Korean won short form ("35만" + unit 원)
   return Math.round(v).toLocaleString('ko-KR');
 }
 
@@ -64,14 +67,17 @@ export function createLeaderboard(opts = {}) {
       if (!raw) return;
       const data = JSON.parse(raw);
       if (!data || typeof data !== 'object') return;
+      const legacy = data.__krw !== true;   // V4.10.2: job_income records saved in old coins → ×10,000 once
       for (const id of LB_BOARD_IDS) {
-        const list = Array.isArray(data[id]) ? data[id].map(cleanEntry).filter(Boolean) : [];
+        let list = Array.isArray(data[id]) ? data[id].map(cleanEntry).filter(Boolean) : [];
+        if (legacy && id === 'job_income') list = list.map((e) => ({ ...e, value: Math.round(e.value * 10000) }));
         store.local[id] = sortBoard(id, list).slice(0, max);
       }
+      if (legacy) writeLS();
     } catch (e) { /* corrupt storage → start empty (honest) */ }
   }
   function writeLS() {
-    try { localStorage.setItem(storageKey, JSON.stringify(store.local)); } catch (e) { /* quota */ }
+    try { localStorage.setItem(storageKey, JSON.stringify({ ...store.local, __krw: true })); } catch (e) { /* quota */ }
   }
   function notify() { for (const fn of listeners) { try { fn(); } catch (e) { /* */ } } }
 

@@ -26,14 +26,14 @@ export const INTERIOR_SLOTS = [
 ];
 export const INTERIOR_SLOT_IDS = INTERIOR_SLOTS.map((s) => s.id);
 export const INTERIOR_ITEMS = [
-  { id: 'pine', slot: 'pendant', name: '파인 프레시', en: 'PINE FRESH', price: 350, desc: '소나무 향 — 룸미러 펜던트가 코너에서 관성으로 흔들립니다', color: '#5fae6a' },
-  { id: 'amber', slot: 'pendant', name: '앰버 글라스', en: 'AMBER GLASS', price: 650, desc: '앰버 유리 펜던트 — 따뜻한 빛을 반사합니다', color: '#e0a23a' },
-  { id: 'goldleaf', slot: 'pendant', name: '골드 리프', en: 'GOLD LEAF', price: 900, desc: '금박 잎 펜던트 — 실내 럭셔리 마감', color: '#c8a96a' },
-  { id: 'bear', slot: 'figure', name: '레이서 베어', en: 'RACER BEAR', price: 500, desc: '헬멧 쓴 베어 피규어 — 대시보드 왼쪽', color: '#b07a4a' },
-  { id: 'cat', slot: 'figure', name: '드리프트 캣', en: 'DRIFT CAT', price: 700, desc: '선글라스 고양이 피규어 — 대시보드 오른쪽', color: '#9aa4b2' },
-  { id: 'bot', slot: 'figure', name: '크롬 봇', en: 'CHROME BOT', price: 1100, desc: '메탈릭 크롬 로봇 피규어', color: '#d6dde8' },
-  { id: 'compact', slot: 'woofer', name: '컴팩트 서브', en: 'COMPACT SUB', price: 800, desc: '8인치 컴팩트 서브우퍼 — 드라이브 오디오 저음에 반응', color: '#7fc6c0' },
-  { id: 'twin', slot: 'woofer', name: '트윈 코일 서브', en: 'TWIN COIL SUB', price: 1400, desc: '트윈 코일 서브우퍼 — 더 깊은 펄스와 듀얼 링', color: '#c8a96a' },
+  { id: 'pine', slot: 'pendant', name: '파인 프레시', en: 'PINE FRESH', price: 3500000, desc: '소나무 향 — 룸미러 펜던트가 코너에서 관성으로 흔들립니다', color: '#5fae6a' },
+  { id: 'amber', slot: 'pendant', name: '앰버 글라스', en: 'AMBER GLASS', price: 6500000, desc: '앰버 유리 펜던트 — 따뜻한 빛을 반사합니다', color: '#e0a23a' },
+  { id: 'goldleaf', slot: 'pendant', name: '골드 리프', en: 'GOLD LEAF', price: 9000000, desc: '금박 잎 펜던트 — 실내 럭셔리 마감', color: '#c8a96a' },
+  { id: 'bear', slot: 'figure', name: '레이서 베어', en: 'RACER BEAR', price: 5000000, desc: '헬멧 쓴 베어 피규어 — 대시보드 왼쪽', color: '#b07a4a' },
+  { id: 'cat', slot: 'figure', name: '드리프트 캣', en: 'DRIFT CAT', price: 7000000, desc: '선글라스 고양이 피규어 — 대시보드 오른쪽', color: '#9aa4b2' },
+  { id: 'bot', slot: 'figure', name: '크롬 봇', en: 'CHROME BOT', price: 11000000, desc: '메탈릭 크롬 로봇 피규어', color: '#d6dde8' },
+  { id: 'compact', slot: 'woofer', name: '컴팩트 서브', en: 'COMPACT SUB', price: 8000000, desc: '8인치 컴팩트 서브우퍼 — 드라이브 오디오 저음에 반응', color: '#7fc6c0' },
+  { id: 'twin', slot: 'woofer', name: '트윈 코일 서브', en: 'TWIN COIL SUB', price: 14000000, desc: '트윈 코일 서브우퍼 — 더 깊은 펄스와 듀얼 링', color: '#c8a96a' },
 ];
 export const interiorItemById = (id) => INTERIOR_ITEMS.find((i) => i.id === id) || null;
 

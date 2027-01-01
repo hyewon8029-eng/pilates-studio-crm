@@ -25,9 +25,9 @@ export const GUERRILLA = Object.freeze({
 });
 
 export const GUERRILLA_TYPES = Object.freeze([
-  Object.freeze({ id: 'crate', name: '보물상자', en: 'TREASURE CRATE', stamp: 'guerrilla_crate', stampName: '게릴라 보물상자', coins: 320, part: 'sc_splitter', partName: '카본 프론트 스플리터 + 카나드', color: 0xffc14d, desc: '도로변에 떨어진 발광 크레이트 — 다가가 열면 코인과 실제 튜닝 부품이 나온다.' }),
-  Object.freeze({ id: 'special_car', name: '히든 스페셜 랩 차량', en: 'HIDDEN SPECIAL WRAP', stamp: 'guerrilla_car', stampName: '히든 랩 차량 발견', coins: 450, wrap: 'guerrilla_aurora', wrapName: '오로라 스페셜 랩', color: 0x6fe3ff, desc: '외딴 곳에 숨겨진 스페셜 랩 차량 — 발견하면 전용 랩과 스탬프를 얻는다.' }),
-  Object.freeze({ id: 'night_meet', name: '야간 번개 모임 스팟', en: 'NIGHT FLASH MEET', stamp: 'guerrilla_meet', stampName: '야간 번개 모임 참가', coins: 260, color: 0xb388ff, desc: '밤에만 켜지는 번개 모임 스팟 — 조명 아치 아래로 차를 세우면 참가 스탬프와 코인.' }),
+  Object.freeze({ id: 'crate', name: '보물상자', en: 'TREASURE CRATE', stamp: 'guerrilla_crate', stampName: '게릴라 보물상자', coins: 320000, part: 'sc_splitter', partName: '카본 프론트 스플리터 + 카나드', color: 0xffc14d, desc: '도로변에 떨어진 발광 크레이트 — 다가가 열면 원화와 실제 튜닝 부품이 나온다.' }),
+  Object.freeze({ id: 'special_car', name: '히든 스페셜 랩 차량', en: 'HIDDEN SPECIAL WRAP', stamp: 'guerrilla_car', stampName: '히든 랩 차량 발견', coins: 450000, wrap: 'guerrilla_aurora', wrapName: '오로라 스페셜 랩', color: 0x6fe3ff, desc: '외딴 곳에 숨겨진 스페셜 랩 차량 — 발견하면 전용 랩과 스탬프를 얻는다.' }),
+  Object.freeze({ id: 'night_meet', name: '야간 번개 모임 스팟', en: 'NIGHT FLASH MEET', stamp: 'guerrilla_meet', stampName: '야간 번개 모임 참가', coins: 260000, color: 0xb388ff, desc: '밤에만 켜지는 번개 모임 스팟 — 조명 아치 아래로 차를 세우면 참가 스탬프와 원화.' }),
 ]);
 export const GUERRILLA_TYPE_IDS = Object.freeze(GUERRILLA_TYPES.map((t) => t.id));
 export const GUERRILLA_STAMPS = Object.freeze(GUERRILLA_TYPES.map((t) => ({ id: t.stamp, name: t.stampName, type: t.id })));
