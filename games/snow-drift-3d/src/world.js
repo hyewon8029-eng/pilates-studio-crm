@@ -584,6 +584,8 @@ function initFirAssets(assets) {
 }
 
 function buildFirs(group, track, s0, s1, seed, world, texOn, density = 1, ci = -1, gentle = 0) {
+  // V4.17: GLB conifer kit (world_kit.js) replaces the procedural card forest on the overhauled 29 km
+  if (world && world.overhaul && world.overhaul.skip.firs && world.ovhIn(s0 + (s1 - s0) * 0.5, s1 - s0)) return;
   // V3.2: sample the EXACT same terrain function the terrain mesh uses (alpine gentle=0, rest gentle=1)
   // and sink the trunk base slightly below ground so no fir can hover over the snow.
   // V4.12: mixed conifers — ~62 % fir (tiered spruce boughs) + ~38 % pine (pine_tree_01 twig clusters on a taller bare trunk).
@@ -788,6 +790,7 @@ function initPalmGeo() {
   PALM.trunkGeo = tg; SHARED_GEO.add(tg);
 }
 function buildPalms(group, track, s0, s1, seed, mats, world, texOn) {
+  if (world && world.overhaul && world.overhaul.skip.coastPalms && world.ovhIn(s0 + (s1 - s0) * 0.5, s1 - s0)) return;
   initPalmGeo();
   const rnd = mulberry32(seed);
   const palms = [];
@@ -1237,6 +1240,7 @@ function nearCivic(world, track, s, side, d, margin = 3) {
   return false;
 }
 function addCoastBoulders(group, track, s0, s1, mats, world, rnd) {
+  if (world && world.overhaul && world.overhaul.skip.coastBoulders && world.ovhIn(s0 + (s1 - s0) * 0.5, s1 - s0)) return;
   const geo = getBoulderGeo('sea', 3);
   const list = [];
   for (let s = s0 + 6; s < s1 - 4; s += 11 + rnd() * 9) {
@@ -1255,6 +1259,7 @@ function addCoastBoulders(group, track, s0, s1, mats, world, rnd) {
   group.add(im);
 }
 function addAlpineRocks(group, track, s0, s1, mats, world, rnd) {
+  if (world && world.overhaul && world.overhaul.skip.alpineRocks && world.ovhIn(s0 + (s1 - s0) * 0.5, s1 - s0)) return;
   // exposed rock outcrops on the alpine snow banks (Poly Haven CC0 1K rock_wall_02) — breaks up the flat grey hillside
   const geo = getBoulderGeo('alpine', 7);
   const list = [];
@@ -1382,6 +1387,8 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
   // (실제 GLB 점포·건물·3D 간판·컷오프 가로등은 src/hero_seoul.js 가 배치한다).
   const heroR = world.heroRange || null;
   const heroIn = (sv, len) => !!heroR && (sv + len * 0.5 > heroR[0] && sv - len * 0.5 < heroR[1]);
+  // V4.17: box towers · flat neon · box street lamps are replaced by real GLB buildings/props (world_kit.js) outside hero
+  const ovhCfg = (world.overhaul && world.overhaul.skip) || {};
   // sidewalks + curb
   for (const side of [-1, 1]) {
     const lats = side > 0 ? [7.2, 8.0, 13.2] : [-13.2, -8.0, -7.2];
@@ -1527,6 +1534,7 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
       const front = 15.2 + rnd() * 6.5;
       const sc = Math.min(s1 - 11, s + len / 2);
       if (heroIn(sc, len + 3)) { if (sc < heroR[0]) s += len + 6; else s = heroR[1] + 6; continue; }
+      if (ovhCfg.cityTowers && world.ovhIn(sc, len + 3)) { s += len + 6; continue; }
       // skip over a reserved civic slot (job building) on this side
       const ov = resList.find((c) => c.side === side && Math.abs(sc - c.s) < (len / 2 + c.len / 2 + 6));
       if (ov) { s = Math.max(s + 4, ov.s + ov.len / 2 + 7); continue; }
@@ -1538,13 +1546,14 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
     for (let k = 0; k < 2; k++) {
       const sFar = s0 + (k + 0.5 + (rnd() - 0.5) * 0.4) * (s1 - s0) / 2;
       if (heroIn(sFar, 50)) continue;
+      if (ovhCfg.cityTowers && world.ovhIn(sFar, 50)) continue;
       placeBuilding(sFar, side, 62 + rnd() * 40, 20 + rnd() * 16, 18 + rnd() * 14, 52 + rnd() * 78, Math.floor(rnd() * 4), true);
     }
   }
 
   // V4.13: all 12 neon sign faces live in one atlas material (mats.neonAtlasMat) → 1 draw call per chunk instead of up to 12.
   // The pick() call is kept so the deterministic rnd() sequence (building layout) is unchanged.
-  for (const b of near) {
+  for (const b of (ovhCfg.cityNeon ? [] : near)) {
     if (rnd() < 0.88) {
       const srcSignMat = pick(mats.neonVertMats);   // kept so the deterministic rnd() sequence (building layout) is unchanged
       const w = 1.9, hgt = 6.4;
@@ -1582,6 +1591,7 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
     const f = {};
     for (let s = s0 + 8; s < s1; s += 26) {
       if (heroIn(s, 0)) continue;
+      if (ovhCfg.cityLamps && world.ovhIn(s, 0)) continue;
       track.sample(s, f);
       for (const side of [-1, 1]) {
         const lat = side * 8.0;
@@ -1640,6 +1650,7 @@ function buildCity(group, track, s0, s1, seed, mats, world, assets, rnd, texOn) 
       track.sample(s, f);
       if (s > s1 - 4) continue;
       if (heroIn(s, 0)) continue;
+      if (ovhCfg.cityLamps && world.ovhIn(s, 0)) continue;
       const side = k === 0 ? -1 : 1;
       const lamp = makeStreetLamp(track, s, side * 9.7, 0.15, f.yaw + 0.6, mats, assets, world, -1, false);
       group.add(lamp); cs.streetLamps++;
@@ -2712,17 +2723,23 @@ function buildLandmarksForChunk(group, track, ci, mats, world, texOn, assets) {
       add(wall, cx, 1.3, 0, depth * 0.72, 2.2, depth * 0.72);
       const pedestalTop = 2.4;                                   // top of the pedestal block (local)
       const towerBot = 1.2, towerTop = h * 0.92;                 // V4.3: was h*0.20 (3.6 m) → 1.2 m gap above the pedestal
-      add(tmpMat({ color: 0xe8ecf0, roughness: 0.6 }), cx, (towerBot + towerTop) / 2, 0, depth * 0.5, towerTop - towerBot, depth * 0.5, cyl);
-      const stripe = add(accent, cx, towerTop - h * 0.10, 0, depth * 0.512, h * 0.16, depth * 0.512, cyl);
-      add(accent, cx, towerBot + 0.35, 0, depth * 0.53, 0.22, depth * 0.53, cyl);   // base collar
-      add(roof, cx, h * 0.93, 0, depth * 0.66, 0.34, depth * 0.66, cyl);
-      add(glow, cx, h * 0.99, 0, depth * 0.34, 1.2, depth * 0.34, cyl);
-      add(accent, cx, h * 1.08, 0, depth * 0.44, 0.7, depth * 0.44, cone);
-      // door + 2 tower windows on the road-facing side
-      add(tmpMat({ color: 0x1c2229, roughness: 0.6 }), cx - side * (depth * 0.36 + 0.02), 1.25, 0, 0.08, 1.5, 0.8);
-      add(glow, cx - side * (depth * 0.25 + 0.02), h * 0.42, 0, 0.08, 0.9, 0.55);
-      add(glow, cx - side * (depth * 0.25 + 0.02), h * 0.66, 0, 0.08, 0.9, 0.55);
-      audit.towerBotLocal = towerBot; audit.pedestalTopLocal = pedestalTop; audit.towerGap = Math.max(0, +(towerBot - pedestalTop).toFixed(3));
+      const glbLh = !!(world.overhaul && world.overhaul.skip.lighthouse && world.ovhIn(rec.s, 0));
+      if (glbLh) {
+        // V4.17: the procedural tower is replaced by the real Sketchfab lighthouse GLB placed by world_kit.js on this pedestal
+        audit.towerBotLocal = pedestalTop; audit.pedestalTopLocal = pedestalTop; audit.towerGap = 0; audit.glb = true;
+      } else {
+        add(tmpMat({ color: 0xe8ecf0, roughness: 0.6 }), cx, (towerBot + towerTop) / 2, 0, depth * 0.5, towerTop - towerBot, depth * 0.5, cyl);
+        const stripe = add(accent, cx, towerTop - h * 0.10, 0, depth * 0.512, h * 0.16, depth * 0.512, cyl);
+        add(accent, cx, towerBot + 0.35, 0, depth * 0.53, 0.22, depth * 0.53, cyl);   // base collar
+        add(roof, cx, h * 0.93, 0, depth * 0.66, 0.34, depth * 0.66, cyl);
+        add(glow, cx, h * 0.99, 0, depth * 0.34, 1.2, depth * 0.34, cyl);
+        add(accent, cx, h * 1.08, 0, depth * 0.44, 0.7, depth * 0.44, cone);
+        // door + 2 tower windows on the road-facing side
+        add(tmpMat({ color: 0x1c2229, roughness: 0.6 }), cx - side * (depth * 0.36 + 0.02), 1.25, 0, 0.08, 1.5, 0.8);
+        add(glow, cx - side * (depth * 0.25 + 0.02), h * 0.42, 0, 0.08, 0.9, 0.55);
+        add(glow, cx - side * (depth * 0.25 + 0.02), h * 0.66, 0, 0.08, 0.9, 0.55);
+        audit.towerBotLocal = towerBot; audit.pedestalTopLocal = pedestalTop; audit.towerGap = Math.max(0, +(towerBot - pedestalTop).toFixed(3));
+      }
       world.addCollider(ci, { s: rec.s, lat: cx, halfS: depth * 0.5, halfLat: depth * 0.5, kind: 'building' });
     }
     // landing pad under the building group so nothing opens to the sky on slopes
@@ -2831,6 +2848,22 @@ export function buildWorld(scene, track, mats, assets, opts = {}) {
     civicStats: { buildings: 0, signs: 0, parts: 0, colliders: 0 }, landmarkStats: { built: 0, parts: 0, byKind: {} }, fuelStats: { built: 0, parts: 0 }, mkParked: opts.parkedCar || null,
     _buildingCi: -1,
     lampGlowMat: new THREE.SpriteMaterial({ map: opts.glowTex || null, color: 0xffd49a, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }),
+  };
+  // ---- V4.17 world overhaul: the non-hero 29 km is rebuilt with real GLB assets (src/world_kit.js). Procedural
+  // low-poly generators stay in the file as an automatic fallback (if the GLB kit fails to load) and are skipped
+  // here through flags; colliders / groundY / road ribbons are never touched.
+  world.overhaul = opts.overhaul ? {
+    ranges: opts.overhaul.ranges || [[0, 23800], [24800, 30000]],
+    skip: Object.assign({
+      cityTowers: true, cityNeon: true, cityLamps: true, firs: true, alpineRocks: true,
+      coastPalms: true, coastBoulders: true, lighthouse: true,
+      propExteriorBiomes: ['alpine', 'rest'],
+    }, opts.overhaul.skip || {}),
+  } : null;
+  world.ovhIn = function (sv, len = 0) {
+    const o = world.overhaul; if (!o) return false;
+    for (const rr of o.ranges) if (sv + len * 0.5 > rr[0] && sv - len * 0.5 < rr[1]) return true;
+    return false;
   };
 
   // ---- V3.1 prop colliders (track-space AABBs / circles): rest-stop tables, shelter, benches, lamps, firs, parked cars

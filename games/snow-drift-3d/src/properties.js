@@ -5,6 +5,7 @@
 // beige modular sofa · glass + brass coffee table · wall-mounted TV on the wall facing the sofa ·
 // ceiling cove lighting + pendant lamps · panoramic floor-to-ceiling window with a golden-hour view.
 import * as THREE from 'three';
+import { v417FurnReady, v417PlaceFurniture, v417FurnSize } from './world_kit.js';   // V4.17: 실사 GLB 가구(침대·주방·욕실)
 import { mulberry32 } from './textures.js';
 import { CIVIC_SLOTS } from './world.js';
 import { mergeStaticMeshes } from './car.js';
@@ -307,6 +308,9 @@ function box(group, material, x, y, z, sx, sy, sz) {
 // ------------------------------------------------------------------ exterior of a single property (shared geometry)
 function buildExterior(def, world, mats) {
   const g = new THREE.Group(); g.name = 'property_' + def.id;
+  // V4.17: alpine / rest homes are rebuilt as real GLB chalets & log huts by src/world_kit.js (colliders + interior unchanged)
+  const ovhB = world && world.overhaul && world.overhaul.skip.propExteriorBiomes;
+  if (ovhB && !def.tunnelWall && ovhB.includes(def.biome)) return g;
   const T = PROP_TEMPLATES[def.template], th = def.theme;
   const { w, d, h } = def;
   const wallM = colMat(th.wall, 0.88, 0.03), accentM = colMat(th.accent, 0.72, 0.06), roofM = colMat(th.roof, 0.78, 0.12), floorM = colMat(th.floor, 0.74, 0.04);
@@ -577,6 +581,11 @@ function buildInterior(def, world) {
   const bx = featX, bz = -hd + 1.28;
   const bedW = Math.min(1.9, featW - 0.42);                    // mattress width fitted to the feature wall
   const bwK = bedW / 1.9;
+  if (v417FurnReady()) {
+    // V4.17: real Sketchfab double-bed GLB (bed_a — 2.0 m head→foot span rotated along Z)
+    const scB = Math.min((bedW + 0.18) / 1.526, 2.16 / 2.0);
+    v417PlaceFurniture(g, 'bed_a', { x: bx, y: 0.02, z: bz + 0.02, yaw: Math.PI / 2, sc: scB });
+  } else {
   box(g, darkWoodM, bx, 0.16, bz, bedW + 0.1, 0.28, 2.22);            // platform frame
   box(g, brassM, bx, 0.035, bz, bedW - 0.02, 0.05, 2.1);              // brass plinth shadow gap
   box(g, linenM, bx, 0.42, bz, bedW, 0.26, 2.1);                      // mattress
@@ -589,6 +598,7 @@ function buildInterior(def, world) {
   }
   box(g, headM, bx, 0.82, bz - 1.13, bedW + 0.26, 1.28, 0.1);          // upholstered headboard panel
   box(g, brassM, bx, 1.49, bz - 1.13, bedW + 0.28, 0.035, 0.11);       // brass cap line
+  }
   // bedside tables + pendant lamps (only where the wall has room beside the bed)
   for (const sx of [-1, 1]) {
     const nx = bx + sx * (bedW / 2 + 0.34), nz = bz - 0.86;
@@ -675,6 +685,11 @@ function buildInterior(def, world) {
   const fridgeX = hw - 0.44, fridgeZ = hd - 0.44;
   const kx0 = doorX + 2.38, kx1 = hw - 0.95;
   const kw = Math.max(0.9, kx1 - kx0), kx = (kx0 + kx1) / 2, kz = hd - 0.36;
+  if (v417FurnReady()) {
+    // V4.17: real Sketchfab sink-island GLB (kitchen_c) fitted to the studio kitchen run
+    const scK = Math.min(0.95, (kw + 0.2) / 1.8);
+    v417PlaceFurniture(g, 'kitchen_c', { x: kx, y: 0.02, z: hd - 0.32, yaw: Math.PI, sc: scK });
+  } else {
   box(g, cedarM, kx, 0.44, kz, kw, 0.82, 0.62);                         // base cabinets
   box(g, marbleM, kx, 0.885, kz - 0.01, kw + 0.06, 0.05, 0.66);         // stone counter
   box(g, marbleM, kx, 1.32, hd - 0.045, kw, 0.84, 0.04);                // backsplash slab
@@ -684,6 +699,7 @@ function buildInterior(def, world) {
   box(g, steelM, kx - kw * 0.2, 0.915, kz - 0.02, Math.min(0.52, kw * 0.34), 0.02, 0.42);
   box(g, steelM, kx - kw * 0.2, 1.06, kz + 0.24, 0.035, 0.3, 0.035);
   box(g, steelM, kx - kw * 0.2, 1.2, kz + 0.16, 0.035, 0.035, 0.2);
+  }
   // stool pair (brass + fabric)
   for (const dz of [-Math.min(0.6, kw * 0.28), Math.min(0.6, kw * 0.28)]) {
     box(g, fabricAccM, kx + dz, 0.66, kz - 0.74, 0.42, 0.08, 0.42);
@@ -940,6 +956,11 @@ function buildMultiRoomInterior(def, world) {
   // ---------------- BEDROOM (x ∈ [xB, hw], z ∈ [zBath, zF]) — separate room behind partition P2
   const bx = (xB + hw) / 2, bedW = Math.min(1.9, hw - xB - 1.3), bwK = bedW / 1.9;
   const bz = zBath + 0.24 + 1.08;
+  if (v417FurnReady()) {
+    // V4.17: real Sketchfab double-bed GLB (bed_a) replaces the procedural box bed
+    const scB = Math.min((bedW + 0.18) / 1.526, 2.2 / 2.0);
+    v417PlaceFurniture(g, 'bed_a', { x: bx, y: 0.02, z: bz + 0.02, yaw: Math.PI / 2, sc: scB });
+  } else {
   box(g, darkWoodM, bx, 0.16, bz, bedW + 0.1, 0.28, 2.22);
   box(g, brassM, bx, 0.035, bz, bedW - 0.02, 0.05, 2.1);
   box(g, linenM, bx, 0.42, bz, bedW, 0.26, 2.1);
@@ -949,6 +970,7 @@ function buildMultiRoomInterior(def, world) {
   for (const px of [-0.52 * bwK, 0.52 * bwK]) { box(g, linenM, bx + px, 0.6, bz - 0.82, 0.78 * bwK, 0.16, 0.42); box(g, fabricLtM, bx + px * 0.9, 0.72, bz - 0.66, 0.62 * bwK, 0.14, 0.34); }
   box(g, headM, bx, 0.76, bz - 1.13, bedW + 0.26, 1.16, 0.1);
   box(g, brassM, bx, 1.37, bz - 1.13, bedW + 0.28, 0.035, 0.11);
+  }
   // nightstand + lamp on the +X side, wardrobe along the right wall
   const nsx = bx + bedW / 2 + 0.42, nsz = zBath + 0.42;
   box(g, darkWoodM, nsx, 0.28, nsz, 0.52, 0.42, 0.44);
@@ -972,6 +994,11 @@ function buildMultiRoomInterior(def, world) {
   box(g, brassM, shX + 0.56, 1.1, shZ - 0.46, 0.09, 0.12, 0.14); // mixer
   // vanity + basin + mirror + wall light on the left part (against the marble back wall)
   const vx = xB + 0.95, vz = -hd + 0.42;
+  if (v417FurnReady()) {
+    // V4.17: real Sketchfab sink + vanity cabinet + mirror GLB (bath_vanity) + toilet GLB
+    v417PlaceFurniture(g, 'bath_vanity', { x: vx, y: 0.02, z: -hd + 0.34, yaw: 0, sc: 1.02 });
+    v417PlaceFurniture(g, 'bath_toilet', { x: hw - 0.34, y: 0.02, z: zBath - 0.62, yaw: -Math.PI / 2, sc: 1.0 });
+  } else {
   box(g, cedarM, vx, 0.42, vz, 1.5, 0.8, 0.56);
   box(g, marbleM, vx, 0.86, vz, 1.56, 0.07, 0.62);
   box(g, steelM, vx, 0.905, vz + 0.02, 0.6, 0.03, 0.4);
@@ -980,6 +1007,7 @@ function buildMultiRoomInterior(def, world) {
   box(g, blackM, vx, 1.62, -hd + 0.1, 1.3, 0.95, 0.05);       // mirror frame
   box(g, tvGlassM, vx, 1.62, -hd + 0.13, 1.2, 0.85, 0.02);    // mirror glass
   box(g, ledCoolM, vx, 2.14, -hd + 0.12, 1.1, 0.04, 0.05);    // mirror light
+  }
   box(g, darkWoodM, vx + 0.95, 0.35, -hd + 0.35, 0.5, 0.7, 0.45); // laundry basket / towel stack
   box(g, linenM, vx + 0.95, 0.72, -hd + 0.35, 0.46, 0.12, 0.4);
   // steam puffs (animated when the shower runs)
@@ -989,6 +1017,13 @@ function buildMultiRoomInterior(def, world) {
   // ---------------- KITCHEN + DINING (front strip right: x ∈ [xB, hw]... open to the entry corridor)
   const fridgeX = hw - 0.46, fridgeZ = hd - 0.46;
   const kx0 = 0.2, kx1 = hw - 1.05, kw = kx1 - kx0, kx = (kx0 + kx1) / 2, kz = hd - 0.36;
+  const furnK = v417FurnReady();
+  if (furnK) {
+    // V4.17: real Sketchfab full kitchen set GLB (kitchen_b — base + upper cabinets, sink, cooktop, oven)
+    const Tk = v417FurnSize('kitchen_b');
+    const scK = Math.min(0.96, (kw - 0.3) / ((Tk && Tk.x) || 3.3));
+    v417PlaceFurniture(g, 'kitchen_b', { x: kx + 0.1, y: 0.02, z: hd - 0.3, yaw: Math.PI, sc: scK });
+  } else {
   box(g, cedarM, kx, 0.44, kz, kw, 0.82, 0.62);
   box(g, marbleM, kx, 0.885, kz - 0.01, kw + 0.06, 0.05, 0.66);
   box(g, marbleM, kx, 1.32, hd - 0.045, kw, 0.84, 0.04);
@@ -997,8 +1032,9 @@ function buildMultiRoomInterior(def, world) {
   box(g, steelM, kx - kw * 0.2, 0.915, kz - 0.02, Math.min(0.52, kw * 0.34), 0.02, 0.42);
   box(g, steelM, kx - kw * 0.2, 1.06, kz + 0.24, 0.035, 0.3, 0.035);
   box(g, steelM, kx - kw * 0.2, 1.2, kz + 0.16, 0.035, 0.035, 0.2);
+  }
   // espresso machine on the counter (left end) — interaction spot
-  const cmX = kx0 + 0.62, cmZ = kz + 0.02;
+  const cmX = furnK ? kx - 1.05 : kx0 + 0.62, cmZ = furnK ? hd - 0.42 : kz + 0.02;
   box(g, steelM, cmX, 1.12, cmZ, 0.46, 0.42, 0.42);
   box(g, blackM, cmX, 1.36, cmZ - 0.12, 0.42, 0.14, 0.2);
   box(g, ledM, cmX, 1.2, cmZ + 0.22, 0.2, 0.05, 0.02);
@@ -1060,6 +1096,7 @@ function buildMultiRoomInterior(def, world) {
   blockers.push({ x0: fridgeX - 0.42, x1: fridgeX + 0.42, z0: fridgeZ - 0.38, z1: fridgeZ + 0.38 });
   blockers.push({ x0: tvX - 0.56, x1: tvX + 0.05, z0: tvZ - 1.12, z1: tvZ + 1.12 });
   blockers.push({ x0: vx - 0.8, x1: vx + 0.8, z0: -hd, z1: vz + 0.34 });
+  if (v417FurnReady()) blockers.push({ x0: hw - 0.66, x1: hw, z0: zBath - 0.86, z1: zBath - 0.38 });   // V4.17 GLB toilet footprint
 
   return { group: g, bounds: { w, d, h }, door: { x: doorX, z: hd - 0.62 }, lights: { key, fill, cove }, items, viewKind: winKind,
     multiroom: true, blockers, interactables,

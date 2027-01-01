@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { makeCarbonTexture, makeGlowTexture, drawPlate, makePlateTexture, makeMirrorGradientTexture, makeGrilleTexture, mulberry32 } from './textures.js';
 import { CAR_META, VINISH_COCKPIT_FIX } from './car_meta.js';
-import { isV415Applied, applyExteriorV415, interiorThemeFor } from './car_finish_v415.js';
+import { isV415Applied, applyExteriorV415, interiorThemeFor, makeWheelEmblemTexture } from './car_finish_v415.js';
 import { buildCockpitV415 } from './cockpit_v415.js';
 import { batchStaticGroup } from './world.js';
 import {
@@ -1805,6 +1805,20 @@ export function makeRealisticPlayerCar(gltf, spec, assets, meta) {
       steerCenter = new THREE.Vector3(eye.x, eye.y - 0.25, eye.z - 0.45);
       steerPivot.position.copy(steerCenter);
     }
+  }
+
+  // ---- V4.17: Sienna XLE steering-hub Toyota emblem → small 3D VALKEN crest cover disc (natural debrand at the hub)
+  let v417HubCover = null;
+  if (spec.id === 'rgs_suv') {
+    try {
+      const hubTex = makeWheelEmblemTexture(THREE, 'VALKEN');
+      const hubMat = new THREE.MeshStandardMaterial({ map: hubTex, metalness: 0.45, roughness: 0.34, envMapIntensity: 1.0 });
+      const hub = new THREE.Mesh(new THREE.CircleGeometry(0.056, 28), hubMat);
+      hub.position.set(-0.414, 1.078, -0.612);
+      hub.rotation.x = -0.36;   // tilt to match the wheel face (normal points up toward the driver)
+      hub.name = 'v417_valken_hub_cover';
+      body.add(hub); v417HubCover = hub;
+    } catch (e) { /* non-fatal */ }
   }
 
   // ---- exterior lights: spot lights, volumetric cones, lens sprites, red brake glow

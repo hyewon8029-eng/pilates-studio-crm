@@ -38,7 +38,7 @@ import {
   describePart as describeTuningPart, describeMultiplier as describeMultiplierTuning, validateLoadout, getAllParts as getAllTuningParts, TUNING_SLOT_NAMES, TUNING_GROUPS, GROUP_INFO,
 } from './tuning_profiles.js';
 import { getBrandInfo, createEmblemNode } from './brand_map.js';
-import { createCreditsModal, NONCAR_CREDITS, SUPPLEMENTAL_CREDITS, HERO_SEOUL_CREDITS } from './credits_view.js';
+import { createCreditsModal, NONCAR_CREDITS, SUPPLEMENTAL_CREDITS, HERO_SEOUL_CREDITS, V417_CREDITS } from './credits_view.js';
 // V4.2.0: octane fuel & tyres · livery editor · car wash & dyno · Inje mountain circuit · non-car CC0 props
 import * as FUEL from './fuel_tires.js';
 import * as LIV from './livery_editor.js';
@@ -83,6 +83,7 @@ import { createUndergroundSystem, placeV410, buildSmuggleRoutes, V410_RULES, ITE
 // V4.11: Seoul rain-night elevated expressway (내부순환로풍) — sound barriers · sodium lamps · wet-road streaks · undercover patrol · route map
 import { createSeoulNight, SEOUL_NIGHT, V411_RULES, seoulSegmentName, isSeoulRange, SEOUL_ZONE_START, SEOUL_RANGES } from './v411_seoul.js';
 import { createHeroSeoul, HERO_S0, HERO_S1 } from './hero_seoul.js';   // V4.14: 서울 빗길 1km 히어로 3D 쇼케이스
+import { createWorldKit } from './world_kit.js';   // V4.17: 나머지 29 km 전 권역 실사 GLB 월드 키트
 import { createHeroPost } from './hero_seoul_post.js';                    // V4.14: EffectComposer Bloom + ACES + Grade
 
 const params = new URLSearchParams(location.search);
@@ -190,7 +191,7 @@ const CREDITS_PROP_NAMES = {
   noncar_fir_sapling: '전나무 묘목', noncar_boulder: '바위', noncar_rock_face: '암벽', noncar_cliff: '절벽', noncar_tyre_stack: '타이어 스택',
 };
 // V4.1.5: in-app CC BY 4.0 / CC0 1.0 license & credits modal (credits_view.js injects its own CSS, zero innerHTML)
-const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS, ...HERO_SEOUL_CREDITS }, version: GAME_VERSION_LABEL,
+const creditsModal = createCreditsModal({ carMeta: CAR_META, cars: CARS, extraCredits: { ...SUPPLEMENTAL_CREDITS, ...NONCAR_CREDITS, ...HERO_SEOUL_CREDITS, ...V417_CREDITS }, version: GAME_VERSION_LABEL,
   // V4.10.1: collapsed row titles show the game's own virtual brand / prop labels; the original CC BY titles live only
   // inside the expanded attribution detail (copied by "크레딧 원문 복사")
   displayName: (id) => {
@@ -341,6 +342,8 @@ const v49Place = placeV49(mainTrack, worldLayout, v46VenuePlace.footprints.conca
 // V4.10: 5 underground spots (market · hideout · factory · impound · vault) + 3 chop cars resolved against the full footprint set
 const v410Place = placeV410(mainTrack, worldLayout, v46VenuePlace.footprints.concat(v48Place.newFootprints, v49Place.newFootprints));
 const v410Routes = buildSmuggleRoutes(v410Place.spots);
+// V4.17: 전 권역 실사 GLB 오버하울 — 절차 박스 타워·저폴리 나무/암석/등대 타워·알파인/휴게소 주택 외관은 world_kit.js 가 대체
+const V417_OVERHAUL = { ranges: [[0, 23800], [24800, 30000]] };
 const world = buildWorld(worldContent, track, mats, assets, {
   layout: worldLayout,
   venues: v46VenuePlace.venues,
@@ -349,6 +352,7 @@ const world = buildWorld(worldContent, track, mats, assets, {
   tReflect: shared.tReflect, uReflMatrix: shared.uReflMatrix, uReflTexel: shared.uReflTexel,
   parkedCar: (kind, i) => createTraffic(kind, i),
   reservations: propDefs.filter((p) => p.cityFront).map((p) => ({ ci: p.ci, side: p.side, s: p.s, len: p.w })),
+  overhaul: V417_OVERHAUL,
 });
 const props = createProperties(worldContent, track, world, { defs: propDefs, mats, assets });
 // V4.10: widen road / walk limits at the police impound yard (drive-in pull-off pad)
@@ -1346,6 +1350,8 @@ const state = {
 world.heroRange = [HERO_S0, HERO_S1];   // world.js buildCity 가 이 구간의 상자 타워·평면 네온·상자 가로등을 생성하지 않는다
 camera.layers.enable(2);                 // 히어로 프롭(반사 패스 제외 레이어 2)
 const heroSeoul = createHeroSeoul({ scene, camera, renderer, worldContent, worldRoot, track: mainTrack, state, assets, mats, skyDome });
+// V4.17: 전 권역 실사 GLB 월드 키트(알파인/휴게소/고속/해안/도심) — state/camera 가 초기화된 뒤 생성
+const worldKit = createWorldKit({ worldContent, track: mainTrack, world, properties: props, state, camera, renderer });
 
 // V4.1.2: per-job unique mechanic system (created at the bottom once every module helper exists)
 let jobUI = null, jobMech = null;
@@ -2559,7 +2565,7 @@ function step(dt) {
   updateCameraEffectsDecay(dt);
   // V3.6: vehicle health/fuel, wanted chase, toll arms & camera flashes, property streaming, car radio env
   updateVehicle(dt);
-  if (!altWorld()) { updateWanted(dt); updateTolls(dt); props.update(state.s); }
+  if (!altWorld()) { updateWanted(dt); updateTolls(dt); props.update(state.s); if (worldKit) worldKit.update(state.s); }   // V4.17 GLB 키트 스트리밍(±2청크, props.yPad 확정 후)
   updateRadioEnv(0);
 
   // ---------------- V4.1 FSD ribbon / perception / vector view (main world only)
@@ -13466,6 +13472,8 @@ function v49BuildIsland() {
 
   worldContent.add(g);
   v49State.groups.island = g;
+  // V4.17: 395-mesh island only drawn near its own s (was drawn from far coast spots inside the camera frustum → +395 calls)
+  world.farCull.push({ obj: g, s: D.s, radius: 1300 });
   v49ApplyIslandMood(v49.save.island.mood || 'day', false);
   return g;
 }
@@ -16382,6 +16390,8 @@ if (garage.car && garage.car !== '911') await selectCar(garage.car, { initial: t
 resetGame();
 // V4.14: 서울 빗길 1km 히어로 GLB 45종 사전 로드 (21MB) — 실패해도 기존 연출로 계속
 if (heroSeoul) { try { await heroSeoul.load(); } catch (e) { console.error('hero load', e); } }
+// V4.17: 전 권역 실사 GLB 키트 — 권역별 지연 로드(현재 청크 권역만, worldKit.update 가 자동 요청) + 주택 실내 가구 백그라운드 로드
+if (worldKit) { worldKit.preloadInterior().catch(() => {}); }
 applyAll(true);
 updateFxChip();
 // V4.6: restore the saved salon dye + equipped outfit on the freshly loaded CC0 character, and re-apply real Korea time/weather if the toggle was ON
@@ -16775,6 +16785,12 @@ window.__game = {
   v410: v410DebugApi,
   // ---- V4.11 hooks: Seoul rain-night elevated expressway · wet-road streaks · undercover patrol · route map
   v411: v411DebugApi,
+};
+// ---- V4.17 hooks: 전 권역 실사 GLB 키트 통계/프리로드
+window.__v417 = {
+  update: (s) => worldKit.update(s, true), stats: () => worldKit.stats(), ready: () => worldKit.readyAll(), goto: (s) => worldKit.goto(s),
+  ensure: (z) => worldKit.ensureZone(z), loadInterior: () => worldKit.loadInterior(), setEnabled: (v) => worldKit.setEnabled(v),
+  recounts: () => { worldKit.update(state.s, true); return worldKit.stats(); },
 };
 // ---- V4.14 hooks: 서울 빗길 1km 히어로 레이어 토글(before/after) · 통계
 window.__hero = {

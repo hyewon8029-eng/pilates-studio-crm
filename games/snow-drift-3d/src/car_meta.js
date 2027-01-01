@@ -101,7 +101,7 @@ export const CAR_META = {
   "rgs_bus": {
     provider: "sketchfab", tag: "SKETCHFAB", title: "A long City Bus (FULL INTERIOR)",
     license: "CC BY 4.0", credit: "\"A long City Bus (FULL INTERIOR)\" by mixmamo.studio — https://sketchfab.com/3d-models/a-long-city-bus-full-interior-43d21ebcf51f45da9da0ccb0e6aad19a — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (front -Z, ground y=0, metres), static meshes merged per material, wheel groups separated, debranded to virtual brand marks, compressed with gltfpack (meshopt+WebP); decimated 50%",
-    interior: true, atlas: false, flip: true, noVirtualMirror: true, eye: [-0.45, 2.25, -4.40], cockpitPitch: -0.04, cabinDomeI: 0.7, cabinDashI: 0.22,
+    interior: true, atlas: false, flip: true, noVirtualMirror: true, eye: [-0.45, 1.50, -5.26], cockpitPitch: -0.21, cabinDomeI: 0.7, cabinDashI: 0.22,
     len: 12.40, width: 2.06, height: 2.33,
     mats: { paint: [], glass: ["Vehicle_Exterior_mm_window", "Translucent_Glass_Gray5"], rim: [], tire: [], head: [], tail: [], amber: [], caliper: [] },
   },
@@ -317,6 +317,8 @@ export const COCKPIT_FIX = {
   "ferrari_288_gto": { cockpitEye: [-0.32, 0.94, 0.25], cockpitFixNote: "steering-wheel rim 0.69 m → eye +4 cm" },
   // V4.16: real 3D Defender 110 interior → eye measured inside the RHD/LHD driver seat (was a shared-rig fix)
   "lyricsz_jeep": { cockpitEye: [-0.20, 1.50, 0.05], cockpitPitch: -0.15, cockpitFixNote: "V4.16: Defender 110 real interior, eye measured from the verified 1p probe" },
+  // V4.17: V4.16 눈 검수에서 1p eye(y 2.25, z −4.40)가 앞유리 위 지붕에 있어 흰 지붕만 보였음 → 실제 운전석 머리 위치로 실측 보정
+  "rgs_bus": { cockpitEye: [-0.45, 1.50, -5.26], cockpitPitch: -0.21, cockpitFixNote: "V4.17: eye was above the windscreen (y 2.25 → 1.50, z −4.40 → −5.26), pitch −0.21 — steering wheel · cluster · windshield road view" },
   // headrest right in front of the eye (seat back) → eye raised 2 cm, pitch −0.05
   "k_sedan_sports": { cockpitEye: [-0.36, 1.1, 0.06], cockpitPitch: -0.05, cockpitFixNote: "headrest 0.53 m → eye +2 cm, pitch −0.05" },
   // model bonnet edge 1.36–1.56 m at −6.6° → level camera (pitch 0)

@@ -1,3 +1,18 @@
+# SNOW DRIFT 3D — V4.17.0 (2027-01-02)
+
+**V4.17 — 나머지 29 km 전 권역 실사 GLB 교체 + V4.16 잔여 폴리시**
+
+- **알파인 / 휴게소 권역**: 저폴리 절차 나무(`firs`)·바위(`alpineRocks`)·검은 상자 집(프로퍼티 외벽 `alpine`/`rest`)을 스킵하고 **실사 GLB**로 교체 — 스위스풍 샬레(`chalet_a`)·눈 덮인 통나무 산장(`chalet_b`)을 프로퍼티 풋프린트·pad·yaw 그대로 배치(콜라이더·실내 무변경), 실사 소나무(`pine`)·전나무(`spruce`) 2종 InstancedMesh(약 11 m 간격·유지율 0.62), `rock_face`/`rock_boulder` 암석 노출. 스키장·랜드마크·civic·휴게소 건물은 기존 PBR 유지.
+- **해안 / 선셋 마리나 권역**: 절차 야자 카드(`coastPalms`)·해안 바위(`coastBoulders`)·절차 등대 타워(`lighthouse`) 스킵 → 실사 야자 2종(`palm_a`·`palm_b`, 34 m 간격·유지율 0.56, 좌우 교차) + 실사 등대(`lighthouse_a`, `lm-lighthouse-11` 앵커 s 20,920, 18 m) + 좌측 절벽 `rock_cliff`/`rock_face`·우측 숄더 `rock_boulder`. 해안 빌라 외벽(V4.0 PBR)은 유지.
+- **고속도로 접근 / 터널 / 도심 외곽**: 터널 접근부(청크 30–35 보어 제외)에 소나무·실사 가로등(`street_lamp_01`)·제한속도 표지(`road_sign_speed60`), 도심 비(非)히어로 구간(청크 59 일부 [23,600–23,800], 62–74)에 기존 `hero_seoul` 실사 GLB 재사용 — 상점 4종(`korean_shop`·`asian_shop_1`·`asian_shop_4`·`samhui_restaurant`) + `random_street` 중층 뒤편 + `skyscraper` 원경 스카이라인 + 가로등·유틸박스·쓰레기통·주차금지 표지. 절차 도심 타워·평면 네온·상자 가로등(`cityTowers`/`cityNeon`/`cityLamps`)은 해당 구간에서 스킵. 히어로 1 km(23,800–24,800)와 그 인접 청크 60·61은 무변경.
+- **주택 5룸 실내 실사 가구**: `properties.js` 멀티룸(타운하우스·단독주택·샬레·빌라·아파트·펜트하우스)의 상자 침대·주방 카운터·욕실 세면대/거울 → GLB `bed_a`(더블 침대)·`kitchen_b`(키친 풀세트)·`bath_vanity`(세면대+거울)·`bath_toilet`(변기, 충돌 blocker 추가). 원룸 스튜디오(`studio`)는 `bed_a`·`kitchen_c`(싱크 아일랜드). GLB 미로드 시 기존 절차 상자 폴백(`v417FurnReady()`), 에스프레소 머신 상호작용 좌표를 GLB 카운터 위로 보정.
+- **경량화 & 스트리밍**: 신규 `assets/v417/` **21 GLB 16 MB**(Sketchfab CC BY 4.0 18종 + 여유 `lighthouse_b`·`rock` 3종), 전부 `gltfpack -cc -kn -km -ke -tw -tl 1024 -vpf`(1×1 텍스처 16×16 업스케일, 정점 알파 MASK 0.35) + 재질별 병합. `src/world_kit.js` 신규 — 권역별 **LRU 2존** 템플릿 로딩/해제(전환 시 이전 권역 GPU 자원 dispose), 활성 청크 ±2(5청크) InstancedMesh 버킷, 권역별 지연 로드(부팅 시 현재 권역만). 키트 인스턴스는 layer 2(평면 반사 패스 제외)·`castShadow=false`로 추가 드로우콜 최소화.
+- **V4.16 잔여 폴리시**: ① `rgs_bus`(VANGUARD VG-B12 Cityline) 1p eye `[−0.45, 2.25, −4.40]`가 앞유리 위 지붕에 있어 흰 지붕만 보이던 문제 → 실측 `[−0.45, 1.50, −5.26]`, `cockpitPitch −0.21`(핸들·계기판·앞유리 도로 시야 확보). ② `rgs_suv`(Sienna XLE → VALKEN V-X5 Familie) 스티어링 허브의 잔존 Toyota 엠블럼 위에 **VALKEN 금색 V 원형 3D 엠블럼 커버**(`CircleGeometry` + `makeWheelEmblemTexture`, 차체 로컬 실측 좌표)로 데브랜드. ③ `tmp/v416_fleet/models/2023_porsche_911_gt3_rs`는 V4.16 기록대로 별도 ID 검토만(스타터 911 리그 보호 — 이번에도 미반입).
+- **부수 수정**: `v49Island`(395 메시 프라이빗 아일랜드)가 먼 해안 지점에서도 카메라 프러스텀에 들어와 매 프레임 그려지던 누수 → `world.farCull`(s 22,400, 반경 1,300 m) 등록(해안 s 20,825 드로우콜 826 → 431).
+- **검증**(1280×800 HIGH · 트래픽 0 · `tools/capture_v417.py`, SwiftShader): 알파인 s 2,150 **468 calls** · 해안 s 20,825 **431** · 고속 접근 s 14,846 **502** · 도심 히어로 s 24,200 **592** · 도심 경계 s 23,700 **524** · 휴게소 s 7,600 **610** · 일반 도심 s 25,200/26,400/27,500/29,500 **808/777/957/891**(키트 100–125 포함, 나머지는 기존 절차 도심·civic·부대시설 — 600 예산 초과 지점은 한계 참조). 콘솔 errors 0 · body NaN 0 · 코인 0 · 모바일 390×844 HUD `clipped 0 · overlaps []`. 신규 33 템플릿(키트 23 + 재사용 10) 로드 실패 0, 실내 가구 9종 로드 OK.
+- **스크린샷**: `shots/v417_alpine_chalet_forest.png` · `v417_coastal_lighthouse_palms.png` · `v417_highway_suburb_props.png` · `v417_home_real_furniture.png`(3분할) · `v417_bus_int_fixed.png` + 보너스 `v417_city_glb_shops.png` · `v417_suv_hub_debrand.png` · `v417_mobile_city.png`.
+- **미완/한계**: 일반 도심(비히어로)은 절차 청크·civic·부대시설(세차장 등)만으로 이미 650+ calls라 키트(+100~125)를 더하면 780–960 calls로 ≤600 예산 초과(히어로 도심·알파인·해안·고속 접근은 달성) · Poly Haven 미사용 CC0 패키지 변환은 미착수(재사용은 기존 `hero_seoul` GLB로 대체) · 해안 빌라 외벽·도심 가로수(자카란다 카드)·터널 보어 셸은 절차 유지 · 야자/바위 밀도는 트라이 예산 위해 원본 배치보다 성김 · 바위 GLB는 `-si` 감면본 · `lighthouse_b`·`bath_tub*`·`bath_set`·`bed_b`은 뱅크 예비(미배치) · `tools/functest.py` 전수 미실행(타이틀 문자열만 V4.17.0 갱신).
+
 # SNOW DRIFT 3D — V4.16.0 (2027-01-01)
 
 **V4.16 — V4.15 눈 검수 결함 3건 수정 + 실사 3D 실내 GLB 7종 교체 반입**

@@ -698,3 +698,30 @@ Sketchfab 공개 모델(CC Attribution) — 출처·저작자·라이선스 표�
 
 - V4.15 반입 `db11_gt` · `sturm_m8` 의 화면/계기/실내 텍스처는 원본 아틀라스가 수직 반전(v=0 아래) 저장이라 1p 디스플레이가 상하 반전되던 것을 V4.16에서 바로잡음(디스플레이 좌표에서 정방향으로 다시 그려 저장). DB11 내비 'VALKEN / DB-V12 GT', M8 iDrive 'STURM / S8 COUPÉ', M8 계기 'S8 / STURM AWD', 뱃지/라이트/실내 아틀라스 모두 정방향 확인.
 - 보류/제외(권리·모델 사유): `k_hatchback_sports`(Puma Rally1 — 작가 댓글 EA WRC 2023), `k_race`(Audi F1 FOM 표기), `k_suv`(Kozak-2 — 핸들·계기 없음), `rgs_hatchback`(Civic — 껍데기), `k_delivery_flat`(Silverado — vk.com 파생 출처), `k_orban` 없음. `base_911_player_car`(Porsche 911 GT3 RS)는 검증 통과·스테이징(`tmp/v416_fleet/models/2023_porsche_911_gt3_rs`)만 하고 이번 빌드에 넣지 않음: 스타터 911은 `makePlayerCar` 전용 리그(절차적 GT3 윙·엔진커버·리어그릴·엠블럼)라 교체 시 별도 이전 작업이 필요하고, 포르쉐 크레스트/레터링/리버리 데칼(i0·i20·i22·i25) 전면 데브랜드가 남아 있음.
+
+## §34 · V4.17 — 전 권역 실사 월드 GLB 18종 + 실내 가구 (Sketchfab CC BY 4.0)
+
+| 게임 자산 (`assets/v417/*.glb`) | 원제목 | 저작자 | 출처 (Sketchfab) | 라이선스 | 변경 내역 |
+|---|---|---|---|---|---|
+| `chalet_a` | Alpine Chalet house | Gerhald (@Gerhald) | https://sketchfab.com/3d-models/alpine-chalet-house-2ac40506a2d74e60be6e9df6657a6367 | CC BY 4.0 | 정규화(바닥 y=0·중심·m), 재질별 병합, 텍스처 WebP, gltfpack(meshopt) |
+| `chalet_b` | Snowy Wooden Hut | gecko0307 (@gecko0307) | https://sketchfab.com/3d-models/snowy-wooden-hut-857c02ab61834df8a8d125ccce6fec2a | CC BY 4.0 | 정규화, 병합, WebP, gltfpack |
+| `lighthouse_a` | Lighthouse | KarlDufresne (@KarlDufresne) | https://sketchfab.com/3d-models/lighthouse-464af883421f4ac68ede2605f4f1407b | CC BY 4.0 | 18 m 정규화, WebP, gltfpack |
+| `lighthouse_b` (예비) | LightHouse | Shivansh Singh (@ShivanshSingh) | https://sketchfab.com/3d-models/lighthouse-0c58bdf80b5b4f1cb858dd12fad416c3 | CC BY 4.0 | 정규화, WebP, gltfpack |
+| `pine` | Pine tree | Andriy Shekh (@Andriy Shekh) | https://sketchfab.com/3d-models/pine-tree-e52769d653cd4e52a4acff3041961e65 | CC BY 4.0 | 9.5 m 정규화, 알파 MASK 0.35, WebP, gltfpack |
+| `spruce` | Spruce Trees | INT (@INT) | https://sketchfab.com/3d-models/spruce-trees-43b4157fe30245a88e07141ad39bec27 | CC BY 4.0 | 8 m 정규화, 알파 MASK, WebP, gltfpack |
+| `palm_a` | Coconut Palm | evolveduk (@evolveduk) | https://sketchfab.com/3d-models/coconut-palm-26e787f2ff2e4c0fb004c3b0210805a3 | CC BY 4.0 | 8.5 m 정규화, 알파 MASK, WebP, gltfpack |
+| `palm_b` | Realistic Palm Tree 4 Free | Next Spring (@Next Spring) | https://sketchfab.com/3d-models/realistic-palm-tree-4-free-917c18d6b2d04d33950dea6e20bc074f | CC BY 4.0 | 12 m 정규화, 알파 MASK, WebP, gltfpack |
+| `bed_a` | Old Double Bed | lord_hypersonic (@lord_hypersonic) | https://sketchfab.com/3d-models/old-double-bed-4a9aa945299a45af93bae3b1c1ca886c | CC BY 4.0 | 2.0 m 정규화, WebP, gltfpack |
+| `bed_b` (예비) | Bed 06 | Doaa Sheha (@DoaaSheha) | https://sketchfab.com/3d-models/bed-06-30a491ca2dab4b61adc04bd51d3f45c1 | CC BY 4.0 | 2.4 m 정규화, WebP, gltfpack |
+| `kitchen_a` (예비) | Kitchen Counter | FordVFX (@FordVFX) | https://sketchfab.com/3d-models/kitchen-counter-e46deaab889548948a31e4264de61e5a | CC BY 4.0 | 2.5 m 정규화, WebP, gltfpack |
+| `kitchen_b` | Kitchen | AEN (@aenikl) | https://sketchfab.com/3d-models/kitchen-83492c3bf9b5496aa16306098b188a41 | CC BY 4.0 | 3.3 m 정규화, 병합, WebP, gltfpack |
+| `kitchen_c` | Sink in the kitchen island | giahanphan (@giahanphan) | https://sketchfab.com/3d-models/sink-in-the-kitchen-island-4919e5cad4814cd58693a597e35ca3fb | CC BY 4.0 | 1.8 m 정규화, WebP, gltfpack |
+| `bath_toilet` | Toilet (game ready) | Sean Thomas (@foon.) | https://sketchfab.com/3d-models/toilet-game-ready-d314d5882be14bc5b5a3914feff9382c | CC BY 4.0 | 0.82 m 정규화, WebP, gltfpack |
+| `bath_vanity` | Sink and vanity | Timothy Ahene (@timothyahene) | https://sketchfab.com/3d-models/sink-and-vanity-6e20541ed8f543b28d2e71aef79b7b5e | CC BY 4.0 | 정규화, 병합, WebP, gltfpack |
+| `bath_tub` (예비) | Simple Bathtub | neverfollow81 (@neverfollow81) | https://sketchfab.com/3d-models/simple-bathtub-4f0df513307e4d8b958345570f6cf5b0 | CC BY 4.0 | 1.7 m 정규화, WebP, gltfpack |
+| `bath_tub2` (예비) | Bathtub | 3ddominator (@roughdominator) | https://sketchfab.com/3d-models/bathtub-3350f81025974c53808a2efd2b31d4fd | CC BY 4.0 | 1.7 m 정규화, WebP, gltfpack |
+| `bath_set` (예비) | Bathroom Furniture Set - Game Ready | Melon Polygons (@Melonpolygons) | https://sketchfab.com/3d-models/bathroom-furniture-set-game-ready-0aabe78df5be407ea48e7ed70afd16a0 | CC BY 4.0 | 2.0 m 정규화, WebP, gltfpack |
+
+- AI 생성 표기 0 · 게임 추출 0 · 실존 로고 없음(검증 통과 18/18). 바위 3종(`rock_boulder`·`rock_face`·`rock_cliff`)은 기존 CC0 non-car 자산 `boulder.glb`를 `gltfpack -si`로 감면해 JS에서 `normMax`로 정규화한 것(§ 기존 noncar 크레딧 유지).
+- 도심·고속 재사용 GLB는 `assets/hero_seoul/*` 기존 크레딧(§ V4.14) 그대로이며 이번에 신규 취득한 에셋은 위 18종뿐.
+- 빌드 스크립트: `tmp/v417_build/bake_v417.py` · 검증/캡처: `tools/capture_v417.py`.

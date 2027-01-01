@@ -100,6 +100,30 @@ export const HERO_SEOUL_CREDITS = {
   hero_ph_22: '"Modular Electric Cables" by Kuutti Siitonen — https://polyhaven.com/a/modular_electric_cables — CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) — modified: 2 bridge pieces extracted, simplified, WebP',
 };
 
+
+// ------------------------------------------------------------------ V4.17 전 권역 실사 GLB (assets/v417/*.glb)
+// Sketchfab CC BY 4.0 18종 — AI 표기 0 · 게임 추출 0 · 실존 로고 없음 · 전부 정규화(바닥 y=0·중심)·gltfpack meshopt+WebP.
+export const V417_CREDITS = {
+  v417_chalet_a: '"Alpine Chalet house" by Gerhald (@Gerhald) — https://sketchfab.com/3d-models/alpine-chalet-house-2ac40506a2d74e60be6e9df6657a6367 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (bottom-centre origin, metres), textures WebP, meshopt',
+  v417_chalet_b: '"Snowy Wooden Hut" by gecko0307 (@gecko0307) — https://sketchfab.com/3d-models/snowy-wooden-hut-857c02ab61834df8a8d125ccce6fec2a — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized, merged by material, textures WebP, meshopt',
+  v417_lighthouse_a: '"Lighthouse" by KarlDufresne (@KarlDufresne) — https://sketchfab.com/3d-models/lighthouse-464af883421f4ac68ede2605f4f1407b — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized to 18 m, textures WebP, meshopt',
+  v417_lighthouse_b: '"LightHouse" by Shivansh Singh (@ShivanshSingh) — https://sketchfab.com/3d-models/lighthouse-0c58bdf80b5b4f1cb858dd12fad416c3 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized, textures WebP, meshopt',
+  v417_pine: '"Pine tree" by Andriy Shekh (@Andriy Shekh) — https://sketchfab.com/3d-models/pine-tree-e52769d653cd4e52a4acff3041961e65 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized to 9.5 m, alpha mask, textures WebP, meshopt',
+  v417_spruce: '"Spruce Trees" by INT (@INT) — https://sketchfab.com/3d-models/spruce-trees-43b4157fe30245a88e07141ad39bec27 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized to 8 m, alpha mask, textures WebP, meshopt',
+  v417_palm_a: '"Coconut Palm" by evolveduk (@evolveduk) — https://sketchfab.com/3d-models/coconut-palm-26e787f2ff2e4c0fb004c3b0210805a3 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized to 8.5 m, alpha mask, textures WebP, meshopt',
+  v417_palm_b: '"Realistic Palm Tree 4 Free" by Next Spring (@Next Spring) — https://sketchfab.com/3d-models/realistic-palm-tree-4-free-917c18d6b2d04d33950dea6e20bc074f — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized to 12 m, alpha mask, textures WebP, meshopt',
+  v417_bed_a: '"Old Double Bed" by lord_hypersonic (@lord_hypersonic) — https://sketchfab.com/3d-models/old-double-bed-4a9aa945299a45af93bae3b1c1ca886c — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (2.0 m wide), textures WebP, meshopt',
+  v417_bed_b: '"Bed 06" by Doaa Sheha (@DoaaSheha) — https://sketchfab.com/3d-models/bed-06-30a491ca2dab4b61adc04bd51d3f45c1 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (2.4 m span with nightstands), textures WebP, meshopt',
+  v417_kitchen_a: '"Kitchen Counter" by FordVFX (@FordVFX) — https://sketchfab.com/3d-models/kitchen-counter-e46deaab889548948a31e4264de61e5a — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (2.5 m long), textures WebP, meshopt',
+  v417_kitchen_b: '"Kitchen" by AEN (@aenikl) — https://sketchfab.com/3d-models/kitchen-83492c3bf9b5496aa16306098b188a41 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (3.3 m wide), merged by material, textures WebP, meshopt',
+  v417_kitchen_c: '"Sink in the kitchen island" by giahanphan (@giahanphan) — https://sketchfab.com/3d-models/sink-in-the-kitchen-island-4919e5cad4814cd58693a597e35ca3fb — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (1.8 m long), textures WebP, meshopt',
+  v417_bath_toilet: '"Toilet (game ready)" by Sean Thomas (@foon.) — https://sketchfab.com/3d-models/toilet-game-ready-d314d5882be14bc5b5a3914feff9382c — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (0.82 m tall), textures WebP, meshopt',
+  v417_bath_vanity: '"Sink and vanity" by Timothy Ahene (@timothyahene) — https://sketchfab.com/3d-models/sink-and-vanity-6e20541ed8f543b28d2e71aef79b7b5e — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized, merged by material, textures WebP, meshopt',
+  v417_bath_tub: '"Simple Bathtub" by neverfollow81 (@neverfollow81) — https://sketchfab.com/3d-models/simple-bathtub-4f0df513307e4d8b958345570f6cf5b0 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (1.7 m), textures WebP, meshopt',
+  v417_bath_tub2: '"Bathtub" by 3ddominator (@roughdominator) — https://sketchfab.com/3d-models/bathtub-3350f81025974c53808a2efd2b31d4fd — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (1.7 m), textures WebP, meshopt',
+  v417_bath_set: '"Bathroom Furniture Set - Game Ready" by Melon Polygons (@Melonpolygons) — https://sketchfab.com/3d-models/bathroom-furniture-set-game-ready-0aabe78df5be407ea48e7ed70afd16a0 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/) — modified: normalized (2.0 m), textures WebP, meshopt',
+};
+
 // ------------------------------------------------------------------ credit string parser
 // 지원 형식:
 //   CC0  : "\"Ambulance\" by tevy.dev (https://tevy.dev/models/ambulance), CC0 1.0"
